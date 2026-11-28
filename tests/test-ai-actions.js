@@ -305,6 +305,44 @@ async function prepareRecoveryChecks() {
     && !calls.some((args) => args[0] === 'ai-action-prepare')
     && plugin.settings.gatewayRecovery?.request_id === stored.request_id);
   plugin.onunload();
+
+  // 8. Core confirming some other request is not a confirmation of this one,
+  // e.g. a Core that ignores --request-id and mints its own.
+  const OTHER_ID = 'ai-request-20261128-120000-other1';
+  calls = [];
+  ({ plugin } = await loadedPlugin((args, callback) => {
+    calls.push(args);
+    if (args[0] === 'ai-action-prepare') return callback(null, prepared(OTHER_ID), '');
+    if (args[0] === 'ai-action-status') return statusMiss(callback);
+    return callback(null, JSON.stringify({ ok: true }), '');
+  }));
+  let foreign = null;
+  let foreignResult;
+  try { foreignResult = await plugin.aiActions.prepareGardenShelving('garden-note-fixture-soft-knn'); }
+  catch (error) { foreign = error; }
+  prepares = calls.filter((args) => args[0] === 'ai-action-prepare');
+  const ownId = prepares.length ? flagValue(prepares[0], '--request-id') : undefined;
+  check('a prepare Core confirms under another request id is refused',
+    foreign !== null && foreignResult === undefined && REQUEST_ID.test(ownId || '') && ownId !== OTHER_ID);
+  check('a refused foreign confirmation keeps the minted id unresolved behind the write gate',
+    plugin.settings.gatewayRecovery?.request_id === ownId
+    && plugin.settings.gatewayRecovery?.phase === 'recovering'
+    && plugin.recovery.unresolved === true);
+  plugin.onunload();
+
+  // 9. Status for another request does not settle this record at startup.
+  calls = [];
+  ({ plugin } = await loadedPlugin((args, callback) => {
+    calls.push(args);
+    if (args[0] === 'ai-action-status') return callback(null, verifiedStatus(OTHER_ID), '');
+    return callback(null, JSON.stringify({ ok: true }), '');
+  }, { gatewayRecovery: structuredClone(stored) }));
+  check('startup does not settle a prepare from status naming another request',
+    calls.some((args) => args[0] === 'ai-action-status' && args[1] === stored.request_id)
+    && !calls.some((args) => args[0] === 'generate' || args[0] === 'ai-action-prepare')
+    && plugin.settings.gatewayRecovery?.request_id === stored.request_id
+    && plugin.recovery.unresolved === true);
+  plugin.onunload();
 }
 
 /** CL-04: the apply lock belongs to the delivery, not to one render. */
