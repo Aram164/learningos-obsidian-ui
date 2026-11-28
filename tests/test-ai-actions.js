@@ -241,7 +241,18 @@ async function prepareRecoveryChecks() {
   prepares = calls.filter((args) => args[0] === 'ai-action-prepare');
   check('startup settles an interrupted prepare with matching Core proof and no second prepare',
     prepares.length === 0 && calls.some((args) => args[0] === 'ai-action-status' && args[1] === stored.request_id));
-  check('a settled startup prepare leaves no unresolved write', plugin.recovery.unresolved === false);
+  check('a settled startup prepare republishes the Garden projection before clearing recovery',
+    calls.some((args, index) => args[0] === 'ai-action-status' && calls[index + 1]?.[0] === 'generate')
+    && plugin.recovery.unresolved === false);
+  plugin.onunload();
+
+  ({ plugin } = await loadedPlugin((args, callback) => {
+    if (args[0] === 'ai-action-status') return callback(null, verifiedStatus(args[1]), '');
+    if (args[0] === 'generate') return callback(exitError(1), '', 'projection failed');
+    return callback(null, JSON.stringify({ ok: true }), '');
+  }, { gatewayRecovery: structuredClone(stored) }));
+  check('failed projection publication preserves the committed request recovery identity',
+    plugin.settings.gatewayRecovery?.request_id === stored.request_id && plugin.recovery.unresolved);
   plugin.onunload();
 
   // 4. A definitive refusal for an id Core never stored retires the record.

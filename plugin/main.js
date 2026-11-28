@@ -32666,7 +32666,7 @@ var require_responses_validator = __commonJS({
     }
     validate116.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
     exports2.validateAiActionPrepareV1 = validate117;
-    var schema97 = { "additionalProperties": false, "properties": { "action_id": { "pattern": "\\S", "type": "string" }, "bundle_path": { "pattern": "\\S", "type": "string" }, "created_at": { "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$", "type": "string" }, "delivery_id": { "type": ["string", "null"] }, "id": { "pattern": "\\S", "type": "string" }, "provider": { "pattern": "\\S", "type": "string" }, "receipt_id": { "type": ["string", "null"] }, "status": { "enum": ["prepared", "delivery-ready", "completed"] }, "target": { "additionalProperties": false, "properties": { "id": { "pattern": "\\S", "type": "string" }, "kind": { "pattern": "\\S", "type": "string" } }, "required": ["kind", "id"], "type": "object" } }, "required": ["id", "action_id", "target", "provider", "status", "created_at", "delivery_id", "receipt_id", "bundle_path"], "type": "object" };
+    var schema97 = { "additionalProperties": false, "properties": { "action_id": { "pattern": "\\S", "type": "string" }, "bundle_path": { "pattern": "\\S", "type": "string" }, "created_at": { "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$", "type": "string" }, "delivery_id": { "type": ["string", "null"] }, "id": { "pattern": "\\S", "type": "string" }, "provider": { "pattern": "\\S", "type": "string" }, "receipt_id": { "type": ["string", "null"] }, "status": { "enum": ["prepared", "delivery-ready", "completed"] }, "target": { "additionalProperties": false, "properties": { "id": { "pattern": "\\S", "type": "string" }, "kind": { "pattern": "\\S", "type": "string" } }, "required": ["kind", "id"], "type": "object" }, "verified_prepare_snapshot": { "pattern": "^sha256:[a-f0-9]{64}$", "type": "string" } }, "required": ["id", "action_id", "target", "provider", "status", "created_at", "delivery_id", "receipt_id", "bundle_path"], "type": "object" };
     function validate117(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
       let vErrors = null;
       let errors = 0;
@@ -32941,6 +32941,26 @@ var require_responses_validator = __commonJS({
                                               var valid2 = _errs24 === errors;
                                             } else {
                                               var valid2 = true;
+                                            }
+                                            if (valid2) {
+                                              if (data2.verified_prepare_snapshot !== void 0) {
+                                                let data14 = data2.verified_prepare_snapshot;
+                                                const _errs31 = errors;
+                                                if (errors === _errs31) {
+                                                  if (typeof data14 === "string") {
+                                                    if (!pattern10.test(data14)) {
+                                                      validate117.errors = [{ instancePath: instancePath + "/request/verified_prepare_snapshot", schemaPath: "#/$defs/AiActionRequestStatusWire/properties/verified_prepare_snapshot/pattern", keyword: "pattern", params: { pattern: "^sha256:[a-f0-9]{64}$" }, message: 'must match pattern "^sha256:[a-f0-9]{64}$"' }];
+                                                      return false;
+                                                    }
+                                                  } else {
+                                                    validate117.errors = [{ instancePath: instancePath + "/request/verified_prepare_snapshot", schemaPath: "#/$defs/AiActionRequestStatusWire/properties/verified_prepare_snapshot/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                    return false;
+                                                  }
+                                                }
+                                                var valid2 = _errs31 === errors;
+                                              } else {
+                                                var valid2 = true;
+                                              }
                                             }
                                           }
                                         }
@@ -33230,6 +33250,26 @@ var require_responses_validator = __commonJS({
                                             var valid2 = _errs22 === errors;
                                           } else {
                                             var valid2 = true;
+                                          }
+                                          if (valid2) {
+                                            if (data1.verified_prepare_snapshot !== void 0) {
+                                              let data13 = data1.verified_prepare_snapshot;
+                                              const _errs29 = errors;
+                                              if (errors === _errs29) {
+                                                if (typeof data13 === "string") {
+                                                  if (!pattern10.test(data13)) {
+                                                    validate118.errors = [{ instancePath: instancePath + "/request/verified_prepare_snapshot", schemaPath: "#/$defs/AiActionRequestStatusWire/properties/verified_prepare_snapshot/pattern", keyword: "pattern", params: { pattern: "^sha256:[a-f0-9]{64}$" }, message: 'must match pattern "^sha256:[a-f0-9]{64}$"' }];
+                                                    return false;
+                                                  }
+                                                } else {
+                                                  validate118.errors = [{ instancePath: instancePath + "/request/verified_prepare_snapshot", schemaPath: "#/$defs/AiActionRequestStatusWire/properties/verified_prepare_snapshot/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                  return false;
+                                                }
+                                              }
+                                              var valid2 = _errs29 === errors;
+                                            } else {
+                                              var valid2 = true;
+                                            }
                                           }
                                         }
                                       }
@@ -35540,7 +35580,7 @@ var require_responses_validator = __commonJS({
     validate121.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
     exports2.validatePracticeContextWire = validate122;
     var schema106 = { "additionalProperties": false, "properties": { "checked": { "type": "boolean" }, "concept_ids": { "items": { "type": "string" }, "type": "array" }, "content_sha256": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "ineligibility": { "items": { "type": "string" }, "type": "array" }, "item_id": { "type": "string" }, "kind": { "enum": ["flashcard", "worked"], "type": "string" }, "label": { "type": "string" }, "prompt": { "type": "string" }, "status": { "enum": ["unverified", "cross-checked", "source-matched", "confirmed", "disputed"], "type": "string" }, "stored_row": { "description": "the exact sidecar row, for the verification gesture's expected-old guard", "type": ["object", "null"] } }, "required": ["item_id", "label", "kind", "prompt", "status", "checked", "content_sha256", "concept_ids", "ineligibility", "stored_row"], "type": "object" };
-    var pattern179 = new RegExp("^[0-9a-f]{64}$", "u");
+    var pattern181 = new RegExp("^[0-9a-f]{64}$", "u");
     function validate122(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
       ;
       let vErrors = null;
@@ -35678,7 +35718,7 @@ var require_responses_validator = __commonJS({
                                         const _errs19 = errors;
                                         if (errors === _errs19) {
                                           if (typeof data8 === "string") {
-                                            if (!pattern179.test(data8)) {
+                                            if (!pattern181.test(data8)) {
                                               validate122.errors = [{ instancePath: instancePath + "/items/" + i1 + "/content_sha256", schemaPath: "#/$defs/item/properties/content_sha256/pattern", keyword: "pattern", params: { pattern: "^[0-9a-f]{64}$" }, message: 'must match pattern "^[0-9a-f]{64}$"' }];
                                               return false;
                                             }
@@ -58371,7 +58411,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:f44d1bd1adf36f198a177877e5906147af10e2963c801526a33a554a15987c5b" : "unavailable";
+  return true ? "sha256:6ebac7eddd46fcf818b93389033113f732c4d086ceb31e4308211bb48310b0ec" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -63116,6 +63156,12 @@ var AIActionClient = class {
       const error = new Error("The recorded AI request has conflicting inputs or an incomplete bundle.");
       await this.plugin.recovery.markAiPrepare(stored, "blocked", recoveryError(error));
       return { kind: "blocked", error };
+    }
+    try {
+      await this.plugin.gateway.call(["generate"], { expectJson: false });
+    } catch (error) {
+      await this.plugin.recovery.markAiPrepare(stored, "recovering", recoveryError(error));
+      return { kind: "unknown", error };
     }
     await this.plugin.recovery.clearAiPrepare(stored);
     return { kind: "prepared", result: { ok: true, request, bundle_path: request.bundle_path } };

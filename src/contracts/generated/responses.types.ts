@@ -447,6 +447,7 @@ export type UiResponses_AiActionRequestStatusWire = {
     readonly id: string;
     readonly kind: string;
   };
+  readonly verified_prepare_snapshot?: string;
 };
 
 /** ui-responses.schema.json#/$defs/AiActionStatusV1 */

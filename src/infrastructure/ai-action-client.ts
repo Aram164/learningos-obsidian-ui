@@ -223,6 +223,14 @@ export class AIActionClient {
       await this.plugin.recovery.markAiPrepare(stored, 'blocked', recoveryError(error));
       return { kind: 'blocked', error };
     }
+    // The request can commit before Core publishes the view that shows it.
+    // Keep the write gate closed until the existing projection is rebuilt.
+    try {
+      await this.plugin.gateway.call(['generate'], { expectJson: false });
+    } catch (error: unknown) {
+      await this.plugin.recovery.markAiPrepare(stored, 'recovering', recoveryError(error));
+      return { kind: 'unknown', error };
+    }
     await this.plugin.recovery.clearAiPrepare(stored);
     return { kind: 'prepared', result: { ok: true, request, bundle_path: request.bundle_path } };
   }
