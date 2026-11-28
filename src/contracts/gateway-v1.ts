@@ -38,16 +38,18 @@ export const EXIT_PROJECTION_CONFLICT = 3;
 export class GatewayError extends Error {
   readonly exitCode: number | null;
   readonly gatewayCode: string | null;
+  readonly gatewayReason: string | null;
   readonly retryable: boolean | null;
   constructor(
     message: string,
     exitCode: number | null = null,
-    details: { code?: string; retryable?: boolean } = {},
+    details: { code?: string; reason?: string; retryable?: boolean } = {},
   ) {
     super(message);
     this.name = 'GatewayError';
     this.exitCode = exitCode;
     this.gatewayCode = details.code || null;
+    this.gatewayReason = details.reason || null;
     this.retryable = typeof details.retryable === 'boolean'
       ? details.retryable
       : null;

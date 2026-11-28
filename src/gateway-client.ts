@@ -186,6 +186,7 @@ async function fileSha256(filePath: string): Promise<string> {
 function gatewayErrorDetails(value: unknown): {
   message: string;
   code?: string;
+  reason?: string;
   retryable?: boolean;
 } {
   const response = typeof value === 'object' && value !== null
@@ -195,11 +196,13 @@ function gatewayErrorDetails(value: unknown): {
     ? response.error as Record<string, unknown>
     : null;
   if (error) {
+    const reason = (error.details as { reason?: unknown } | undefined)?.reason;
     return {
       message: typeof error.message === 'string' && error.message.trim()
         ? error.message.trim()
         : 'LearningOS refused the change; your draft was kept.',
       ...(typeof error.code === 'string' ? { code: error.code } : {}),
+      ...(typeof reason === 'string' ? { reason } : {}),
       ...(typeof error.retryable === 'boolean' ? { retryable: error.retryable } : {}),
     };
   }

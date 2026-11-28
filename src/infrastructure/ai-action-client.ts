@@ -81,9 +81,8 @@ export class AIActionClient {
    * Prepare one Garden shelving request under an identity minted here.
    *
    * The id is recorded in the recovery slot before Core is spawned (CL-03).
-   * A response that is lost — Obsidian quit, the process died — is then
-   * settled by retrying that same id, which Core answers idempotently, rather
-   * than by a second press that would leave an orphaned request behind.
+   * After a lost response, Core verifies the stored request. Only an
+   * authoritative miss allows the app to retry under the recorded id.
    */
   prepareGardenShelving(
     targetId: string,
@@ -107,9 +106,9 @@ export class AIActionClient {
       await this.plugin.recovery.beginAiPrepare(intent);
       let result: ProjectionRecord;
       try {
-        result = await this.plugin.gateway.call(this.prepareArgs(intent));
+        result = await this.prepareRequest(intent);
       } catch (error: unknown) {
-        const settled = await this.settlePrepare(intent, error);
+        const settled = await this.settlePrepare(intent, error, true);
         if (settled.kind === 'prepared') return settled.result;
         throw settled.error;
       }
@@ -122,11 +121,11 @@ export class AIActionClient {
    * Settle an interrupted prepare (startup or Diagnostics), outside `mutate`:
    * the global write gate is closed exactly because this record is unresolved.
    */
-  settleInterruptedPrepare(): Promise<AiPrepareSettlement> {
+  settleInterruptedPrepare(allowManualRetry: boolean): Promise<AiPrepareSettlement> {
     return this.plugin.gateway.enqueue(async () => {
       const stored = this.plugin.recovery.aiPrepare();
       if (!stored) throw new Error('There is no interrupted AI request to settle.');
-      return this.settlePrepare(stored, null);
+      return this.settlePrepare(stored, null, allowManualRetry || stored.phase === 'prepared');
     });
   }
 
@@ -148,52 +147,84 @@ export class AIActionClient {
     ];
   }
 
+  private async prepareRequest(intent: GatewayRecoveryRecordV3): Promise<ProjectionRecord> {
+    const result = await this.plugin.gateway.call(this.prepareArgs(intent));
+    const request = result.request as ProjectionRecord | undefined;
+    if (result.ok !== true || request?.id !== intent.request_id) {
+      throw new Error('Core did not confirm the recorded AI request.');
+    }
+    return result;
+  }
+
+  /** Null is reserved for Core's typed, serialized request miss. */
+  private async observedPrepare(intent: GatewayRecoveryRecordV3): Promise<ProjectionRecord | null> {
+    try {
+      const result = await this.plugin.gateway.call(['ai-action-status', intent.request_id, '--json']);
+      const request = result.request as ProjectionRecord | undefined;
+      if (result.ok !== true || request?.id !== intent.request_id) {
+        throw new Error('Core did not report the recorded AI request.');
+      }
+      return request;
+    } catch (error: unknown) {
+      if (coreAnswered(error) && error.gatewayReason === 'NOT_FOUND') return null;
+      throw error;
+    }
+  }
+
   /**
-   * One retry under the same id, then a definite classification.
-   *
-   * Core checks a known id before its snapshot guard, so its answer settles the
-   * question: success is the committed request (now or earlier); a refusal for
-   * an id with no request on disk means nothing was prepared; a refusal for an
-   * id that does exist means a conflicting or damaged request, kept blocked for
-   * Diagnostics. A process that never answered leaves the record recovering.
+   * Status proves a committed prepare or authorizes one retry of an absent id.
+   * Persist the attempt before a retry, so restarts can still inspect status
+   * while further retries wait for an explicit Diagnostics action.
    */
   private async settlePrepare(
     intent: GatewayRecoveryRecordV3,
     first: unknown,
+    mayRetry: boolean,
   ): Promise<AiPrepareSettlement> {
-    let stored = intent;
-    if (first !== null) {
-      stored = await this.plugin.recovery.markAiPrepare(intent, 'recovering', recoveryError(first));
-    }
-    let failure: unknown;
+    const stored = await this.plugin.recovery.markAiPrepare(
+      intent, 'recovering', first === null ? intent.last_error : recoveryError(first),
+    );
+    let failure = first;
+    let request: ProjectionRecord | null;
     try {
-      const result = await this.plugin.gateway.call(this.prepareArgs(stored));
-      await this.plugin.recovery.clearAiPrepare(stored);
-      return { kind: 'prepared', result };
-    } catch (error: unknown) {
-      failure = error;
-    }
-    if (!coreAnswered(failure)) {
-      await this.plugin.recovery.markAiPrepare(stored, 'recovering', recoveryError(failure));
-      return { kind: 'unknown', error: failure };
-    }
-    let exists: boolean;
-    try {
-      await this.plugin.gateway.call(['ai-action-status', stored.request_id]);
-      exists = true;
-    } catch (error: unknown) {
-      if (!coreAnswered(error)) {
-        await this.plugin.recovery.markAiPrepare(stored, 'recovering', recoveryError(failure));
-        return { kind: 'unknown', error: failure };
+      request = await this.observedPrepare(stored);
+      if (request === null && mayRetry && !coreAnswered(first)) {
+        try {
+          const result = await this.prepareRequest(stored);
+          await this.plugin.recovery.clearAiPrepare(stored);
+          return { kind: 'prepared', result };
+        } catch (error: unknown) {
+          failure = error;
+        }
+        request = await this.observedPrepare(stored);
       }
-      exists = false;
+    } catch (error: unknown) {
+      await this.plugin.recovery.markAiPrepare(stored, 'recovering', recoveryError(error));
+      return { kind: 'unknown', error };
     }
-    if (exists) {
-      await this.plugin.recovery.markAiPrepare(stored, 'blocked', recoveryError(failure));
-      return { kind: 'blocked', error: failure };
+
+    if (request === null) {
+      if (coreAnswered(failure)) {
+        await this.plugin.recovery.clearAiPrepare(stored);
+        return { kind: 'not-prepared', error: failure };
+      }
+      const error = failure ?? new Error('Core has no confirmed AI request. Retry from Diagnostics.');
+      await this.plugin.recovery.markAiPrepare(stored, 'recovering', recoveryError(error));
+      return { kind: 'unknown', error };
+    }
+
+    const target = request.target as ProjectionRecord | undefined;
+    if (request.action_id !== stored.action_id
+      || target?.kind !== stored.target_kind || target?.id !== stored.target_id
+      || request.provider !== stored.provider
+      || request.verified_prepare_snapshot !== stored.expected_snapshot
+      || typeof request.bundle_path !== 'string') {
+      const error = new Error('The recorded AI request has conflicting inputs or an incomplete bundle.');
+      await this.plugin.recovery.markAiPrepare(stored, 'blocked', recoveryError(error));
+      return { kind: 'blocked', error };
     }
     await this.plugin.recovery.clearAiPrepare(stored);
-    return { kind: 'not-prepared', error: first ?? failure };
+    return { kind: 'prepared', result: { ok: true, request, bundle_path: request.bundle_path } };
   }
 
   status(

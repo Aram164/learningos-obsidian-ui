@@ -276,9 +276,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
         this.notify(GATEWAY_RECOVERY_BLOCKED);
         return;
       }
-      // An AI request has no canonical effect, and Core answers its own id
-      // idempotently, so the interrupted preparation is settled right away.
-      await this.settleInterruptedPrepare();
+      await this.settleInterruptedPrepare(false);
       return;
     }
     const phase = state.entry.record.phase;
@@ -458,9 +456,9 @@ export class LearningOSUI extends Plugin implements AppSurface {
     }
   }
   /** Settle an interrupted AI request preparation and say how it ended. */
-  private async settleInterruptedPrepare(): Promise<void> {
+  private async settleInterruptedPrepare(allowManualRetry = true): Promise<void> {
     try {
-      const settled = await this.aiActions.settleInterruptedPrepare();
+      const settled = await this.aiActions.settleInterruptedPrepare(allowManualRetry);
       this.recoveryBlocked = this.recovery.unresolved;
       if (settled.kind === 'prepared') {
         await this.reloadStore();

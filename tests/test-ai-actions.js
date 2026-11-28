@@ -153,6 +153,18 @@ const prepared = (requestId) => JSON.stringify({
   bundle_path: `operations/ai-actions/requests/${requestId}`,
 });
 const exitError = (code) => Object.assign(new Error(`exit ${code}`), { code });
+const statusMiss = (callback) => callback(exitError(1), '', JSON.stringify({
+  error: { code: 'INVALID_REQUEST', details: { reason: 'NOT_FOUND' } },
+}));
+const verifiedStatus = (requestId, snapshot = FIXTURE_SNAPSHOT) => JSON.stringify({
+  ok: true,
+  request: {
+    id: requestId, status: 'prepared', action_id: 'garden.shelve',
+    target: { kind: 'garden-note', id: 'garden-note-fixture-soft-knn' },
+    provider: 'manual-bundle', verified_prepare_snapshot: snapshot,
+    bundle_path: `operations/ai-actions/requests/${requestId}`,
+  },
+});
 
 async function loadedPlugin(runLos, data) {
   const app = makeApp(FIXTURE);
@@ -196,6 +208,7 @@ async function prepareRecoveryChecks() {
       if (attempt === 1) return callback(new Error('the process was killed'), '', '');
       return callback(null, prepared(flagValue(args, '--request-id')), '');
     }
+    if (args[0] === 'ai-action-status') return statusMiss(callback);
     return callback(null, JSON.stringify({ ok: true }), '');
   }));
   const result = await plugin.aiActions.prepareGardenShelving('garden-note-fixture-soft-knn');
@@ -205,6 +218,9 @@ async function prepareRecoveryChecks() {
   check('the retried prepare returns the confirmed request and clears the slot',
     result?.request?.id === flagValue(prepares[0], '--request-id')
     && plugin.settings.gatewayRecovery === null);
+  check('the retry follows typed absence of the same request id',
+    calls.some((args, index) => args[0] === 'ai-action-status' && args[1] === flagValue(prepares[0], '--request-id')
+      && args.includes('--json') && calls[index + 1] === prepares[1]));
   plugin.onunload();
 
   // 3. A record left by a crash is settled at startup with the same identity.
@@ -218,14 +234,13 @@ async function prepareRecoveryChecks() {
   calls = [];
   ({ plugin } = await loadedPlugin((args, callback) => {
     calls.push(args);
-    if (args[0] === 'ai-action-prepare') return callback(null, prepared(flagValue(args, '--request-id')), '');
+    if (args[0] === 'ai-action-status') return callback(null, verifiedStatus(args[1]), '');
     return callback(null, JSON.stringify({ ok: true }), '');
   }, { gatewayRecovery: structuredClone(stored) }));
   await waitFor(() => plugin.settings.gatewayRecovery === null, 'startup prepare settlement');
   prepares = calls.filter((args) => args[0] === 'ai-action-prepare');
-  check('startup settles an interrupted prepare by its stored id',
-    prepares.length === 1 && flagValue(prepares[0], '--request-id') === stored.request_id
-    && flagValue(prepares[0], '--expected-snapshot') === stored.expected_snapshot);
+  check('startup settles an interrupted prepare with matching Core proof and no second prepare',
+    prepares.length === 0 && calls.some((args) => args[0] === 'ai-action-status' && args[1] === stored.request_id));
   check('a settled startup prepare leaves no unresolved write', plugin.recovery.unresolved === false);
   plugin.onunload();
 
@@ -234,7 +249,7 @@ async function prepareRecoveryChecks() {
   ({ plugin } = await loadedPlugin((args, callback) => {
     calls.push(args);
     if (args[0] === 'ai-action-prepare') return callback(exitError(3), '', 'los: stale snapshot\n');
-    if (args[0] === 'ai-action-status') return callback(exitError(1), '', 'los: AI action request not found\n');
+    if (args[0] === 'ai-action-status') return statusMiss(callback);
     return callback(null, JSON.stringify({ ok: true }), '');
   }));
   let refused = null;
@@ -247,12 +262,38 @@ async function prepareRecoveryChecks() {
   // 5. A refusal for an id that does exist stays blocked for Diagnostics.
   ({ plugin } = await loadedPlugin((args, callback) => {
     if (args[0] === 'ai-action-prepare') return callback(exitError(1), '', 'los: request already exists: x with a different target\n');
-    if (args[0] === 'ai-action-status') return callback(null, JSON.stringify({ ok: true, id: flagValue(args, args[1]) }), '');
+    if (args[0] === 'ai-action-status') return callback(null, verifiedStatus(args[1], 'sha256:' + 'f'.repeat(64)), '');
     return callback(null, JSON.stringify({ ok: true }), '');
   }));
   try { await plugin.aiActions.prepareGardenShelving('garden-note-fixture-soft-knn'); } catch (_) { /* expected */ }
   check('a conflicting stored request keeps the intent blocked',
     plugin.settings.gatewayRecovery?.phase === 'blocked' && plugin.recovery.unresolved === true);
+  plugin.onunload();
+
+  // 6. An incomplete request is not negative evidence, even with a normal exit code.
+  ({ plugin } = await loadedPlugin((args, callback) => {
+    if (args[0] === 'ai-action-prepare') return callback(exitError(1), '', 'cannot confirm request');
+    if (args[0] === 'ai-action-status') return callback(exitError(1), '', JSON.stringify({
+      error: { code: 'INVALID_REQUEST', message: 'request.yaml is missing' },
+    }));
+    return callback(null, JSON.stringify({ ok: true }), '');
+  }));
+  try { await plugin.aiActions.prepareGardenShelving('garden-note-fixture-soft-knn'); } catch (_) { /* expected */ }
+  check('a status failure for an incomplete bundle preserves the recovery identity',
+    plugin.settings.gatewayRecovery?.phase === 'recovering' && plugin.recovery.unresolved === true);
+  plugin.onunload();
+
+  // 7. Startup may read an existing recovery attempt without retrying again.
+  calls = [];
+  ({ plugin } = await loadedPlugin((args, callback) => {
+    calls.push(args);
+    if (args[0] === 'ai-action-status') return statusMiss(callback);
+    return callback(null, JSON.stringify({ ok: true }), '');
+  }, { gatewayRecovery: structuredClone(stored) }));
+  check('a persisted automatic attempt is not repeated when Core reports no request',
+    calls.some((args) => args[0] === 'ai-action-status')
+    && !calls.some((args) => args[0] === 'ai-action-prepare')
+    && plugin.settings.gatewayRecovery?.request_id === stored.request_id);
   plugin.onunload();
 }
 
