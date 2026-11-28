@@ -34,11 +34,8 @@ async function main() {
   const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test' });
   plugin.runLos = (args, callback, stdin) => {
     calls.push(args);
-    if (args[0] === 'ai-action-prepare') return callback(null, JSON.stringify({
-      ok: true,
-      request: { id: 'ai-request-new', status: 'prepared', bundle_path: 'operations/ai-actions/requests/ai-request-new' },
-      bundle_path: 'operations/ai-actions/requests/ai-request-new',
-    }), '');
+    // Core echoes the id the app minted and recorded before spawning it.
+    if (args[0] === 'ai-action-prepare') return callback(null, prepared(flagValue(args, '--request-id')), '');
     if (args[0] === 'ai-action-apply-preview') return callback(null, JSON.stringify({
       ok: true,
       delivery_id: args[1],
@@ -105,8 +102,10 @@ async function main() {
     && applyEnvelope?.payload?.delivery_id === 'ai-delivery-fixture'
     && applyEnvelope?.approval?.kind === 'approved-delivery'
     && applyEnvelope?.expected_snapshot === FIXTURE_SNAPSHOT);
+  const minted = prepare && flagValue(prepare, '--request-id');
   check('successful preparation is reported without provider access',
-    Notice.log.some((message) => message.includes('operations/ai-actions/requests/ai-request-new')));
+    REQUEST_ID.test(minted || '')
+    && Notice.log.some((message) => message.includes(`operations/ai-actions/requests/${minted}`)));
 
   plugin.onunload();
 
