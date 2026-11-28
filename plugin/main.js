@@ -58411,7 +58411,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:6ebac7eddd46fcf818b93389033113f732c4d086ceb31e4308211bb48310b0ec" : "unavailable";
+  return true ? "sha256:eddb46bf89c158cb8c4d075d3781f021d1654c9ae6e1c629f35324b890699a38" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -63130,7 +63130,7 @@ var AIActionClient = class {
       request = await this.observedPrepare(stored);
       if (request === null && mayRetry && !coreAnswered(first)) {
         try {
-          const result = await this.prepareRequest(stored);
+          const result = await this.prepareRequest({ ...stored, request_id: mintAiRequestId() });
           await this.plugin.recovery.clearAiPrepare(stored);
           return { kind: "prepared", result };
         } catch (error) {

@@ -190,7 +190,7 @@ export class AIActionClient {
       request = await this.observedPrepare(stored);
       if (request === null && mayRetry && !coreAnswered(first)) {
         try {
-          const result = await this.prepareRequest(stored);
+          const result = await this.prepareRequest({ ...stored, request_id: mintAiRequestId() });
           await this.plugin.recovery.clearAiPrepare(stored);
           return { kind: 'prepared', result };
         } catch (error: unknown) {
