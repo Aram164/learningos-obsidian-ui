@@ -29,6 +29,12 @@
   --los-r-lg: 18px;
   --los-r-pill: 999px;
 
+  /* Heading sizes. A design sets these three on its own root; the heading
+   * rules below read them, so no rule needs !important to be heard. */
+  --los-h1-size: clamp(24px, 2.2vw, 28px);
+  --los-h2-size: 17px;
+  --los-h3-size: 15px;
+
   /* ── Light: the Figma foundation palette ── */
   --los-paper:          #f5eee7;  /* canvas */
   --los-sidebar:        #ecdfd8;
@@ -157,12 +163,12 @@
 }
 .los-root h1 {
   margin: 0 0 var(--los-1);
-  font-size: clamp(24px, 2.2vw, 28px) !important;
+  font-size: var(--los-h1-size);
   line-height: 1.15;
   letter-spacing: -0.018em;
 }
-.los-root h2 { margin: 0 0 var(--los-2); font-size: 17px !important; line-height: 1.28; }
-.los-root h3 { margin: 0 0 var(--los-1); font-size: 15px !important; line-height: 1.32; }
+.los-root h2 { margin: 0 0 var(--los-2); font-size: var(--los-h2-size); line-height: 1.28; }
+.los-root h3 { margin: 0 0 var(--los-1); font-size: var(--los-h3-size); line-height: 1.32; }
 .los-root p { max-width: 74ch; overflow-wrap: break-word; word-break: normal; }
 .los-muted, .los-micro, .los-progress-copy, .los-detail-id { color: var(--los-ink-soft); }
 .los-micro, .los-detail-id { font-size: 12px; }

@@ -31,6 +31,12 @@
   --los-r-lg: 18px;
   --los-r-pill: 999px;
 
+  /* Heading sizes. A design sets these three on its own root; the heading
+   * rules below read them, so no rule needs !important to be heard. */
+  --los-h1-size: clamp(24px, 2.2vw, 28px);
+  --los-h2-size: 17px;
+  --los-h3-size: 15px;
+
   /* ── Light: the Figma foundation palette ── */
   --los-paper:          #f5eee7;  /* canvas */
   --los-sidebar:        #ecdfd8;
@@ -159,12 +165,12 @@
 }
 .los-root h1 {
   margin: 0 0 var(--los-1);
-  font-size: clamp(24px, 2.2vw, 28px) !important;
+  font-size: var(--los-h1-size);
   line-height: 1.15;
   letter-spacing: -0.018em;
 }
-.los-root h2 { margin: 0 0 var(--los-2); font-size: 17px !important; line-height: 1.28; }
-.los-root h3 { margin: 0 0 var(--los-1); font-size: 15px !important; line-height: 1.32; }
+.los-root h2 { margin: 0 0 var(--los-2); font-size: var(--los-h2-size); line-height: 1.28; }
+.los-root h3 { margin: 0 0 var(--los-1); font-size: var(--los-h3-size); line-height: 1.32; }
 .los-root p { max-width: 74ch; overflow-wrap: break-word; word-break: normal; }
 .los-muted, .los-micro, .los-progress-copy, .los-detail-id { color: var(--los-ink-soft); }
 .los-micro, .los-detail-id { font-size: 12px; }
@@ -1825,7 +1831,7 @@
 
 @media (max-width: 480px) {
   .los-root { padding: var(--los-3); font-size: 14px; }
-  .los-root h1 { font-size: 24px !important; }
+  .los-root h1 { font-size: 24px; }
   .los-continue { padding: var(--los-3); }
   .los-priority-line { grid-template-columns: minmax(0, 1fr); }
   .los-coordination-row { grid-template-columns: minmax(0, 1fr); gap: var(--los-1); }
@@ -5334,7 +5340,7 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
 .los-ability-viewport.is-panning { cursor: grabbing; }
 .los-ability-canvas { transform-origin: 0 0; will-change: transform; }
 .los-ability-region-head { position: absolute; display: flex; align-items: center; gap: var(--los-3); }
-.los-root .los-ability-region-head h2 { margin: 0; font-size: 16px !important; }
+.los-root .los-ability-region-head h2 { margin: 0; font-size: 16px; }
 .los-ability-region-head .los-btn { min-height: 24px; padding: 2px 6px; font-size: 11px; }
 .los-root .los-ability-node {
   display: flex;
@@ -5510,7 +5516,7 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
 }
 .los-root .los-review-detail > h2 {
   margin: var(--los-2) 0 var(--los-2);
-  font-size: 22px !important;
+  font-size: 22px;
 }
 .los-review-draft-badge {
   position: absolute;
@@ -5671,7 +5677,7 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
 }
 .los-root .los-compare-head h1 {
   margin: 0;
-  font-size: 22px !important;
+  font-size: 22px;
 }
 .los-compare-head p { margin: var(--los-1) 0 0; }
 
@@ -6210,12 +6216,16 @@ body.los-ui-study-desk {
     font-weight: 650;
   }
 
-  /* Classic screens drawn under this design take its type and paper. */
+  /* Classic screens drawn under this design take its type and paper. Heading
+   * sizes are the tokens the base rules read (00-tokens.css), set here. */
   .los-root:not(.sd-page):not(.los-app-nav) {
     padding: 44px clamp(16px, 4%, 48px) 40px;
-    h1 { font-family: var(--sd-serif); font-size: 40px; font-weight: 500; line-height: 48px; letter-spacing: 0; }
-    h2 { font-family: var(--sd-serif); font-size: 21px; font-weight: 500; line-height: 28px; }
-    h3 { font-family: var(--sd-serif); font-size: 16px; font-weight: 500; line-height: 22px; }
+    --los-h1-size: 40px;
+    --los-h2-size: 21px;
+    --los-h3-size: 16px;
+    h1 { font-family: var(--sd-serif); font-weight: 500; line-height: 48px; letter-spacing: 0; }
+    h2 { font-family: var(--sd-serif); font-weight: 500; line-height: 28px; }
+    h3 { font-family: var(--sd-serif); font-weight: 500; line-height: 22px; }
     .los-kicker { color: var(--los-ink-soft); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; }
     .los-section, .los-card, .los-empty { border-radius: 12px; }
   }

@@ -102,7 +102,7 @@
 }
 .los-root .los-review-detail > h2 {
   margin: var(--los-2) 0 var(--los-2);
-  font-size: 22px !important;
+  font-size: 22px;
 }
 .los-review-draft-badge {
   position: absolute;

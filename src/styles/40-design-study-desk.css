@@ -94,12 +94,16 @@ body.los-ui-study-desk {
     font-weight: 650;
   }
 
-  /* Classic screens drawn under this design take its type and paper. */
+  /* Classic screens drawn under this design take its type and paper. Heading
+   * sizes are the tokens the base rules read (00-tokens.css), set here. */
   .los-root:not(.sd-page):not(.los-app-nav) {
     padding: 44px clamp(16px, 4%, 48px) 40px;
-    h1 { font-family: var(--sd-serif); font-size: 40px; font-weight: 500; line-height: 48px; letter-spacing: 0; }
-    h2 { font-family: var(--sd-serif); font-size: 21px; font-weight: 500; line-height: 28px; }
-    h3 { font-family: var(--sd-serif); font-size: 16px; font-weight: 500; line-height: 22px; }
+    --los-h1-size: 40px;
+    --los-h2-size: 21px;
+    --los-h3-size: 16px;
+    h1 { font-family: var(--sd-serif); font-weight: 500; line-height: 48px; letter-spacing: 0; }
+    h2 { font-family: var(--sd-serif); font-weight: 500; line-height: 28px; }
+    h3 { font-family: var(--sd-serif); font-weight: 500; line-height: 22px; }
     .los-kicker { color: var(--los-ink-soft); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; }
     .los-section, .los-card, .los-empty { border-radius: 12px; }
   }

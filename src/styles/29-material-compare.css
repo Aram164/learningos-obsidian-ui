@@ -19,7 +19,7 @@
 }
 .los-root .los-compare-head h1 {
   margin: 0;
-  font-size: 22px !important;
+  font-size: 22px;
 }
 .los-compare-head p { margin: var(--los-1) 0 0; }
 

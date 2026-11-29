@@ -930,6 +930,12 @@ module.exports = async function run() {
     check('compact type and control scale is explicit',
       css.includes('font-size: 14px') && css.includes('clamp(24px, 2.2vw, 28px)')
       && css.includes('min-height: 28px'));
+    /* The clamp literal above now lives in the h1 token. The three base heading
+     * rules read the tokens and carry no flag, so a design's own token values
+     * are what renders (Study Desk: 40/21/16). */
+    check('heading sizes are tokens a design sets, never a flag on the base rules',
+      css.includes('--los-h1-size') && css.includes('--los-h2-size') && css.includes('--los-h3-size')
+      && !/\.los-root h[123]\s*\{[^}]*font-size:[^;]*!important/.test(css));
     check('reduced motion is respected', css.includes('prefers-reduced-motion'));
 
     const extraFieldRefusal = gatewayConfirmation({

@@ -281,11 +281,13 @@ maintenance is never mixed with study destinations.
 ## Components and tokens
 
 Spacing uses `--los-1` through `--los-6` on a 4 px scale. Body copy is 14 px,
-page headings are capped at 28 px and section headings are 17 px. Normal
-controls are at least 36 px high, fields 38 px, grouped segments 32 px and
-sidebar rows 40 px. Surfaces use 12–24 px padding; sections use 24–32 px gaps.
-Radii are 8, 12 and 18 px. Fields use contrast-checked strong boundaries;
-reading surfaces use quieter token borders. Pane padding contracts naturally.
+page headings are capped at 28 px and section headings are 17 px — the three
+heading sizes are the tokens `--los-h1/h2/h3-size`, which a design sets on its
+root; a design never forces type with `!important`. Normal controls are at
+least 36 px high, fields 38 px, grouped segments 32 px and sidebar rows 40 px.
+Surfaces use 12–24 px padding; sections use 24–32 px gaps. Radii are 8, 12 and
+18 px. Fields use contrast-checked strong boundaries; reading surfaces use
+quieter token borders. Pane padding contracts naturally.
 
 Every button-like primitive explicitly resets theme appearance, size,
 alignment, line height, wrapping, hover, focus, and disabled behavior. Shared

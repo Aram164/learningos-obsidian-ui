@@ -766,7 +766,7 @@
 .los-ability-viewport.is-panning { cursor: grabbing; }
 .los-ability-canvas { transform-origin: 0 0; will-change: transform; }
 .los-ability-region-head { position: absolute; display: flex; align-items: center; gap: var(--los-3); }
-.los-root .los-ability-region-head h2 { margin: 0; font-size: 16px !important; }
+.los-root .los-ability-region-head h2 { margin: 0; font-size: 16px; }
 .los-ability-region-head .los-btn { min-height: 24px; padding: 2px 6px; font-size: 11px; }
 .los-root .los-ability-node {
   display: flex;

@@ -22,7 +22,7 @@
 
 @media (max-width: 480px) {
   .los-root { padding: var(--los-3); font-size: 14px; }
-  .los-root h1 { font-size: 24px !important; }
+  .los-root h1 { font-size: 24px; }
   .los-continue { padding: var(--los-3); }
   .los-priority-line { grid-template-columns: minmax(0, 1fr); }
   .los-coordination-row { grid-template-columns: minmax(0, 1fr); gap: var(--los-1); }

@@ -603,7 +603,68 @@ const INVARIANTS = [
       return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
     },
   },
+  ...headingGuards(),
 ];
+
+/* ─────────────────── heading-size guards (F8) ───────────────────
+ * The base heading sizes carry `!important` at 60a1ded, so three module rules
+ * re-escalate with their own flag to be heard. Once the base is a normal
+ * declaration, those three must keep rendering the same size: these guards are
+ * measured green BEFORE the flags go and must stay green after. */
+function headingGuards() {
+  const open = {
+    abilities: (page) => page.evaluate('(async () => { await globalThis.__plugin.nav.openAbilities(); return true; })()'),
+    review: async (page) => {
+      await page.evaluate(`(() => {
+        const drafts = globalThis.__plugin.settings.uiDrafts.abilityDrafts;
+        drafts[${JSON.stringify(REVIEW_DRAFT_ID)}] = ${JSON.stringify(REVIEW_DRAFT)};
+        return true;
+      })()`);
+      await page.evaluate(`(async () => { await globalThis.__plugin.nav.openReview(${JSON.stringify(REVIEW_DRAFT_ID)}); return true; })()`);
+    },
+    // The comparison is a modal opened from the Unit stage: Study Desk enters the
+    // stage session ("Continue stage") and offers "Compare"; the base feature views
+    // offer "Compare all" from the stage itself.
+    compare: async (page, design) => {
+      await page.evaluate(`(async () => { ${openUnit(RESUME_UNIT)} return true; })()`);
+      await page.poll("document.querySelector('#main .los-root')", 10_000, 'unit');
+      await page.evaluate(`(() => {
+        const enter = [...document.querySelectorAll('#main button')].find((el) => el.textContent.trim() === 'Continue stage');
+        enter?.click(); return Boolean(enter);
+      })()`);
+      const clicked = await page.evaluate(`(() => {
+        const link = [...document.querySelectorAll('#main button')].find((el) => ['Compare', 'Compare all'].includes(el.textContent.trim()));
+        if (!link) return false; link.click(); return true;
+      })()`);
+      if (!clicked) throw new Error(`no comparison trigger renders for ${RESUME_UNIT} (${design}) in the preview`);
+    },
+  };
+  const guards = [
+    { id: 'INV-10', catching: 'F8 guard', title: 'Ability region heading keeps its 16px', sel: '#main .los-ability-region-head h2', expected: 16, surface: 'abilities', open: open.abilities },
+    { id: 'INV-11', catching: 'F8 guard', title: 'Review detail heading keeps its 22px', sel: '#main .los-review-detail > h2', expected: 22, surface: 'review-draft', open: open.review },
+    { id: 'INV-12', catching: 'F8 guard', title: 'Material comparison heading keeps its 22px', sel: '.los-compare-head h1', expected: 22, surface: 'material-compare', open: open.compare },
+  ];
+  return guards.map((guard) => ({
+    id: guard.id, catching: guard.catching, optional: false,
+    title: guard.title,
+    async run(ctx) {
+      const parts = [];
+      let pass = true;
+      for (const design of ctx.designs) {
+        const page = await ctx.load(design, 1200);
+        await guard.open(page, design);
+        await page.poll(`document.querySelector(${JSON.stringify(guard.sel)})`, 10_000, guard.surface);
+        await sleep(100);
+        await page.screenshot(ctx.file(design, 1200, guard.surface));
+        const { heading } = await ctx.measure(page, { heading: { sel: guard.sel, props: ['fontSize'] } });
+        const size = px(heading[0]?.fontSize);
+        if (size !== guard.expected) pass = false;
+        parts.push(`${design}: ${size}px (expected ${guard.expected}px)`);
+      }
+      return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
+    },
+  }));
+}
 
 /* ────────────────────────── known-red ────────────────────────── */
 
