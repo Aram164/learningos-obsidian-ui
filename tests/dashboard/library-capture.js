@@ -696,6 +696,77 @@ module.exports = async function run() {
     plugin.onunload();
   }
 
+  heading('library keyboard origin and ancestor columns');
+  {
+    const collectionPath = 'materials/Books/fixture-collection';
+    const { app, plugin } = await boot({
+      patchManifest(manifest) {
+        manifest.records.find((record) => record.id === 'source-fixture-book')
+          .material_path = collectionPath;
+      },
+    });
+    plugin.isMaterialFolder = (path) => path === collectionPath;
+    plugin.listMaterialFolder = () => [];
+    plugin.materialFolderCount = () => 0;
+    const opened = [];
+    plugin.openResource = (source) => opened.push(source.id);
+    const settle = async () => { await tick(); await tick(); };
+
+    await plugin.nav.openLibraryFolder([]);
+    const view = app.workspace.getLeavesOfType(VIEW.library)[0].view;
+    const root = browserDom(view.contentEl);
+    const listRows = () => root.find('los-finder-row');
+    const segmentOf = (row) => row.getAttribute('data-segment');
+    const selected = segmentOf(listRows()[0]);
+    const origin = segmentOf(listRows()[2]);
+    const next = segmentOf(listRows()[3]);
+    const pressFromThirdRow = (key) => {
+      const row = listRows()[2];
+      row.focus();
+      root.find('los-finder-list')[0].fire('keydown', { key, target: row });
+    };
+
+    await view.selectFolderEntry(selected);
+    pressFromThirdRow('ArrowDown');
+    await settle();
+    check('ArrowDown selects and focuses the row after the focused unselected row',
+      view.folderSelection === next && global.document.activeElement === listRows()[3]);
+
+    await view.selectFolderEntry(selected);
+    pressFromThirdRow('ArrowRight');
+    await settle();
+    check('ArrowRight opens the focused unselected folder',
+      view.folderPath.length === 1 && view.folderPath[0] === origin);
+
+    const parent = ['domain:thematic-group-mathematics', 'type:book'];
+    const leafId = 'source-fixture-islp';
+    const leafSegment = `source:${leafId}`;
+    await plugin.nav.openLibraryFolder([...parent, 'source:source-fixture-book'], null, 'columns');
+    const ancestor = root.find('los-finder-column')[2];
+    const file = ancestor.findText('los-finder-column-row', 'Fixture Introduction to Statistical Learning');
+    const folder = ancestor.findText('los-finder-column-row', 'Fixture probability book');
+    check('ancestor file and folder labels describe what Enter will do',
+      file.getAttribute('aria-label').endsWith('Enter to select.')
+      && folder.getAttribute('aria-label').endsWith('Enter to open.'));
+    file.focus();
+    file.fire('keydown', { key: 'Enter' });
+    await settle();
+
+    check('the first Enter selects the ancestor file in its parent without opening it',
+      JSON.stringify(view.folderPath) === JSON.stringify(parent)
+      && view.folderSelection === leafSegment && opened.length === 0);
+    const focused = global.document.activeElement;
+    const restored = focused !== file && root.contains(focused)
+      && focused.getAttribute('data-segment') === leafSegment
+      && focused.getAttribute('aria-label').endsWith('Enter to open.');
+    check('the redraw gives focus to the replacement file row', restored);
+    if (restored) focused.fire('keydown', { key: 'Enter' });
+    await settle();
+    check('the second Enter on the focused replacement row opens the intended file once',
+      opened.length === 1 && opened[0] === leafId);
+    plugin.onunload();
+  }
+
   heading('library native double-click');
   {
     const { app, plugin, calls } = await boot();

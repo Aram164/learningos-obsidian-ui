@@ -53391,15 +53391,16 @@ function renderList2(view, parent, entries2, focusSelection) {
   list3.addEventListener("keydown", (event) => {
     if (!isCurrentFolder(view, parentPath)) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const index = entries2.findIndex(
-      (entry) => entry.segment === view.folderSelection
-    );
+    const target = event.target;
+    const segment2 = typeof target?.getAttribute === "function" ? target.getAttribute("data-segment") : null;
+    const origin = entries2.findIndex((entry) => entry.segment === segment2);
+    const index = origin >= 0 ? origin : entries2.findIndex((entry) => entry.segment === view.folderSelection);
     const move = (next) => {
       const clamped = Math.max(0, Math.min(entries2.length - 1, next));
-      const target = entries2[clamped];
-      if (!target) return;
+      const target2 = entries2[clamped];
+      if (!target2) return;
       event.preventDefault();
-      void view.selectFolderEntry(target.segment);
+      void view.selectFolderEntry(target2.segment);
     };
     if (event.key === "ArrowDown") return move(index + 1);
     if (event.key === "ArrowUp") return move(index < 0 ? 0 : index - 1);
@@ -53419,7 +53420,7 @@ function renderList2(view, parent, entries2, focusSelection) {
     }
   });
 }
-function renderColumns(view, parent, trail, words2) {
+function renderColumns(view, root, parent, trail, words2) {
   const columns = parent.createDiv({
     cls: "los-finder-columns",
     attr: { "aria-label": "Folder columns" }
@@ -53442,11 +53443,13 @@ function renderColumns(view, parent, trail, words2) {
     for (const entry of entries2) {
       const opened = entry.segment === openedSegment;
       const selected = isCurrent2 && view.folderSelection === entry.segment;
+      const opensOnEnter = entry.isFolder || isCurrent2;
       const row2 = column.createEl("button", {
         cls: "los-finder-column-row is-clickable" + (opened ? " is-open" : "") + (selected ? " is-selected" : ""),
         attr: {
           type: "button",
-          "aria-label": `${entry.isFolder ? "Open" : "Preview"} ${entry.name}, ${entry.kindLabel}. Enter to open.`
+          "data-segment": entry.segment,
+          "aria-label": `${opensOnEnter ? "Open" : "Preview"} ${entry.name}, ${entry.kindLabel}. Enter to ${opensOnEnter ? "open" : "select"}.`
         }
       });
       if (opened || selected) row2.setAttribute("aria-current", "true");
@@ -53465,11 +53468,26 @@ function renderColumns(view, parent, trail, words2) {
           void view.activateEntry(entry);
         }
       });
-      row2.addEventListener("keydown", (event) => {
+      row2.addEventListener("keydown", async (event) => {
         if (event.key !== "Enter" || event.altKey || event.ctrlKey || event.metaKey) return;
         event.preventDefault();
-        if (entry.isFolder) void view.openFolder([...folder2.path, entry.segment]);
-        else if (isCurrentFolder(view, folder2.path)) void view.activateEntry(entry);
+        if (entry.isFolder) {
+          await view.openFolder([...folder2.path, entry.segment]);
+          return;
+        }
+        if (isCurrentFolder(view, folder2.path)) {
+          await view.activateEntry(entry);
+          return;
+        }
+        const hostDocument = root.ownerDocument;
+        const wasFocused = hostDocument?.activeElement === row2;
+        await view.openFolder(folder2.path, entry.segment);
+        if (!wasFocused || !isCurrentFolder(view, folder2.path) || view.folderSelection !== entry.segment) return;
+        const active = hostDocument.activeElement;
+        if (active && active !== hostDocument.body && active !== row2) return;
+        root.querySelector(
+          '.los-finder-column.is-current .los-finder-column-row[aria-current="true"]'
+        )?.focus();
       });
     }
   });
@@ -53594,7 +53612,7 @@ function renderFinder(view, root) {
       return;
     }
     if (view.folderLayout === "columns") {
-      renderColumns(view, body, trail, words3);
+      renderColumns(view, root, body, trail, words3);
     } else if (!folder2.entries.length) {
       empty(
         body,
@@ -56610,7 +56628,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:506fdf250ab01e2cf09d4bc9b2d375cbb253e5a6c255d9b697eff69bffbc5ab4" : "unavailable";
+  return true ? "sha256:1dc23e31f6b718f34fd6abcc1c48aa7a6b08a3d8a53450d8d7ae3b663e1708ca" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;

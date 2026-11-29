@@ -336,9 +336,14 @@ function renderList(
   list.addEventListener('keydown', (event: KeyboardEvent) => {
     if (!isCurrentFolder(view, parentPath)) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const index = entries.findIndex(
-      (entry) => entry.segment === view.folderSelection,
-    );
+    const target = event.target as Element | null;
+    const segment = typeof target?.getAttribute === 'function'
+      ? target.getAttribute('data-segment')
+      : null;
+    const origin = entries.findIndex((entry) => entry.segment === segment);
+    const index = origin >= 0
+      ? origin
+      : entries.findIndex((entry) => entry.segment === view.folderSelection);
 
     const move = (next: number): void => {
       const clamped = Math.max(0, Math.min(entries.length - 1, next));
@@ -373,6 +378,7 @@ function renderList(
 
 function renderColumns(
   view: LibraryFinderHost,
+  root: HTMLElement,
   parent: HTMLElement,
   trail: readonly FinderFolder[],
   words: readonly string[],
@@ -407,13 +413,15 @@ function renderColumns(
     for (const entry of entries) {
       const opened = entry.segment === openedSegment;
       const selected = isCurrent && view.folderSelection === entry.segment;
+      const opensOnEnter = entry.isFolder || isCurrent;
       const row = column.createEl('button', {
         cls: 'los-finder-column-row is-clickable'
           + (opened ? ' is-open' : '')
           + (selected ? ' is-selected' : ''),
         attr: {
           type: 'button',
-          'aria-label': `${entry.isFolder ? 'Open' : 'Preview'} ${entry.name}, ${entry.kindLabel}. Enter to open.`,
+          'data-segment': entry.segment,
+          'aria-label': `${opensOnEnter ? 'Open' : 'Preview'} ${entry.name}, ${entry.kindLabel}. Enter to ${opensOnEnter ? 'open' : 'select'}.`,
         },
       });
       if (opened || selected) row.setAttribute('aria-current', 'true');
@@ -434,11 +442,31 @@ function renderColumns(
           void view.activateEntry(entry);
         }
       });
-      row.addEventListener('keydown', (event: KeyboardEvent) => {
+      row.addEventListener('keydown', async (event: KeyboardEvent) => {
         if (event.key !== 'Enter' || event.altKey || event.ctrlKey || event.metaKey) return;
         event.preventDefault();
-        if (entry.isFolder) void view.openFolder([...folder.path, entry.segment]);
-        else if (isCurrentFolder(view, folder.path)) void view.activateEntry(entry);
+        if (entry.isFolder) {
+          await view.openFolder([...folder.path, entry.segment]);
+          return;
+        }
+        if (isCurrentFolder(view, folder.path)) {
+          await view.activateEntry(entry);
+          return;
+        }
+
+        const hostDocument = root.ownerDocument;
+        const wasFocused = hostDocument?.activeElement === row;
+        await view.openFolder(folder.path, entry.segment);
+        if (!wasFocused || !isCurrentFolder(view, folder.path)
+          || view.folderSelection !== entry.segment) return;
+
+        // The first Enter redraws the columns. Hand focus to the selected row
+        // unless the learner has already moved to another control.
+        const active = hostDocument.activeElement;
+        if (active && active !== hostDocument.body && active !== row) return;
+        root.querySelector<HTMLButtonElement>(
+          '.los-finder-column.is-current .los-finder-column-row[aria-current="true"]',
+        )?.focus();
       });
     }
   });
@@ -618,7 +646,7 @@ export function renderFinder(
     }
 
     if (view.folderLayout === 'columns') {
-      renderColumns(view, body, trail, words);
+      renderColumns(view, root, body, trail, words);
     } else if (!folder.entries.length) {
       empty(
         body,
