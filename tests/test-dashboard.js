@@ -21,6 +21,7 @@ const SUITE_NAMES = [
   'shelving-resilience',
   'gateway-recovery',
   'runtime-integrity',
+  'diagnostics-operations',
   'session-end-flow',
   'interface-designs',
   'study-desk-materials',

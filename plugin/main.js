@@ -56610,7 +56610,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:4c167ecb06ff9502109fd8ab47519e435e77c5d1735923c3c085056bb5fe3ca9" : "unavailable";
+  return true ? "sha256:506fdf250ab01e2cf09d4bc9b2d375cbb253e5a6c255d9b697eff69bffbc5ab4" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -58386,6 +58386,7 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
   operationsFilter = "all";
   selectedRequest = null;
   operationDetail = null;
+  operationDetailGeneration = 0;
   operationDetailLoading = false;
   operationDetailError = "";
   constructor(leaf, plugin) {
@@ -58463,6 +58464,8 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
     }
   }
   async loadOperationDetail(requestId) {
+    if (requestId === this.selectedRequest && this.operationDetail?.request_id === requestId) return;
+    const generation = ++this.operationDetailGeneration;
     this.selectedRequest = requestId;
     this.operationDetail = null;
     this.operationDetailError = "";
@@ -58472,13 +58475,17 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       const detail = asOperationDetail(
         await this.plugin.gateway.operationsDetail(requestId)
       );
+      if (this.operationDetailGeneration !== generation) return;
       if (!detail) throw new Error("Core returned an invalid operation response.");
       this.operationDetail = detail;
     } catch (error) {
+      if (this.operationDetailGeneration !== generation) return;
       this.operationDetailError = errorMessage(error);
     } finally {
-      this.operationDetailLoading = false;
-      this.render();
+      if (this.operationDetailGeneration === generation) {
+        this.operationDetailLoading = false;
+        this.render();
+      }
     }
   }
   /** Recovery panel entry point (4B): open one request's causal detail. */
@@ -58558,7 +58565,14 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       return;
     }
     const current = this.operationDetail;
-    if (!current || current.request_id !== this.selectedRequest) return;
+    if (!current || current.request_id !== this.selectedRequest) {
+      empty(
+        detail,
+        "Operation detail unavailable",
+        current ? `Core answered for request ${current.request_id}, not this one. Select the operation again.` : "Core returned no detail for this request. Select the operation again."
+      );
+      return;
+    }
     const diagnosis = current.diagnosis;
     const status = detail.createDiv({ cls: "los-diagnostic-status" });
     status.createSpan({

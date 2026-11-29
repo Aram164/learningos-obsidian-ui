@@ -275,6 +275,7 @@ export class DiagnosticsView extends ItemView {
   private operationsFilter: OperationsFilter = 'all';
   private selectedRequest: string | null = null;
   private operationDetail: OperationDetailV1 | null = null;
+  private operationDetailGeneration = 0;
   private operationDetailLoading = false;
   private operationDetailError = '';
 
@@ -354,6 +355,9 @@ export class DiagnosticsView extends ItemView {
   }
 
   private async loadOperationDetail(requestId: string): Promise<void> {
+    // Re-selecting the row whose detail is on screen needs no second round trip.
+    if (requestId === this.selectedRequest && this.operationDetail?.request_id === requestId) return;
+    const generation = ++this.operationDetailGeneration;
     this.selectedRequest = requestId;
     this.operationDetail = null;
     this.operationDetailError = '';
@@ -363,13 +367,18 @@ export class DiagnosticsView extends ItemView {
       const detail = asOperationDetail(
         await this.plugin.gateway.operationsDetail(requestId),
       );
+      // Returning to a row starts a new request even when the request ID matches.
+      if (this.operationDetailGeneration !== generation) return;
       if (!detail) throw new Error('Core returned an invalid operation response.');
       this.operationDetail = detail;
     } catch (error: unknown) {
+      if (this.operationDetailGeneration !== generation) return;
       this.operationDetailError = errorMessage(error);
     } finally {
-      this.operationDetailLoading = false;
-      this.render();
+      if (this.operationDetailGeneration === generation) {
+        this.operationDetailLoading = false;
+        this.render();
+      }
     }
   }
 
@@ -465,7 +474,16 @@ export class DiagnosticsView extends ItemView {
       return;
     }
     const current = this.operationDetail;
-    if (!current || current.request_id !== this.selectedRequest) return;
+    if (!current || current.request_id !== this.selectedRequest) {
+      empty(
+        detail,
+        'Operation detail unavailable',
+        current
+          ? `Core answered for request ${current.request_id}, not this one. Select the operation again.`
+          : 'Core returned no detail for this request. Select the operation again.',
+      );
+      return;
+    }
     const diagnosis = current.diagnosis;
     const status = detail.createDiv({ cls: 'los-diagnostic-status' });
     status.createSpan({
