@@ -7,6 +7,7 @@
  */
 const { ROOT, VIEW, boot, check, heading, waitFor } = require('./support');
 const { createSourceModuleLoader } = require('../source-module-loader');
+const { browserDom } = require('./browser-dom');
 
 /* ── a C2-shaped synthetic lecture: six stages, triage as in AML L02 ────── */
 
@@ -320,6 +321,87 @@ module.exports = async function run() {
     check('opening a group without a match shows all of it',
       root().find('sd-purpose').find((node) => node.getAttribute('data-purpose') === 'practice').find('sd-mrow').length === 2);
     check('nothing on the page writes to Core but the chosen action', calls.envelopes.length === before + 1);
+    plugin.onunload();
+  }
+
+  heading('Study Desk material disclosure semantics');
+  {
+    const unitId = 'unit-fixture-sad-l04';
+    const { app, plugin } = await boot({
+      patchManifest(manifest) {
+        richLecture(manifest);
+        manifest.records.find((record) => record.id === 'source-fixture-video').url = null;
+        const map = manifest.module_source_maps.find((entry) => entry.module_id === 'module-fixture-m2');
+        const route = map.sources.flatMap((source) => source.unit_routes ?? [])
+          .find((entry) => entry.id === 'route-fx-unplaced');
+        delete route.url;
+      },
+    });
+    await plugin.setInterfaceDesign('study-desk');
+    await plugin.nav.openUnit(unitId);
+    const first = app.workspace.getLeavesOfType(VIEW.unit)[0];
+    const second = app.workspace.getLeaf(true);
+    await second.setViewState({ type: VIEW.unit, state: first.view.getState() });
+    const firstRoot = browserDom(first.view.contentEl);
+    const secondRoot = browserDom(second.view.contentEl);
+    for (const root of [firstRoot, secondRoot]) root.findText('los-filter-tab', 'Materials').fire('click');
+
+    const row = (root, title) => root.find('sd-mrow').find(
+      (node) => node.find('sd-mrow-title')[0]?.allText() === title,
+    );
+    const missing = (root) => row(root, 'Fixture deep-dive video');
+    const primary = (node) => node.find('sd-mrow-open')[0];
+    const chevron = (node) => node.find('sd-mrow-expand')[0];
+    const region = (node) => node.find('sd-mrow-details')[0];
+    const expanded = (control) => control.getAttribute('aria-expanded');
+    const controls = (control) => control.getAttribute('aria-controls');
+    const validTarget = (root, node) => {
+      const id = region(node)?.getAttribute('id');
+      return Boolean(id && root.querySelector(`#${id}`) === region(node)
+        && controls(chevron(node)) === id);
+    };
+
+    check('both controls on an unopened material disclosure expose collapsed state',
+      primary(missing(firstRoot)).getAttribute('aria-label').startsWith('Details for')
+      && expanded(primary(missing(firstRoot))) === 'false'
+      && expanded(chevron(missing(firstRoot))) === 'false'
+      && controls(primary(missing(firstRoot))) === null
+      && controls(chevron(missing(firstRoot))) === null && !region(missing(firstRoot)));
+
+    primary(missing(firstRoot)).fire('click');
+    await waitFor(() => Boolean(region(missing(firstRoot))));
+    const target = region(missing(firstRoot)).getAttribute('id');
+    check('the primary toggle and chevron both reference the expanded region',
+      expanded(primary(missing(firstRoot))) === 'true'
+      && expanded(chevron(missing(firstRoot))) === 'true'
+      && validTarget(firstRoot, missing(firstRoot))
+      && controls(primary(missing(firstRoot))) === target);
+
+    chevron(missing(secondRoot)).fire('click');
+    await waitFor(() => Boolean(region(missing(secondRoot))));
+    check('the same material in two panes gets distinct, valid disclosure targets',
+      validTarget(firstRoot, missing(firstRoot)) && validTarget(secondRoot, missing(secondRoot))
+      && target !== region(missing(secondRoot)).getAttribute('id'));
+    first.view.render();
+    check('redrawing the same pane preserves its disclosure target',
+      validTarget(firstRoot, missing(firstRoot)) && controls(chevron(missing(firstRoot))) === target);
+
+    chevron(missing(firstRoot)).fire('click');
+    await waitFor(() => !region(missing(firstRoot)));
+    check('collapsing removes references to the removed region and keeps the other pane expanded',
+      expanded(primary(missing(firstRoot))) === 'false'
+      && expanded(chevron(missing(firstRoot))) === 'false'
+      && controls(primary(missing(firstRoot))) === null
+      && controls(chevron(missing(firstRoot))) === null
+      && expanded(chevron(missing(secondRoot))) === 'true');
+
+    const ordinary = () => row(firstRoot, 'Fixture lecture deck');
+    chevron(ordinary()).fire('click');
+    await waitFor(() => Boolean(region(ordinary())));
+    check('an ordinary material opener has no disclosure attributes when its details are open',
+      primary(ordinary()).getAttribute('aria-label').startsWith('Open')
+      && expanded(primary(ordinary())) === null && controls(primary(ordinary())) === null
+      && expanded(chevron(ordinary())) === 'true' && validTarget(firstRoot, ordinary()));
     plugin.onunload();
   }
 

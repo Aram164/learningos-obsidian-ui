@@ -284,7 +284,7 @@ export class GlobalSearchModal extends Modal {
     for (const row of rows.slice(0, 24)) {
       const result = list.createEl('button', {
         cls: 'los-search-result is-clickable',
-        attr: { type: 'button', 'aria-label': `Open ${row.title}` },
+        attr: { type: 'button', 'aria-label': `Open ${row.title}, ${row.subtitle}` },
       });
       const copy = result.createDiv({ cls: 'los-search-result-copy' });
       copy.createEl('strong', { text: row.title });

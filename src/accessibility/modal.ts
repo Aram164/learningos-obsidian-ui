@@ -128,10 +128,10 @@ export function makeModalAccessible(
     const last = controls.at(-1)!;
     const active = document?.activeElement;
 
-    if (event.shiftKey && (active === first || !focusRoot.contains(active))) {
+    if (event.shiftKey && (active === first || active === dialog || !focusRoot.contains(active))) {
       event.preventDefault();
       last.focus();
-    } else if (!event.shiftKey && (active === last || !focusRoot.contains(active))) {
+    } else if (!event.shiftKey && (active === last || active === dialog || !focusRoot.contains(active))) {
       event.preventDefault();
       first.focus();
     }

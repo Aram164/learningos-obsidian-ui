@@ -327,7 +327,7 @@ module.exports = async function run() {
       .find((row) => row.allText().includes('Bachelor thesis'));
     check('global search returns the consolidated thesis once',
       Boolean(projectResult) && projectSearch.contentEl.find('los-search-result')
-        .filter((row) => row.getAttribute('aria-label') === 'Open Bachelor thesis').length === 1);
+        .filter((row) => row.getAttribute('aria-label') === "Open Bachelor thesis, Module · Bachelor's").length === 1);
     projectResult.fire('click'); await tick(); await tick();
     const current = plugin.router.snapshot().current;
     check('the historical thesis title opens its canonical Module',
@@ -377,6 +377,30 @@ module.exports = async function run() {
       && nav.find('los-nav-search')[0].getAttribute('aria-label') === 'Search LearningOS');
     check('decorative navigation icons are hidden from assistive technology',
       nav.find('los-nav-search')[0].children[0].getAttribute('aria-hidden') === 'true');
+    plugin.onunload();
+  }
+
+  {
+    const title = 'Shared fixture source title';
+    const { plugin } = await boot({
+      patchManifest(manifest) {
+        for (const [id, author] of [
+          ['source-fixture-book', 'First Fixture Author'],
+          ['source-fixture-islp', 'Second Fixture Author'],
+        ]) {
+          const record = manifest.records.find((row) => row.id === id);
+          Object.assign(record, { title, authors: [author] });
+        }
+      },
+    });
+    const search = plugin.nav.openGlobalSearch(title);
+    const rows = search.contentEl.find('los-search-result');
+    const names = new Set(rows.map((row) => row.getAttribute('aria-label')));
+    check('same-titled results have distinct accessible names using their identifying bylines',
+      rows.length === 2
+      && names.has(`Open ${title}, Learning source · First Fixture Author`)
+      && names.has(`Open ${title}, Learning source · Second Fixture Author`));
+    search.close();
     plugin.onunload();
   }
 };

@@ -36643,10 +36643,10 @@ function makeModalAccessible(content, options) {
     const first = controls[0];
     const last = controls.at(-1);
     const active = document2?.activeElement;
-    if (event.shiftKey && (active === first || !focusRoot.contains(active))) {
+    if (event.shiftKey && (active === first || active === dialog || !focusRoot.contains(active))) {
       event.preventDefault();
       last.focus();
-    } else if (!event.shiftKey && (active === last || !focusRoot.contains(active))) {
+    } else if (!event.shiftKey && (active === last || active === dialog || !focusRoot.contains(active))) {
       event.preventDefault();
       first.focus();
     }
@@ -48409,11 +48409,33 @@ function renderStageDots(parent, uses) {
   const strip = parent.createSpan({ cls: "sd-dots", attr: { role: "img", "aria-label": usedInWords(uses) } });
   for (const use of uses) strip.createSpan({ cls: `sd-dot is-${use ?? "none"}` });
 }
+var detailScopes = /* @__PURE__ */ new WeakMap();
+var lastDetailScope = 0;
+function detailsIdFor(context, key) {
+  let scope = detailScopes.get(context.open);
+  if (scope === void 0) {
+    scope = ++lastDetailScope;
+    detailScopes.set(context.open, scope);
+  }
+  const encodedKey = Array.from(key, (character) => character.codePointAt(0).toString(36)).join("_");
+  const base = `sd-mrow-details-${scope}-${encodedKey}`;
+  const root = context.view.contentEl;
+  let id = base;
+  for (let copy = 2; typeof root.querySelector === "function" && root.querySelector(`#${id}`); copy++) {
+    id = `${base}-${copy}`;
+  }
+  return id;
+}
 function renderMaterialRow(parent, material, context, marks = {}) {
   const type = materialTypeDef(material.type);
   const availability = availabilityOf(context, material);
   const opener2 = openerOf(context, material);
   const isOpen = context.open.has(material.key);
+  const detailsId = isOpen ? detailsIdFor(context, material.key) : null;
+  const disclosure3 = {
+    "aria-expanded": String(isOpen),
+    ...detailsId ? { "aria-controls": detailsId } : {}
+  };
   const row2 = parent.createDiv({
     cls: `sd-mrow${isOpen ? " is-open" : ""}${material.picked ? " is-picked" : ""}${marks.compact ? " is-compact" : ""}`,
     attr: { "data-material-key": material.key }
@@ -48428,7 +48450,8 @@ function renderMaterialRow(parent, material, context, marks = {}) {
     cls: "sd-mrow-open is-clickable",
     attr: {
       type: "button",
-      "aria-label": opener2 ? `${opener2.label}: ${material.title}` : `Details for ${material.title}`
+      "aria-label": opener2 ? `${opener2.label}: ${material.title}` : `Details for ${material.title}`,
+      ...opener2 ? {} : disclosure3
     }
   });
   target.addEventListener("click", () => {
@@ -48450,11 +48473,17 @@ function renderMaterialRow(parent, material, context, marks = {}) {
   if (!marks.compact) renderStageDots(right, material.uses);
   const expand = right.createEl("button", {
     cls: "sd-mrow-expand is-clickable",
-    attr: { type: "button", "aria-expanded": String(isOpen), "aria-label": `${isOpen ? "Hide" : "Show"} details: ${material.title}` }
+    attr: { type: "button", ...disclosure3, "aria-label": `${isOpen ? "Hide" : "Show"} details: ${material.title}` }
   });
   icon(expand, isOpen ? "chevron-up" : "chevron-down");
   expand.addEventListener("click", toggle);
-  if (isOpen) renderDetails(row2, material, context, availability, opener2, Boolean(marks.compact));
+  if (detailsId) {
+    const details = row2.createDiv({
+      cls: "sd-mrow-details",
+      attr: { id: detailsId, role: "region", "aria-label": `Details: ${material.title}` }
+    });
+    renderDetails(details, material, context, availability, opener2, Boolean(marks.compact));
+  }
   return row2;
 }
 function fact(parent, label, value) {
@@ -48463,9 +48492,8 @@ function fact(parent, label, value) {
   cell.createDiv({ cls: "sd-mrow-fact-label", text: label });
   cell.createDiv({ cls: "sd-mrow-fact-value", text: value });
 }
-function renderDetails(row2, material, context, availability, opener2, compact) {
+function renderDetails(details, material, context, availability, opener2, compact) {
   const { view, unit, stage } = context;
-  const details = row2.createDiv({ cls: "sd-mrow-details", attr: { role: "region", "aria-label": `Details: ${material.title}` } });
   if (compact && material.why && !(material.detail ?? "").includes(material.why)) details.createEl("p", { cls: "sd-mrow-rationale", text: material.why });
   if (material.detail && !(compact && material.detail === material.why)) details.createEl("p", { cls: "sd-mrow-rationale", text: material.detail });
   renderMaterialCautions(details, material.route?.record ?? material.resource?.record ?? {});
@@ -48479,7 +48507,7 @@ function renderDetails(row2, material, context, availability, opener2, compact) 
   if (availability.kind === "none" || availability.kind === "local-missing") {
     details.createDiv({ cls: "sd-mrow-gap", text: availability.detail });
   }
-  const placement = stage ? material.placements.find((row3) => row3.stageId === stage.id) ?? null : null;
+  const placement = stage ? material.placements.find((row2) => row2.stageId === stage.id) ?? null : null;
   const spanPlacement = placement && placement.resource.resourceIndex !== void 0 ? { stageId: placement.stageId, resourceIndex: placement.resource.resourceIndex } : void 0;
   const deps = {
     plugin: view.plugin,
@@ -56638,7 +56666,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:c28384470c4a169c8eedced4fa6e17f39f9d47a615a31b2e46aba72b9e8cb202" : "unavailable";
+  return true ? "sha256:d3a55b77acb94c3416a65fe054dbb038221a99921693de81eb56fe890a6bfe4d" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -59895,7 +59923,7 @@ var GlobalSearchModal = class extends import_obsidian24.Modal {
     for (const row2 of rows2.slice(0, 24)) {
       const result = list3.createEl("button", {
         cls: "los-search-result is-clickable",
-        attr: { type: "button", "aria-label": `Open ${row2.title}` }
+        attr: { type: "button", "aria-label": `Open ${row2.title}, ${row2.subtitle}` }
       });
       const copy = result.createDiv({ cls: "los-search-result-copy" });
       copy.createEl("strong", { text: row2.title });

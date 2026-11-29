@@ -107,6 +107,27 @@ export function renderStageDots(parent: HTMLElement, uses: readonly StageUse[]):
   for (const use of uses) strip.createSpan({ cls: `sd-dot is-${use ?? 'none'}` });
 }
 
+const detailScopes = new WeakMap<Set<string>, number>();
+let lastDetailScope = 0;
+
+function detailsIdFor(context: MaterialRowContext, key: string): string {
+  // Each pane, unit and stage disclosure scope already owns its open-row set.
+  let scope = detailScopes.get(context.open);
+  if (scope === undefined) {
+    scope = ++lastDetailScope;
+    detailScopes.set(context.open, scope);
+  }
+  const encodedKey = Array.from(key, (character) => character.codePointAt(0)!.toString(36)).join('_');
+  const base = `sd-mrow-details-${scope}-${encodedKey}`;
+  const root = context.view.contentEl;
+  let id = base;
+  // Repeated copies of a row in one scope receive distinct IDs in render order.
+  for (let copy = 2; typeof root.querySelector === 'function' && root.querySelector(`#${id}`); copy++) {
+    id = `${base}-${copy}`;
+  }
+  return id;
+}
+
 export function renderMaterialRow(
   parent: HTMLElement,
   material: LectureMaterial,
@@ -117,6 +138,11 @@ export function renderMaterialRow(
   const availability = availabilityOf(context, material);
   const opener = openerOf(context, material);
   const isOpen = context.open.has(material.key);
+  const detailsId = isOpen ? detailsIdFor(context, material.key) : null;
+  const disclosure = {
+    'aria-expanded': String(isOpen),
+    ...(detailsId ? { 'aria-controls': detailsId } : {}),
+  };
   const row = parent.createDiv({
     cls: `sd-mrow${isOpen ? ' is-open' : ''}${material.picked ? ' is-picked' : ''}${marks.compact ? ' is-compact' : ''}`,
     attr: { 'data-material-key': material.key },
@@ -132,6 +158,7 @@ export function renderMaterialRow(
     attr: {
       type: 'button',
       'aria-label': opener ? `${opener.label}: ${material.title}` : `Details for ${material.title}`,
+      ...(opener ? {} : disclosure),
     },
   });
   // Nothing to open: the row still answers, by opening its details.
@@ -152,12 +179,18 @@ export function renderMaterialRow(
   if (!marks.compact) renderStageDots(right, material.uses);
   const expand = right.createEl('button', {
     cls: 'sd-mrow-expand is-clickable',
-    attr: { type: 'button', 'aria-expanded': String(isOpen), 'aria-label': `${isOpen ? 'Hide' : 'Show'} details: ${material.title}` },
+    attr: { type: 'button', ...disclosure, 'aria-label': `${isOpen ? 'Hide' : 'Show'} details: ${material.title}` },
   });
   icon(expand, isOpen ? 'chevron-up' : 'chevron-down');
   expand.addEventListener('click', toggle);
 
-  if (isOpen) renderDetails(row, material, context, availability, opener, Boolean(marks.compact));
+  if (detailsId) {
+    const details = row.createDiv({
+      cls: 'sd-mrow-details',
+      attr: { id: detailsId, role: 'region', 'aria-label': `Details: ${material.title}` },
+    });
+    renderDetails(details, material, context, availability, opener, Boolean(marks.compact));
+  }
   return row;
 }
 
@@ -171,7 +204,7 @@ function fact(parent: HTMLElement, label: string, value: string | null): void {
 }
 
 function renderDetails(
-  row: HTMLElement,
+  details: HTMLElement,
   material: LectureMaterial,
   context: MaterialRowContext,
   availability: Availability,
@@ -179,7 +212,6 @@ function renderDetails(
   compact: boolean,
 ): void {
   const { view, unit, stage } = context;
-  const details = row.createDiv({ cls: 'sd-mrow-details', attr: { role: 'region', 'aria-label': `Details: ${material.title}` } });
   // A compact row kept its why for here; the full rationale follows when it says more.
   if (compact && material.why && !(material.detail ?? '').includes(material.why)) details.createEl('p', { cls: 'sd-mrow-rationale', text: material.why });
   if (material.detail && !(compact && material.detail === material.why)) details.createEl('p', { cls: 'sd-mrow-rationale', text: material.detail });
