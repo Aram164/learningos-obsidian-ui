@@ -24,7 +24,7 @@ export interface DesignView {
 
 export type NavScreenPlugin = Pick<
   AppSurface,
-  'abilityHorizon' | 'generate' | 'listAbilityDrafts' | 'scheduleDraftSave' | 'store' | 'settings' | 'setInterfaceDesign' | 'setDesignPalette'
+  'abilityHorizon' | 'generate' | 'listAbilityDrafts' | 'scheduleDraftSave' | 'store' | 'settings'
 > & {
   readonly activeNav: string;
   readonly nav: Pick<

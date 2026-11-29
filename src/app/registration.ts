@@ -18,7 +18,7 @@ import {
 } from '../constants';
 import type { AppSurface } from './surface';
 import { clearPalette } from './palette';
-import { applyInterfaceDesign, clearInterfaceDesign, INTERFACE_DESIGNS } from './interface-design';
+import { applyInterfaceDesign, clearInterfaceDesign } from './interface-design';
 import { LearningOSSettingsTab } from '../settings';
 import {
   EVIDENCE_PROTOCOL_ACTION,
@@ -152,15 +152,6 @@ export function registerApplication(plugin: ApplicationPlugin): void {
   plugin.addCommand({ id: 'open-diagnostics', name: 'Open Diagnostics', callback: () => plugin.nav.openDiagnostics() });
   plugin.addCommand({ id: 'rebuild-projection', name: 'Validate and rebuild projection', callback: () => plugin.generate() });
   plugin.addCommand({ id: 'end-learning-session', name: 'End learning session safely', callback: () => plugin.reviewSessionEnd() });
-  plugin.addCommand({ id: 'next-interface-design', name: 'Switch to the next interface design', callback: () => {
-    const index = INTERFACE_DESIGNS.findIndex((design) => design.id === plugin.settings.uiDesign);
-    const next = INTERFACE_DESIGNS[(index + 1) % INTERFACE_DESIGNS.length];
-    if (next) void plugin.setInterfaceDesign(next.id);
-  } });
-  for (const design of INTERFACE_DESIGNS) {
-    plugin.addCommand({ id: `use-interface-design-${design.id}`, name: `Use the ${design.label} interface`,
-      callback: () => plugin.setInterfaceDesign(design.id) });
-  }
 
   applyInterfaceDesign([document.body], plugin.settings);
 

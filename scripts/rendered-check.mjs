@@ -17,11 +17,11 @@
  * only. The final truth for a visual change remains the live check.
  *
  *   node scripts/rendered-check.mjs [--chrome <path>] [--out <dir>]
- *       [--only INV-1,INV-3] [--design study-desk|focus|all] [--strict] [--keep]
+ *       [--only INV-1,INV-3] [--design study-desk|__base_views__] [--strict] [--keep]
  *
- * `--design` defaults to `study-desk` (Aram, 2026-11-29: keep Study Desk only
- * so the matrix stays small); `focus` and `all` remain available explicitly.
- * INV-7 always measures the base feature views, the only renderer of
+ * Study Desk is the only shipped design (Aram, 2026-11-29), so `--design`
+ * defaults to it; the plugin's `__base_views__` test sentinel is the only other
+ * value. INV-7 always measures the base feature views, the only renderer of
  * `.los-unit-layout`.
  * Output: one line per invariant, `INV-n  PASS|FAIL|ERROR|SKIP  <measured
  * fact>`, and one PNG per design × width × surface under
@@ -53,9 +53,12 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const KNOWN_RED = path.join(root, 'scripts/rendered-check.known-red.txt');
-const DESIGNS = ['study-desk', 'focus'];
-// `__base_views__` is the plugin's test-only sentinel (interface-design.ts:26) that
-// draws the base feature views. Only they render `.los-unit-layout` (INV-7).
+// Study Desk is the only shipped design; the list stays so every invariant loops
+// over `ctx.designs` unchanged.
+const DESIGNS = ['study-desk'];
+// `__base_views__` is the plugin's test-only sentinel (`BASE_VIEWS_DESIGN_ID` in
+// interface-design.ts) that draws the base feature views. Only they render
+// `.los-unit-layout` (INV-7).
 const BASE_VIEWS = '__base_views__';
 const TOLERANCE = 1;
 const METHOD_NOTE = 'Obsidian app.css absent: computed sizes are plugin CSS + preview reset only';
@@ -80,7 +83,9 @@ function parseArgs(argv) {
     else if (arg === '--keep') options.keep = true;
     else throw new Error(`unknown argument ${arg}`);
   }
-  if (!['all', ...DESIGNS].includes(options.design)) throw new Error(`--design must be all or one of ${DESIGNS.join(', ')}`);
+  if (![...DESIGNS, BASE_VIEWS].includes(options.design)) {
+    throw new Error(`--design must be ${BASE_VIEWS} or one of ${DESIGNS.join(', ')}`);
+  }
   return options;
 }
 
@@ -457,8 +462,8 @@ const INVARIANTS = [
   },
   {
     id: 'INV-5', catching: 'F8', optional: false,
-    title: 'Home h1 size belongs to the design (Study Desk 40px, Focus 22px)',
-    expected: { 'study-desk': 40, focus: 22 },
+    title: 'Home h1 size belongs to the design (Study Desk 40px)',
+    expected: { 'study-desk': 40 },
     async run(ctx) {
       const parts = [];
       let pass = true;
@@ -508,8 +513,8 @@ const INVARIANTS = [
     id: 'INV-7', catching: 'Unit rail inversion', optional: false,
     title: 'Unit layout rail does not widen as the pane narrows from 1000 to 960',
     async run(ctx) {
-      // Only the base feature views render `.los-unit-layout`; both shipped designs draw
-      // their own unit screen (`.sd-page`, `.focus-root`), so this invariant runs there.
+      // Only the base feature views render `.los-unit-layout`; Study Desk draws
+      // its own unit screen (`.sd-page`), so this invariant runs there.
       const parts = [];
       let pass = true;
       for (const design of [BASE_VIEWS]) {
@@ -569,8 +574,8 @@ const INVARIANTS = [
       let pass = true;
       let measured = 0;
       for (const design of ctx.designs) {
-        const selector = design === 'focus' ? '#main .focus-mrow-chevron' : '#main .sd-mrow-expand';
-        const ready = design === 'focus' ? "document.querySelector('#main .focus-root')" : "document.querySelector('#main .sd-page')";
+        const selector = '#main .sd-mrow-expand';
+        const ready = "document.querySelector('#main .sd-page')";
         const page = await ctx.load(design, 1000);
         await ctx.surface(page, design, 1000, `unit-${RESUME_UNIT}`, openUnit(RESUME_UNIT), ready);
         // Bring the first chevron into the viewport before reading its rect: the click
@@ -578,18 +583,18 @@ const INVARIANTS = [
         await page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: 'center' }); true`);
         await sleep(100);
         // The chevron and the row it belongs to, identified by position in the DOM
-        // (neither design keys rows with data attributes).
+        // (rows carry no data attributes).
         const chevron = await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null;
-          const row = el.closest('.sd-mrow, .focus-mrow'); const r = el.getBoundingClientRect();
-          return { x: r.x + r.width / 2, y: r.y + r.height / 2, row: row ? [...document.querySelectorAll('.sd-mrow, .focus-mrow')].indexOf(row) : -1 }; })()`);
+          const row = el.closest('.sd-mrow'); const r = el.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, row: row ? [...document.querySelectorAll('.sd-mrow')].indexOf(row) : -1 }; })()`);
         if (!chevron) { parts.push(`${design}: no material row rendered for ${RESUME_UNIT} (${selector.slice(7)} absent)`); continue; }
         measured += 1;
         await page.screenshot(ctx.file(design, 1000, `unit-${RESUME_UNIT}-materials`));
         await page.clickAt(chevron.x, chevron.y);
         await sleep(150);
-        const after = await page.evaluate(`(() => { const a = document.activeElement; const row = a?.closest('.sd-mrow, .focus-mrow');
-          return { cls: String(a?.className ?? a?.tagName), sameRow: Boolean(row && [...document.querySelectorAll('.sd-mrow, .focus-mrow')].indexOf(row) === ${chevron.row}),
-            isChevronOrPrimary: /sd-mrow-expand|focus-mrow-chevron|focus-mrow-open|sd-mrow-main/.test(String(a?.className)) }; })()`);
+        const after = await page.evaluate(`(() => { const a = document.activeElement; const row = a?.closest('.sd-mrow');
+          return { cls: String(a?.className ?? a?.tagName), sameRow: Boolean(row && [...document.querySelectorAll('.sd-mrow')].indexOf(row) === ${chevron.row}),
+            isChevronOrPrimary: /sd-mrow-expand|sd-mrow-main/.test(String(a?.className)) }; })()`);
         const ok = after.sameRow && after.isChevronOrPrimary;
         if (!ok) pass = false;
         parts.push(`${design}: activeElement after click = "${after.cls.slice(0, 60)}", same row=${after.sameRow}, chevron/primary=${after.isChevronOrPrimary}`);
@@ -615,7 +620,7 @@ async function main() {
   if (typeof WebSocket !== 'function') {
     throw new Error(`Node ${process.version} has no global WebSocket; Node >= 22 is required`);
   }
-  const designs = options.design === 'all' ? DESIGNS : [options.design];
+  const designs = [options.design];
   const knownRed = readKnownRed();
   const out = options.out ?? fs.mkdtempSync(path.join(os.tmpdir(), 'los-rendered-'));
   fs.mkdirSync(out, { recursive: true });

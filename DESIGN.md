@@ -7,25 +7,24 @@ The interface carries usability while the core carries meaning.
 1. **Module-first, not focus-exclusive.** A resume card is useful, but every
    current module and unit remains reachable. Independent stage state is never
    flattened into one global path.
-2. **Colour is chosen once and expressed through semantic tokens.** Carbon is
-   the chosen visual direction: a near-black canvas, distinct cool surfaces,
-   near-white decisive actions, and richer green, blue and amber for meaning.
-   Wine, Graphite, Indigo, Ink, Midnight and Slate remain supported reader
-   choices. Wine is the initial default; the selected scheme is independent
-   of Obsidian's host mode. Native fields follow that scheme's light/dark mode.
-   Every component resolves colour through `--los-*` tokens, declared only in
-   `00-tokens.css` and `25-palettes.css`; `plugin/styles.css` is composed by
-   `build-styles.mjs`. No component names a raw colour.
+2. **Colour is chosen once and expressed through semantic tokens.** Wine is
+   the scheme: warm paper, a berry brand, and richer green, blue and amber for
+   meaning. It is the only LearningOS scheme (Aram, 2026-11-29); dark colours
+   follow Obsidian's own light/dark mode, which is host behaviour and not a
+   LearningOS theme, and native fields follow that mode. Every component
+   resolves colour through `--los-*` tokens, declared only in `00-tokens.css`
+   (the scheme and its dark counterpart) and `25-palettes.css` (the scheme
+   restated for Obsidian's own frame while Study Desk is on);
+   `plugin/styles.css` is composed by `build-styles.mjs`. No component names a
+   raw colour.
 
    Green means applied or supported, blue means information or nearby, and
-   amber means attention or uncertainty. Slate uses periwinkle information
-   to distinguish it from the cyan brand. Carbon and Graphite have neutral
-   brand actions; the other accents remain distinct from semantic hues.
-   Colour always repeats a visible word or state, never grants evidence.
-   All shipped schemes pass numeric WCAG AA pairs: 4.5:1 for ordinary text,
-   including status, selected, raised and semantic surfaces, and 3:1 for
-   interactive boundaries. Quiet decorative borders need not compete with
-   editable controls. `Custom` remains explicitly unchecked and snippet-owned.
+   amber means attention or uncertainty. The brand stays distinct from all
+   three semantic hues. Colour always repeats a visible word or state, never
+   grants evidence. The scheme and its dark counterpart pass numeric WCAG AA
+   pairs: 4.5:1 for ordinary text, including status, selected, raised and
+   semantic surfaces, and 3:1 for interactive boundaries. Quiet decorative
+   borders need not compete with editable controls.
 
 3. **No orphan links or dumps.** Typed chips, cards and exact source actions
    show why a record matters in the current module/unit/stage.
@@ -46,41 +45,20 @@ The interface carries usability while the core carries meaning.
    Secondary operations live in a `•••` overflow rather than competing with the
    two the learner came for.
 
-## Interface designs
+## Interface design
 
-The system offers two selectable interface designs, and the learner flips
-between them at will (Settings → Interface, under More in the sidebar, or the
-*Switch to the next interface design* command). A design changes how things are
+Study Desk is the only interface design (Aram, 2026-11-29). Nothing chooses
+between designs: there is no Settings control, no sidebar toggle and no
+command, and a saved retired or unknown `uiDesign` value (`'focus'`,
+`'classic'`) normalizes to `'study-desk'`. A design changes how things are
 drawn and nothing else: the same manifest, routes, gateway writes and drafts.
-Each design remembers its own colour scheme (`uiDesignPalettes`). Classic is
-retired from the switcher (`study-desk` is the default, and unknown or legacy
-`'classic'` values normalize to it); shared base renderers in `src/views/` and
-`src/features/` still back un-overridden destinations. **Study Desk** (Figma
+Shared base renderers in `src/views/` and `src/features/` remain the fallback
+for destinations Study Desk does not override. **Study Desk** (Figma
 `OYWzCiANiWjVWwwu5GTYrz`) is warm paper with Literata for reading, an open-book
-session and a map-first Atlas. **Focus 2.0** (Figma `p4Mpw78mLv8FxJAa6SPAEQ`)
-uses macOS 26/27 UI Kit styling in Daylight and Nightfall. How designs work:
-[docs/interface-designs.md](docs/interface-designs.md).
+session and a map-first Atlas; its colour scheme is the default (principle 2).
+How the design is applied: [docs/interface-designs.md](docs/interface-designs.md).
 
 ## Navigation
-
-**Focus 2.0** (`src/designs/focus/`, `src/styles/41-design-focus.css`) implements
-Figma `p4Mpw78mLv8FxJAa6SPAEQ` ("LearningOS — Focus 2.0"). It uses SF Pro
-through the system font stack paired with monospace indices, cool alabaster
-Daylight and carbon-pine Nightfall surfaces, a 224 px architectural sidebar with
-six unified destinations (merging *Learn* into *Modules*) plus live *In progress*
-unit shortcuts, a 44 px top command bar with per-leaf Back/Forward history and
-breadcrumbs, a 48 px horizontal stage timeline, and a 60/40 Split Session
-Cockpit (`Start here` + inline *If you get stuck* purpose tabs + folded *Kept
-for reference* alongside interactive *Done when* proof cards that shift the
-primary CTA from *Open* to *Complete stage*, inline *Working scratch* local
-drafting, and stage concepts). *Unit materials* groups materials by purpose and
-rank with `Best fit` / `Course` marks and an `S1..SN` stage-usage matrix;
-mapless units show an explicit *Needs a study map* screen; and Focus Atlas
-renders the 3-column Concept Dependency Flow and read-only Module Revision Map.
-*Go to lecture* from Course sources offers *Back to ‹lecture› · Stage N* on the
-other lecture, which returns by ID to the same stage, comparison scope, filters
-and scroll; attention is kept per lecture (the eight most recent) in the leaf's
-memory only. Its detailed contracts are recorded in `docs/interface-designs.md`.
 
 Seven permanent destinations: **Home, Modules, Learn, Library, Atlas, Garden,
 Review.** Projects routes to Modules. (Amended 2026-10-01: Atlas opens on Concepts;

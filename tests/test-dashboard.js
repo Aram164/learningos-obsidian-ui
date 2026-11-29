@@ -24,7 +24,6 @@ const SUITE_NAMES = [
   'session-end-flow',
   'interface-designs',
   'study-desk-materials',
-  'focus-interface',
 ];
 
 // A suite runs only when it is listed above: selectSuites() maps every name to

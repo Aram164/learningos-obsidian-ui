@@ -2,7 +2,8 @@
 
 The human work surface for LearningOS. Obsidian opens `../repository/` as the
 vault; this project presents its module-first curriculum without becoming a
-second source of truth.
+second source of truth. Study Desk is its only interface design; colour follows
+Obsidian's own light/dark mode.
 
 ## Workflow
 
@@ -17,10 +18,8 @@ second source of truth.
    done-when criteria, feedback and detours stay stage-scoped. The stage shows
    one Current work card; **Compare all** opens its materials by need (required
    now / if stuck / for reference) and the rest of the lecture and course, and
-   a local file's bounded excerpt is read from Core only on request. In Focus,
-   **Go to lecture** from Course sources offers **Back to ‹lecture› · Stage N**
-   on the other lecture; it returns to the same stage, comparison, filters and
-   scroll. One session note is added at unit level after the relevant stages.
+   a local file's bounded excerpt is read from Core only on request. One
+   session note is added at unit level after the relevant stages.
 4. Review Ultimate Reference, Exercise Bank, Mock Exam and other durable
    artifacts through stable unit references.
 5. Prepare shelving, review each item's destination, rationale and the text
@@ -138,7 +137,7 @@ npm run build:info  # print the exact source and bundle identity
 ```
 
 Dashboard suites can be selected by name or substring with
-`node tests/test-dashboard.js --suite=focus-interface` or `LOS_UI_SUITE`.
+`node tests/test-dashboard.js --suite=interface-designs` or `LOS_UI_SUITE`.
 An unmatched selection fails. Set `LOS_UI_TIMING=1` to print each suite's
 duration during a full dashboard run.
 

@@ -36076,20 +36076,13 @@ var DEFAULT_SETTINGS = {
    */
   atlasAdvancedCanvas: false,
   /**
-   * Selected colour scheme. 'wine' is the base palette in 00-tokens.css and
-   * sets no marker; every other value is applied as the class
-   * `los-palette-<id>` (and the attribute `data-los-palette`) on
-   * `document.body` and swaps the root tokens in 25-palettes.css. An unknown
-   * value falls back to 'wine' rather than leaving the app unstyled.
-   */
-  palette: "wine",
-  /**
-   * Which interface design is on screen (`app/interface-design.ts`). Defaults to
-   * 'study-desk'; an unknown or retired value falls back to 'study-desk'.
+   * Which interface design is on screen (`app/interface-design.ts`). Study Desk
+   * is the only design, so this is always `'study-desk'` at runtime: an unknown
+   * or retired value (a saved `'focus'` or `'classic'`) falls back to it. The
+   * colour scheme needs no setting — the default is the only one, and dark
+   * colours follow Obsidian's own light/dark mode.
    */
   uiDesign: "study-desk",
-  /** The colour scheme each design last showed, by design id. */
-  uiDesignPalettes: {},
   pythonPath: "",
   preferredAiProvider: "manual-bundle",
   /**
@@ -36121,19 +36114,21 @@ var ICONS = {
 
 // src/app/palette.ts
 var PALETTES = [
-  ["wine", "Wine \u2014 warm paper, berry brand (default)"],
-  ["graphite", "Graphite \u2014 warm paper, no brand hue"],
-  ["indigo", "Indigo \u2014 cool paper, blue-violet brand"],
-  ["ink", "Ink \u2014 dark, warm berry brand"],
-  ["midnight", "Midnight \u2014 dark navy, violet brand"],
-  ["slate", "Slate \u2014 dark blue-grey, cyan brand"],
-  ["carbon", "Carbon \u2014 dark near-black, no brand hue"],
-  ["lamplight", "Lamplight \u2014 warm dark, for the evening"],
-  ["daylight", "Daylight \u2014 cool paper, emerald actions"],
-  ["nightfall", "Nightfall \u2014 carbon-pine dark, emerald actions"],
-  ["custom", "Custom \u2014 your own, via a CSS snippet (not contrast-checked)"]
+  ["wine", "Wine \u2014 warm paper, berry brand (default)"]
 ];
 var KNOWN = new Set(PALETTES.map(([id]) => id));
+var RETIRED_PALETTES = [
+  "graphite",
+  "indigo",
+  "ink",
+  "midnight",
+  "slate",
+  "carbon",
+  "lamplight",
+  "daylight",
+  "nightfall",
+  "custom"
+];
 function normalizePalette(value) {
   return typeof value === "string" && KNOWN.has(value) ? value : "wine";
 }
@@ -36142,6 +36137,7 @@ function paletteClass(palette) {
 }
 function clearPaletteClasses(body) {
   for (const [id] of PALETTES) body.classList.remove(paletteClass(id));
+  for (const id of RETIRED_PALETTES) body.classList.remove(paletteClass(id));
 }
 function applyPalette(body, value) {
   const palette = normalizePalette(value);
@@ -36176,17 +36172,11 @@ var INTERFACE_DESIGNS = [
     id: "study-desk",
     label: "Study Desk",
     description: "Warm paper, an open-book session, and an Atlas you walk through as a map.",
-    palettes: ["wine", "lamplight"],
+    palettes: ["wine"],
     defaultPalette: "wine"
-  },
-  {
-    id: "focus",
-    label: "Focus",
-    description: "A native Mac study workspace: a clear plan, one focused stage, and a useful stopping point.",
-    palettes: ["daylight", "nightfall"],
-    defaultPalette: "daylight"
   }
 ];
+var RETIRED_DESIGN_IDS = ["focus", "classic"];
 var DEFAULT_INTERFACE_DESIGN = "study-desk";
 function normalizeInterfaceDesign(value) {
   return typeof value === "string" && INTERFACE_DESIGNS.some((design) => design.id === value) ? value : DEFAULT_INTERFACE_DESIGN;
@@ -36196,32 +36186,14 @@ function interfaceDesign(value) {
   return INTERFACE_DESIGNS.find((design) => design.id === id) ?? INTERFACE_DESIGNS[0];
 }
 function designPalette(settings) {
-  if (settings.uiDesign === BASE_VIEWS_DESIGN_ID) return normalizePalette(settings.palette);
-  const design = interfaceDesign(settings.uiDesign);
-  const raw = settings.uiDesignPalettes?.[design.id];
-  if (raw !== void 0) {
-    const remembered = normalizePalette(raw);
-    return design.palettes.includes(remembered) ? remembered : design.defaultPalette;
-  }
-  const fallback = normalizePalette(settings.palette);
-  return design.palettes.includes(fallback) ? fallback : design.defaultPalette;
-}
-function rememberDesignPalette(settings, value) {
-  const palette = normalizePalette(value);
-  if (settings.uiDesign === BASE_VIEWS_DESIGN_ID) {
-    settings.palette = palette;
-    return designPalette(settings);
-  }
-  const design = interfaceDesign(settings.uiDesign);
-  const applied = design.palettes.includes(palette) ? palette : design.defaultPalette;
-  settings.uiDesignPalettes = { ...settings.uiDesignPalettes, [design.id]: applied };
-  return designPalette(settings);
+  return interfaceDesign(settings.uiDesign).defaultPalette;
 }
 function designClass(id) {
   return `los-ui-${id}`;
 }
 function clearDesignClasses(body) {
   for (const design of INTERFACE_DESIGNS) body.classList.remove(designClass(design.id));
+  for (const id of RETIRED_DESIGN_IDS) body.classList.remove(designClass(id));
 }
 function applyInterfaceDesign(bodies, settings) {
   const isBaseViews = settings.uiDesign === BASE_VIEWS_DESIGN_ID;
@@ -36307,14 +36279,14 @@ function stageProgress(stages) {
 }
 
 // src/accessibility/button-group.ts
-function enableButtonGroupKeyboardNavigation(group2, orientation = "horizontal") {
-  group2.addEventListener("keydown", (event) => {
+function enableButtonGroupKeyboardNavigation(group, orientation = "horizontal") {
+  group.addEventListener("keydown", (event) => {
     const horizontal = orientation === "horizontal" || orientation === "both";
     const vertical = orientation === "vertical" || orientation === "both";
     const backward = event.key === "Home" || horizontal && event.key === "ArrowLeft" || vertical && event.key === "ArrowUp";
     const forward = event.key === "End" || horizontal && event.key === "ArrowRight" || vertical && event.key === "ArrowDown";
     if (!backward && !forward) return;
-    const controls = typeof group2.querySelectorAll === "function" ? Array.from(group2.querySelectorAll("button")).filter(
+    const controls = typeof group.querySelectorAll === "function" ? Array.from(group.querySelectorAll("button")).filter(
       (control2) => !control2.disabled && control2.getAttribute("aria-hidden") !== "true"
     ) : [];
     if (!controls.length) return;
@@ -36407,8 +36379,8 @@ function chip(parent, record7, onClick) {
 function pageHeader(parent, kicker, title2, description = "", headingId = "") {
   const header = parent.createDiv({ cls: "los-page-header" });
   if (kicker) header.createDiv({ cls: "los-kicker", text: kicker });
-  const heading2 = header.createEl("h1", { text: title2 });
-  if (headingId) heading2.setAttribute("id", headingId);
+  const heading = header.createEl("h1", { text: title2 });
+  if (headingId) heading.setAttribute("id", headingId);
   if (description) header.createEl("p", { text: description });
   return header;
 }
@@ -36422,20 +36394,20 @@ function factList(parent, facts) {
   const list3 = parent.createDiv({ cls: "los-fact-list" });
   for (const [label, value] of facts) {
     if (value === null || value === void 0 || value === "") continue;
-    const row3 = list3.createDiv({ cls: "los-fact-row" });
-    row3.createDiv({ cls: "los-fact-label", text: label });
-    row3.createDiv({ cls: "los-fact-value", text: String(value) });
+    const row2 = list3.createDiv({ cls: "los-fact-row" });
+    row2.createDiv({ cls: "los-fact-label", text: label });
+    row2.createDiv({ cls: "los-fact-value", text: String(value) });
   }
   return list3;
 }
 function filterTabs(parent, ariaLabel, tabs, active, choose, countOf = null) {
-  const row3 = parent.createDiv({ cls: "los-filter-tabs" });
-  row3.setAttrs({ role: "group", "aria-label": ariaLabel });
-  enableButtonGroupKeyboardNavigation(row3);
+  const row2 = parent.createDiv({ cls: "los-filter-tabs" });
+  row2.setAttrs({ role: "group", "aria-label": ariaLabel });
+  enableButtonGroupKeyboardNavigation(row2);
   for (const [value, label] of tabs) {
     const count4 = countOf ? countOf(value) : 0;
     const control2 = button(
-      row3,
+      row2,
       count4 ? `${label} ${count4}` : label,
       () => choose(value),
       "quiet"
@@ -36444,7 +36416,7 @@ function filterTabs(parent, ariaLabel, tabs, active, choose, countOf = null) {
     control2.toggleClass("is-active", value === active);
     control2.setAttrs({ "aria-pressed": String(value === active), "data-los-tab": value });
   }
-  return row3;
+  return row2;
 }
 function disclosure(parent, summaryText, cls = "") {
   const details = parent.createEl("details", { cls: `los-disclosure ${cls}`.trim() });
@@ -36733,25 +36705,6 @@ var LearningOSSettingsTab = class extends import_obsidian2.PluginSettingTab {
         )
       );
     }
-    const active = interfaceDesign(this.plugin.settings.uiDesign);
-    new import_obsidian2.Setting(root).setName("Interface").setDesc(`${active.description} Switching only changes how things are drawn; every record stays where it is. Also under More in the sidebar, and as commands.`).addDropdown((dropdown) => {
-      for (const design of INTERFACE_DESIGNS) dropdown.addOption(design.id, design.label);
-      return dropdown.setValue(active.id).onChange(async (value) => {
-        await this.plugin.setInterfaceDesign(value);
-        applyInterfaceDesign([this.containerEl.ownerDocument?.body], this.plugin.settings);
-        this.display();
-      });
-    });
-    new import_obsidian2.Setting(root).setName("Colour scheme").setDesc(`${active.label} remembers its own scheme, separately from any other interface.`).addDropdown((dropdown) => {
-      for (const [id, label] of PALETTES) {
-        if (active.palettes.includes(id)) dropdown.addOption(id, label);
-      }
-      return dropdown.setValue(designPalette(this.plugin.settings)).onChange(async (value) => {
-        rememberDesignPalette(this.plugin.settings, value);
-        applyInterfaceDesign([this.containerEl.ownerDocument?.body, document.body], this.plugin.settings);
-        await this.plugin.persistSettings();
-      });
-    });
     new import_obsidian2.Setting(root).setName("Python interpreter").setDesc("Leave blank to auto-detect: the project virtual environment, then the system Python.").addText((text4) => text4.setValue(this.plugin.settings.pythonPath || "").onChange(async (value) => {
       this.plugin.settings.pythonPath = value.trim();
       await this.plugin.persistSettings();
@@ -36931,13 +36884,13 @@ function toEdge(wire) {
   const strict = layer === "strict";
   const status = relation.status === "retracted" || relation.status === "vetoed" ? relation.status : "active";
   const evidence2 = Array.isArray(relation.evidence) ? relation.evidence.flatMap((binding) => {
-    const row3 = binding;
-    return typeof row3.source_id === "string" && typeof row3.material_relpath === "string" && typeof row3.file_sha256 === "string" && typeof row3.page === "number" && typeof row3.quote === "string" ? [{
-      source_id: row3.source_id,
-      material_relpath: row3.material_relpath,
-      file_sha256: row3.file_sha256,
-      page: row3.page,
-      quote: row3.quote
+    const row2 = binding;
+    return typeof row2.source_id === "string" && typeof row2.material_relpath === "string" && typeof row2.file_sha256 === "string" && typeof row2.page === "number" && typeof row2.quote === "string" ? [{
+      source_id: row2.source_id,
+      material_relpath: row2.material_relpath,
+      file_sha256: row2.file_sha256,
+      page: row2.page,
+      quote: row2.quote
     }] : [];
   }) : [];
   const evidenceState = ["disputed", "stale", "verified"].includes(
@@ -37558,8 +37511,8 @@ function captureRenderFocus(root) {
   };
   const selector = 'input[type="search"], input.los-route-search, input.los-search, textarea.los-garden-seed-editor, input.los-garden-seed-title';
   const input = typeof focused.matches === "function" && focused.matches(selector) ? focused : null;
-  const group2 = focused.tagName === "BUTTON" && typeof focused.closest === "function" ? focused.closest('[role="group"]') : null;
-  const label = group2?.getAttribute("aria-label");
+  const group = focused.tagName === "BUTTON" && typeof focused.closest === "function" ? focused.closest('[role="group"]') : null;
+  const label = group?.getAttribute("aria-label");
   if (!input && !label) return () => {
   };
   const value = input?.value;
@@ -37680,9 +37633,9 @@ function control(parent, name, tag2) {
   label.createSpan({ text: name });
   return label.createEl(tag2);
 }
-function renderVerification(parent, plugin, note2, context, item, done) {
+function renderVerification(parent, plugin, note, context, item, done) {
   const fields = parent.createDiv({ cls: "los-atlas-practice-fields" });
-  button(fields, "Open note to review answer", () => plugin.nav.openRecord(note2), "quiet");
+  button(fields, "Open note to review answer", () => plugin.nav.openRecord(note), "quiet");
   const method = control(fields, "Verification method", "select");
   method.createEl("option", { text: "Choose a method", attr: { value: "" } });
   for (const [status, , title2] of METHODS) {
@@ -37692,14 +37645,14 @@ function renderVerification(parent, plugin, note2, context, item, done) {
   official.hidden = true;
   const source = control(official, "Primary evidence source", "select");
   source.createEl("option", { text: "Choose a linked source", attr: { value: "" } });
-  for (const id of asStrings(note2.sources)) {
+  for (const id of asStrings(note.sources)) {
     const record7 = plugin.store.get(id);
     if (record7?.type !== "source") continue;
     source.createEl("option", { text: asLabel(record7, id), attr: { value: id } });
   }
   const path = control(official, "PDF path relative to materials", "input");
-  const page2 = control(official, "Physical PDF page", "input");
-  page2.setAttrs({ type: "number", min: "1", step: "1" });
+  const page = control(official, "Physical PDF page", "input");
+  page.setAttrs({ type: "number", min: "1", step: "1" });
   const quote = control(official, "Evidence excerpt", "input");
   quote.setAttribute("maxlength", "240");
   method.addEventListener("change", () => {
@@ -37709,7 +37662,7 @@ function renderVerification(parent, plugin, note2, context, item, done) {
     const material = asString(plugin.store.get(source.value)?.material);
     const registeredPath = material?.startsWith("material://") ? material.slice("material://".length).split(/[?#]/, 1)[0] ?? "" : "";
     path.value = /\.pdf$/i.test(registeredPath) ? registeredPath : "";
-    page2.value = "";
+    page.value = "";
     quote.value = "";
   });
   const feedback = parent.createEl("p", { cls: "los-micro", attr: { role: "status" } });
@@ -37721,7 +37674,7 @@ function renderVerification(parent, plugin, note2, context, item, done) {
       return;
     }
     const [new_status, proofMethod] = selection;
-    const pageNumber = Number(page2.value);
+    const pageNumber = Number(page.value);
     const excerpt = quote.value.trim();
     if (new_status === "source-matched" && (!source.value || !path.value.trim() || !Number.isSafeInteger(pageNumber) || pageNumber < 1 || !excerpt || excerpt.length > 240)) {
       feedback.setText("Select a source and enter the PDF path, physical page and excerpt.");
@@ -37775,9 +37728,9 @@ function renderVerification(parent, plugin, note2, context, item, done) {
     confirm.focus();
   }, "quiet");
 }
-function renderPracticeReview(parent, plugin, note2) {
-  const noteId = asString(note2.id);
-  if (!noteId || note2.role !== "exercise-bank" && note2.role !== "mock-exam") return;
+function renderPracticeReview(parent, plugin, note) {
+  const noteId = asString(note.id);
+  if (!noteId || note.role !== "exercise-bank" && note.role !== "mock-exam") return;
   const result = parent.createDiv({ cls: "los-atlas-practice-results", attr: { "aria-live": "polite" } });
   const load = async (recorded = false, focusItemId) => {
     loadButton.disabled = true;
@@ -37796,17 +37749,17 @@ function renderPracticeReview(parent, plugin, note2) {
       }
       let restoreTarget = null;
       for (const item of context.items) {
-        const row3 = result.createDiv({ cls: "los-atlas-practice-item" });
-        row3.createEl("strong", { text: `${item.item_id} \xB7 ${item.kind} \xB7 ${item.status}` });
-        for (const reason of item.ineligibility) row3.createEl("p", { cls: "los-micro", text: reason });
+        const row2 = result.createDiv({ cls: "los-atlas-practice-item" });
+        row2.createEl("strong", { text: `${item.item_id} \xB7 ${item.kind} \xB7 ${item.status}` });
+        for (const reason of item.ineligibility) row2.createEl("p", { cls: "los-micro", text: reason });
         let rendered = false;
         let form;
-        const toggle = button(row3, "Record verification", () => {
+        const toggle = button(row2, "Record verification", () => {
           form.hidden = !form.hidden;
           toggle.setAttribute("aria-expanded", String(!form.hidden));
           if (!form.hidden && !rendered) {
             rendered = true;
-            renderVerification(form, plugin, note2, context, item, () => load(true, item.item_id));
+            renderVerification(form, plugin, note, context, item, () => load(true, item.item_id));
             form.querySelectorAll?.("select")[0]?.focus?.();
           } else if (!form.hidden) {
             form.querySelectorAll?.("select")[0]?.focus?.();
@@ -37815,7 +37768,7 @@ function renderPracticeReview(parent, plugin, note2) {
         toggle.addClass("los-atlas-practice-toggle");
         toggle.setAttribute("aria-expanded", "false");
         toggle.setAttribute("data-practice-toggle", item.item_id);
-        form = row3.createDiv({ cls: "los-atlas-practice-form" });
+        form = row2.createDiv({ cls: "los-atlas-practice-form" });
         form.hidden = true;
         form.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -37843,18 +37796,18 @@ function fallbackLabel(id) {
   return id.split("-").map((part2) => part2 ? part2.charAt(0).toUpperCase() + part2.slice(1) : "").join(" ");
 }
 function readDomainCatalog(store) {
-  return store.rows("domains").flatMap((row3) => {
-    const id = asText(row3.id);
+  return store.rows("domains").flatMap((row2) => {
+    const id = asText(row2.id);
     if (!id) return [];
-    const order = typeof row3.order === "number" ? row3.order : Number.MAX_SAFE_INTEGER;
-    return [{ id, label: asText(row3.label) ?? fallbackLabel(id), order }];
+    const order = typeof row2.order === "number" ? row2.order : Number.MAX_SAFE_INTEGER;
+    return [{ id, label: asText(row2.label) ?? fallbackLabel(id), order }];
   }).sort((a, b) => a.order - b.order || compareStrings(a.id, b.id));
 }
 function domainLabel(catalog, id) {
-  return catalog.find((row3) => row3.id === id)?.label ?? fallbackLabel(id);
+  return catalog.find((row2) => row2.id === id)?.label ?? fallbackLabel(id);
 }
 function domainRank(catalog) {
-  const order = catalog.map((row3) => row3.id);
+  const order = catalog.map((row2) => row2.id);
   return (id) => {
     const at = order.indexOf(id);
     return at < 0 ? order.length : at;
@@ -37899,8 +37852,8 @@ function domainIndex(host) {
   const shelves = [...host.plugin.store.catalogues(), ...host.plugin.store.topicPacks()];
   const catalog = readDomainCatalog(host.plugin.store);
   const rank = domainRank(catalog);
-  const ids = new Set(catalog.map((row3) => row3.id));
-  for (const note2 of notes) ids.add(noteDomain(note2));
+  const ids = new Set(catalog.map((row2) => row2.id));
+  for (const note of notes) ids.add(noteDomain(note));
   for (const shelf of shelves) ids.add(asText(shelf.domain) ?? CROSS_DOMAIN);
   const ordered = [...ids].sort((a, b) => rank(a) - rank(b) || compareStrings(a, b));
   return {
@@ -37908,7 +37861,7 @@ function domainIndex(host) {
     domains: ordered.map((id) => ({
       id,
       title: domainLabel(catalog, id),
-      notes: notes.filter((note2) => noteDomain(note2) === id).sort(byTitle),
+      notes: notes.filter((note) => noteDomain(note) === id).sort(byTitle),
       shelves: shelves.filter((shelf) => (asText(shelf.domain) ?? CROSS_DOMAIN) === id).sort(byTitle)
     })),
     sources: new Map(host.plugin.store.sources().flatMap((source) => {
@@ -37922,22 +37875,22 @@ function entries(shelf) {
 }
 function shelfCounts(shelf) {
   const rows2 = entries(shelf);
-  return `${count(rows2.length, "ordered entry", "ordered entries")} \xB7 ${count(new Set(rows2.map((row3) => asText(row3.source)).filter(Boolean)).size, "source")}`;
+  return `${count(rows2.length, "ordered entry", "ordered entries")} \xB7 ${count(new Set(rows2.map((row2) => asText(row2.source)).filter(Boolean)).size, "source")}`;
 }
 function matches(query, fields) {
   const words2 = foldCase(query).split(/\s+/).filter(Boolean);
   const haystack2 = foldCase(fields.map((field2) => typeof field2 === "string" ? field2 : "").join(" "));
   return words2.every((word) => haystack2.includes(word));
 }
-function noteMatches(note2, state, wholeDomainMatches) {
-  return (!state.role || roleOf(note2) === state.role) && (!state.authorship || authorOf(note2) === state.authorship) && (wholeDomainMatches || matches(state.query, [
-    title(note2),
-    note2.domain,
-    note2.role,
-    roleLabel(roleOf(note2)),
-    authorLabel(authorOf(note2)),
-    note2.state,
-    prose(note2.summary)
+function noteMatches(note, state, wholeDomainMatches) {
+  return (!state.role || roleOf(note) === state.role) && (!state.authorship || authorOf(note) === state.authorship) && (wholeDomainMatches || matches(state.query, [
+    title(note),
+    note.domain,
+    note.role,
+    roleLabel(roleOf(note)),
+    authorLabel(authorOf(note)),
+    note.state,
+    prose(note.summary)
   ]));
 }
 function shelfMatches(shelf, query, index) {
@@ -37985,8 +37938,8 @@ function showMore(parent, state, key, total, redraw, noun) {
   }, "tertiary").addClass("los-domain-show-more");
   return limit;
 }
-function renderNoteInspector(parent, host, index, note2, outsideFilter, redraw) {
-  const noteId = asText(note2.id) ?? "";
+function renderNoteInspector(parent, host, index, note, outsideFilter, redraw) {
+  const noteId = asText(note.id) ?? "";
   const panel = parent.createEl("aside", { cls: "los-domain-inspector", attr: { "aria-label": "Selected note" } });
   panel.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
@@ -37994,21 +37947,21 @@ function renderNoteInspector(parent, host, index, note2, outsideFilter, redraw) 
     redraw(noteId);
   });
   panel.createDiv({ cls: "los-domain-inspector-kicker", text: "Selected note" });
-  panel.createEl("h3", { text: title(note2) });
-  panel.createDiv({ cls: "los-domain-note-meta", text: [roleLabel(roleOf(note2)), authorLabel(authorOf(note2)), asText(note2.state)].filter(Boolean).join(" \xB7 ") });
+  panel.createEl("h3", { text: title(note) });
+  panel.createDiv({ cls: "los-domain-note-meta", text: [roleLabel(roleOf(note)), authorLabel(authorOf(note)), asText(note.state)].filter(Boolean).join(" \xB7 ") });
   const outsideNotice = panel.createDiv({
     cls: "los-domain-empty los-domain-outside-filter",
     text: "This selected note is outside the current filters."
   });
   outsideNotice.hidden = !outsideFilter;
   const actions = panel.createDiv({ cls: "los-actions" });
-  button(actions, "Open note", () => host.plugin.nav.openRecord(note2), "quiet").addClass("los-domain-open-note");
+  button(actions, "Open note", () => host.plugin.nav.openRecord(note), "quiet").addClass("los-domain-open-note");
   button(actions, "Clear selection", () => {
     host.domains.selectedNote = null;
     redraw(noteId);
   }, "tertiary");
-  renderPracticeReview(panel, host.plugin, note2);
-  const ids = asStrings(note2.concepts);
+  renderPracticeReview(panel, host.plugin, note);
+  const ids = asStrings(note.concepts);
   const concepts = panel.createDiv({ cls: "los-domain-note-concepts" });
   concepts.createEl("h4", { text: `Linked concepts \xB7 ${ids.length}` });
   if (!ids.length) concepts.createDiv({ cls: "los-domain-empty", text: "No explicit concept links are recorded." });
@@ -38017,16 +37970,16 @@ function renderNoteInspector(parent, host, index, note2, outsideFilter, redraw) 
     if (concept?.type === "concept") button(concepts, title(concept), () => host.go({ concept: id, module: null, lens: "prerequisites", depth: 1 }), "tertiary").addClass("los-domain-open-concept");
     else concepts.createDiv({ cls: "los-domain-source-unavailable", text: `${id} \xB7 unavailable in this projection` });
   }
-  const body = disclosure2(panel, host.domains, `note:${note2.id}:provenance`, "Sources and provenance", "los-domain-note-provenance");
-  const summary = prose(note2.summary);
+  const body = disclosure2(panel, host.domains, `note:${note.id}:provenance`, "Sources and provenance", "los-domain-note-provenance");
+  const summary = prose(note.summary);
   if (summary) body.createEl("p", { text: summary });
   factList(body, [
-    ["Authorship", authorLabel(authorOf(note2))],
-    ["Lifecycle", asText(note2.state)],
-    ["Semantic review", asText(note2.semantic_review)],
-    ["Reviewed", asText(note2.reviewed)]
+    ["Authorship", authorLabel(authorOf(note))],
+    ["Lifecycle", asText(note.state)],
+    ["Semantic review", asText(note.semantic_review)],
+    ["Reviewed", asText(note.reviewed)]
   ]);
-  const sourceIds = asStrings(note2.sources);
+  const sourceIds = asStrings(note.sources);
   body.createEl("h4", { text: `Recorded sources \xB7 ${sourceIds.length}` });
   if (!sourceIds.length) body.createDiv({ cls: "los-domain-empty", text: "No direct note sources recorded." });
   for (const id of sourceIds) {
@@ -38034,8 +37987,8 @@ function renderNoteInspector(parent, host, index, note2, outsideFilter, redraw) 
     if (source) button(body, title(source), () => host.plugin.nav.openSourceDetail(id), "tertiary").addClass("los-domain-note-source");
     else body.createDiv({ cls: "los-domain-source-unavailable", text: `${id} \xB7 unavailable in this projection` });
   }
-  if (isRecord(note2.material_analysis)) {
-    const analysis = note2.material_analysis;
+  if (isRecord(note.material_analysis)) {
+    const analysis = note.material_analysis;
     factList(body, [
       ["Material", asText(analysis.material)],
       ["Observed range", isRecord(analysis.inspected_range) ? `${asText(analysis.inspected_range.start) ?? "?"}\u2013${asText(analysis.inspected_range.end) ?? "?"}` : null],
@@ -38049,7 +38002,7 @@ function renderNoteInspector(parent, host, index, note2, outsideFilter, redraw) 
       else body.createDiv({ cls: "los-domain-source-unavailable", text: `${sourceId} \xB7 unavailable in this projection` });
     }
   }
-  const evidence2 = Array.isArray(note2.evidence) ? note2.evidence : [];
+  const evidence2 = Array.isArray(note.evidence) ? note.evidence : [];
   if (evidence2.length) {
     body.createEl("h4", { text: `Recorded evidence \xB7 ${evidence2.length}` });
     for (const item of evidence2) body.createDiv({ cls: "los-domain-recorded-evidence", text: isRecord(item) && asText(item.type) && asText(item.ref) ? `${asText(item.type)} \xB7 ${asText(item.ref)}` : asText(item) ?? JSON.stringify(item) });
@@ -38070,23 +38023,23 @@ function renderNoteRows(list3, host, domain, notes, selected, redraw) {
   );
   const key = `notes:${domain.id}:${state.role ?? ""}:${state.authorship ?? ""}:${state.query}`;
   const limit = state.limits.get(key) ?? INITIAL_ROWS;
-  for (const note2 of notes.slice(0, limit)) {
-    const id = asText(note2.id) ?? "";
-    const row3 = list3.createDiv({ cls: "los-domain-note-row", attr: { "data-note-id": id } });
-    row3.toggleClass("is-selected", note2 === selected);
-    const choice = button(row3, title(note2), () => {
+  for (const note of notes.slice(0, limit)) {
+    const id = asText(note.id) ?? "";
+    const row2 = list3.createDiv({ cls: "los-domain-note-row", attr: { "data-note-id": id } });
+    row2.toggleClass("is-selected", note === selected);
+    const choice = button(row2, title(note), () => {
       state.selectedNote = id;
       redraw();
     }, "quiet");
     choice.addClass("los-domain-select-note");
     choice.setAttrs({
-      "aria-pressed": String(note2 === selected),
+      "aria-pressed": String(note === selected),
       "data-los-tab": id,
       "data-row-key": `note:${id}`,
-      "aria-label": `Preview note: ${title(note2)}`
+      "aria-label": `Preview note: ${title(note)}`
     });
-    choice.createSpan({ cls: "los-domain-note-meta", text: `${roleLabel(roleOf(note2))} \xB7 ${authorLabel(authorOf(note2))}` });
-    button(row3, "Open", () => host.plugin.nav.openRecord(note2), "tertiary").addClass("los-domain-row-open");
+    choice.createSpan({ cls: "los-domain-note-meta", text: `${roleLabel(roleOf(note))} \xB7 ${authorLabel(authorOf(note))}` });
+    button(row2, "Open", () => host.plugin.nav.openRecord(note), "tertiary").addClass("los-domain-row-open");
   }
   const footer = list3.createDiv({ cls: "los-domain-list-footer", text: `${Math.min(limit, notes.length)} of ${count(notes.length, "note")} shown` });
   showMore(footer, state, key, notes.length, redraw, "notes");
@@ -38119,7 +38072,7 @@ function renderShelves(parent, host, index, domain, shelves, redraw) {
       choice.createSpan({ cls: "los-domain-note-meta", text: shelfCounts(shelf2) });
     }
   }
-  const shelf = shelves.find((row3) => row3.id === state.selectedShelf) ?? first;
+  const shelf = shelves.find((row2) => row2.id === state.selectedShelf) ?? first;
   const shelfId = asText(shelf.id) ?? "";
   const body = section4.createDiv({ cls: "los-domain-shelf", attr: { "data-shelf-id": shelfId, "data-los-scroll": `shelf:${shelfId}` } });
   body.createEl("h3", { text: title(shelf) });
@@ -38134,15 +38087,15 @@ function renderShelves(parent, host, index, domain, shelves, redraw) {
   for (const [position, entry] of rows2.slice(0, limit).entries()) {
     const id = asText(entry.source) ?? "";
     const source = index.sources.get(id);
-    const row3 = body.createDiv({ cls: "los-domain-entry-row", attr: { "data-entry-index": String(position), "data-source-id": id } });
-    row3.createSpan({ cls: "los-domain-entry-number", text: String(position + 1), attr: { "aria-label": `Position ${position + 1}` } });
-    row3.createEl("h4", {
+    const row2 = body.createDiv({ cls: "los-domain-entry-row", attr: { "data-entry-index": String(position), "data-source-id": id } });
+    row2.createSpan({ cls: "los-domain-entry-number", text: String(position + 1), attr: { "aria-label": `Position ${position + 1}` } });
+    row2.createEl("h4", {
       text: source ? title(source) : `${id || "Source"} \xB7 unavailable in this projection`,
       cls: source ? "los-domain-entry-title" : "los-domain-source-unavailable"
     });
-    const controls = row3.createDiv({ cls: "los-domain-entry-actions" });
-    const group2 = prose(entry.group);
-    if (group2) controls.createSpan({ cls: "los-domain-entry-group", text: group2 });
+    const controls = row2.createDiv({ cls: "los-domain-entry-actions" });
+    const group = prose(entry.group);
+    if (group) controls.createSpan({ cls: "los-domain-entry-group", text: group });
     const why = disclosure2(controls, state, `shelf:${shelfId}:entry:${position}:why`, "Why this source", "los-domain-entry-rationale");
     why.createEl("p", { cls: "los-domain-entry-why", text: prose(entry.why) || "No rationale recorded for this placement." });
     if (source) button(controls, "Open source", () => host.plugin.nav.openSourceDetail(id), "tertiary").addClass("los-domain-open-source");
@@ -38158,7 +38111,7 @@ function renderResults(results, host, index) {
   const rail = layout.createDiv({ cls: "los-domain-rail", attr: { role: "group", "aria-label": "Knowledge domains" } });
   enableButtonGroupKeyboardNavigation(rail, "vertical");
   const detail = layout.createDiv({ cls: "los-domain-detail" });
-  const heading2 = detail.createDiv({ cls: "los-domain-detail-heading" });
+  const heading = detail.createDiv({ cls: "los-domain-detail-heading" });
   const controlsBar = detail.createDiv({ cls: "los-domain-detail-controls" });
   const bodyEl = detail.createDiv({ cls: "los-domain-detail-body" });
   let workspace = null;
@@ -38169,7 +38122,7 @@ function renderResults(results, host, index) {
   let renderedNoteId = null;
   let inspectorRef = null;
   const domainMatches = (domain) => matches(state.query, [domain.id, domain.title]);
-  const visibleNotes = (domain) => domain.notes.filter((note2) => noteMatches(note2, state, domainMatches(domain)));
+  const visibleNotes = (domain) => domain.notes.filter((note) => noteMatches(note, state, domainMatches(domain)));
   const visibleShelves = (domain) => domain.shelves.filter((shelf) => domainMatches(domain) || shelfMatches(shelf, state.query, index));
   const redraw = (focusNote) => {
     const filtering = Boolean(state.query.trim() || state.collection === "notes" && (state.role || state.authorship));
@@ -38179,7 +38132,7 @@ function renderResults(results, host, index) {
     statusEl.setText(filtering ? `${count(visible.length, "domain")} match${searchScope}. Your selected domain stays open.` : `${count(index.notes.length, "note")} \xB7 ${count(index.domains.reduce((n, domain2) => n + domain2.shelves.length, 0), "source shelf")}`);
     rail.empty();
     rail.createDiv({ cls: "los-domain-rail-label", text: "Domains" });
-    for (const domain2 of index.domains.filter((row3) => visible.includes(row3) || row3.id === state.selected)) {
+    for (const domain2 of index.domains.filter((row2) => visible.includes(row2) || row2.id === state.selected)) {
       const choice = button(rail, domain2.title, () => {
         if (state.selected !== domain2.id) {
           state.selectedNote = null;
@@ -38194,9 +38147,9 @@ function renderResults(results, host, index) {
       choice.createSpan({ cls: "los-domain-choice-counts", text: `${count(domain2.notes.length, "note")} \xB7 ${count(domain2.shelves.length, "source shelf")}` });
       if (filtering && !visible.includes(domain2)) choice.createSpan({ cls: "los-domain-choice-empty", text: "No filter matches" });
     }
-    const domain = index.domains.find((row3) => row3.id === state.selected);
+    const domain = index.domains.find((row2) => row2.id === state.selected);
     if (!domain) {
-      heading2.empty();
+      heading.empty();
       controlsBar.empty();
       bodyEl.empty();
       workspace = null;
@@ -38208,12 +38161,12 @@ function renderResults(results, host, index) {
       inspectorRef = null;
       return;
     }
-    heading2.empty();
-    heading2.createEl("h2", { text: domain.title });
+    heading.empty();
+    heading.createEl("h2", { text: domain.title });
     const notes = visibleNotes(domain), shelves = visibleShelves(domain);
     const full = state.collection === "notes" ? domain.notes.length : domain.shelves.length;
     const shown = state.collection === "notes" ? notes.length : shelves.length;
-    heading2.createDiv({ cls: "los-domain-counts", text: `${filtering ? `${shown} of ` : ""}${count(full, state.collection === "notes" ? "note" : "source shelf")}` });
+    heading.createDiv({ cls: "los-domain-counts", text: `${filtering ? `${shown} of ` : ""}${count(full, state.collection === "notes" ? "note" : "source shelf")}` });
     controlsBar.empty();
     filterTabs(controlsBar, "Domain content", [["notes", "Notes"], ["shelves", "Source shelves"]], state.collection, (value) => {
       state.collection = value;
@@ -38227,7 +38180,7 @@ function renderResults(results, host, index) {
       }, "quiet").addClass("los-domain-other-matches");
     }
     if (state.collection === "notes") {
-      const selected = domain.notes.find((note2) => note2.id === state.selectedNote);
+      const selected = domain.notes.find((note) => note.id === state.selectedNote);
       const nextNoteId = selected ? asText(selected.id) ?? "" : null;
       if (renderedCollection !== "notes" || !workspace || !notesList || !inspectorHost) {
         bodyEl.empty();
@@ -38287,15 +38240,15 @@ function renderSourceDomains(root, host, index) {
   button(actions, `All sources \xB7 ${index.sources.size}`, () => host.plugin.nav.openLibraryHome("sources"), "quiet").addClass("los-domain-all-sources");
   button(actions, "Search all sources", () => host.plugin.nav.openLibraryHome("sources", host.domains.query), "quiet").addClass("los-domain-search-sources");
   const groups = host.plugin.store.thematicGroups();
-  const groupIds = new Set(groups.map((group2) => asText(group2.id)).filter(Boolean));
+  const groupIds = new Set(groups.map((group) => asText(group.id)).filter(Boolean));
   const list3 = section4.createDiv({ cls: "los-domain-source-groups" });
-  for (const group2 of groups) {
-    const id = asText(group2.id);
+  for (const group of groups) {
+    const id = asText(group.id);
     if (!id) continue;
     const amount = [...index.sources.values()].filter((source) => asStrings(source.thematic_group_ids).includes(id)).length;
     button(
       list3,
-      `${title(group2)} \xB7 ${count(amount, "source")}`,
+      `${title(group)} \xB7 ${count(amount, "source")}`,
       () => host.plugin.nav.openLibraryFolder([`domain:${id}`]),
       "quiet"
     ).addClass("los-domain-source-group");
@@ -38329,9 +38282,9 @@ function renderDomains(root, host) {
   }
   const index = domainIndex(host), state = host.domains;
   if (!index.domains.some((domain) => domain.id === state.selected)) state.selected = index.domains.find((domain) => domain.notes.length || domain.shelves.length)?.id ?? index.domains[0]?.id ?? null;
-  if (!index.notes.some((note2) => note2.id === state.selectedNote)) state.selectedNote = null;
-  if (state.role && !index.notes.some((note2) => roleOf(note2) === state.role)) state.role = null;
-  if (state.authorship && !index.notes.some((note2) => authorOf(note2) === state.authorship)) state.authorship = null;
+  if (!index.notes.some((note) => note.id === state.selectedNote)) state.selectedNote = null;
+  if (state.role && !index.notes.some((note) => roleOf(note) === state.role)) state.role = null;
+  if (state.authorship && !index.notes.some((note) => authorOf(note) === state.authorship)) state.authorship = null;
   const controls = root.createDiv({ cls: "los-domain-controls" });
   const search = controls.createEl("input", { cls: "los-domain-search", attr: { type: "search", placeholder: "Find a note or source shelf", "aria-label": "Search Notes & shelves" } });
   search.value = state.query;
@@ -38397,17 +38350,17 @@ function abilityOverview(plane) {
   const nodes = /* @__PURE__ */ new Map();
   let y = 32;
   let width = 0;
-  for (const group2 of plane.groups) {
-    const horizontal = !group2.edges.length;
-    const placed = group2.nodes.map((node, index) => ({
+  for (const group of plane.groups) {
+    const horizontal = !group.edges.length;
+    const placed = group.nodes.map((node, index) => ({
       ...node,
       x: 72 + (horizontal ? index * (PLANE.nodeWidth + PLANE.columnGap) : node.x),
       y: y + 72 + (horizontal ? 0 : node.y)
     }));
     for (const node of placed) nodes.set(node.id, node);
     const regionWidth = Math.max(PLANE.nodeWidth, ...placed.map((node) => node.x + PLANE.nodeWidth)) + 56;
-    const regionHeight = horizontal ? 160 + group2.height - group2.graphHeight : 96 + group2.height;
-    regions.push({ group: group2, nodes: placed, x: 72, y, width: regionWidth - 72, height: regionHeight });
+    const regionHeight = horizontal ? 160 + group.height - group.graphHeight : 96 + group.height;
+    regions.push({ group, nodes: placed, x: 72, y, width: regionWidth - 72, height: regionHeight });
     width = Math.max(width, regionWidth);
     y += regionHeight + 80;
   }
@@ -38418,7 +38371,7 @@ function abilityOverview(plane) {
     height: Math.max(200, y),
     regions,
     nodes,
-    edges: plane.groups.flatMap((group2) => [...group2.edges])
+    edges: plane.groups.flatMap((group) => [...group.edges])
   };
 }
 function preparationNeighbours(edges, selected) {
@@ -38495,8 +38448,8 @@ function slugTitle(id) {
 }
 function groupTitle(rows2, labels) {
   const score = /* @__PURE__ */ new Map();
-  for (const row3 of rows2) {
-    row3.concept_ids.forEach((conceptId, position) => {
+  for (const row2 of rows2) {
+    row2.concept_ids.forEach((conceptId, position) => {
       const entry = score.get(conceptId) ?? { count: 0, position: 0 };
       entry.count += 1;
       entry.position += position;
@@ -38639,8 +38592,8 @@ function buildGroup(memberIds, rows2, bridges2, candidates, labels) {
   const prerequisites = /* @__PURE__ */ new Map();
   const routes = /* @__PURE__ */ new Map();
   for (const id of memberIds) {
-    const row3 = rows2.get(id);
-    const routeSets = (row3?.preparation_routes ?? []).map((route2) => routeMembers(route2).filter((member) => members.has(member)));
+    const row2 = rows2.get(id);
+    const routeSets = (row2?.preparation_routes ?? []).map((route2) => routeMembers(route2).filter((member) => members.has(member)));
     routes.set(id, routeSets);
     prerequisites.set(id, unique(routeSets.flat()));
   }
@@ -38702,20 +38655,20 @@ function buildGroup(memberIds, rows2, bridges2, candidates, labels) {
   }
   const top = Math.min(0, ...[...y.values()]);
   const columnX = (index) => PLANE.pad + index * (PLANE.nodeWidth + PLANE.columnGap);
-  const moduleLabels = (row3) => unique((row3?.module_ids ?? []).map((id) => labels.module(id)));
+  const moduleLabels = (row2) => unique((row2?.module_ids ?? []).map((id) => labels.module(id)));
   const bridgeCountOf = (id) => bridges2.filter((bridge2) => bridge2.from === id || bridge2.to === id).length;
   const nodes = [];
   for (let index = 0; index < columnCount; index += 1) {
     for (const id of byColumn[index] ?? []) {
-      const row3 = rows2.get(id);
-      if (!row3) continue;
+      const row2 = rows2.get(id);
+      if (!row2) continue;
       const hasSources = (prerequisites.get(id) ?? []).length > 0;
       const hasTargets = (dependents.get(id) ?? []).length > 0;
       const role = hasSources ? hasTargets ? "step" : "extension" : hasTargets ? "foundation" : "standalone";
-      const modules = moduleLabels(row3);
+      const modules = moduleLabels(row2);
       nodes.push({
         id,
-        row: row3,
+        row: row2,
         column: index,
         order: order.get(id) ?? 0,
         x: columnX(index),
@@ -38781,7 +38734,7 @@ function buildGroup(memberIds, rows2, bridges2, candidates, labels) {
   const graphHeight = nodes.length ? Math.max(...nodes.map((node) => node.y + PLANE.nodeHeight)) + PLANE.pad : PLANE.nodeHeight + 2 * PLANE.pad;
   const bandsHeight = bandEnds.length ? PLANE.bandTop + bandEnds.length * (PLANE.bandHeight + PLANE.bandGap) : 0;
   const width = columnCount ? PLANE.pad * 2 + columnCount * PLANE.nodeWidth + (columnCount - 1) * PLANE.columnGap : PLANE.nodeWidth + 2 * PLANE.pad;
-  const groupRows = memberIds.map((id) => rows2.get(id)).filter((row3) => Boolean(row3));
+  const groupRows = memberIds.map((id) => rows2.get(id)).filter((row2) => Boolean(row2));
   return {
     key: [...memberIds].sort()[0] ?? "group",
     title: groupTitle(groupRows, labels),
@@ -38790,34 +38743,34 @@ function buildGroup(memberIds, rows2, bridges2, candidates, labels) {
     lanes,
     columns,
     bridges: placedBridges,
-    candidates: candidates.filter((row3) => members.has(row3.from) && members.has(row3.to)),
+    candidates: candidates.filter((row2) => members.has(row2.from) && members.has(row2.to)),
     reviewedBridgeCount: placedBridges.filter((entry) => entry.bridge.review.state === "reviewed").length,
     width,
     graphHeight,
     height: graphHeight + bandsHeight,
-    hasEvidence: groupRows.some((row3) => row3.evidence.length > 0)
+    hasEvidence: groupRows.some((row2) => row2.evidence.length > 0)
   };
 }
 function buildAbilityPlane(brief, labels) {
-  const rows2 = new Map(brief.abilities.map((row3) => [row3.id, row3]));
+  const rows2 = new Map(brief.abilities.map((row2) => [row2.id, row2]));
   const ids = [...rows2.keys()].sort();
   const links = [];
-  for (const row3 of brief.abilities) {
-    for (const route2 of row3.preparation_routes) {
-      for (const member of routeMembers(route2)) links.push([member, row3.id]);
+  for (const row2 of brief.abilities) {
+    for (const route2 of row2.preparation_routes) {
+      for (const member of routeMembers(route2)) links.push([member, row2.id]);
     }
   }
   for (const bridge2 of brief.bridges) links.push([bridge2.from, bridge2.to]);
   const groups = components(ids, links).map((members) => buildGroup(members, rows2, brief.bridges, brief.candidate_connections, labels)).sort((left, right) => right.nodes.length - left.nodes.length || compareStrings(left.title, right.title) || compareStrings(left.key, right.key));
   const groupOfAbility = /* @__PURE__ */ new Map();
-  for (const group2 of groups) {
-    for (const node of group2.nodes) groupOfAbility.set(node.id, group2.key);
+  for (const group of groups) {
+    for (const node of group.nodes) groupOfAbility.set(node.id, group.key);
   }
   return {
     groups,
     groupOfAbility,
     rowOf: rows2,
-    crossGroupCandidates: brief.candidate_connections.filter((row3) => groupOfAbility.get(row3.from) !== groupOfAbility.get(row3.to)),
+    crossGroupCandidates: brief.candidate_connections.filter((row2) => groupOfAbility.get(row2.from) !== groupOfAbility.get(row2.to)),
     bridges: brief.bridges
   };
 }
@@ -38825,8 +38778,8 @@ function joinAnd(items) {
   if (items.length <= 1) return items[0] ?? "";
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
-function preparationSentence(row3, titleOf2) {
-  const sets = row3.preparation_routes.map(routeMembers).filter((set) => set.length);
+function preparationSentence(row2, titleOf2) {
+  const sets = row2.preparation_routes.map(routeMembers).filter((set) => set.length);
   const first = sets[0];
   if (!first) return null;
   const common = first.filter((id) => sets.every((set) => set.includes(id)));
@@ -38840,11 +38793,11 @@ function searchAbilities(plane, query, labels) {
   const words2 = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words2.length) return [];
   const hits = [];
-  for (const group2 of plane.groups) {
-    for (const node of group2.nodes) {
+  for (const group of plane.groups) {
+    for (const node of group.nodes) {
       const haystack2 = [
         node.row.title,
-        group2.title,
+        group.title,
         ...node.modules,
         ...node.row.concept_ids.map((id) => labels.concept(id) ?? id)
       ].join(" ").toLowerCase();
@@ -38987,7 +38940,7 @@ function observationPayload(draft, idempotencyKey) {
 }
 function connectionProblems(draft, brief) {
   const problems = [];
-  const known = new Set((brief?.abilities ?? []).filter((row3) => row3.lifecycle === "active").map((row3) => row3.id));
+  const known = new Set((brief?.abilities ?? []).filter((row2) => row2.lifecycle === "active").map((row2) => row2.id));
   if (!known.has(draft.fromAbility) || !known.has(draft.toAbility)) {
     problems.push("Both abilities must be active in the current ability map.");
   }
@@ -39151,7 +39104,7 @@ var AbilityClaimDraftModal = class extends import_obsidian3.Modal {
     root.empty();
     root.addClass("los-root", "los-ability-draft");
     root.createDiv({ cls: "los-kicker", text: existing ? "Edit draft \xB7 not recorded" : "Draft a worked attempt" });
-    const heading2 = root.createEl("h2", { text: ability.title, attr: { id: "los-ability-draft-heading" } });
+    const heading = root.createEl("h2", { text: ability.title, attr: { id: "los-ability-draft-heading" } });
     root.createEl("p", {
       cls: "los-micro",
       text: "This saves a draft for Review. Nothing is recorded until you confirm the exact claim there, and completing a stage never records one."
@@ -39165,7 +39118,7 @@ var AbilityClaimDraftModal = class extends import_obsidian3.Modal {
     const workspace = select(
       form,
       "Workspace",
-      this.options.workspaces.map((row3) => [row3.id, row3.title]),
+      this.options.workspaces.map((row2) => [row2.id, row2.title]),
       existing?.workspace || this.options.workspaces[0]?.id || "",
       this.options.workspaces.length ? "The active workspace this work belongs to." : "No active workspace covers this ability\u2019s modules, so it cannot be recorded yet."
     );
@@ -39201,10 +39154,10 @@ var AbilityClaimDraftModal = class extends import_obsidian3.Modal {
       const block2 = form.createDiv({ cls: "los-ability-form-group" });
       block2.createDiv({ cls: "los-ability-form-label", text: "What the attempt shows" });
       for (const criterion of definition2.evidence_spec) {
-        const row3 = block2.createEl("label", { cls: "los-ability-form-check" });
-        const box = row3.createEl("input", { attr: { type: "checkbox", "aria-label": criterion } });
+        const row2 = block2.createEl("label", { cls: "los-ability-form-check" });
+        const box = row2.createEl("input", { attr: { type: "checkbox", "aria-label": criterion } });
         box.checked = existing?.evidenceTags.includes(criterion) ?? false;
-        row3.createSpan({ text: criterion });
+        row2.createSpan({ text: criterion });
         criteriaBoxes.set(criterion, box);
       }
     }
@@ -39295,7 +39248,7 @@ var AbilityClaimDraftModal = class extends import_obsidian3.Modal {
       labelledBy: "los-ability-draft-heading",
       initialFocus: () => activity
     });
-    heading2.setAttribute("tabindex", "-1");
+    heading.setAttribute("tabindex", "-1");
   }
   onClose() {
     this.restore?.();
@@ -39315,17 +39268,17 @@ var AbilityConnectionDraftModal = class extends import_obsidian3.Modal {
     root.empty();
     root.addClass("los-root", "los-ability-draft");
     root.createDiv({ cls: "los-kicker", text: existing ? "Edit draft \xB7 not recorded" : "Note a possible connection" });
-    const heading2 = root.createEl("h2", { text: from.title, attr: { id: "los-ability-connection-heading" } });
+    const heading = root.createEl("h2", { text: from.title, attr: { id: "los-ability-connection-heading" } });
     root.createEl("p", {
       cls: "los-micro",
       text: "A tentative connection carries no evidence and changes no state. It waits for an operator review before it could become a bridge."
     });
     const form = root.createDiv({ cls: "los-ability-form" });
-    const others = candidates.filter((row3) => row3.id !== from.id);
+    const others = candidates.filter((row2) => row2.id !== from.id);
     const target = select(
       form,
       "Connects to",
-      others.map((row3) => [row3.id, row3.title]),
+      others.map((row2) => [row2.id, row2.title]),
       existing?.toAbility ?? others[0]?.id ?? ""
     );
     const kind = select(form, "Kind", CONNECTION_KINDS, existing?.connection ?? "connection");
@@ -39347,7 +39300,7 @@ var AbilityConnectionDraftModal = class extends import_obsidian3.Modal {
     const actions = root.createDiv({ cls: "los-actions los-ability-draft-actions" });
     button(actions, existing ? "Save changes" : "Save draft", () => {
       const stamp = now();
-      const to = others.find((row3) => row3.id === target.value) ?? null;
+      const to = others.find((row2) => row2.id === target.value) ?? null;
       const draft = {
         kind: "connection",
         id: existing?.id ?? newAbilityDraftId("connection"),
@@ -39375,7 +39328,7 @@ var AbilityConnectionDraftModal = class extends import_obsidian3.Modal {
       labelledBy: "los-ability-connection-heading",
       initialFocus: () => target
     });
-    heading2.setAttribute("tabindex", "-1");
+    heading.setAttribute("tabindex", "-1");
   }
   onClose() {
     this.restore?.();
@@ -39406,9 +39359,9 @@ function renderExpansionState(parent, host, abilityId) {
 }
 
 // src/features/abilities/detail.ts
-function abilityWorkspaces(store, row3) {
+function abilityWorkspaces(store, row2) {
   const seen = /* @__PURE__ */ new Map();
-  for (const moduleId of row3.module_ids) {
+  for (const moduleId of row2.module_ids) {
     for (const workspace of store.workspacesForModule(moduleId)) {
       const id = asString(workspace.id);
       if (!id || workspace.archived === true || asString(workspace.status) !== "active") continue;
@@ -39423,9 +39376,9 @@ function abilityWorkPointers(store, focus) {
     const stage = store.stage(encounter2.stage_id);
     const unit = store.get(encounter2.unit_id);
     const place = `${asLabel(unit, encounter2.unit_id)} \xB7 ${encounter2.title ?? encounter2.stage_id}`;
-    const note2 = asString(stage?.working_note);
-    if (note2 && note2.startsWith("curriculum/")) {
-      options.push({ value: note2, label: `${place} \u2014 stage note` });
+    const note = asString(stage?.working_note);
+    if (note && note.startsWith("curriculum/")) {
+      options.push({ value: note, label: `${place} \u2014 stage note` });
     }
     for (const attachment of Array.isArray(stage?.attachments) ? stage.attachments : []) {
       const path = typeof attachment === "string" ? attachment : asString(attachment?.path);
@@ -39436,11 +39389,11 @@ function abilityWorkPointers(store, focus) {
   }
   return options;
 }
-function openDraft(host, row3, focus, supersedes = null) {
+function openDraft(host, row2, focus, supersedes = null) {
   new AbilityClaimDraftModal(host.app, {
-    ability: row3,
+    ability: row2,
     definition: focus?.ability ?? null,
-    workspaces: abilityWorkspaces(host.plugin.store, row3),
+    workspaces: abilityWorkspaces(host.plugin.store, row2),
     workPointers: abilityWorkPointers(host.plugin.store, focus),
     existing: null,
     supersedes,
@@ -39448,9 +39401,9 @@ function openDraft(host, row3, focus, supersedes = null) {
     onSaved: () => host.render()
   }).open();
 }
-function openConnection(host, row3, brief) {
+function openConnection(host, row2, brief) {
   new AbilityConnectionDraftModal(host.app, {
-    from: row3,
+    from: row2,
     candidates: brief.abilities,
     existing: null,
     save: (draft) => host.plugin.saveAbilityDraftEdit(draft),
@@ -39482,45 +39435,45 @@ function pointer(parent, host, value) {
   }
 }
 function renderEvidenceRow(parent, host, item, correctedBy, onCorrect) {
-  const row3 = parent.createDiv({ cls: `los-ability-evidence is-${item.result}${correctedBy.has(item.id) ? " is-corrected" : ""}` });
-  const head = row3.createDiv({ cls: "los-ability-evidence-head" });
+  const row2 = parent.createDiv({ cls: `los-ability-evidence is-${item.result}${correctedBy.has(item.id) ? " is-corrected" : ""}` });
+  const head = row2.createDiv({ cls: "los-ability-evidence-head" });
   head.createEl("strong", { text: `${RESULT_LABEL[item.result]}${correctedBy.has(item.id) ? " \xB7 corrected" : ""}` });
   head.createSpan({ cls: "los-micro", text: [item.timestamp?.slice(0, 16).replace("T", " "), item.activity].filter(Boolean).join(" \xB7 ") });
-  if (item.claim) row3.createEl("p", { text: item.claim });
+  if (item.claim) row2.createEl("p", { text: item.claim });
   const facts = [];
   if (item.assistance !== null) facts.push(`Assistance: ${item.assistance || "\u2014"}`);
   if (item.conditions.length) facts.push(`Met: ${item.conditions.join("; ")}`);
   if (item.conditions_not_met.length) facts.push(`Not met: ${item.conditions_not_met.join("; ")}`);
   if (item.evidence_tags.length) facts.push(`Shows: ${item.evidence_tags.join("; ")}`);
-  for (const fact2 of facts) row3.createDiv({ cls: "los-micro", text: fact2 });
-  const refs = row3.createDiv({ cls: "los-ability-evidence-refs" });
+  for (const fact2 of facts) row2.createDiv({ cls: "los-micro", text: fact2 });
+  const refs = row2.createDiv({ cls: "los-ability-evidence-refs" });
   refs.createSpan({ cls: "los-micro", text: "Work: " });
   pointer(refs, host, item.work_ref);
   if (item.confirmation_ref) {
-    const confirmation = row3.createDiv({ cls: "los-ability-evidence-refs" });
+    const confirmation = row2.createDiv({ cls: "los-ability-evidence-refs" });
     confirmation.createSpan({ cls: "los-micro", text: "Confirmed: " });
     confirmation.createSpan({ cls: "los-ability-pointer", text: item.confirmation_ref });
   }
-  if (item.supersedes) row3.createDiv({ cls: "los-micro", text: `Corrects ${item.supersedes}; that record stays visible.` });
+  if (item.supersedes) row2.createDiv({ cls: "los-micro", text: `Corrects ${item.supersedes}; that record stays visible.` });
   const corrector = correctedBy.get(item.id);
   if (corrector) {
-    row3.createDiv({ cls: "los-micro", text: `Corrected by ${corrector}.` });
+    row2.createDiv({ cls: "los-micro", text: `Corrected by ${corrector}.` });
   } else {
-    button(row3, "Draft a correction", () => onCorrect(item.id), "tertiary");
+    button(row2, "Draft a correction", () => onCorrect(item.id), "tertiary");
   }
 }
 function renderAbilityDetail(root, host, brief, plane, abilityId) {
-  const row3 = plane.rowOf.get(abilityId);
-  if (!row3) return;
+  const row2 = plane.rowOf.get(abilityId);
+  if (!row2) return;
   const horizon2 = host.plugin.abilityHorizon;
   horizon2.ensureExpansion(abilityId);
   const expansion = horizon2.expansion(abilityId);
   const focus = expansion && "ability" in expansion ? expansion : null;
   const labels = projectionLabels(host.plugin.store);
   const titleOf2 = (id) => plane.rowOf.get(id)?.title ?? id;
-  const modules = row3.module_ids.map((id) => labels.module(id));
-  const page2 = root.createDiv({ cls: "los-ability-detail" });
-  const header = page2.createDiv({ cls: "los-ability-detail-head" });
+  const modules = row2.module_ids.map((id) => labels.module(id));
+  const page = root.createDiv({ cls: "los-ability-detail" });
+  const header = page.createDiv({ cls: "los-ability-detail-head" });
   const eyebrow = ["Ability", ...modules];
   if (focus?.ability.lifecycle === "retired") {
     eyebrow.push("retired identity");
@@ -39530,20 +39483,20 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
     eyebrow.push("candidate identity");
   }
   header.createDiv({ cls: "los-ability-eyebrow is-accent", text: eyebrow.join(" \xB7 ") });
-  header.createEl("h1", { text: row3.title });
-  const status = header.createDiv({ cls: `los-ability-status is-${row3.state}` });
+  header.createEl("h1", { text: row2.title });
+  const status = header.createDiv({ cls: `los-ability-status is-${row2.state}` });
   status.createEl("strong", {
-    text: row3.evidence.length || row3.state !== "uncertain" ? STATE_LABEL[row3.state] : `${STATE_LABEL[row3.state]} \xB7 no attempt recorded`
+    text: row2.evidence.length || row2.state !== "uncertain" ? STATE_LABEL[row2.state] : `${STATE_LABEL[row2.state]} \xB7 no attempt recorded`
   });
-  for (const reason of row3.reasons) status.createDiv({ cls: "los-micro", text: sentence(reason) });
+  for (const reason of row2.reasons) status.createDiv({ cls: "los-micro", text: sentence(reason) });
   const actions = header.createDiv({ cls: "los-actions los-ability-detail-actions" });
   const canRecord = focus?.ability.review.state === "reviewed" && focus.ability.lifecycle === "active";
-  const draftButton = button(actions, "Draft a worked attempt", () => openDraft(host, row3, focus), "cta");
+  const draftButton = button(actions, "Draft a worked attempt", () => openDraft(host, row2, focus), "cta");
   draftButton.disabled = !canRecord;
   if (!canRecord) {
     draftButton.setAttr("title", focus?.ability.lifecycle === "retired" ? "Retired identities keep their history but cannot receive new evidence." : focus ? "Only a reviewed ability can hold evidence." : "Waiting for this ability\u2019s conditions from Core.");
   }
-  button(actions, "Note a possible connection", () => openConnection(host, row3, brief), "quiet").disabled = row3.lifecycle === "retired";
+  button(actions, "Note a possible connection", () => openConnection(host, row2, brief), "quiet").disabled = row2.lifecycle === "retired";
   button(actions, "Back to map", () => host.go({ detail: false }), "tertiary");
   header.createEl("p", {
     cls: "los-micro",
@@ -39551,7 +39504,7 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
   });
   const drafts = host.plugin.listAbilityDrafts().filter((draft) => draft.kind === "claim" ? draft.abilityId === abilityId : draft.fromAbility === abilityId || draft.toAbility === abilityId);
   if (drafts.length) {
-    const pending = block(page2, "Drafts \xB7 not recorded", "Confirm, edit or drop each one in Review.");
+    const pending = block(page, "Drafts \xB7 not recorded", "Confirm, edit or drop each one in Review.");
     for (const draft of drafts) {
       const line = pending.createDiv({ cls: "los-ability-draft-row" });
       line.createSpan({
@@ -39560,7 +39513,7 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
       button(line, "Open in Review", () => host.plugin.nav.openReview(draft.id), "tertiary");
     }
   }
-  const counts = block(page2, "What counts");
+  const counts = block(page, "What counts");
   if (focus) {
     counts.createEl("p", { cls: "los-ability-claim", text: focus.ability.claim });
     if (focus.ability.conditions.length) {
@@ -39578,16 +39531,16 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
     renderExpansionState(counts, host, abilityId);
   }
   const routes = block(
-    page2,
+    page,
     "Preparation routes",
-    row3.preparation_routes.length > 1 ? "Any one route prepares this ability; every ability inside a route is needed." : ""
+    row2.preparation_routes.length > 1 ? "Any one route prepares this ability; every ability inside a route is needed." : ""
   );
-  if (!row3.preparation_routes.length) {
+  if (!row2.preparation_routes.length) {
     routes.createEl("p", { text: "No reviewed preparation route. This ability is where its group starts." });
   }
-  row3.preparation_routes.forEach((route2, index) => {
+  row2.preparation_routes.forEach((route2, index) => {
     const card = routes.createDiv({ cls: "los-ability-route" });
-    card.createEl("h3", { text: row3.preparation_routes.length > 1 ? `Route ${index + 1}` : "Route" });
+    card.createEl("h3", { text: row2.preparation_routes.length > 1 ? `Route ${index + 1}` : "Route" });
     card.createEl("p", { text: route2.reason });
     const members = card.createEl("ul", { cls: "los-ability-detail-list" });
     for (const member of routeMembers(route2)) {
@@ -39608,24 +39561,24 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
       pointer(source, host, route2.source);
     }
   });
-  const ledger = block(page2, "Evidence", "Every recorded attempt, corrections included. Conflicting work stays visible.");
-  const rows2 = focus?.ability.evidence ?? row3.evidence;
+  const ledger = block(page, "Evidence", "Every recorded attempt, corrections included. Conflicting work stays visible.");
+  const rows2 = focus?.ability.evidence ?? row2.evidence;
   if (!rows2.length) {
     ledger.createEl("p", { text: "No learner attempt has been recorded. Confirmed work can change this state." });
   } else {
     const correctedBy = /* @__PURE__ */ new Map();
     for (const item of rows2) if (item.supersedes) correctedBy.set(item.supersedes, item.id);
     for (const item of [...rows2].reverse()) {
-      renderEvidenceRow(ledger, host, item, correctedBy, (id) => openDraft(host, row3, focus, id));
+      renderEvidenceRow(ledger, host, item, correctedBy, (id) => openDraft(host, row2, focus, id));
     }
   }
-  for (const transfer of row3.transfer) {
+  for (const transfer of row2.transfer) {
     const card = ledger.createDiv({ cls: "los-ability-route" });
     card.createEl("strong", { text: `Supported through a reviewed equivalence from ${titleOf2(transfer.from)}` });
     card.createEl("p", { text: `Carries: ${transfer.carries}` });
     card.createEl("p", { text: `Still differs: ${transfer.changes}` });
   }
-  const bridges2 = block(page2, "Bridges", "Reviewed bridges carry evidence only inside their conditions and while their source is current.");
+  const bridges2 = block(page, "Bridges", "Reviewed bridges carry evidence only inside their conditions and while their source is current.");
   const bridgeRows = focus?.bridges ?? brief.bridges.filter((bridge2) => bridge2.from === abilityId || bridge2.to === abilityId);
   if (!bridgeRows.length) bridges2.createEl("p", { cls: "los-micro", text: "No bridge names this ability." });
   for (const bridge2 of bridgeRows) {
@@ -39645,7 +39598,7 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
     pointer(source, host, bridge2.source);
   }
   const tentative = focus?.candidate_connections ?? brief.candidate_connections.filter((row22) => row22.from === abilityId || row22.to === abilityId);
-  const candidates = block(page2, "Tentative connections", "Noticed, not reviewed. They carry no evidence and change no state.");
+  const candidates = block(page, "Tentative connections", "Noticed, not reviewed. They carry no evidence and change no state.");
   if (!tentative.length) candidates.createEl("p", { cls: "los-micro", text: "None recorded." });
   for (const connection of tentative) {
     const card = candidates.createDiv({ cls: "los-ability-route is-tentative" });
@@ -39655,7 +39608,7 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
     card.createDiv({ cls: "los-micro", text: `Noticed: ${connection.source_ref} \xB7 ${connection.created_at.slice(0, 10)}` });
   }
   const encounters = block(
-    page2,
+    page,
     "Where courses teach it",
     "A stage\u2019s status is study progress. Completing a stage never establishes this ability."
   );
@@ -39682,7 +39635,7 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
   }
   if (focus?.related_encounters.length) {
     const related = block(
-      page2,
+      page,
       "Connected stages in other courses",
       "Stages that teach an ability this one depends on or is bridged to. Cross-course links live here in the Atlas, not in a study session."
     );
@@ -39701,12 +39654,12 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
     }
   }
   if (focus?.shared_concept_candidates.length) {
-    const shared = block(page2, "Shares a concept tag with", "A shared tag is a lead to look at, never credit.");
+    const shared = block(page, "Shares a concept tag with", "A shared tag is a lead to look at, never credit.");
     list(shared, focus.shared_concept_candidates.map(titleOf2));
   }
-  const concepts = asStrings(row3.concept_ids);
+  const concepts = asStrings(row2.concept_ids);
   if (concepts.length) {
-    const tags = block(page2, "Concepts");
+    const tags = block(page, "Concepts");
     const line = tags.createDiv({ cls: "los-ability-concepts" });
     for (const conceptId of concepts) {
       button(
@@ -39718,7 +39671,7 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
     }
   }
   if (!focus && horizon2.expansionError(abilityId)) {
-    empty(page2, "Part of this ability could not be read", horizon2.expansionError(abilityId) ?? "");
+    empty(page, "Part of this ability could not be read", horizon2.expansionError(abilityId) ?? "");
   }
 }
 
@@ -39993,8 +39946,8 @@ function renderTopBar(root, host, plane, selected) {
   });
   atlas.addEventListener("click", () => host.go({ ability: null, detail: false }));
   crumbs.createSpan({ cls: "los-ability-crumb-sep", text: "\u203A", attr: { "aria-hidden": "true" } });
-  const row3 = selected ? plane?.rowOf.get(selected) : null;
-  if (host.state.detail && row3) {
+  const row2 = selected ? plane?.rowOf.get(selected) : null;
+  if (host.state.detail && row2) {
     const back = crumbs.createEl("button", {
       cls: "los-ability-crumb is-clickable",
       text: host.state.layout === "list" ? "List" : "Plane",
@@ -40002,7 +39955,7 @@ function renderTopBar(root, host, plane, selected) {
     });
     back.addEventListener("click", () => host.go({ detail: false }));
     crumbs.createSpan({ cls: "los-ability-crumb-sep", text: "\u203A", attr: { "aria-hidden": "true" } });
-    crumbs.createSpan({ cls: "los-ability-crumb is-current", text: row3.title });
+    crumbs.createSpan({ cls: "los-ability-crumb is-current", text: row2.title });
   } else {
     crumbs.createSpan({
       cls: "los-ability-crumb is-current",
@@ -40104,19 +40057,19 @@ function renderSearchResults(root, host, plane, labels) {
   const list3 = box.createDiv({ cls: "los-ability-search-list", attr: { role: "group", "aria-label": "Matching abilities" } });
   enableButtonGroupKeyboardNavigation(list3, "vertical");
   for (const id of hits) {
-    const row3 = plane.rowOf.get(id);
-    if (!row3) continue;
+    const row2 = plane.rowOf.get(id);
+    if (!row2) continue;
     const hit = list3.createEl("button", {
       cls: "los-ability-search-hit is-clickable",
       attr: { type: "button" }
     });
-    hit.createSpan({ cls: "los-ability-search-title", text: row3.title });
-    hit.createSpan({ cls: "los-micro", text: STATE_LABEL[row3.state] });
+    hit.createSpan({ cls: "los-ability-search-title", text: row2.title });
+    hit.createSpan({ cls: "los-micro", text: STATE_LABEL[row2.state] });
     hit.addEventListener("click", () => {
       host.query = "";
       host.attention.retained.clear();
       host.attention.retained.add(id);
-      const neighbours = preparationNeighbours(plane.groups.flatMap((group2) => [...group2.edges]), id);
+      const neighbours = preparationNeighbours(plane.groups.flatMap((group) => [...group.edges]), id);
       for (const peer of [...neighbours.prerequisites, ...neighbours.dependents]) host.attention.retained.add(peer);
       host.attention.folded.delete(id);
       host.attention.fitRequest = "reveal";
@@ -40125,28 +40078,28 @@ function renderSearchResults(root, host, plane, labels) {
   }
 }
 function reconcileAttention(host, plane, snapshot) {
-  const attention2 = host.attention;
+  const attention = host.attention;
   const ids = new Set(plane.rowOf.keys());
-  if (attention2.snapshot !== snapshot) {
-    if (attention2.ids.size && ![...ids].some((id) => attention2.ids.has(id))) attention2.camera = null;
-    for (const id of attention2.folded) if (!ids.has(id)) attention2.folded.delete(id);
-    for (const id of attention2.retained) if (!ids.has(id)) attention2.retained.delete(id);
+  if (attention.snapshot !== snapshot) {
+    if (attention.ids.size && ![...ids].some((id) => attention.ids.has(id))) attention.camera = null;
+    for (const id of attention.folded) if (!ids.has(id)) attention.folded.delete(id);
+    for (const id of attention.retained) if (!ids.has(id)) attention.retained.delete(id);
     if (host.bridgeKey && !plane.bridges.some((bridge2) => bridgeKey(bridge2) === host.bridgeKey)) host.bridgeKey = null;
-    attention2.snapshot = snapshot;
-    attention2.ids = ids;
+    attention.snapshot = snapshot;
+    attention.ids = ids;
   }
 }
 function renderPlane(root, host, plane, brief, selected) {
   const overview = abilityOverview(plane);
   const visibility = foldedVisibility(overview, host.attention.folded, selected, host.attention.retained);
-  const bridge2 = host.attention.bridgesVisible && host.bridgeKey ? plane.bridges.find((row3) => bridgeKey(row3) === host.bridgeKey) ?? null : null;
+  const bridge2 = host.attention.bridgesVisible && host.bridgeKey ? plane.bridges.find((row2) => bridgeKey(row2) === host.bridgeKey) ?? null : null;
   const inspecting = Boolean(bridge2 || selected && (host.attention.inspector || host.attention.routes));
   const neighbours = preparationNeighbours(overview.edges, selected);
   const bridgePeers = /* @__PURE__ */ new Set();
-  if (selected && host.attention.bridgesVisible) for (const row3 of plane.bridges) {
-    if (row3.review.state !== "reviewed") continue;
-    if (row3.from === selected) bridgePeers.add(row3.to);
-    if (row3.to === selected) bridgePeers.add(row3.from);
+  if (selected && host.attention.bridgesVisible) for (const row2 of plane.bridges) {
+    if (row2.review.state !== "reviewed") continue;
+    if (row2.from === selected) bridgePeers.add(row2.to);
+    if (row2.to === selected) bridgePeers.add(row2.from);
   }
   const highlighted = /* @__PURE__ */ new Set([...neighbours.prerequisites, ...neighbours.dependents]);
   const surface = root.createDiv({ cls: `los-ability-plane${inspecting ? " has-inspector" : ""}` });
@@ -40173,13 +40126,13 @@ function renderPlane(root, host, plane, brief, selected) {
   const canvas = viewport.createDiv({ cls: "los-ability-canvas" });
   canvas.setAttr("style", `width:${overview.width}px;height:${overview.height}px`);
   for (const region of overview.regions) {
-    const group2 = region.group;
-    const heading2 = canvas.createDiv({ cls: "los-ability-region-head", attr: { "data-ability-group": group2.key } });
-    heading2.setAttr("style", `left:${region.x}px;top:${region.y}px`);
-    heading2.createEl("h2", { text: group2.title });
-    heading2.createSpan({ cls: "los-micro", text: `${group2.nodes.length} abilities` });
-    for (const column of group2.columns) {
-      if (!group2.edges.length) continue;
+    const group = region.group;
+    const heading = canvas.createDiv({ cls: "los-ability-region-head", attr: { "data-ability-group": group.key } });
+    heading.setAttr("style", `left:${region.x}px;top:${region.y}px`);
+    heading.createEl("h2", { text: group.title });
+    heading.createSpan({ cls: "los-micro", text: `${group.nodes.length} abilities` });
+    for (const column of group.columns) {
+      if (!group.edges.length) continue;
       const head = canvas.createDiv({ cls: "los-ability-column-head" });
       const annotation = annotationLabel(column.annotation);
       head.setText(annotation ? `${column.label} \xB7 ${annotation}` : column.label);
@@ -40194,7 +40147,7 @@ function renderPlane(root, host, plane, brief, selected) {
     const active = node.id === selected;
     const near = highlighted.has(node.id);
     const peer = bridgePeers.has(node.id);
-    const attention2 = active ? "Selected" : neighbours.prerequisites.has(node.id) ? "Immediate prerequisite" : neighbours.dependents.has(node.id) ? "Immediate dependent" : peer ? "Reviewed bridge peer" : "";
+    const attention = active ? "Selected" : neighbours.prerequisites.has(node.id) ? "Immediate prerequisite" : neighbours.dependents.has(node.id) ? "Immediate dependent" : peer ? "Reviewed bridge peer" : "";
     const card = nodes.createEl("button", {
       cls: `los-ability-node is-clickable los-ability-state-${node.row.state}${active ? " is-selected" : near ? " is-neighbour" : peer ? " is-bridged" : selected ? " is-muted" : ""}`,
       attr: {
@@ -40202,7 +40155,7 @@ function renderPlane(root, host, plane, brief, selected) {
         "data-ability": node.id,
         "data-los-tab": `ability-${node.id}`,
         "aria-pressed": String(active),
-        "aria-label": `${attention2 ? attention2 + ". " : ""}${nodeLabel(node)}`,
+        "aria-label": `${attention ? attention + ". " : ""}${nodeLabel(node)}`,
         title: `${node.row.title} \xB7 ${STATE_LABEL[node.row.state]}`
       }
     });
@@ -40327,7 +40280,7 @@ function renderPlane(root, host, plane, brief, selected) {
     host.attention.folded.clear();
     host.render();
   }, "quiet");
-  const bridges2 = button(controls, `Bridges \xB7 ${plane.bridges.filter((row3) => row3.review.state === "reviewed").length}`, () => {
+  const bridges2 = button(controls, `Bridges \xB7 ${plane.bridges.filter((row2) => row2.review.state === "reviewed").length}`, () => {
     host.attention.bridgesVisible = !host.attention.bridgesVisible;
     if (!host.attention.bridgesVisible) host.bridgeKey = null;
     host.render();
@@ -40347,8 +40300,8 @@ function renderPlane(root, host, plane, brief, selected) {
       if (node) camera.reveal(boundsOfNodes([node]));
     }
     if (request === "group") {
-      const group2 = overview.regions.find((region) => region.group.key === host.attention.fitGroup);
-      if (group2) camera.fit(group2);
+      const group = overview.regions.find((region) => region.group.key === host.attention.fitGroup);
+      if (group) camera.fit(group);
     }
   }
   viewport.addEventListener("keydown", (event) => {
@@ -40359,11 +40312,11 @@ function renderPlane(root, host, plane, brief, selected) {
   });
   const foot = panel.createDiv({ cls: "los-ability-graph-foot" });
   foot.createDiv({ cls: "los-micro", text: "Arrows show preparation \u2192 dependent. Zoom changes the view scale; folding changes visible branches. Details keeps the current view; use Fit selection to bring its neighbourhood into view." });
-  if (![...plane.rowOf.values()].some((row3) => row3.evidence.length)) foot.createEl("p", { text: "No learner attempt recorded. Ability states stay uncertain until confirmed work exists." });
+  if (![...plane.rowOf.values()].some((row2) => row2.evidence.length)) foot.createEl("p", { text: "No learner attempt recorded. Ability states stay uncertain until confirmed work exists." });
   if (plane.crossGroupCandidates.length) foot.createEl("p", { text: `${plane.crossGroupCandidates.length} tentative connection${plane.crossGroupCandidates.length === 1 ? "" : "s"} crosses groups; tentative connections carry nothing.` });
   foot.createDiv({ cls: "los-micro", text: `${visibility.nodes.size} visible of ${brief.abilities.length} loaded abilities \xB7 ${overview.edges.length - visibility.edges.length} folded preparation connections` });
   if (host.attention.bridgesVisible) {
-    const omitted = plane.bridges.filter((row3) => !visibility.nodes.has(row3.from) || !visibility.nodes.has(row3.to)).length;
+    const omitted = plane.bridges.filter((row2) => !visibility.nodes.has(row2.from) || !visibility.nodes.has(row2.to)).length;
     if (omitted) foot.createDiv({ cls: "los-micro", text: `${omitted} bridge connections omitted by folding; bridges never retain preparation paths.` });
   }
   if (bridge2) renderBridgeInspector(surface, host, plane, bridge2);
@@ -40437,11 +40390,11 @@ function renderBridgeBands(canvas, host, plane, overview, visible, suppressClick
   void plane;
 }
 function renderSelectionDock(parent, host, plane, selected, neighbours, bridgePeers, hidden2, visible) {
-  const row3 = plane.rowOf.get(selected);
+  const row2 = plane.rowOf.get(selected);
   const dock = parent.createDiv({ cls: "los-ability-selection-dock", attr: { role: "group", "aria-label": "Selected ability actions" } });
   const info = dock.createDiv();
-  info.createEl("strong", { text: row3.title });
-  const outside = new Set(row3.preparation_routes.flatMap((route2) => [...route2.supported, ...route2.missing_or_uncertain]).filter((id) => !plane.rowOf.has(id)));
+  info.createEl("strong", { text: row2.title });
+  const outside = new Set(row2.preparation_routes.flatMap((route2) => [...route2.supported, ...route2.missing_or_uncertain]).filter((id) => !plane.rowOf.has(id)));
   const hiddenPeers = [...bridgePeers].filter((id) => !visible.has(id)).length;
   info.createDiv({ cls: "los-micro", text: `${neighbours.prerequisites.size} loaded immediate prerequisites \xB7 ${neighbours.dependents.size} loaded immediate dependents${host.attention.bridgesVisible ? ` \xB7 ${bridgePeers.size} reviewed bridge peers${hiddenPeers ? ` (${hiddenPeers} hidden by folding)` : ""}` : ""}${hidden2 ? ` \xB7 ${hidden2} folded incident connections` : ""}${outside.size ? ` \xB7 ${outside.size} complete route members outside loaded horizon` : ""}` });
   button(dock, "Details", () => {
@@ -40461,21 +40414,21 @@ function renderSelectionDock(parent, host, plane, selected, neighbours, bridgePe
   return dock;
 }
 function renderRoutes(surface, host, plane, selected) {
-  const row3 = plane.rowOf.get(selected);
-  if (!row3) return;
-  const panel = surface.createEl("aside", { cls: "los-ability-inspector", attr: { "aria-label": `Complete preparation routes: ${row3.title}` } });
+  const row2 = plane.rowOf.get(selected);
+  if (!row2) return;
+  const panel = surface.createEl("aside", { cls: "los-ability-inspector", attr: { "aria-label": `Complete preparation routes: ${row2.title}` } });
   panel.createEl("h2", { text: "Complete preparation routes" });
-  panel.createEl("p", { text: row3.title });
+  panel.createEl("p", { text: row2.title });
   panel.createEl("p", { cls: "los-micro", text: "All members of a route are required together. Separate routes are alternatives. Folding changes only the drawing." });
-  for (const [index, route2] of row3.preparation_routes.entries()) {
+  for (const [index, route2] of row2.preparation_routes.entries()) {
     const block2 = panel.createDiv({ cls: "los-ability-route" });
-    block2.createEl("h3", { text: `Route ${index + 1}${row3.preparation_routes.length > 1 ? " \xB7 alternative" : ""}` });
+    block2.createEl("h3", { text: `Route ${index + 1}${row2.preparation_routes.length > 1 ? " \xB7 alternative" : ""}` });
     const list3 = block2.createEl("ul");
     for (const id of [.../* @__PURE__ */ new Set([...route2.supported, ...route2.missing_or_uncertain])]) list3.createEl("li", { text: `${plane.rowOf.get(id)?.title ?? id}${plane.rowOf.has(id) ? "" : " \xB7 outside loaded horizon"}${route2.supported.includes(id) ? " \xB7 supported" : " \xB7 missing or uncertain"}` });
     block2.createEl("p", { text: route2.reason });
     if (route2.source) button(block2, route2.source, () => host.plugin.openAuthoredPath((route2.source ?? "").split("#")[0] ?? ""), "tertiary").addClass("los-ability-source-link");
   }
-  if (!row3.preparation_routes.length) panel.createEl("p", { text: "No reviewed preparation route is recorded." });
+  if (!row2.preparation_routes.length) panel.createEl("p", { text: "No reviewed preparation route is recorded." });
   button(panel, "Close routes", () => {
     host.attention.routes = false;
     host.render();
@@ -40486,8 +40439,8 @@ function draftsFor(host, abilityId) {
   return host.plugin.listAbilityDrafts().filter((draft) => draft.kind === "claim" ? draft.abilityId === abilityId : draft.fromAbility === abilityId || draft.toAbility === abilityId).length;
 }
 function renderInspector(surface, host, plane, brief, abilityId) {
-  const row3 = plane.rowOf.get(abilityId);
-  if (!row3) return;
+  const row2 = plane.rowOf.get(abilityId);
+  if (!row2) return;
   const horizon2 = host.plugin.abilityHorizon;
   horizon2.ensureExpansion(abilityId);
   const expansion = horizon2.expansion(abilityId);
@@ -40496,16 +40449,16 @@ function renderInspector(surface, host, plane, brief, abilityId) {
   const titleOf2 = (id) => plane.rowOf.get(id)?.title ?? id;
   const panel = surface.createEl("aside", {
     cls: "los-ability-inspector",
-    attr: { "aria-label": `Selected ability: ${row3.title}` }
+    attr: { "aria-label": `Selected ability: ${row2.title}` }
   });
   button(panel, "Close details", () => {
     host.attention.inspector = false;
     host.render();
   }, "tertiary");
-  const modules = row3.module_ids.map((id) => labels.module(id)).join(" \xB7 ");
+  const modules = row2.module_ids.map((id) => labels.module(id)).join(" \xB7 ");
   panel.createDiv({ cls: "los-ability-eyebrow is-accent", text: `Selected ability${modules ? ` \xB7 ${modules}` : ""}` });
-  panel.createEl("h2", { text: row3.title });
-  renderStatus(panel, row3);
+  panel.createEl("h2", { text: row2.title });
+  renderStatus(panel, row2);
   const counts = section2(panel, "What counts");
   if (focus) {
     counts.createEl("p", { text: focus.ability.claim });
@@ -40519,11 +40472,11 @@ function renderInspector(surface, host, plane, brief, abilityId) {
     renderExpansionState(counts, host, abilityId);
   }
   const preparation = section2(panel, "Preparation");
-  const sentenceText = preparationSentence(row3, titleOf2);
+  const sentenceText = preparationSentence(row2, titleOf2);
   preparation.createEl("p", {
     text: sentenceText ?? "No reviewed preparation route. This is where the group starts."
   });
-  const nearest = row3.preparation_routes.find((route2) => route2.supported.length);
+  const nearest = row2.preparation_routes.find((route2) => route2.supported.length);
   if (nearest) {
     preparation.createEl("p", {
       cls: "los-micro",
@@ -40531,18 +40484,18 @@ function renderInspector(surface, host, plane, brief, abilityId) {
     });
   }
   const evidence2 = section2(panel, "Evidence");
-  if (!row3.evidence.length) {
+  if (!row2.evidence.length) {
     evidence2.createEl("p", { text: "No learner attempt has been recorded. Confirmed work can change this state." });
   } else {
     evidence2.createEl("p", {
-      text: `${row3.evidence.length} recorded ${row3.evidence.length === 1 ? "attempt" : "attempts"} shown here; the full ledger is in the detail.`
+      text: `${row2.evidence.length} recorded ${row2.evidence.length === 1 ? "attempt" : "attempts"} shown here; the full ledger is in the detail.`
     });
-    for (const item of row3.evidence) {
+    for (const item of row2.evidence) {
       evidence2.createDiv({ cls: "los-micro", text: `${item.result} \xB7 ${item.work_ref}` });
     }
   }
-  if (row3.transfer.length) {
-    for (const transfer of row3.transfer) {
+  if (row2.transfer.length) {
+    for (const transfer of row2.transfer) {
       evidence2.createDiv({
         cls: "los-micro",
         text: `Supported through a reviewed equivalence from ${titleOf2(transfer.from)}.`
@@ -40560,11 +40513,11 @@ function renderInspector(surface, host, plane, brief, abilityId) {
   const open = button(footer, "Open full ability detail \u2192", () => host.go({ detail: true }), "tertiary");
   open.addClass("los-ability-detail-link");
 }
-function renderStatus(parent, row3) {
-  const status = parent.createDiv({ cls: `los-ability-status is-${row3.state}` });
-  const headline2 = row3.evidence.length || row3.state !== "uncertain" ? STATE_LABEL[row3.state] : `${STATE_LABEL[row3.state]} \xB7 no attempt recorded`;
+function renderStatus(parent, row2) {
+  const status = parent.createDiv({ cls: `los-ability-status is-${row2.state}` });
+  const headline2 = row2.evidence.length || row2.state !== "uncertain" ? STATE_LABEL[row2.state] : `${STATE_LABEL[row2.state]} \xB7 no attempt recorded`;
   status.createEl("strong", { text: headline2 });
-  for (const reason of row3.reasons) status.createDiv({ cls: "los-micro", text: sentence(reason) });
+  for (const reason of row2.reasons) status.createDiv({ cls: "los-micro", text: sentence(reason) });
 }
 function section2(parent, title2) {
   const block2 = parent.createDiv({ cls: "los-ability-inspector-section" });
@@ -40626,32 +40579,32 @@ function renderList(root, host, plane, brief, selected) {
   }
   if (selected) renderSelectionDock(root, host, plane, selected, preparationNeighbours(overview.edges, selected), bridgePeers, 0, new Set(plane.rowOf.keys()));
   const table = root.createDiv({ cls: "los-ability-list" });
-  for (const group2 of plane.groups) {
+  for (const group of plane.groups) {
     const block2 = table.createDiv({ cls: "los-ability-list-group" });
-    block2.createEl("h2", { text: group2.title });
+    block2.createEl("h2", { text: group.title });
     block2.createDiv({
       cls: "los-micro",
-      text: `${group2.nodes.length} ${group2.nodes.length === 1 ? "ability" : "abilities"} \xB7 ${group2.reviewedBridgeCount} reviewed ${group2.reviewedBridgeCount === 1 ? "bridge" : "bridges"}`
+      text: `${group.nodes.length} ${group.nodes.length === 1 ? "ability" : "abilities"} \xB7 ${group.reviewedBridgeCount} reviewed ${group.reviewedBridgeCount === 1 ? "bridge" : "bridges"}`
     });
     const rows2 = block2.createDiv({
       cls: "los-ability-list-rows",
-      attr: { role: "group", "aria-label": `${group2.title} abilities` }
+      attr: { role: "group", "aria-label": `${group.title} abilities` }
     });
     enableButtonGroupKeyboardNavigation(rows2, "vertical");
-    for (const node of group2.nodes) {
-      const row3 = rows2.createEl("button", {
+    for (const node of group.nodes) {
+      const row2 = rows2.createEl("button", {
         cls: "los-ability-list-row is-clickable",
         attr: { type: "button", "data-ability": node.id, "data-los-tab": `ability-list-${node.id}`, "aria-pressed": String(node.id === selected) }
       });
-      row3.toggleClass("is-selected", node.id === selected);
-      row3.createSpan({ cls: "los-ability-list-title", text: node.row.title });
-      row3.createSpan({ cls: "los-ability-list-meta", text: node.meta });
-      row3.createSpan({ cls: `los-ability-list-state is-${node.row.state}`, text: STATE_LABEL[node.row.state] });
-      row3.createSpan({
+      row2.toggleClass("is-selected", node.id === selected);
+      row2.createSpan({ cls: "los-ability-list-title", text: node.row.title });
+      row2.createSpan({ cls: "los-ability-list-meta", text: node.meta });
+      row2.createSpan({ cls: `los-ability-list-state is-${node.row.state}`, text: STATE_LABEL[node.row.state] });
+      row2.createSpan({
         cls: "los-ability-list-meta",
         text: `${node.row.preparation_routes.length} ${node.row.preparation_routes.length === 1 ? "route" : "routes"} \xB7 ${node.bridgeCount} ${node.bridgeCount === 1 ? "bridge" : "bridges"}`
       });
-      row3.addEventListener("click", () => host.go({ group: group2.key, ability: node.id, detail: false }));
+      row2.addEventListener("click", () => host.go({ group: group.key, ability: node.id, detail: false }));
     }
   }
   if (brief.truncated) {
@@ -40849,28 +40802,28 @@ function layerBadge(parent, edge) {
   );
 }
 function outlineRow(parent, host, graph, edge, focusId, position, hiddenByLens = false) {
-  const row3 = parent.createEl("button", {
+  const row2 = parent.createEl("button", {
     cls: "los-atlas-outline-row is-clickable",
     attr: { type: "button" }
   });
-  row3.addClass(`los-atlas-outline-row--${edge.layer}`);
-  if (hiddenByLens) row3.addClass("los-atlas-outline-row--hidden-by-lens");
-  row3.setAttribute("data-relation-id", edge.id);
-  row3.setAttribute("data-row-key", `relation:${edge.id}`);
+  row2.addClass(`los-atlas-outline-row--${edge.layer}`);
+  if (hiddenByLens) row2.addClass("los-atlas-outline-row--hidden-by-lens");
+  row2.setAttribute("data-relation-id", edge.id);
+  row2.setAttribute("data-row-key", `relation:${edge.id}`);
   const state = hiddenByLens ? " \xB7 hidden by the selected lens" : "";
-  row3.createDiv({
+  row2.createDiv({
     cls: "los-atlas-outline-title",
     text: `${position} \xB7 ${relationSentences(graph, edge).join(" ")}${state}`
   });
-  row3.createDiv({
+  row2.createDiv({
     cls: "los-micro",
     text: provenanceLine(graph, edge, focusId)
   });
-  row3.createSpan({ cls: "los-atlas-outline-action los-micro", text: "Inspect connection" });
-  row3.setAttrs({
+  row2.createSpan({ cls: "los-atlas-outline-action los-micro", text: "Inspect connection" });
+  row2.setAttrs({
     "aria-label": `${relationSentences(graph, edge).join(" ")}${state}. ${provenanceLine(graph, edge, focusId)}. Inspect connection.`
   });
-  row3.addEventListener("click", () => {
+  row2.addEventListener("click", () => {
     host.inspectorOrigin = `relation:${edge.id}`;
     host.focusInspector = true;
     host.inspectEdge(edge.id);
@@ -40900,7 +40853,7 @@ function renderOutline(parent, host, graph, view) {
   const semanticHeading = authoredSemantic.length ? `Semantic \xB7 ${plural2(authoredSemantic.length, "authored", "authored")}, ${drawnSemantic.length} drawn by this lens` : "Semantic \xB7 0 authored";
   const list3 = outline.createDiv({ cls: "los-atlas-outline-list" });
   enableButtonGroupKeyboardNavigation(list3, "vertical");
-  for (const [heading2, edges, absence2, hidden2] of [
+  for (const [heading, edges, absence2, hidden2] of [
     [
       `Visible prerequisite connections \xB7 ${plural2(prerequisites.length, "authored", "authored")}`,
       prerequisites,
@@ -40915,7 +40868,7 @@ function renderOutline(parent, host, graph, view) {
     ]
   ]) {
     if (!edges.length && !hidden2.length && !absence2) continue;
-    list3.createDiv({ cls: "los-micro los-atlas-outline-group", text: heading2 });
+    list3.createDiv({ cls: "los-micro los-atlas-outline-group", text: heading });
     if (!edges.length && !hidden2.length) {
       list3.createDiv({ cls: "los-atlas-outline-absence los-micro", text: absence2 });
       continue;
@@ -41038,7 +40991,7 @@ function buildConceptContext(store, conceptId) {
   return { notes, sources };
 }
 function linkedConceptNotes(store, conceptId) {
-  return store.related(conceptId).map((row3) => row3.rec).filter((record7) => record7?.type === "note").sort(byLabel);
+  return store.related(conceptId).map((row2) => row2.rec).filter((record7) => record7?.type === "note").sort(byLabel);
 }
 
 // src/features/atlas/questions.ts
@@ -41124,9 +41077,9 @@ var RELATION_TYPES = [
   ...SEMANTIC_RELATION_TYPES
 ];
 function rowOf(edge) {
-  const row3 = { from: edge.from, type: edge.type, to: edge.to };
+  const row2 = { from: edge.from, type: edge.type, to: edge.to };
   return {
-    ...row3,
+    ...row2,
     ...edge.context ? { context: edge.context } : {},
     ...edge.source ? { source: edge.source } : {}
   };
@@ -41218,19 +41171,19 @@ function draftRefusal(graph, draft) {
   if (!graph.conceptById.has(draft.to) || !graph.conceptById.has(draft.from)) {
     return "Both ends must be concepts that already exist.";
   }
-  const row3 = draftRow(draft);
-  const identity = `${row3.from}--${row3.type}--${row3.to}`;
+  const row2 = draftRow(draft);
+  const identity = `${row2.from}--${row2.type}--${row2.to}`;
   const replaced = draft.original ? `${draft.original.from}--${draft.original.type}--${draft.original.to}` : null;
   const existing = graph.relationByIdentity.get(identity);
   if (existing && identity !== replaced) {
     return "That connection is already authored.";
   }
-  if (relationLayer(row3.type) === "strict") {
-    const seen = /* @__PURE__ */ new Set([row3.from]);
-    const frontier = [row3.to];
+  if (relationLayer(row2.type) === "strict") {
+    const seen = /* @__PURE__ */ new Set([row2.from]);
+    const frontier = [row2.to];
     while (frontier.length) {
       const id = frontier.pop();
-      if (id === row3.from) return "That would make a loop of prerequisites.";
+      if (id === row2.from) return "That would make a loop of prerequisites.";
       if (seen.has(id)) continue;
       seen.add(id);
       for (const edge of graph.prerequisiteEdges.get(id) ?? []) {
@@ -41239,7 +41192,7 @@ function draftRefusal(graph, draft) {
       }
     }
   }
-  if (row3.source && !graph.conceptById.has(row3.source) && !graph.resolvedSources.has(row3.source) && !/^(note|source)-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row3.source)) {
+  if (row2.source && !graph.conceptById.has(row2.source) && !graph.resolvedSources.has(row2.source) && !/^(note|source)-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row2.source)) {
     return "A source must be an existing note or source identifier.";
   }
   return null;
@@ -41287,12 +41240,12 @@ function renderEndpoint(parent, host, graph, draft, end) {
     }
     enableButtonGroupKeyboardNavigation(results, "vertical");
     for (const id of matches3) {
-      const row3 = results.createEl("button", {
+      const row2 = results.createEl("button", {
         cls: "los-atlas-editor-result is-clickable",
         attr: { type: "button" },
         text: conceptLabel(graph, id)
       });
-      row3.addEventListener("click", () => {
+      row2.addEventListener("click", () => {
         if (end === "from") draft.from = id;
         else draft.to = id;
         draft.picking = null;
@@ -41325,11 +41278,11 @@ function renderRelationEditor(parent, host, graph, draft) {
   renderEndpoint(ends, host, graph, draft, "from");
   const types = panel.createDiv({ cls: "los-atlas-editor-types" });
   types.createDiv({ cls: "los-micro", text: "Relationship" });
-  const group2 = types.createDiv({ cls: "los-atlas-editor-typegroup" });
-  group2.setAttrs({ role: "group", "aria-label": "Relationship type" });
-  enableButtonGroupKeyboardNavigation(group2, "horizontal");
+  const group = types.createDiv({ cls: "los-atlas-editor-typegroup" });
+  group.setAttrs({ role: "group", "aria-label": "Relationship type" });
+  enableButtonGroupKeyboardNavigation(group, "horizontal");
   for (const type of RELATION_TYPES) {
-    const control2 = button(group2, relationPhrase(type), () => {
+    const control2 = button(group, relationPhrase(type), () => {
       draft.type = type;
       draft.error = null;
       host.render();
@@ -41429,27 +41382,27 @@ function absence(parent, text4) {
   parent.createDiv({ cls: "los-atlas-absence", text: text4 });
 }
 function relationRow(parent, host, graph, edge, conceptId) {
-  const row3 = parent.createEl("button", {
+  const row2 = parent.createEl("button", {
     cls: "los-atlas-connection is-clickable",
     attr: { type: "button" }
   });
-  row3.setAttribute("data-relation-id", edge.id);
-  row3.setAttribute("data-row-key", `relation:${edge.id}`);
-  row3.toggleClass("is-selected", host.edgeId === edge.id);
-  const headline2 = row3.createDiv({ cls: "los-atlas-connection-title" });
+  row2.setAttribute("data-relation-id", edge.id);
+  row2.setAttribute("data-row-key", `relation:${edge.id}`);
+  row2.toggleClass("is-selected", host.edgeId === edge.id);
+  const headline2 = row2.createDiv({ cls: "los-atlas-connection-title" });
   headline2.createSpan({ text: edgeHeadline(graph, edge, conceptId) });
   layerBadge(headline2, edge);
-  row3.createDiv({
+  row2.createDiv({
     cls: "los-micro",
     text: `${moduleTrail(graph, otherEnd(edge, conceptId))} \xB7 ${provenanceSentence(provenanceOf(graph, edge))} \xB7 ${contextSentence(edge)} \xB7 evidence: ${edge.evidenceState}`
   });
   if (edge.context) {
-    row3.createDiv({ cls: "los-atlas-connection-context", text: edge.context });
+    row2.createDiv({ cls: "los-atlas-connection-context", text: edge.context });
   }
-  row3.setAttrs({
+  row2.setAttrs({
     "aria-label": `Inspect connection: ${canonicalSentence(graph, edge)}. Evidence ${edge.evidenceState}.`
   });
-  row3.addEventListener("click", () => {
+  row2.addEventListener("click", () => {
     host.inspectorOrigin = `relation:${edge.id}`;
     host.focusInspector = true;
     host.inspectEdge(edge.id);
@@ -41460,9 +41413,9 @@ function renderRelationGroup(parent, host, graph, conceptId, edges, emptyText) {
     absence(parent, emptyText);
     return;
   }
-  const group2 = parent.createDiv({ cls: "los-atlas-connections" });
-  enableButtonGroupKeyboardNavigation(group2, "vertical");
-  for (const edge of edges) relationRow(group2, host, graph, edge, conceptId);
+  const group = parent.createDiv({ cls: "los-atlas-connections" });
+  enableButtonGroupKeyboardNavigation(group, "vertical");
+  for (const edge of edges) relationRow(group, host, graph, edge, conceptId);
 }
 function renderEvidenceItem(parent, host, evidence2) {
   const unit = host.plugin.store.get(evidence2.unit_id);
@@ -41501,8 +41454,8 @@ function renderModuleEvidence(parent, host, graph, conceptId) {
     text: `Taught in ${plural2(modules.length, "module")} \xB7 what exists, not what was understood`
   });
   for (const module2 of modules) {
-    const group2 = parent.createDiv({ cls: "los-atlas-evidence" });
-    const head = group2.createDiv({ cls: "los-atlas-evidence-head" });
+    const group = parent.createDiv({ cls: "los-atlas-evidence" });
+    const head = group.createDiv({ cls: "los-atlas-evidence-head" });
     const moduleButton = head.createEl("button", {
       cls: "los-atlas-evidence-module is-clickable",
       attr: { type: "button" },
@@ -41516,7 +41469,7 @@ function renderModuleEvidence(parent, host, graph, conceptId) {
       head.createSpan({ cls: "los-micro", text: "current" });
     }
     for (const evidence2 of evidenceFor(graph, module2.id, conceptId)) {
-      renderEvidenceItem(group2, host, evidence2);
+      renderEvidenceItem(group, host, evidence2);
     }
   }
 }
@@ -41536,27 +41489,27 @@ function renderRelationSources(parent, host, graph, conceptId) {
   }
   for (const edge of edges) {
     const provenance = provenanceOf(graph, edge);
-    const row3 = parent.createDiv({ cls: "los-atlas-provenance-row" });
-    row3.addClass(`los-atlas-provenance--${provenance.state}`);
-    row3.createDiv({
+    const row2 = parent.createDiv({ cls: "los-atlas-provenance-row" });
+    row2.addClass(`los-atlas-provenance--${provenance.state}`);
+    row2.createDiv({
       cls: "los-atlas-connection-title",
       text: edgeHeadline(graph, edge, conceptId)
     });
-    row3.createDiv({ cls: "los-micro", text: provenanceSentence(provenance) });
+    row2.createDiv({ cls: "los-micro", text: provenanceSentence(provenance) });
     if (provenance.state === "resolved") {
       button(
-        row3,
+        row2,
         "Open source",
         () => host.plugin.nav.openRecord(provenance.record),
         "quiet"
       );
     } else if (provenance.state === "undocumented") {
-      row3.createDiv({
+      row2.createDiv({
         cls: "los-micro",
         text: "The schema permits a relation with no source. It is undocumented, not invalid."
       });
     } else {
-      row3.createDiv({
+      row2.createDiv({
         cls: "los-micro los-atlas-unresolved",
         text: "The identifier is reported exactly as authored. Nothing is substituted for it."
       });
@@ -41568,18 +41521,18 @@ function renderRelationSources(parent, host, graph, conceptId) {
       cls: "los-micro los-atlas-group-head",
       text: `Linked notes \xB7 ${plural2(context.notes.length, "note")}`
     });
-    for (const note2 of context.notes) {
+    for (const note of context.notes) {
       const item = parent.createEl("button", {
         cls: "los-item is-clickable",
         attr: { type: "button" }
       });
-      item.setAttribute("data-note-id", asString(note2.id) ?? "");
-      item.createDiv({ cls: "los-item-title", text: asLabel(note2) });
+      item.setAttribute("data-note-id", asString(note.id) ?? "");
+      item.createDiv({ cls: "los-item-title", text: asLabel(note) });
       item.createDiv({
         cls: "los-micro",
-        text: [noteMetadata(note2), "Explicit concept backlink"].filter(Boolean).join(" \xB7 ")
+        text: [noteMetadata(note), "Explicit concept backlink"].filter(Boolean).join(" \xB7 ")
       });
-      item.addEventListener("click", () => host.plugin.nav.openRecord(note2));
+      item.addEventListener("click", () => host.plugin.nav.openRecord(note));
     }
   }
   if (context.sources.length) {
@@ -41616,9 +41569,9 @@ function renderQuestionNote(parent, host, questions, absenceText) {
   }
   const list3 = band.createDiv({ cls: "los-atlas-question-list" });
   for (const question of questions) {
-    const row3 = list3.createDiv({ cls: "los-atlas-question-row" });
-    row3.toggleClass("is-resolved", question.state === "resolved");
-    const openButton = row3.createEl("button", {
+    const row2 = list3.createDiv({ cls: "los-atlas-question-row" });
+    row2.toggleClass("is-resolved", question.state === "resolved");
+    const openButton = row2.createEl("button", {
       cls: "los-atlas-question-open is-clickable",
       attr: { type: "button" }
     });
@@ -41631,7 +41584,7 @@ function renderQuestionNote(parent, host, questions, absenceText) {
       "aria-label": `${question.title}. ${question.state}. Open the note.`
     });
     openButton.addEventListener("click", () => host.plugin.openVaultPath(question.path));
-    const actions = row3.createDiv({ cls: "los-actions" });
+    const actions = row2.createDiv({ cls: "los-actions" });
     const resolving = question.state === "open";
     const control2 = button(
       actions,
@@ -41647,7 +41600,7 @@ function renderQuestionNote(parent, host, questions, absenceText) {
     });
   }
 }
-function noteMetadata(note2) {
+function noteMetadata(note) {
   const labels = {
     reference: "Reference",
     "exercise-bank": "Exercise bank",
@@ -41661,24 +41614,24 @@ function noteMetadata(note2) {
     mixed: "Mixed authorship",
     "operator-drafted": "Operator draft"
   };
-  return [asString(note2.role), asString(note2.authorship)].filter((value) => Boolean(value)).map((value) => labels[value] ?? value).join(" \xB7 ");
+  return [asString(note.role), asString(note.authorship)].filter((value) => Boolean(value)).map((value) => labels[value] ?? value).join(" \xB7 ");
 }
-function renderLinkedNote(parent, host, note2) {
-  const row3 = parent.createEl("button", {
+function renderLinkedNote(parent, host, note) {
+  const row2 = parent.createEl("button", {
     cls: "los-atlas-record los-atlas-linked-note is-clickable",
     attr: { type: "button" }
   });
-  row3.setAttribute("data-note-id", asString(note2.id) ?? "");
-  const copy = row3.createDiv({ cls: "los-atlas-record-copy" });
-  copy.createDiv({ cls: "los-atlas-record-title", text: asLabel(note2) });
-  copy.createDiv({ cls: "los-micro", text: noteMetadata(note2) });
-  row3.createSpan({ cls: "los-atlas-record-open", text: "Open" });
-  row3.addEventListener("click", () => host.plugin.nav.openRecord(note2));
+  row2.setAttribute("data-note-id", asString(note.id) ?? "");
+  const copy = row2.createDiv({ cls: "los-atlas-record-copy" });
+  copy.createDiv({ cls: "los-atlas-record-title", text: asLabel(note) });
+  copy.createDiv({ cls: "los-micro", text: noteMetadata(note) });
+  row2.createSpan({ cls: "los-atlas-record-open", text: "Open" });
+  row2.addEventListener("click", () => host.plugin.nav.openRecord(note));
 }
 function renderPractice(parent, host, conceptId) {
   const context = buildConceptContext(host.plugin.store, conceptId);
-  const practice = context.notes.filter((note2) => {
-    const role = asString(note2.role);
+  const practice = context.notes.filter((note) => {
+    const role = asString(note.role);
     return role === "exercise-bank" || role === "mock-exam";
   });
   if (!practice.length) {
@@ -41687,10 +41640,10 @@ function renderPractice(parent, host, conceptId) {
   }
   const list3 = parent.createDiv({ cls: "los-atlas-records" });
   enableButtonGroupKeyboardNavigation(list3, "vertical");
-  for (const note2 of practice) {
+  for (const note of practice) {
     const entry = list3.createDiv();
-    renderLinkedNote(entry, host, note2);
-    renderPracticeReview(entry, host.plugin, note2);
+    renderLinkedNote(entry, host, note);
+    renderPracticeReview(entry, host.plugin, note);
   }
   parent.createDiv({
     cls: "los-micro",
@@ -41820,19 +41773,19 @@ function renderRelationInspector(panel, host, graph, edge) {
     }
   });
   panel.createDiv({ cls: "los-micro", text: "Selected connection" });
-  const heading2 = panel.createEl("h2", { text: canonicalSentence(graph, edge) });
-  heading2.setAttrs({ tabindex: "-1", "data-atlas-inspector-heading": "true" });
+  const heading = panel.createEl("h2", { text: canonicalSentence(graph, edge) });
+  heading.setAttrs({ tabindex: "-1", "data-atlas-inspector-heading": "true" });
   layerBadge(panel, edge);
   const facts = panel.createDiv({ cls: "los-atlas-facts" });
   const fact2 = (term, value) => {
-    const row3 = facts.createDiv({ cls: "los-atlas-fact" });
-    row3.createDiv({ cls: "los-micro", text: term });
-    row3.createDiv({ cls: "los-atlas-fact-value", text: value });
+    const row2 = facts.createDiv({ cls: "los-atlas-fact" });
+    row2.createDiv({ cls: "los-micro", text: term });
+    row2.createDiv({ cls: "los-atlas-fact-value", text: value });
   };
   const endpoint = (term, conceptId) => {
-    const row3 = facts.createDiv({ cls: "los-atlas-fact" });
-    row3.createDiv({ cls: "los-micro", text: term });
-    const control2 = button(row3, conceptLabel(graph, conceptId), () => {
+    const row2 = facts.createDiv({ cls: "los-atlas-fact" });
+    row2.createDiv({ cls: "los-micro", text: term });
+    const control2 = button(row2, conceptLabel(graph, conceptId), () => {
       host.inspectorOrigin = `concept:${conceptId}`;
       host.focusInspector = true;
       host.go({ concept: conceptId });
@@ -41937,8 +41890,8 @@ function renderInspector2(parent, host, graph, view) {
   }
   const concept = view.focus;
   panel.createDiv({ cls: "los-micro", text: "Selected concept" });
-  const heading2 = panel.createEl("h2", { text: concept.label });
-  heading2.setAttrs({ tabindex: "-1", "data-atlas-inspector-heading": "true" });
+  const heading = panel.createEl("h2", { text: concept.label });
+  heading.setAttrs({ tabindex: "-1", "data-atlas-inspector-heading": "true" });
   const definition2 = section3(panel, "Definition");
   if (concept.record === null) {
     absence(definition2, `The projection carries no concept record for ${concept.id}. It is shown under its identifier because relations name it; nothing is invented to stand in for the record.`);
@@ -42407,16 +42360,16 @@ var BoardController = class {
 
 // src/features/atlas/lenses.ts
 function conceptRow(parent, host, graph, conceptId, detail) {
-  const row3 = parent.createEl("button", {
+  const row2 = parent.createEl("button", {
     cls: "los-atlas-record is-clickable",
     attr: { type: "button" }
   });
-  row3.createDiv({
+  row2.createDiv({
     cls: "los-atlas-record-title",
     text: conceptLabel(graph, conceptId)
   });
-  row3.createDiv({ cls: "los-micro", text: detail });
-  row3.addEventListener("click", () => host.go({
+  row2.createDiv({ cls: "los-micro", text: detail });
+  row2.addEventListener("click", () => host.go({
     concept: conceptId,
     lens: "prerequisites"
   }));
@@ -42451,15 +42404,15 @@ function renderBridges(parent, host, graph) {
   }
 }
 function renderDiagnosticEntry(parent, host, graph, entry) {
-  const group2 = parent.createDiv({ cls: "los-atlas-diagnostic" });
-  group2.toggleClass("is-empty", entry.count === 0);
-  const heading2 = group2.createEl("details", { cls: "los-disclosure" });
-  const summary = heading2.createEl("summary");
+  const group = parent.createDiv({ cls: "los-atlas-diagnostic" });
+  group.toggleClass("is-empty", entry.count === 0);
+  const heading = group.createEl("details", { cls: "los-disclosure" });
+  const summary = heading.createEl("summary");
   summary.createSpan({
     cls: "los-atlas-record-title",
     text: `${entry.title} \xB7 ${entry.count}`
   });
-  const body = heading2.createDiv({ cls: "los-disclosure-body" });
+  const body = heading.createDiv({ cls: "los-disclosure-body" });
   body.createDiv({ cls: "los-micro", text: entry.meaning });
   if (!entry.count) {
     body.createDiv({ cls: "los-micro", text: "Nothing in this state right now." });
@@ -42473,35 +42426,35 @@ function renderDiagnosticEntry(parent, host, graph, entry) {
   for (const edgeId of entry.edgeIds) {
     const edge = graph.relationByIdentity.get(edgeId);
     if (!edge) continue;
-    const row3 = list3.createEl("button", {
+    const row2 = list3.createEl("button", {
       cls: "los-atlas-record is-clickable",
       attr: { type: "button" }
     });
-    row3.createDiv({
+    row2.createDiv({
       cls: "los-atlas-record-title",
       text: `${conceptLabel(graph, edge.from)} \u2014 ${edgeHeadline(graph, edge, edge.from)}`
     });
-    row3.createDiv({
+    row2.createDiv({
       cls: "los-micro",
       text: provenanceSentence(provenanceOf(graph, edge))
     });
-    row3.addEventListener("click", () => host.go({
+    row2.addEventListener("click", () => host.go({
       concept: edge.from,
       lens: "prerequisites"
     }));
   }
   for (const moduleId of entry.moduleIds) {
-    const module2 = graph.modules.find((row4) => row4.id === moduleId);
-    const row3 = list3.createEl("button", {
+    const module2 = graph.modules.find((row3) => row3.id === moduleId);
+    const row2 = list3.createEl("button", {
       cls: "los-atlas-record is-clickable",
       attr: { type: "button" }
     });
-    row3.createDiv({
+    row2.createDiv({
       cls: "los-atlas-record-title",
       text: module2?.label ?? moduleId
     });
-    row3.createDiv({ cls: "los-micro", text: "No concept evidence published" });
-    row3.addEventListener("click", () => host.plugin.nav.openModule(moduleId));
+    row2.createDiv({ cls: "los-micro", text: "No concept evidence published" });
+    row2.addEventListener("click", () => host.plugin.nav.openModule(moduleId));
   }
 }
 function renderDiagnostics(parent, host, graph) {
@@ -42539,15 +42492,15 @@ function conceptPlaces(host, graph) {
     if (!places.has(id)) places.set(id, { id, title: domainLabel(catalog, id), concepts: /* @__PURE__ */ new Set(), folders: /* @__PURE__ */ new Map(), notes: 0, shelves: 0 });
     return places.get(id);
   };
-  for (const row3 of catalog) place(row3.id);
+  for (const row2 of catalog) place(row2.id);
   const assigned = /* @__PURE__ */ new Set();
-  for (const note2 of host.plugin.store.of("note")) {
-    const bucket = place(noteDomain(note2));
+  for (const note of host.plugin.store.of("note")) {
+    const bucket = place(noteDomain(note));
     bucket.notes++;
-    const path = asText(note2.path)?.split("/") ?? [];
+    const path = asText(note.path)?.split("/") ?? [];
     const folder2 = path.length > 4 ? path.slice(3, -1).join("/") : "ungrouped";
     if (!bucket.folders.has(folder2)) bucket.folders.set(folder2, /* @__PURE__ */ new Set());
-    for (const id of asStrings(note2.concepts)) {
+    for (const id of asStrings(note.concepts)) {
       if (!graph.conceptById.get(id)?.record) continue;
       bucket.concepts.add(id);
       bucket.folders.get(folder2).add(id);
@@ -42559,7 +42512,7 @@ function conceptPlaces(host, graph) {
   }
   const ungrouped = place("ungrouped");
   for (const concept of graph.concepts) if (concept.record && !assigned.has(concept.id)) ungrouped.concepts.add(concept.id);
-  return [...places.values()].map((row3) => row3.id === "ungrouped" ? { ...row3, title: "Not yet grouped" } : row3);
+  return [...places.values()].map((row2) => row2.id === "ungrouped" ? { ...row2, title: "Not yet grouped" } : row2);
 }
 function chooseDomain(host, id) {
   if (host.state.concept) {
@@ -42619,9 +42572,9 @@ function renderConceptDomainFilter(parent, host, graph) {
 function conceptRow2(parent, host, graph, id, update, recent = false) {
   const concept = conceptOf(graph, id);
   const notes = linkedConceptNotes(host.plugin.store, id);
-  const row3 = parent.createDiv({ cls: "los-atlas-browse-row" });
-  row3.toggleClass("is-selected", host.concepts.selected === id);
-  const preview = button(row3, concept.label, () => {
+  const row2 = parent.createDiv({ cls: "los-atlas-browse-row" });
+  row2.toggleClass("is-selected", host.concepts.selected === id);
+  const preview = button(row2, concept.label, () => {
     if (recent) host.go({ concept: id, lens: "prerequisites" });
     else {
       host.concepts.selected = id;
@@ -42631,7 +42584,7 @@ function conceptRow2(parent, host, graph, id, update, recent = false) {
   preview.addClass("los-atlas-concept-select");
   preview.setAttrs({ "data-preview-concept": id, "aria-pressed": String(host.concepts.selected === id), "data-los-tab": `preview:${id}` });
   preview.createSpan({ cls: "los-micro", text: plural2(notes.length, "linked note") });
-  const open = button(row3, "Map", () => host.go({
+  const open = button(row2, "Map", () => host.go({
     concept: id,
     lens: host.state.lens === "bridges" || host.state.lens === "diagnostics" ? "prerequisites" : host.state.lens
   }), "tertiary");
@@ -42672,7 +42625,7 @@ function renderConceptBrowser(parent, host, graph) {
   const update = () => host.render();
   renderConceptBreadcrumb(content, host);
   const places = conceptPlaces(host, graph);
-  const place = places.find((row3) => row3.id === host.concepts.domain);
+  const place = places.find((row2) => row2.id === host.concepts.domain);
   const query = host.query.trim();
   const recentIds = host.plugin.settings.atlasRecentConcepts.filter((id) => graph.conceptById.get(id)?.record && (!host.state.module || (graph.modulesByConcept.get(id) ?? []).includes(host.state.module)));
   const overview = !place && !query && !host.concepts.browseAll && !host.concepts.recentsOnly;
@@ -42716,8 +42669,8 @@ function renderConceptBrowser(parent, host, graph) {
     }, "quiet");
     return;
   }
-  const heading2 = query ? "Concept results" : host.concepts.recentsOnly ? "Recently visited" : host.concepts.subdomain ? placeLabel(host, host.concepts.subdomain) : place?.title ?? "Browse concepts";
-  content.createEl("h2", { text: heading2 });
+  const heading = query ? "Concept results" : host.concepts.recentsOnly ? "Recently visited" : host.concepts.subdomain ? placeLabel(host, host.concepts.subdomain) : place?.title ?? "Browse concepts";
+  content.createEl("h2", { text: heading });
   const related = content.createDiv({ cls: "los-actions los-atlas-browser-related" });
   if (place && place.id !== "ungrouped") for (const [collection, title2] of [["notes", "Notes"], ["shelves", "Source shelves"]]) {
     button(related, title2, () => {
@@ -42734,7 +42687,7 @@ function renderConceptBrowser(parent, host, graph) {
   content.createDiv({ cls: "los-micro los-atlas-browser-scope", attr: { role: "status" }, text: `${shown} of ${plural2(ids.length, "concept")} shown${host.state.module ? " in this module" : ""}` });
   if (query || place || host.state.module || host.concepts.recentsOnly) {
     const scope = content.createDiv({ cls: "los-atlas-active-scope" });
-    const module2 = graph.modules.find((row3) => row3.id === host.state.module);
+    const module2 = graph.modules.find((row2) => row2.id === host.state.module);
     scope.createDiv({ cls: "los-micro", text: `Browsing ${[
       place?.title,
       host.concepts.subdomain,
@@ -42875,35 +42828,35 @@ function renderAtlasTools(parent, host, graph) {
 function renderOpenQuestions(parent, host, graph) {
   const open = openQuestions(collectQuestions(host.plugin.store, graph));
   if (!open.length) return;
-  const group2 = parent.createDiv({ cls: "los-atlas-entry-group" });
-  group2.createDiv({
+  const group = parent.createDiv({ cls: "los-atlas-entry-group" });
+  group.createDiv({
     cls: "los-micro los-atlas-group-head",
     text: `My open questions \xB7 ${plural2(open.length, "question")}`
   });
-  const list3 = group2.createDiv({ cls: "los-atlas-records" });
+  const list3 = group.createDiv({ cls: "los-atlas-records" });
   enableButtonGroupKeyboardNavigation(list3, "vertical");
   for (const question of open) renderQuestionRow(list3, host, graph, question);
-  group2.createDiv({
+  group.createDiv({
     cls: "los-micro",
     text: "Recording a question says you have one. It does not add a connection, remove one, or claim anything about what you understand."
   });
 }
 function renderQuestionRow(parent, host, graph, question) {
   const destination = question.targetPresent ? questionDestination(question.target) : null;
-  const row3 = destination ? parent.createEl("button", {
+  const row2 = destination ? parent.createEl("button", {
     cls: "los-atlas-record los-atlas-question-row is-clickable",
     attr: { type: "button" }
   }) : parent.createDiv({ cls: "los-atlas-record los-atlas-question-row is-orphaned" });
-  row3.createDiv({ cls: "los-atlas-record-title", text: question.title });
-  row3.createDiv({
+  row2.createDiv({ cls: "los-atlas-record-title", text: question.title });
+  row2.createDiv({
     cls: "los-micro",
     text: question.targetPresent ? `${question.target.kind === "relation" ? "On the connection" : "On"} ${targetSentence(graph, question.target)}` : `Recorded on ${targetSentence(graph, question.target)} \u2014 no longer authored`
   });
   if (destination) {
-    row3.setAttrs({
+    row2.setAttrs({
       "aria-label": `${question.title}. ${targetSentence(graph, question.target)}.`
     });
-    row3.addEventListener("click", () => host.go({ concept: destination }));
+    row2.addEventListener("click", () => host.go({ concept: destination }));
   }
 }
 function renderConnectAction(parent, host, focusId) {
@@ -42925,8 +42878,8 @@ function renderConnectAction(parent, host, focusId) {
 function renderBoardControls(root, host) {
   const catalog = host.boardCatalog();
   if (!catalog.length) return;
-  const row3 = root.createDiv({ cls: "los-atlas-board-controls" });
-  const select2 = row3.createEl("select", {
+  const row2 = root.createDiv({ cls: "los-atlas-board-controls" });
+  const select2 = row2.createEl("select", {
     cls: "los-atlas-board-scope",
     attr: { "aria-label": "Board scope" }
   });
@@ -42953,17 +42906,17 @@ function renderBoardControls(root, host) {
   const selected = catalog.find(
     (entry) => `${entry.kind}/${entry.id}` === host.boardScope
   );
-  const open = button(row3, "Open board", () => {
+  const open = button(row2, "Open board", () => {
     if (selected) void host.openAtlasBoard(selected);
   }, "quiet");
-  const refresh = button(row3, "Refresh board", () => {
+  const refresh = button(row2, "Refresh board", () => {
     if (selected) void host.refreshAtlasBoard(selected);
   }, "quiet");
   open.disabled = !selected;
   refresh.disabled = !selected;
   if (host.plugin.settings.atlasAdvancedCanvas) {
     const advanced = button(
-      row3,
+      row2,
       "Advanced board",
       () => {
         if (selected) void host.openAtlasBoard(selected, true);
@@ -42975,7 +42928,7 @@ function renderBoardControls(root, host) {
   }
   if (selected?.parent_kind && host.plugin.settings.atlasAdvancedCanvas) {
     button(
-      row3,
+      row2,
       "Use editable child in portals",
       () => {
         void host.usePortalChild(selected);
@@ -43057,13 +43010,13 @@ function renderResultsInto(container, host, graph) {
   for (const concept of concepts) {
     if (rendered >= shown) break;
     rendered += 1;
-    const row3 = button(list3, concept.label, () => {
+    const row2 = button(list3, concept.label, () => {
       host.inspectorOrigin = `concept:${concept.id}`;
       host.focusInspector = true;
       host.go({ concept: concept.id });
     }, "row");
-    row3.setAttribute("data-row-key", `concept:${concept.id}`);
-    row3.createSpan({
+    row2.setAttribute("data-row-key", `concept:${concept.id}`);
+    row2.createSpan({
       cls: "los-micro",
       text: modulesLine(graph, concept.id)
     });
@@ -43071,14 +43024,14 @@ function renderResultsInto(container, host, graph) {
   for (const edge of relations) {
     if (rendered >= shown) break;
     rendered += 1;
-    const row3 = button(list3, canonicalSentence(graph, edge), () => {
+    const row2 = button(list3, canonicalSentence(graph, edge), () => {
       host.inspectorOrigin = `relation:${edge.id}`;
       host.focusInspector = true;
       host.inspectEdge(edge.id);
     }, "row");
-    row3.setAttribute("data-row-key", `relation:${edge.id}`);
-    row3.setAttribute("data-relation-id", edge.id);
-    row3.createSpan({
+    row2.setAttribute("data-row-key", `relation:${edge.id}`);
+    row2.setAttribute("data-relation-id", edge.id);
+    row2.createSpan({
       cls: "los-micro",
       text: `${relationPhrase(edge.type)} \xB7 evidence: ${edge.evidenceState}`
     });
@@ -43108,15 +43061,15 @@ function applyFocus(root, host) {
   if (host.focusInspector) {
     host.focusInspector = false;
     host.restoreFocus = false;
-    const heading2 = typeof root.querySelectorAll === "function" ? Array.from(root.querySelectorAll("h2")).find((node) => node.getAttribute("data-atlas-inspector-heading") === "true") : null;
-    focusable(heading2);
+    const heading = typeof root.querySelectorAll === "function" ? Array.from(root.querySelectorAll("h2")).find((node) => node.getAttribute("data-atlas-inspector-heading") === "true") : null;
+    focusable(heading);
     return;
   }
   if (host.restoreFocus) {
     host.restoreFocus = false;
     if (host.inspectorOrigin && typeof root.querySelectorAll === "function") {
-      const row3 = Array.from(root.querySelectorAll("[data-row-key]")).find((node) => node.getAttribute("data-row-key") === host.inspectorOrigin);
-      focusable(row3);
+      const row2 = Array.from(root.querySelectorAll("[data-row-key]")).find((node) => node.getAttribute("data-row-key") === host.inspectorOrigin);
+      focusable(row2);
     }
   }
 }
@@ -43146,11 +43099,11 @@ function renderAtlasView(root, host) {
     return;
   }
   const graph = buildAtlasGraph(host.plugin.store);
-  const heading2 = root.createDiv({ cls: "los-atlas-heading" });
-  const headingCopy = heading2.createDiv();
+  const heading = root.createDiv({ cls: "los-atlas-heading" });
+  const headingCopy = heading.createDiv();
   headingCopy.createEl("h1", { text: "Atlas" });
   headingCopy.createDiv({ cls: "los-micro", text: "Browse your knowledge, then explore its connections." });
-  const about = conceptDisclosure(heading2, host, "atlas-about", "About Atlas");
+  const about = conceptDisclosure(heading, host, "atlas-about", "About Atlas");
   about.createDiv({ text: "Explore authored concepts, their linked notes and learning order. Modules show where teaching is mapped. Semantic connections explain related ideas; only prerequisites order learning." });
   renderAtlasVariants(root, host.plugin.nav, "concepts", (target) => host.go(target));
   renderBoardControls(root, host);
@@ -43444,7 +43397,7 @@ function resolveResumeTarget(store) {
     return unresolved;
   }
   const stage = asRecords(unitMap.stages).find(
-    (row3) => asString(row3.id) === pointer2.stage_id
+    (row2) => asString(row2.id) === pointer2.stage_id
   ) ?? null;
   if (!stage) {
     return unresolved;
@@ -43503,7 +43456,7 @@ function renderContinue(view, root) {
   });
   const stages = asRecords(map?.stages);
   const position = stages.findIndex(
-    (row3) => asString(row3.id) === pointer2.stage_id
+    (row2) => asString(row2.id) === pointer2.stage_id
   );
   const meta = copy.createDiv({
     cls: "los-continue-meta"
@@ -43542,9 +43495,9 @@ function todayItems(view) {
   const items = [];
   const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const upcoming = view.plugin.store.rows("academic_deadlines").filter(
-    (row3) => {
-      const boundary = asString(row3.end_date) ?? asString(
-        row3.start_date
+    (row2) => {
+      const boundary = asString(row2.end_date) ?? asString(
+        row2.start_date
       ) ?? "";
       return boundary >= today;
     }
@@ -43974,16 +43927,16 @@ function normalizeWorkspaceRecord(record7) {
   };
 }
 function readProgress(value) {
-  const progress2 = isRecord(value) ? value : {};
+  const progress = isRecord(value) ? value : {};
   return {
     stagesComplete: asCount(
-      progress2.stages_complete
+      progress.stages_complete
     ),
     stagesTotal: asCount(
-      progress2.stages_total
+      progress.stages_total
     ),
     unitsTotal: asCount(
-      progress2.units_total
+      progress.units_total
     )
   };
 }
@@ -44086,7 +44039,7 @@ function deadlinesFor(view, module2) {
   return view.plugin.store.rows("academic_deadlines").map(
     (record7) => readAcademicDeadline(record7)
   ).filter(
-    (row3) => row3.directModuleId === module2.id || row3.modules.some(
+    (row2) => row2.directModuleId === module2.id || row2.modules.some(
       (entry) => entry.moduleId === module2.id
     )
   ).sort(
@@ -44108,10 +44061,10 @@ function renderAcademicDates(view, root, module2) {
   );
   const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const ahead = rows2.filter(
-    (row3) => (row3.endDate || row3.startDate) >= today
+    (row2) => (row2.endDate || row2.startDate) >= today
   );
   const past = rows2.filter(
-    (row3) => (row3.endDate || row3.startDate) < today
+    (row2) => (row2.endDate || row2.startDate) < today
   );
   if (ahead.length) {
     view.renderDeadlineRows(
@@ -44143,11 +44096,11 @@ function renderDeadlineRows(wrap, module2, rows2) {
   const list3 = wrap.createDiv({
     cls: "los-date-list"
   });
-  for (const row3 of rows2) {
+  for (const row2 of rows2) {
     const card = list3.createDiv({
-      cls: `los-date-row los-deadline-${row3.kind}`
+      cls: `los-date-row los-deadline-${row2.kind}`
     });
-    const date = row3.endDate && row3.endDate !== row3.startDate ? `${row3.startDate} \u2192 ${row3.endDate}` : row3.startDate;
+    const date = row2.endDate && row2.endDate !== row2.startDate ? `${row2.startDate} \u2192 ${row2.endDate}` : row2.startDate;
     card.createDiv({
       cls: "los-date-when",
       text: date
@@ -44156,10 +44109,10 @@ function renderDeadlineRows(wrap, module2, rows2) {
       cls: "los-date-copy"
     });
     copy.createEl("strong", {
-      text: row3.label
+      text: row2.label
     });
-    if (row3.kind === "registration-window") {
-      const entry = row3.modules.find(
+    if (row2.kind === "registration-window") {
+      const entry = row2.modules.find(
         (item) => item.moduleId === module2.id
       );
       if (entry?.action) {
@@ -44171,20 +44124,20 @@ function renderDeadlineRows(wrap, module2, rows2) {
     } else {
       copy.createDiv({
         cls: "los-micro",
-        text: row3.title || module2.title
+        text: row2.title || module2.title
       });
       const facts = copy.createDiv({
         cls: "los-row"
       });
       badge(
         facts,
-        row3.registrationState,
-        row3.registrationState || "needs-map"
+        row2.registrationState,
+        row2.registrationState || "needs-map"
       );
-      if (row3.time) {
+      if (row2.time) {
         facts.createSpan({
           cls: "los-micro",
-          text: row3.time
+          text: row2.time
         });
       }
     }
@@ -44246,8 +44199,8 @@ function moduleFacts(store, module2) {
   return [place, units ? `${units} unit${units === 1 ? "" : "s"}` : ""].filter(Boolean).join(" \xB7 ");
 }
 function moduleState(store, module2) {
-  const progress2 = store.progress(asString(module2.id) ?? "");
-  if (progress2.stages_total && progress2.stages_complete === progress2.stages_total) return "Done";
+  const progress = store.progress(asString(module2.id) ?? "");
+  if (progress.stages_total && progress.stages_complete === progress.stages_total) return "Done";
   return asString(module2.status)?.replaceAll("-", " ") ?? "";
 }
 
@@ -44289,13 +44242,13 @@ function deskHead(parent, crumbs, view) {
   return bar.createDiv({ cls: "sd-toolbar-actions" });
 }
 function deskRow(parent, cls, label, open) {
-  const row3 = parent.createEl("button", {
+  const row2 = parent.createEl("button", {
     cls: `sd-row is-clickable ${cls}`.trim(),
     attr: { type: "button" }
   });
-  labelControl(row3, label);
-  row3.addEventListener("click", () => open());
-  return row3;
+  labelControl(row2, label);
+  row2.addEventListener("click", () => open());
+  return row2;
 }
 var controlLabelId = 0;
 function labelControl(control2, label) {
@@ -44316,25 +44269,25 @@ function stageBars(parent, total, done, current = null) {
 }
 function moduleRow(parent, store, module2, open, state = moduleState(store, module2)) {
   const title2 = asLabel(module2);
-  const row3 = deskRow(parent, "sd-module-row", `Open module: ${title2}${state ? `. ${state}` : ""}`, open);
-  row3.setAttrs({ "data-cover": coverOf(module2), "data-record-id": asString(module2.id) ?? "" });
-  row3.createSpan({ cls: "sd-spine" });
-  const copy = row3.createDiv({ cls: "sd-row-copy" });
+  const row2 = deskRow(parent, "sd-module-row", `Open module: ${title2}${state ? `. ${state}` : ""}`, open);
+  row2.setAttrs({ "data-cover": coverOf(module2), "data-record-id": asString(module2.id) ?? "" });
+  row2.createSpan({ cls: "sd-spine" });
+  const copy = row2.createDiv({ cls: "sd-row-copy" });
   copy.createEl("strong", { cls: "sd-row-title", text: title2 });
   const facts = moduleFacts(store, module2);
   if (facts) copy.createDiv({ cls: "sd-row-facts", text: facts });
-  const progress2 = store.progress(asString(module2.id) ?? "");
-  const progressCell = row3.createSpan({ cls: "sd-module-progress" });
-  if (progress2.stages_total) {
-    const bars = Math.min(10, progress2.stages_total);
-    const filled = progress2.stages_complete === progress2.stages_total ? bars : Math.min(bars - 1, Math.round(bars * progress2.stages_complete / progress2.stages_total));
+  const progress = store.progress(asString(module2.id) ?? "");
+  const progressCell = row2.createSpan({ cls: "sd-module-progress" });
+  if (progress.stages_total) {
+    const bars = Math.min(10, progress.stages_total);
+    const filled = progress.stages_complete === progress.stages_total ? bars : Math.min(bars - 1, Math.round(bars * progress.stages_complete / progress.stages_total));
     stageBars(progressCell, bars, filled);
   }
-  progressCell.createSpan({ cls: "sd-row-facts", text: progress2.stages_total ? `${progress2.stages_complete} of ${progress2.stages_total} stages` : "No study plan yet" });
-  const next = row3.createSpan({ cls: "sd-row-next sd-module-next" });
+  progressCell.createSpan({ cls: "sd-row-facts", text: progress.stages_total ? `${progress.stages_complete} of ${progress.stages_total} stages` : "No study plan yet" });
+  const next = row2.createSpan({ cls: "sd-row-next sd-module-next" });
   next.createSpan({ text: state });
-  chevron(row3);
-  return row3;
+  chevron(row2);
+  return row2;
 }
 function textLink(parent, label, go) {
   const link = button(parent, label, go, "tertiary");
@@ -44342,9 +44295,9 @@ function textLink(parent, label, go) {
   return link;
 }
 function sideGroup(parent, title2) {
-  const group2 = parent.createDiv({ cls: "sd-side-group" });
-  group2.createDiv({ cls: "sd-eyebrow", text: title2 });
-  return group2;
+  const group = parent.createDiv({ cls: "sd-side-group" });
+  group.createDiv({ cls: "sd-eyebrow", text: title2 });
+  return group;
 }
 
 // src/features/unit/model.ts
@@ -44614,8 +44567,8 @@ function orderedUnits(store, moduleId, componentId = null) {
   const rows2 = store.unitsFor(moduleId, componentId);
   const module2 = readModuleRecord(store.get(moduleId), moduleId);
   if (!module2) return rows2;
-  return orderModuleUnits(module2, rows2.flatMap((row3) => {
-    const unit = normalizeUnitRecord(row3);
+  return orderModuleUnits(module2, rows2.flatMap((row2) => {
+    const unit = normalizeUnitRecord(row2);
     return unit ? [unit] : [];
   })).map((unit) => unit.record);
 }
@@ -44667,14 +44620,14 @@ function renderDeskHome(view) {
   const byId = new Map(academic.map((module2) => [module2.id, module2]));
   const plans = store.of("workspace").flatMap((record7) => {
     const action = asText(record7.next_action);
-    const module2 = asStrings(record7.module_ids).map((id) => byId.get(id)).find((row3) => row3 !== void 0);
+    const module2 = asStrings(record7.module_ids).map((id) => byId.get(id)).find((row2) => row2 !== void 0);
     return action && module2 && record7.is_open === true ? [{ record: record7, module: module2, action }] : [];
   });
   const resume = resolveResumeTarget(store);
   const resumeId = resume.unit ? asString(resume.unit.id) : null;
   const resumeStageId = resume.stage ? asString(resume.stage.id) : null;
   const work = resumeId ? unitWork(store, resumeId) : null;
-  const stage = work?.map.stages.find((row3) => row3.id === resumeStageId);
+  const stage = work?.map.stages.find((row2) => row2.id === resumeStageId);
   let resumed = false;
   let focusModule = null;
   if (resumeId && resume.unit && work && stage) {
@@ -44708,21 +44661,21 @@ function renderDeskHome(view) {
     main.createEl("h2", { cls: "sd-heading", text: "Plans suggest" });
     const sheet = main.createDiv({ cls: "sd-sheet sd-home-list" });
     for (const { action, record: record7, module: module2 } of others) {
-      const row3 = deskRow(sheet, "sd-today-row", action, () => nav.openModule(asString(module2.id) ?? ""));
-      const copy = row3.createDiv({ cls: "sd-row-copy" });
+      const row2 = deskRow(sheet, "sd-today-row", action, () => nav.openModule(asString(module2.id) ?? ""));
+      const copy = row2.createDiv({ cls: "sd-row-copy" });
       copy.createEl("strong", { text: action });
       copy.createDiv({ cls: "sd-row-facts", text: asLabel(record7) });
     }
   }
   const needsMap = store.units().filter((unit) => unit.needs_study_map === true);
   if (needsMap.length) {
-    const group2 = sideGroup(side, "Needs a study map");
+    const group = sideGroup(side, "Needs a study map");
     for (const unit of needsMap.slice(0, 5)) {
       const module2 = store.get(asString(unit.module_id) ?? "");
-      textLink(group2, unitLabel(unit, module2).title, () => nav.openUnit(asString(unit.id) ?? ""));
+      textLink(group, unitLabel(unit, module2).title, () => nav.openUnit(asString(unit.id) ?? ""));
     }
     if (needsMap.length > 5) {
-      group2.createEl("p", { cls: "sd-note", text: `${needsMap.length - 5} more units still need a map.` });
+      group.createEl("p", { cls: "sd-note", text: `${needsMap.length - 5} more units still need a map.` });
     }
   }
   const upcoming = sideGroup(side, "Coming up");
@@ -44736,9 +44689,9 @@ function renderDeskHome(view) {
   }
   const waiting = today.find((item) => item.actionLabel === "Open review");
   if (waiting?.action) {
-    const group2 = sideGroup(side, "Waiting for you");
-    textLink(group2, waiting.title, waiting.action);
-    group2.createEl("p", { cls: "sd-note", text: waiting.detail });
+    const group = sideGroup(side, "Waiting for you");
+    textLink(group, waiting.title, waiting.action);
+    group.createEl("p", { cls: "sd-note", text: waiting.detail });
   }
 }
 
@@ -44823,8 +44776,8 @@ function renderModuleDetail(view, root) {
 function headline(view, module2) {
   const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const nextDate = view.deadlinesFor(module2).filter(
-    (row3) => (row3.endDate || row3.startDate) >= today
-  ).map((row3) => row3.startDate)[0];
+    (row2) => (row2.endDate || row2.startDate) >= today
+  ).map((row2) => row2.startDate)[0];
   return [
     semesterLabel(module2.semester),
     module2.credits ? `${module2.credits} LP` : "",
@@ -44834,7 +44787,7 @@ function headline(view, module2) {
   ].filter(Boolean).join(" \xB7 ");
 }
 function renderOverview(view, root, module2) {
-  const progress2 = readProgress(
+  const progress = readProgress(
     view.plugin.store.progress(
       module2.id
     )
@@ -44844,7 +44797,7 @@ function renderOverview(view, root, module2) {
   });
   wrap.createDiv({
     cls: "los-overview-progress",
-    text: `${progress2.stagesComplete} of ${progress2.stagesTotal} stages complete across ${progress2.unitsTotal} unit${progress2.unitsTotal === 1 ? "" : "s"}`
+    text: `${progress.stagesComplete} of ${progress.stagesTotal} stages complete across ${progress.unitsTotal} unit${progress.unitsTotal === 1 ? "" : "s"}`
   });
   const workspaces = view.plugin.store.workspacesForModule(module2.id).map(
     (record7) => normalizeWorkspaceRecord(record7)
@@ -44883,7 +44836,7 @@ function renderOverview(view, root, module2) {
   }
   const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const ahead = view.deadlinesFor(module2).filter(
-    (row3) => (row3.endDate || row3.startDate) >= today
+    (row2) => (row2.endDate || row2.startDate) >= today
   );
   if (ahead.length) {
     view.renderDeadlineRows(
@@ -44957,13 +44910,13 @@ function renderUnits(view, root, module2) {
     module2,
     units
   );
-  const heading2 = root.createDiv({
+  const heading = root.createDiv({
     cls: "los-section-heading los-module-units-heading"
   });
-  heading2.createEl("h2", {
+  heading.createEl("h2", {
     text: "Units"
   });
-  heading2.createSpan({
+  heading.createSpan({
     text: `${ordered.length} unit${ordered.length === 1 ? "" : "s"} \xB7 ${ordered.filter(
       (unit) => unit.status === "active"
     ).length} in progress`
@@ -44981,14 +44934,14 @@ function renderUnits(view, root, module2) {
     const currentStage = currentStageId ? stages.find(
       (stage) => stage.id === currentStageId
     ) : null;
-    const row3 = parent.createEl("button", {
+    const row2 = parent.createEl("button", {
       cls: "los-record-row is-clickable",
       attr: {
         type: "button",
         "aria-label": `Open unit: ${unit.title}`
       }
     });
-    const copy = row3.createDiv({
+    const copy = row2.createDiv({
       cls: "los-record-copy"
     });
     copy.createEl("strong", {
@@ -45004,18 +44957,18 @@ function renderUnits(view, root, module2) {
       text: meta
     });
     if (map) {
-      row3.createSpan({
+      row2.createSpan({
         cls: "los-record-action",
         text: "Open \u2192"
       });
     } else {
       badge(
-        row3,
+        row2,
         "No map",
         "needs-map"
       );
     }
-    row3.addEventListener(
+    row2.addEventListener(
       "click",
       () => {
         view.selectedElementId = unit.id;
@@ -45147,9 +45100,9 @@ function renderModules(view, initial, query = "", onQuery) {
     ];
     for (const [title2, rows2] of groups) {
       if (!rows2.length) continue;
-      const group2 = body.createDiv({ cls: "sd-sheet sd-module-list" });
-      group2.createEl("h2", { cls: "sd-group-head", text: `${title2} \xB7 ${rows2.length}` });
-      append(group2, rows2);
+      const group = body.createDiv({ cls: "sd-sheet sd-module-list" });
+      group.createEl("h2", { cls: "sd-group-head", text: `${title2} \xB7 ${rows2.length}` });
+      append(group, rows2);
     }
     if (closed.length) {
       const details = body.createEl("details", { cls: "sd-more-modules" });
@@ -45196,12 +45149,12 @@ function renderDeskModuleDetail(view) {
     const layout = root.createDiv({ cls: "sd-plan-layout sd-modules-layout" });
     const main = layout.createDiv({ cls: "sd-plan-main" });
     renderUnitSheet(main, view, record7, module2);
-    const workspace = plugin.store.workspacesForModule(module2.id).find((row3) => row3.is_open === true && asText(row3.next_action));
+    const workspace = plugin.store.workspacesForModule(module2.id).find((row2) => row2.is_open === true && asText(row2.next_action));
     if (workspace) {
-      const plan2 = sideGroup(layout.createDiv({ cls: "sd-side sd-modules-side" }), "Your plan");
-      plan2.createEl("strong", { text: asLabel(workspace) });
-      plan2.createEl("p", { cls: "sd-note", text: asText(workspace.next_action) ?? "" });
-      textLink(plan2, "Open plan", () => view.selectTab("overview"));
+      const plan = sideGroup(layout.createDiv({ cls: "sd-side sd-modules-side" }), "Your plan");
+      plan.createEl("strong", { text: asLabel(workspace) });
+      plan.createEl("p", { cls: "sd-note", text: asText(workspace.next_action) ?? "" });
+      textLink(plan, "Open plan", () => view.selectTab("overview"));
     }
   }
   return true;
@@ -45209,10 +45162,10 @@ function renderDeskModuleDetail(view) {
 function renderUnitSheet(root, view, record7, module2) {
   const { plugin } = view;
   if (module2.components.length) {
-    const options = [["", "All components"], ...module2.components.map((row3) => [row3.id, row3.title])];
+    const options = [["", "All components"], ...module2.components.map((row2) => [row2.id, row2.title])];
     filterTabs(root, "Module components", options, view.componentId ?? "", (id) => view.selectComponent(id || null));
   }
-  const units = orderModuleUnits(module2, plugin.store.unitsFor(module2.id, view.componentId).map((row3) => normalizeUnitRecord(row3)).filter(nonNull));
+  const units = orderModuleUnits(module2, plugin.store.unitsFor(module2.id, view.componentId).map((row2) => normalizeUnitRecord(row2)).filter(nonNull));
   if (!units.length) {
     root.createEl("p", { cls: "sd-quiet", text: "No units in this component. Choose All components." });
     return;
@@ -45226,20 +45179,20 @@ function renderUnitSheet(root, view, record7, module2) {
     const done = work?.done ?? 0;
     const label = unitLabel(plugin.store.get(unit.id), record7);
     const here = pointerUnitId !== null && pointerUnitId === unit.id;
-    const row3 = deskRow(parent, `sd-unit-row${here ? " is-here" : ""}`, `Open unit: ${unit.title}`, () => {
+    const row2 = deskRow(parent, `sd-unit-row${here ? " is-here" : ""}`, `Open unit: ${unit.title}`, () => {
       view.selectedElementId = unit.id;
       return plugin.nav.openUnit(unit.id);
     });
-    row3.createSpan({ cls: "sd-unit-number", text: label.number ?? "\xB7" });
-    const copy = row3.createSpan({ cls: "sd-row-copy" });
+    row2.createSpan({ cls: "sd-unit-number", text: label.number ?? "\xB7" });
+    const copy = row2.createSpan({ cls: "sd-row-copy" });
     copy.createSpan({ cls: "sd-unit-title", text: label.title });
     if (stages.length) copy.createSpan({ cls: "sd-row-facts", text: `${done} of ${stages.length} stages done` });
-    if (stages.length) stageBars(row3, stages.length, done);
-    row3.createSpan({
+    if (stages.length) stageBars(row2, stages.length, done);
+    row2.createSpan({
       cls: `sd-row-next${done === stages.length && stages.length ? " is-done" : ""}`,
       text: !work ? unit.record.needs_study_map === true ? "Needs a study map" : "No study plan yet" : done === stages.length && stages.length ? "Done" : work.next ? `Stage ${stages.indexOf(work.next) + 1} \xB7 ${work.next.title}` : "No open stage"
     });
-    chevron(row3);
+    chevron(row2);
   });
 }
 
@@ -45247,8 +45200,8 @@ function renderUnitSheet(root, view, record7, module2) {
 function text(value) {
   return typeof value === "string" ? value : "";
 }
-function hasConflictingWork(row3) {
-  return row3.reason_codes.includes("conflicting-later-work");
+function hasConflictingWork(row2) {
+  return row2.reason_codes.includes("conflicting-later-work");
 }
 function categoryLabel(category) {
   const words2 = category.replace(/-/g, " ").trim();
@@ -45275,14 +45228,14 @@ function buildReviewQueue(sources) {
       });
     }
   }
-  for (const row3 of sources.horizon?.abilities ?? []) {
-    if (!hasConflictingWork(row3)) continue;
+  for (const row2 of sources.horizon?.abilities ?? []) {
+    if (!hasConflictingWork(row2)) continue;
     entries2.push({
       kind: "ability-conflict",
-      key: `ability-conflict:${row3.id}`,
-      row: row3,
+      key: `ability-conflict:${row2.id}`,
+      row: row2,
       title: "Conflicting attempts",
-      context: row3.title
+      context: row2.title
     });
   }
   sources.items.forEach((item, index) => {
@@ -45302,44 +45255,6 @@ function buildReviewQueue(sources) {
 }
 function reviewQueueCount(sources) {
   return buildReviewQueue(sources).length;
-}
-
-// src/app/design-switch.ts
-var SHORT_PALETTE = { wine: "Paper", lamplight: "Lamplight", daylight: "Light", nightfall: "Dark" };
-function group(parent, label, options, active, choose) {
-  const wrap = parent.createDiv({ cls: "los-design-switch" });
-  wrap.createDiv({ cls: "los-design-switch-label", text: label });
-  const buttons = wrap.createDiv({ cls: "los-design-switch-options", attr: { role: "group", "aria-label": label } });
-  enableButtonGroupKeyboardNavigation(buttons);
-  for (const [id, text4] of options) {
-    const control2 = buttons.createEl("button", {
-      cls: `los-design-switch-option is-clickable${id === active ? " is-active" : ""}`,
-      text: text4,
-      attr: { type: "button", "aria-pressed": String(id === active), "data-los-design": id }
-    });
-    control2.addEventListener("click", () => {
-      if (id !== active) void choose(id);
-    });
-  }
-}
-function renderDesignSwitch(parent, host) {
-  const design = interfaceDesign(host.settings.uiDesign);
-  group(
-    parent,
-    "Interface",
-    INTERFACE_DESIGNS.map((row3) => [row3.id, row3.label]),
-    design.id,
-    (id) => host.setInterfaceDesign(id)
-  );
-  if (design.palettes.length < 2) return;
-  const labels = new Map(PALETTES);
-  group(
-    parent,
-    "Appearance",
-    design.palettes.map((id) => [id, SHORT_PALETTE[id] ?? labels.get(id) ?? id]),
-    designPalette(host.settings),
-    (id) => host.setDesignPalette(id)
-  );
 }
 
 // src/app/nav-shared.ts
@@ -45416,7 +45331,6 @@ function mountNavMore(parent, plugin, options) {
   const secondary = more.createDiv({ cls: options.secondaryCls });
   if (options.keyboardGroup) enableButtonGroupKeyboardNavigation(secondary, "vertical");
   renderNavItems(secondary, secondaryNavItems(plugin, options.includeCapture ?? true), options.draw);
-  renderDesignSwitch(secondary, plugin);
   return secondary;
 }
 
@@ -45426,7 +45340,7 @@ function renderDeskNav(view) {
   const root = view.contentEl;
   root.empty();
   root.addClass("los-root", "los-app-nav", "sd-nav");
-  const row3 = (parent, iconName, label, key, action, count4 = 0) => {
+  const row2 = (parent, iconName, label, key, action, count4 = 0) => {
     const active = plugin.activeNav === key;
     const item = parent.createEl("button", {
       cls: `sd-nav-item is-clickable${active ? " is-active" : ""}`,
@@ -45452,7 +45366,7 @@ function renderDeskNav(view) {
   renderNavItems(
     primary,
     primaryNavItems(plugin, { icons: { modules: "folder", garden: "leaf", review: "circle-check" } }).filter((item) => item.key !== "learn"),
-    row3
+    row2
   );
   const work = inProgressUnits(plugin.store);
   if (work.length) {
@@ -45471,7 +45385,7 @@ function renderDeskNav(view) {
     }
   }
   const foot = root.createDiv({ cls: "sd-nav-foot" });
-  row3(foot, "plus", "Capture", "capture", () => plugin.nav.openCapture());
+  row2(foot, "plus", "Capture", "capture", () => plugin.nav.openCapture());
   mountNavMore(foot, plugin, {
     detailsCls: "sd-nav-more",
     secondaryCls: "sd-nav-secondary",
@@ -45482,7 +45396,7 @@ function renderDeskNav(view) {
       icon(summary.createSpan({ cls: "sd-nav-glyph" }), "ellipsis");
       summary.createSpan({ cls: "sd-nav-label", text: "More" });
     },
-    draw: row3
+    draw: row2
   });
 }
 
@@ -45501,7 +45415,7 @@ function spanFile(item) {
   const uri = item.material_uri;
   const digest = item.file_sha256;
   const extraction = item.extraction;
-  const pages = Array.isArray(item.pages) ? item.pages.filter((page2) => Number.isInteger(page2)) : [];
+  const pages = Array.isArray(item.pages) ? item.pages.filter((page) => Number.isInteger(page)) : [];
   return {
     material_uri: uri,
     format: text2(item.format) ?? "unknown",
@@ -45556,18 +45470,14 @@ function materialTypeLabel(format) {
   const value = format.trim().toLowerCase();
   return TYPES.find((type) => type.formats.includes(value))?.label ?? "Other materials";
 }
-function materialTypeKey(format) {
-  const value = format.trim().toLowerCase();
-  return TYPES.find((type) => type.formats.includes(value))?.key ?? "other";
-}
 function groupMaterialsByType(rows2, formatOf) {
   const groups = TYPES.map((type) => ({ ...type, entries: [] }));
-  for (const row3 of rows2) {
-    const format = formatOf(row3).trim().toLowerCase();
-    const group2 = groups.find((type) => type.formats.includes(format)) ?? groups[groups.length - 1];
-    group2.entries.push(row3);
+  for (const row2 of rows2) {
+    const format = formatOf(row2).trim().toLowerCase();
+    const group = groups.find((type) => type.formats.includes(format)) ?? groups[groups.length - 1];
+    group.entries.push(row2);
   }
-  return groups.filter((group2) => group2.entries.length > 0);
+  return groups.filter((group) => group.entries.length > 0);
 }
 function learningActionLabel(kind) {
   const labels = {
@@ -46001,30 +45911,30 @@ function renderMaterialMenu(view, root, unit, options, flat = false) {
     typeof studyMap?.id === "string" ? studyMap.id : null
   );
   const titleById = new Map(unit.knowledgeNodes.map((node) => [node.id, node.title]));
-  const materials2 = section(
+  const materials = section(
     root,
     "Choose your learning material",
     "This is a complete menu, not a sequence. Pick the explanation angle and depth that fit your current need."
   );
   if (!options.length) {
-    materials2.createEl("p", { cls: "los-micro", text: "No materials match these filters. Clear the filters to restore the complete menu." });
+    materials.createEl("p", { cls: "los-micro", text: "No materials match these filters. Clear the filters to restore the complete menu." });
   }
   const groups = flat ? [{ label: "", entries: options }] : groupMaterialsByType(options, (option) => option.format);
   for (const { label, entries: entries2 } of groups) {
-    const group2 = flat ? materials2.createDiv({ cls: "los-material-flat-list" }) : materials2.createEl("details", { cls: "los-disclosure los-source-group" });
-    if (!flat) group2.createEl("summary", { text: `${label} \xB7 ${entries2.length} materials` });
+    const group = flat ? materials.createDiv({ cls: "los-material-flat-list" }) : materials.createEl("details", { cls: "los-disclosure los-source-group" });
+    if (!flat) group.createEl("summary", { text: `${label} \xB7 ${entries2.length} materials` });
     for (const option of entries2) {
       const materialType = materialTypeOf(option.format);
-      const row3 = group2.createDiv({
+      const row2 = group.createDiv({
         cls: "los-material-option los-source-entry"
       });
       icon(
-        row3.createSpan({
+        row2.createSpan({
           cls: "los-material-icon"
         }),
         optionIcon(materialType)
       );
-      const copy = row3.createDiv({
+      const copy = row2.createDiv({
         cls: "los-material-copy"
       });
       copy.createEl("h4", {
@@ -46076,7 +45986,7 @@ function renderMaterialMenu(view, root, unit, options, flat = false) {
       }
       if (fullDetail) whyThisOne(copy, fullDetail);
       if (option.canOpen || option.canChoose) {
-        const actions = row3.createDiv({
+        const actions = row2.createDiv({
           cls: "los-actions los-material-actions"
         });
         if (option.canChoose && option.sourceId && option.locator) {
@@ -46157,12 +46067,12 @@ function renderMaterialSynthesis(view, root, synthesis, options, moduleId) {
   const assessments = block2.createDiv({ cls: "los-synthesis-grid" });
   for (const assessment of synthesis.route_assessments) {
     const card = assessments.createDiv({ cls: "los-synthesis-card" });
-    const heading2 = card.createDiv({ cls: "los-synthesis-card-head" });
-    heading2.createEl("h3", {
+    const heading = card.createDiv({ cls: "los-synthesis-card-head" });
+    heading.createEl("h3", {
       text: routeTitles.get(assessment.route_id) || assessment.locator
     });
     badge(
-      heading2,
+      heading,
       assessment.review_status.replaceAll("-", " "),
       assessment.review_status === "deep-reviewed" ? "status" : "role"
     );
@@ -46188,9 +46098,9 @@ function renderMaterialSynthesis(view, root, synthesis, options, moduleId) {
     ];
     for (const [label, value] of details) {
       if (!value) continue;
-      const row3 = card.createDiv({ cls: "los-synthesis-detail" });
-      row3.createSpan({ cls: "los-micro", text: label });
-      row3.createEl("p", { text: value });
+      const row2 = card.createDiv({ cls: "los-synthesis-detail" });
+      row2.createSpan({ cls: "los-micro", text: label });
+      row2.createEl("p", { text: value });
     }
     if (assessment.concept_ids.length) {
       const concepts = card.createDiv({ cls: "los-material-metadata" });
@@ -46211,30 +46121,30 @@ function renderMaterialSynthesis(view, root, synthesis, options, moduleId) {
     const comparisons = block2.createDiv({ cls: "los-synthesis-comparisons" });
     comparisons.createEl("h3", { text: "Route comparisons" });
     for (const comparison of synthesis.comparisons) {
-      const row3 = comparisons.createDiv({ cls: "los-synthesis-comparison" });
+      const row2 = comparisons.createDiv({ cls: "los-synthesis-comparison" });
       const labels = [
         routeTitles.get(comparison.left_route_id) || comparison.left_route_id,
         routeTitles.get(comparison.right_route_id) || comparison.right_route_id
       ];
-      const heading2 = row3.createDiv({ cls: "los-synthesis-comparison-head" });
-      heading2.createEl("strong", { text: labels.join(" \u2194 ") });
-      badge(heading2, comparison.relation.replaceAll("-", " "), "role");
-      row3.createEl("p", { text: comparison.narrative });
+      const heading = row2.createDiv({ cls: "los-synthesis-comparison-head" });
+      heading.createEl("strong", { text: labels.join(" \u2194 ") });
+      badge(heading, comparison.relation.replaceAll("-", " "), "role");
+      row2.createEl("p", { text: comparison.narrative });
     }
   }
   if (synthesis.concept_groups.length) {
     const bridges2 = block2.createDiv({ cls: "los-synthesis-comparisons" });
     bridges2.createEl("h3", { text: "Concept bridges" });
-    for (const group2 of synthesis.concept_groups) {
-      const row3 = bridges2.createDiv({ cls: "los-synthesis-comparison" });
-      const concept = view.plugin.store.get(group2.concept_id);
-      row3.createEl("strong", {
-        text: asString(concept?.title) || group2.concept_id
+    for (const group of synthesis.concept_groups) {
+      const row2 = bridges2.createDiv({ cls: "los-synthesis-comparison" });
+      const concept = view.plugin.store.get(group.concept_id);
+      row2.createEl("strong", {
+        text: asString(concept?.title) || group.concept_id
       });
-      row3.createEl("p", { text: group2.narrative });
+      row2.createEl("p", { text: group.narrative });
       const local = [];
       let elsewhere = 0;
-      for (const relatedId of [...group2.related_unit_ids, ...group2.bridge_note_ids]) {
+      for (const relatedId of [...group.related_unit_ids, ...group.bridge_note_ids]) {
         const record7 = view.plugin.store.get(relatedId);
         if (!record7) continue;
         const recordModule = asString(record7.module_id);
@@ -46242,13 +46152,13 @@ function renderMaterialSynthesis(view, root, synthesis, options, moduleId) {
         else local.push(record7);
       }
       if (local.length) {
-        const related = row3.createDiv({ cls: "los-material-metadata" });
+        const related = row2.createDiv({ cls: "los-material-metadata" });
         for (const record7 of local) {
           chip(related, record7, (target) => view.plugin.nav.openRecord(target));
         }
       }
       if (elsewhere) {
-        const beyond = row3.createDiv({ cls: "los-synthesis-beyond" });
+        const beyond = row2.createDiv({ cls: "los-synthesis-beyond" });
         beyond.createSpan({
           cls: "los-micro",
           text: `${elsewhere} connection${elsewhere === 1 ? "" : "s"} in other modules`
@@ -46256,7 +46166,7 @@ function renderMaterialSynthesis(view, root, synthesis, options, moduleId) {
         button(
           beyond,
           "Open in Atlas",
-          () => view.plugin.nav.openAtlas({ concept: group2.concept_id }),
+          () => view.plugin.nav.openAtlas({ concept: group.concept_id }),
           "quiet"
         );
       }
@@ -46274,7 +46184,7 @@ function renderLearningProgress(parent, completedValue, totalValue, ariaLabel, s
     copy.createSpan({ text: `${completed} of ${total} complete` });
     copy.createSpan({ cls: "los-micro", text: `${percent}%` });
   }
-  const progress2 = parent.createDiv({
+  const progress = parent.createDiv({
     cls: "los-stage-progress",
     attr: {
       role: "progressbar",
@@ -46284,9 +46194,9 @@ function renderLearningProgress(parent, completedValue, totalValue, ariaLabel, s
       "aria-valuenow": String(percent)
     }
   });
-  const value = progress2.createDiv({ cls: "los-stage-progress-value" });
+  const value = progress.createDiv({ cls: "los-stage-progress-value" });
   value.style.width = `${percent}%`;
-  return progress2;
+  return progress;
 }
 function renderLearningRouteRail(parent, options) {
   const rail = parent.createEl("nav", { cls: "los-stage-rail" });
@@ -46314,7 +46224,7 @@ function renderLearningRouteRail(parent, options) {
   const selectedIndex = options.items.findIndex((item) => item.id === options.selectedId);
   for (const [index, item] of options.items.entries()) {
     const selected = item.id === options.selectedId;
-    const row3 = list3.createEl("button", {
+    const row2 = list3.createEl("button", {
       cls: `los-stage-row los-s-${item.state} ${selected ? "is-selected" : index > selectedIndex ? "is-upcoming" : "is-before"} is-clickable`,
       attr: {
         type: "button",
@@ -46326,11 +46236,11 @@ function renderLearningRouteRail(parent, options) {
         "aria-pressed": String(selected)
       }
     });
-    row3.createSpan({ cls: "los-stage-marker", attr: { "aria-hidden": "true" } });
-    const copy = row3.createSpan({ cls: "los-stage-copy" });
+    row2.createSpan({ cls: "los-stage-marker", attr: { "aria-hidden": "true" } });
+    const copy = row2.createSpan({ cls: "los-stage-copy" });
     copy.createSpan({ cls: "los-stage-title", text: `${item.number} \xB7 ${item.title}` });
     if (item.marker) copy.createSpan({ cls: "los-micro", text: item.marker });
-    row3.addEventListener("click", () => options.select(item.id));
+    row2.addEventListener("click", () => options.select(item.id));
   }
   return rail;
 }
@@ -46338,11 +46248,11 @@ function renderLearningRouteRail(parent, options) {
 // src/features/unit/map-import.ts
 var import_obsidian7 = require("obsidian");
 function stageIds(value) {
-  return Array.isArray(value) ? value.map((row3) => asString(row3)).filter((row3) => Boolean(row3)) : [];
+  return Array.isArray(value) ? value.map((row2) => asString(row2)).filter((row2) => Boolean(row2)) : [];
 }
-function resourceName(row3) {
-  if (!isRecord(row3)) return "an unnamed row";
-  return asString(row3.label) ?? asString(row3.id) ?? "an unnamed row";
+function resourceName(row2) {
+  if (!isRecord(row2)) return "an unnamed row";
+  return asString(row2.label) ?? asString(row2.id) ?? "an unnamed row";
 }
 function renderImportDiff(root, answer, stageTitles = /* @__PURE__ */ new Map()) {
   root.empty();
@@ -46396,8 +46306,8 @@ function renderImportDiff(root, answer, stageTitles = /* @__PURE__ */ new Map())
   for (const value of diff.resource_changes === void 0 ? [] : diff.resource_changes) {
     if (!isRecord(value) || typeof value.stage_id !== "string" || !Array.isArray(value.added) || !Array.isArray(value.removed)) return false;
     const stage = named(value.stage_id);
-    for (const row3 of value.added) line(`Adds to ${stage}: ${resourceName(row3)}.`);
-    for (const row3 of value.removed) line(`Removes from ${stage}: ${resourceName(row3)}.`);
+    for (const row2 of value.added) line(`Adds to ${stage}: ${resourceName(row2)}.`);
+    for (const row2 of value.removed) line(`Removes from ${stage}: ${resourceName(row2)}.`);
     if (value.reordered === true) line(`Reorders resources in ${stage}.`);
   }
   for (const value of [...diff.content_changes, ...diff.map_changes]) {
@@ -46431,10 +46341,10 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
     const root = this.contentEl;
     root.empty();
     root.addClass("los-root", "los-map-import-modal");
-    const heading2 = root.createEl("h2", {
+    const heading = root.createEl("h2", {
       text: replacing ? "Replace study map" : "Import study map"
     });
-    heading2.id = "los-map-import-heading";
+    heading.id = "los-map-import-heading";
     root.createEl("p", {
       cls: "los-muted",
       text: replacing ? `${unitTitle} already has a current map. Review the changes and the recorded work carried forward before replacing it.` : `Apply a reviewed study map to ${unitTitle}. The coverage audit stays where the SOP puts it; this applies its result.`
@@ -46452,7 +46362,7 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
       close: () => this.close(),
       hostClass: "los-modal--map-import",
       initialFocus: () => file,
-      labelledBy: heading2.id
+      labelledBy: heading.id
     });
     const overridesPanel = root.createDiv({ cls: "los-map-import-overrides is-hidden" });
     const reorderField = overridesPanel.createDiv({ cls: "los-map-import-field is-hidden" });
@@ -46653,8 +46563,8 @@ var StructuralEditModal = class extends import_obsidian7.Modal {
     const root = this.contentEl;
     root.empty();
     root.addClass("los-root", "los-map-import-modal");
-    const heading2 = root.createEl("h2", { text: "Adjust study plan" });
-    heading2.id = "los-structural-heading";
+    const heading = root.createEl("h2", { text: "Adjust study plan" });
+    heading.id = "los-structural-heading";
     root.createEl("p", { text: "Choose one change, check its exact result, then apply. Recorded work stays with its stage." });
     const select2 = (label, rows2) => {
       const field2 = root.createEl("label", { cls: "los-map-import-field", text: label });
@@ -46673,7 +46583,7 @@ var StructuralEditModal = class extends import_obsidian7.Modal {
       close: () => this.close(),
       hostClass: "los-modal--map-import",
       initialFocus: () => action,
-      labelledBy: heading2.id
+      labelledBy: heading.id
     });
     const stage = select2("Stage", this.options.studyMap.stages.map((s) => [s.id, s.title]));
     const resource = select2("Resource to move", []);
@@ -46718,11 +46628,11 @@ var StructuralEditModal = class extends import_obsidian7.Modal {
       anchor.empty();
       const selected = this.options.studyMap.stages.find((s) => s.id === stage.value);
       const rows2 = selected?.resources.filter((r) => asString(r.id)) ?? [];
-      for (const row3 of rows2) resource.createEl("option", { attr: { value: String(row3.id) }, text: String(row3.label || row3.id) });
+      for (const row2 of rows2) resource.createEl("option", { attr: { value: String(row2.id) }, text: String(row2.label || row2.id) });
       if (action.value === "stage_move") {
         for (const s of this.options.studyMap.stages) anchor.createEl("option", { attr: { value: s.id }, text: s.title });
       } else {
-        for (const row3 of rows2) anchor.createEl("option", { attr: { value: String(row3.id) }, text: String(row3.label || row3.id) });
+        for (const row2 of rows2) anchor.createEl("option", { attr: { value: String(row2.id) }, text: String(row2.label || row2.id) });
       }
       resource.value = String(rows2[0]?.id ?? "");
       anchor.value = action.value === "stage_move" ? this.options.studyMap.stages[0]?.id ?? "" : String(rows2[0]?.id ?? "");
@@ -46748,12 +46658,12 @@ var StructuralEditModal = class extends import_obsidian7.Modal {
       if (action.value !== "resource_append") op[side.value] = anchor.value;
       if (action.value === "resource_move") op.resource_id = resource.value;
       if (addsMaterial()) {
-        const note2 = groundwork.value.trim();
+        const note = groundwork.value.trim();
         op.resource = {
           id: `resource-ui-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`,
           kind: kind.value,
           scope_triage: triage.value,
-          ...note2 ? { node_scaffold_note: note2 } : {},
+          ...note ? { node_scaffold_note: note } : {},
           material_ref: { route_id: route2.value, inherit: ["label", "source_id", "locator", "angle", "angle_detail"] }
         };
       }
@@ -46793,7 +46703,7 @@ function asPlanTemplate(result) {
   }
   const profile = result.profile === "curriculum" ? result.profile : null;
   const version = asFiniteNumber(result.plan_template_version);
-  const plan2 = asRecordOrEmpty(result.plan);
+  const plan = asRecordOrEmpty(result.plan);
   if (!profile || version === null || version < 1) {
     throw new Error("The plan template answer named no profile or template version.");
   }
@@ -46801,10 +46711,10 @@ function asPlanTemplate(result) {
     profile,
     planTemplateVersion: version,
     schema: asTrimmedString(result.schema),
-    title: asTrimmedString(plan2.title),
-    cadence: asTrimmedString(plan2.cadence),
-    outcome: asTrimmedString(plan2.outcome),
-    horizon: horizon(plan2.horizon)
+    title: asTrimmedString(plan.title),
+    cadence: asTrimmedString(plan.cadence),
+    outcome: asTrimmedString(plan.outcome),
+    horizon: horizon(plan.horizon)
   };
 }
 
@@ -46864,9 +46774,9 @@ var StudySequenceModal = class extends import_obsidian8.Modal {
     const root = this.contentEl;
     root.empty();
     root.addClass("los-root", "los-map-import-modal");
-    const heading2 = root.createEl("h2", { text: "Sequence for this sitting" });
-    heading2.id = "los-study-sequence-heading";
-    this.restoreAccessibility = makeModalAccessible(root, { close: () => this.close(), hostClass: "los-modal--map-import", labelledBy: heading2.id });
+    const heading = root.createEl("h2", { text: "Sequence for this sitting" });
+    heading.id = "los-study-sequence-heading";
+    this.restoreAccessibility = makeModalAccessible(root, { close: () => this.close(), hostClass: "los-modal--map-import", labelledBy: heading.id });
     root.createEl("p", { text: "Choose stages and their order for this Unit view. The durable plan and recorded work stay unchanged. This choice expires when the snapshot or Berlin date changes, the view closes, or you end the sitting." });
     const stageById = new Map(this.options.studyMap.stages.map((stage) => [stage.id, stage]));
     let orderedIds = this.options.studyMap.stages.map((stage) => stage.id);
@@ -46909,8 +46819,8 @@ var StudySequenceModal = class extends import_obsidian8.Modal {
       rows2.empty();
       for (const [index, id] of orderedIds.entries()) {
         const stage = stageById.get(id);
-        const row3 = rows2.createDiv({ cls: "los-sequence-row", attr: { "data-stage-id": id } });
-        const label = row3.createEl("label", { text: `${index + 1} \xB7 ${stage.title}` });
+        const row2 = rows2.createDiv({ cls: "los-sequence-row", attr: { "data-stage-id": id } });
+        const label = row2.createEl("label", { text: `${index + 1} \xB7 ${stage.title}` });
         const include = label.createEl("input", { cls: "los-sequence-include", attr: { type: "checkbox", "aria-label": `Include ${stage.title}` } });
         include.checked = included.has(id);
         include.addEventListener("change", () => {
@@ -46919,13 +46829,13 @@ var StudySequenceModal = class extends import_obsidian8.Modal {
           invalidate();
           renderRows(id);
         });
-        const before = row3.createEl("select", { cls: "los-sequence-before", attr: { "aria-label": `Move ${stage.title} before` } });
+        const before = row2.createEl("select", { cls: "los-sequence-before", attr: { "aria-label": `Move ${stage.title} before` } });
         const anchors = orderedIds.filter((candidate2) => candidate2 !== id && included.has(candidate2));
         for (const anchor of anchors) before.createEl("option", { attr: { value: anchor }, text: stageById.get(anchor).title });
         before.value = anchors[0] ?? "";
         before.disabled = !include.checked || !anchors.length;
         before.addEventListener("change", invalidate);
-        const move = button(row3, "Move before", () => {
+        const move = button(row2, "Move before", () => {
           if (!included.has(id) || !included.has(before.value) || before.value === id) return;
           const next = orderedIds.filter((candidate2) => candidate2 !== id);
           next.splice(next.indexOf(before.value), 0, id);
@@ -46954,7 +46864,7 @@ var StudySequenceModal = class extends import_obsidian8.Modal {
         for (const stage of answer.stages) order.createEl("li", { text: `${stage.title} (${stage.id})` });
         preview.createEl("p", { text: `Omitted for this sitting: ${answer.omitted_stage_ids.join(", ") || "none"}. Their status is unchanged.` });
         for (const edge of answer.prerequisite_edges) preview.createEl("p", { text: `${edge.prerequisite_stage_id} before ${edge.dependent_stage_id}, unless already recorded complete.` });
-        for (const note2 of answer.limitations) preview.createEl("p", { text: note2 });
+        for (const note of answer.limitations) preview.createEl("p", { text: note });
         checked = answer;
         use.disabled = false;
         status.setText("Checked only. Review the order and omissions, then use it for this sitting.");
@@ -47396,7 +47306,7 @@ var MaterialComparisonModal = class extends import_obsidian9.Modal {
     root.empty();
     root.addClass("los-root", "los-material-drawer");
     const header = root.createDiv({ cls: "los-compare-head" });
-    const heading2 = header.createEl("h1", {
+    const heading = header.createEl("h1", {
       text: "Compare materials",
       attr: { id: "los-material-drawer-heading", tabindex: "-1" }
     });
@@ -47418,9 +47328,9 @@ var MaterialComparisonModal = class extends import_obsidian9.Modal {
       close: () => this.close(),
       hostClass: "los-modal--material-drawer",
       labelledBy: "los-material-drawer-heading",
-      initialFocus: () => heading2
+      initialFocus: () => heading
     });
-    (heading2 ?? close).focus();
+    (heading ?? close).focus();
   }
   onClose() {
     this.options.plugin.router.clearOverlay();
@@ -47491,7 +47401,7 @@ var MaterialComparisonModal = class extends import_obsidian9.Modal {
     if (!body) return;
     const scrollTop = body.scrollTop;
     body.empty();
-    const def = STAGE_GROUPS.find((row3) => row3.key === this.group);
+    const def = STAGE_GROUPS.find((row2) => row2.key === this.group);
     if (def) {
       this.renderStageGroup(body, def);
     } else this.renderRouteGroup(body);
@@ -47559,7 +47469,7 @@ var MaterialComparisonModal = class extends import_obsidian9.Modal {
         empty(results, "No material matches", "Clear the search to see the complete list.");
         return;
       }
-      for (const type of groupMaterialsByType(visible, (row3) => row3.option.format)) {
+      for (const type of groupMaterialsByType(visible, (row2) => row2.option.format)) {
         const typeKey = `${this.group}|${type.key}`;
         const section4 = results.createEl("details", {
           cls: "los-material-type-group",
@@ -47575,8 +47485,8 @@ var MaterialComparisonModal = class extends import_obsidian9.Modal {
         const list3 = section4.createDiv({ cls: "los-material-type-list" });
         for (const { owner, option } of type.entries) {
           const rowKey = `${owner.id}|${option.routeId}`;
-          const row3 = list3.createEl("details", { cls: "los-material-list-row", attr: { "data-route-id": option.routeId } });
-          const rowSummary = row3.createEl("summary", { cls: "los-material-list-summary" });
+          const row2 = list3.createEl("details", { cls: "los-material-list-row", attr: { "data-route-id": option.routeId } });
+          const rowSummary = row2.createEl("summary", { cls: "los-material-list-summary" });
           const copy = rowSummary.createDiv({ cls: "los-material-list-copy" });
           copy.createEl("strong", { text: option.title });
           copy.createSpan({ cls: "los-micro", text: [purposeLabel(option.depth), owner.id === this.options.unit.id ? "" : owner.title].filter(Boolean).join(" \xB7 ") });
@@ -47587,7 +47497,7 @@ var MaterialComparisonModal = class extends import_obsidian9.Modal {
             if (populated) return;
             populated = true;
             const source = option.sourceId ? this.options.renderer.sourceRecord?.(option.sourceId) ?? null : null;
-            const detail = row3.createDiv({ cls: "los-material-list-detail" });
+            const detail = row2.createDiv({ cls: "los-material-list-detail" });
             renderRouteCard(detail, option, source, { ...this.deps, unitId: owner.id }, {
               coverage: option.covers.map((id) => owner.knowledgeNodes.find((node) => node.id === id)?.title).filter((title2) => Boolean(title2)),
               actions: (actions) => {
@@ -47599,11 +47509,11 @@ var MaterialComparisonModal = class extends import_obsidian9.Modal {
               }
             });
           };
-          row3.open = this.expandedMaterials.has(rowKey);
-          if (row3.open) populate();
-          row3.addEventListener("toggle", () => {
-            if (row3.isConnected === false) return;
-            if (row3.open) {
+          row2.open = this.expandedMaterials.has(rowKey);
+          if (row2.open) populate();
+          row2.addEventListener("toggle", () => {
+            if (row2.isConnected === false) return;
+            if (row2.open) {
               this.expandedMaterials.add(rowKey);
               populate();
             } else this.expandedMaterials.delete(rowKey);
@@ -47652,7 +47562,7 @@ function renderStage(view, layout, unit, studyMap, stage) {
     (candidate2) => candidate2.id === stage.id
   );
   const stagePosition = Math.max(stageIndex, 0) + 1;
-  const stageState2 = stage.status === "complete" ? "Complete" : stage.status === "skipped" ? "Skipped" : stage.id === studyMap.currentStageId ? "Current" : "Selected";
+  const stageState = stage.status === "complete" ? "Complete" : stage.status === "skipped" ? "Skipped" : stage.id === studyMap.currentStageId ? "Current" : "Selected";
   const headingRow = top.createDiv({
     cls: "los-stage-heading-row"
   });
@@ -47662,7 +47572,7 @@ function renderStage(view, layout, unit, studyMap, stage) {
   const eyebrow = [
     `Stage ${stagePosition} of ${studyMap.stages.length}`,
     stage.examCritical ? "exam-critical" : "",
-    stageState2.toLowerCase(),
+    stageState.toLowerCase(),
     stage.estimateMinutes ? `${stage.estimateMinutes} min` : ""
   ].filter(Boolean);
   headingCopy.createDiv({
@@ -47723,13 +47633,13 @@ function renderStage(view, layout, unit, studyMap, stage) {
       cls: "los-donewhen-list"
     });
     for (const [index, criterion] of stage.doneWhen.entries()) {
-      const row3 = list3.createEl(
+      const row2 = list3.createEl(
         "label",
         {
           cls: "los-donewhen-row"
         }
       );
-      const box = row3.createEl(
+      const box = row2.createEl(
         "input",
         {
           attr: {
@@ -47757,17 +47667,17 @@ function renderStage(view, layout, unit, studyMap, stage) {
             nextChecked,
             stage.doneWhen
           );
-          row3.toggleClass(
+          row2.toggleClass(
             "is-checked",
             nextChecked
           );
         }
       );
-      row3.toggleClass(
+      row2.toggleClass(
         "is-checked",
         checked
       );
-      row3.createSpan({
+      row2.createSpan({
         text: criterion
       });
     }
@@ -48304,24 +48214,24 @@ function compareMerit(a, b) {
 function compareRank(a, b) {
   return compareMerit(a, b) || a.order - b.order;
 }
-function rankMaterials(materials2, stageIndex = null) {
-  return materials2.map((material) => ({ material, key: rankKey(material, stageIndex) })).sort((a, b) => compareRank(a.key, b.key)).map(({ material }) => material);
+function rankMaterials(materials, stageIndex = null) {
+  return materials.map((material) => ({ material, key: rankKey(material, stageIndex) })).sort((a, b) => compareRank(a.key, b.key)).map(({ material }) => material);
 }
-function bestFitOf(materials2, stageIndex = null) {
-  if (materials2.length < 2 || materials2.some((material) => material.picked)) return null;
-  const [first, second] = rankMaterials(materials2, stageIndex);
+function bestFitOf(materials, stageIndex = null) {
+  if (materials.length < 2 || materials.some((material) => material.picked)) return null;
+  const [first, second] = rankMaterials(materials, stageIndex);
   if (!first || !second) return null;
   return compareMerit(rankKey(first, stageIndex), rankKey(second, stageIndex)) < 0 ? first : null;
 }
 function lectureLayout(total) {
   return total <= 6 ? "flat" : "grouped";
 }
-function showsTypeHeadings(materials2) {
-  return materials2.length >= 4 && new Set(materials2.map((material) => material.type)).size >= 2;
+function showsTypeHeadings(materials) {
+  return materials.length >= 4 && new Set(materials.map((material) => material.type)).size >= 2;
 }
-function groupByPurpose(materials2, stageIndex = null) {
+function groupByPurpose(materials, stageIndex = null) {
   return MATERIAL_PURPOSES.flatMap((purpose) => {
-    const members = materials2.filter((material) => material.purpose === purpose.key);
+    const members = materials.filter((material) => material.purpose === purpose.key);
     if (!members.length) return [];
     const ranked = rankMaterials(members, stageIndex);
     const types = MATERIAL_TYPES.flatMap((type) => {
@@ -48380,22 +48290,22 @@ function lectureMaterialsFor(store, unit, durable, options) {
     sourceTypeOf: (id) => asString(store.get(id)?.source_type)
   });
 }
-function lectureMaterialsFacts(materials2, stages) {
-  const course = materials2.filter((material) => material.course).length;
-  const layout = lectureLayout(materials2.length);
+function lectureMaterialsFacts(materials, stages) {
+  const course = materials.filter((material) => material.course).length;
+  const layout = lectureLayout(materials.length);
   return [
-    `${plural(materials2.length, "material")} for ${plural(stages, "stage")}`,
+    `${plural(materials.length, "material")} for ${plural(stages, "stage")}`,
     course ? `${course} from your course` : "",
     layout === "flat" ? "best first" : "grouped by what they are for, then type, best first"
   ].filter(Boolean).join(" \xB7 ");
 }
-function splitStage(materials2, durable, stage) {
-  const index = durable.stages.findIndex((row3) => row3.id === stage.id);
-  const where = (...uses) => index < 0 ? [] : rankMaterials(materials2.filter((material) => uses.includes(material.uses[index] ?? null)), index);
+function splitStage(materials, durable, stage) {
+  const index = durable.stages.findIndex((row2) => row2.id === stage.id);
+  const where = (...uses) => index < 0 ? [] : rankMaterials(materials.filter((material) => uses.includes(material.uses[index] ?? null)), index);
   return { index, required: where("required"), helps: where("helps"), kept: where("deferred", "reference") };
 }
-function namesOf(materials2) {
-  const titles = materials2.map((material) => material.title);
+function namesOf(materials) {
+  const titles = materials.map((material) => material.title);
   if (titles.length <= 2) return titles.join(" and ");
   return `${titles.slice(0, 2).join(", ")} and ${titles.length - 2} more`;
 }
@@ -48494,11 +48404,11 @@ function renderMaterialRow(parent, material, context, marks = {}) {
   const availability = availabilityOf(context, material);
   const opener2 = openerOf(context, material);
   const isOpen = context.open.has(material.key);
-  const row3 = parent.createDiv({
+  const row2 = parent.createDiv({
     cls: `sd-mrow${isOpen ? " is-open" : ""}${material.picked ? " is-picked" : ""}${marks.compact ? " is-compact" : ""}`,
     attr: { "data-material-key": material.key }
   });
-  const main = row3.createDiv({ cls: "sd-mrow-main" });
+  const main = row2.createDiv({ cls: "sd-mrow-main" });
   const toggle = () => {
     if (context.open.has(material.key)) context.open.delete(material.key);
     else context.open.add(material.key);
@@ -48534,8 +48444,8 @@ function renderMaterialRow(parent, material, context, marks = {}) {
   });
   icon(expand, isOpen ? "chevron-up" : "chevron-down");
   expand.addEventListener("click", toggle);
-  if (isOpen) renderDetails(row3, material, context, availability, opener2, Boolean(marks.compact));
-  return row3;
+  if (isOpen) renderDetails(row2, material, context, availability, opener2, Boolean(marks.compact));
+  return row2;
 }
 function fact(parent, label, value) {
   if (!value) return;
@@ -48543,9 +48453,9 @@ function fact(parent, label, value) {
   cell.createDiv({ cls: "sd-mrow-fact-label", text: label });
   cell.createDiv({ cls: "sd-mrow-fact-value", text: value });
 }
-function renderDetails(row3, material, context, availability, opener2, compact) {
+function renderDetails(row2, material, context, availability, opener2, compact) {
   const { view, unit, stage } = context;
-  const details = row3.createDiv({ cls: "sd-mrow-details", attr: { role: "region", "aria-label": `Details: ${material.title}` } });
+  const details = row2.createDiv({ cls: "sd-mrow-details", attr: { role: "region", "aria-label": `Details: ${material.title}` } });
   if (compact && material.why && !(material.detail ?? "").includes(material.why)) details.createEl("p", { cls: "sd-mrow-rationale", text: material.why });
   if (material.detail && !(compact && material.detail === material.why)) details.createEl("p", { cls: "sd-mrow-rationale", text: material.detail });
   renderMaterialCautions(details, material.route?.record ?? material.resource?.record ?? {});
@@ -48559,7 +48469,7 @@ function renderDetails(row3, material, context, availability, opener2, compact) 
   if (availability.kind === "none" || availability.kind === "local-missing") {
     details.createDiv({ cls: "sd-mrow-gap", text: availability.detail });
   }
-  const placement = stage ? material.placements.find((row4) => row4.stageId === stage.id) ?? null : null;
+  const placement = stage ? material.placements.find((row3) => row3.stageId === stage.id) ?? null : null;
   const spanPlacement = placement && placement.resource.resourceIndex !== void 0 ? { stageId: placement.stageId, resourceIndex: placement.resource.resourceIndex } : void 0;
   const deps = {
     plugin: view.plugin,
@@ -48707,7 +48617,7 @@ function renderLectureMaterials(main, side, context) {
   ], state.filter.where);
   toolbar.createSpan({ cls: "sd-mat-flex" });
   const count4 = toolbar.createSpan({ cls: "sd-mat-count", attr: { "aria-live": "polite" } });
-  const note2 = pinned.createDiv({ cls: "sd-mat-note" });
+  const note = pinned.createDiv({ cls: "sd-mat-note" });
   const columns = pinned.createDiv({ cls: "sd-mat-stage-head" });
   if (durable.stages.length > 9) {
     columns.createSpan({ cls: "sd-mrow-stages", text: `Stages 1\u2013${durable.stages.length}` });
@@ -48734,10 +48644,10 @@ function renderLectureMaterials(main, side, context) {
     const context2 = rowContext2(stageIndex);
     const universe = stageIndex === null ? all : all.filter((material) => material.uses[stageIndex]);
     const narrowed = filter.query.trim() || filter.type || filter.where !== "anywhere" ? { ...filter, stage: null } : null;
-    const shown = (material) => !narrowed || matchesFilter(material, narrowed, (row3) => whereOf(context2, row3), (row3) => haystack(context2, row3));
+    const shown = (material) => !narrowed || matchesFilter(material, narrowed, (row2) => whereOf(context2, row2), (row2) => haystack(context2, row2));
     const visible = universe.filter(shown);
     count4.setText(`${visible.length} of ${all.length}`);
-    renderNote(note2, state, context2, universe, all.length);
+    renderNote(note, state, context2, universe, all.length);
     sheet.empty();
     side.empty();
     const groups = groupByPurpose(universe, stageIndex);
@@ -48746,7 +48656,7 @@ function renderLectureMaterials(main, side, context) {
     } else if (layout === "flat") {
       renderFlat(sheet, groups, context2, shown, narrowed);
     } else {
-      for (const group2 of groups) renderGroup(sheet, group2, context2, state, shown, narrowed);
+      for (const group of groups) renderGroup(sheet, group, context2, state, shown, narrowed);
     }
     renderSide(side, state, context2, groups, layout, shown, narrowed, all, durable, sheet, pinned);
   };
@@ -48783,17 +48693,17 @@ function chipSelect(parent, label, choices, value) {
   sync();
   return select2;
 }
-function renderNote(note2, state, context, universe, total) {
-  note2.empty();
+function renderNote(note, state, context, universe, total) {
+  note.empty();
   const index = state.filter.stage;
-  note2.toggleClass("is-empty", index === null);
+  note.toggleClass("is-empty", index === null);
   if (index === null) return;
   const uses = universe.map((material) => material.uses[index]);
   const required2 = uses.filter((use) => use === "required").length;
   const helps = uses.filter((use) => use === "helps").length;
   const kept = uses.filter((use) => use === "deferred" || use === "reference").length;
-  icon(note2.createSpan({ cls: "sd-mat-note-glyph" }), "info");
-  const copy = note2.createSpan({ cls: "sd-mat-note-copy" });
+  icon(note.createSpan({ cls: "sd-mat-note-glyph" }), "info");
+  const copy = note.createSpan({ cls: "sd-mat-note-copy" });
   copy.createSpan({ text: `Showing what stage ${index + 1} uses: ${[
     required2 ? `${required2} required` : "",
     helps ? `${helps} that help` : "",
@@ -48808,36 +48718,36 @@ function matchWords(filter) {
   const query = filter.query.trim();
   return query ? `\u201C${query}\u201D` : "these filters";
 }
-function groupHead(parent, group2, folded, counted, says, toggle) {
+function groupHead(parent, group, folded, counted, says, toggle) {
   const head = parent.createEl("button", {
     cls: "sd-purpose-head is-clickable",
-    attr: { type: "button", "aria-expanded": String(!folded), "aria-label": `${group2.purpose.label}, ${counted}. ${folded ? "Open" : "Fold"} the group.` }
+    attr: { type: "button", "aria-expanded": String(!folded), "aria-label": `${group.purpose.label}, ${counted}. ${folded ? "Open" : "Fold"} the group.` }
   });
   head.addEventListener("click", toggle);
-  icon(head.createSpan({ cls: "sd-purpose-tile" }), group2.purpose.icon);
+  icon(head.createSpan({ cls: "sd-purpose-tile" }), group.purpose.icon);
   const text4 = head.createSpan({ cls: "sd-purpose-text" });
   const line = text4.createSpan({ cls: "sd-purpose-title-line" });
-  line.createSpan({ cls: "sd-purpose-title", text: group2.purpose.label });
+  line.createSpan({ cls: "sd-purpose-title", text: group.purpose.label });
   line.createSpan({ cls: "sd-purpose-count", text: counted });
   text4.createSpan({ cls: "sd-purpose-says", text: says });
   icon(head.createSpan({ cls: "sd-purpose-chevron" }), folded ? "chevron-right" : "chevron-down");
 }
-function renderGroup(sheet, group2, context, state, shown, narrowed) {
-  const key = group2.purpose.key;
-  const total = group2.materials.length;
-  const matches3 = group2.materials.filter(shown);
+function renderGroup(sheet, group, context, state, shown, narrowed) {
+  const key = group.purpose.key;
+  const total = group.materials.length;
+  const matches3 = group.materials.filter(shown);
   const whole = !narrowed || state.whole.has(key);
   const explicit = state.folded.get(key);
   const folded = explicit ?? Boolean(narrowed && !matches3.length && !whole);
   const section4 = sheet.createDiv({ cls: "sd-purpose", attr: { "data-purpose": key, id: purposeAnchor(context.unit.id, key) } });
   const best = total > 1 ? " Best first." : "";
   let counted = String(total);
-  let says = `${group2.purpose.says}${best}`;
+  let says = `${group.purpose.says}${best}`;
   if (narrowed && !whole) {
     counted = matches3.length === total ? String(total) : `${matches3.length} of ${total}`;
     says = matches3.length ? matches3.length === total ? `All ${total} match ${matchWords(narrowed)}.${best}` : `${matches3.length} match ${matchWords(narrowed)}. The other ${total - matches3.length} stay one click away.${best}` : `No match for ${matchWords(narrowed)}. Open the group to see all of them.`;
   }
-  groupHead(section4, group2, folded, counted, says, () => {
+  groupHead(section4, group, folded, counted, says, () => {
     if (folded && narrowed && !matches3.length) state.whole.add(key);
     state.folded.set(key, !folded);
     context.refresh();
@@ -48845,24 +48755,24 @@ function renderGroup(sheet, group2, context, state, shown, narrowed) {
   if (folded) return;
   const body = section4.createDiv({ cls: "sd-purpose-body" });
   const include = (material) => whole || shown(material);
-  if (group2.showTypes) {
-    for (const type of group2.types) {
+  if (group.showTypes) {
+    for (const type of group.types) {
       const rows2 = type.materials.filter(include);
       if (!rows2.length) continue;
       const sub = body.createDiv({ cls: "sd-type-head", attr: { role: "heading", "aria-level": "3" } });
       sub.createSpan({ cls: "sd-type-label", text: type.type.plural });
       sub.createSpan({ cls: "sd-type-count", text: rows2.length === type.materials.length ? String(rows2.length) : `${rows2.length} of ${type.materials.length}` });
       sub.createSpan({ cls: "sd-type-rule", attr: { "aria-hidden": "true" } });
-      for (const material of rows2) renderMaterialRow(body, material, context, { bestFit: group2.bestFit === material });
+      for (const material of rows2) renderMaterialRow(body, material, context, { bestFit: group.bestFit === material });
     }
   } else {
-    for (const material of group2.materials.filter(include)) {
-      renderMaterialRow(body, material, context, { bestFit: group2.bestFit === material });
+    for (const material of group.materials.filter(include)) {
+      renderMaterialRow(body, material, context, { bestFit: group.bestFit === material });
     }
   }
   if (narrowed && !whole && matches3.length < total) {
     const more = body.createDiv({ cls: "sd-purpose-more" });
-    textLink(more, `Show all ${total} in ${group2.purpose.label}`, () => {
+    textLink(more, `Show all ${total} in ${group.purpose.label}`, () => {
       state.whole.add(key);
       context.refresh();
     });
@@ -48871,10 +48781,10 @@ function renderGroup(sheet, group2, context, state, shown, narrowed) {
 function renderFlat(sheet, groups, context, shown, narrowed) {
   const list3 = sheet.createDiv({ cls: "sd-mat-flat" });
   let drawn = 0;
-  for (const group2 of groups) {
-    for (const material of group2.materials.filter(shown)) {
-      const row3 = renderMaterialRow(list3, material, context, { purpose: group2.purpose.label });
-      row3.setAttr("data-purpose", group2.purpose.key);
+  for (const group of groups) {
+    for (const material of group.materials.filter(shown)) {
+      const row2 = renderMaterialRow(list3, material, context, { purpose: group.purpose.label });
+      row2.setAttr("data-purpose", group.purpose.key);
       drawn += 1;
     }
   }
@@ -48889,21 +48799,21 @@ function renderSide(side, state, context, groups, layout, shown, narrowed, all, 
   if (layout !== "flat" && groups.length) {
     const index = sideGroup(side, "On this page").createEl("nav", { cls: "sd-index", attr: { "aria-label": "Material groups" } });
     const entries2 = [];
-    for (const group2 of groups) {
-      const matches3 = group2.materials.filter(shown).length;
+    for (const group of groups) {
+      const matches3 = group.materials.filter(shown).length;
       const item = index.createEl("button", {
         cls: "sd-index-item is-clickable",
         attr: { type: "button" }
       });
-      icon(item.createSpan({ cls: "sd-index-glyph" }), group2.purpose.icon);
-      item.createSpan({ cls: "sd-index-label", text: group2.purpose.label });
-      item.createSpan({ cls: "sd-index-count", text: narrowed && matches3 !== group2.materials.length ? `${matches3} of ${group2.materials.length}` : String(group2.materials.length) });
-      const id = purposeAnchor(context.unit.id, group2.purpose.key);
+      icon(item.createSpan({ cls: "sd-index-glyph" }), group.purpose.icon);
+      item.createSpan({ cls: "sd-index-label", text: group.purpose.label });
+      item.createSpan({ cls: "sd-index-count", text: narrowed && matches3 !== group.materials.length ? `${matches3} of ${group.materials.length}` : String(group.materials.length) });
+      const id = purposeAnchor(context.unit.id, group.purpose.key);
       const anchor = sheet.querySelector?.(`#${id}`);
       if (anchor) entries2.push({ button: item, anchor });
       item.addEventListener("click", () => {
         if (anchor?.querySelector(".sd-purpose-head")?.getAttribute("aria-expanded") === "false") {
-          state.folded.set(group2.purpose.key, false);
+          state.folded.set(group.purpose.key, false);
           context.refresh();
         }
         const section4 = root.querySelector?.(`#${id}`);
@@ -48928,19 +48838,19 @@ function renderSide(side, state, context, groups, layout, shown, narrowed, all, 
     }
   }
   if (narrowed && all.length > 30) {
-    const byStage = durable.stages.map((stage, index) => ({ stage, index, count: all.filter((material) => material.uses[index] && shown(material)).length })).filter((row3) => row3.count > 0);
-    const group2 = sideGroup(side, "Matches by stage");
-    for (const row3 of byStage) {
-      const item = group2.createEl("button", { cls: "sd-index-item is-clickable", attr: { type: "button", "aria-label": `Show stage ${row3.index + 1}` } });
-      item.createSpan({ cls: "sd-index-label", text: `${row3.index + 1} \xB7 ${row3.stage.title}` });
-      item.createSpan({ cls: "sd-index-count", text: String(row3.count) });
+    const byStage = durable.stages.map((stage, index) => ({ stage, index, count: all.filter((material) => material.uses[index] && shown(material)).length })).filter((row2) => row2.count > 0);
+    const group = sideGroup(side, "Matches by stage");
+    for (const row2 of byStage) {
+      const item = group.createEl("button", { cls: "sd-index-item is-clickable", attr: { type: "button", "aria-label": `Show stage ${row2.index + 1}` } });
+      item.createSpan({ cls: "sd-index-label", text: `${row2.index + 1} \xB7 ${row2.stage.title}` });
+      item.createSpan({ cls: "sd-index-count", text: String(row2.count) });
       item.addEventListener("click", () => {
-        setFilter(state, { ...state.filter, stage: row3.index });
+        setFilter(state, { ...state.filter, stage: row2.index });
         context.refresh();
       });
     }
     const rest = durable.stages.length - byStage.length;
-    if (rest) group2.createDiv({ cls: "sd-side-small", text: `${rest === durable.stages.length ? "No" : rest} ${rest === 1 && rest !== durable.stages.length ? "other stage has" : "other stages have"} no match.` });
+    if (rest) group.createDiv({ cls: "sd-side-small", text: `${rest === durable.stages.length ? "No" : rest} ${rest === 1 && rest !== durable.stages.length ? "other stage has" : "other stages have"} no match.` });
   }
   const legend = sideGroup(side, `Used in stages 1\u2013${durable.stages.length}`).createDiv({ cls: "sd-legend" });
   for (const [use, words2] of [["required", "Required in that stage"], ["helps", "Helps in that stage"], ["reference", "Kept for reference there"], [null, "Not used in that stage"]]) {
@@ -48957,7 +48867,7 @@ function renderSide(side, state, context, groups, layout, shown, narrowed, all, 
   renderPicks(side, context, all);
 }
 function renderPicks(side, context, all) {
-  const group2 = sideGroup(side, "Your picks");
+  const group = sideGroup(side, "Your picks");
   const picked = all.filter((material) => material.picked);
   const pickedRoutes = new Set(picked.map((material) => material.route?.routeId).filter(Boolean));
   const loose = asRecords(context.unit.record.source_selections).filter((selection) => {
@@ -48965,11 +48875,11 @@ function renderPicks(side, context, all) {
     return !routeId || !pickedRoutes.has(routeId);
   });
   if (!picked.length && !loose.length) {
-    group2.createEl("p", { cls: "sd-note is-faint", text: "None yet. \u201CChoose for this lecture\u201D on any material marks it as yours, and it moves to the top of its type." });
+    group.createEl("p", { cls: "sd-note is-faint", text: "None yet. \u201CChoose for this lecture\u201D on any material marks it as yours, and it moves to the top of its type." });
     return;
   }
   for (const material of [...picked].sort((a, b) => compareStrings(a.title, b.title))) {
-    textLink(group2, material.title, () => {
+    textLink(group, material.title, () => {
       context.open.add(material.key);
       context.refresh();
     }).addClass("sd-link-quiet");
@@ -48978,7 +48888,7 @@ function renderPicks(side, context, all) {
     const sourceId = asString(selection.source_id);
     const source = sourceId ? context.view.plugin.store.get(sourceId) : null;
     const name = source ? shortTitle(String(source.title ?? sourceId)) : sourceId ?? "A material";
-    group2.createDiv({ cls: "sd-side-small", text: [name, asString(selection.locator)].filter(Boolean).join(" \xB7 ") });
+    group.createDiv({ cls: "sd-side-small", text: [name, asString(selection.locator)].filter(Boolean).join(" \xB7 ") });
   }
 }
 
@@ -48994,9 +48904,9 @@ function rowContext(context, state) {
     refresh: () => context.view.render()
   };
 }
-function rows(parent, materials2, context, bestFit = null) {
+function rows(parent, materials, context, bestFit = null) {
   const list3 = parent.createDiv({ cls: "sd-stage-rows" });
-  for (const material of materials2) renderMaterialRow(list3, material, context, { compact: true, bestFit: material === bestFit });
+  for (const material of materials) renderMaterialRow(list3, material, context, { compact: true, bestFit: material === bestFit });
 }
 function renderKept(parent, kept, context, state) {
   if (!kept.length) return;
@@ -49014,14 +48924,14 @@ function isCurrent(material, stageId, current) {
 function renderSessionMaterials(parent, context, current, links) {
   const { view, unit, stage } = context;
   const state = materialsState(view.leaf, unit.id);
-  const row3 = rowContext(context, state);
+  const row2 = rowContext(context, state);
   const split = splitStage(context.materials, context.durable, stage);
   const also = split.required.filter((material) => !isCurrent(material, stage.id, current));
   if (also.length) {
     const title3 = parent.createDiv({ cls: "sd-section-title" });
     title3.createEl("h2", { cls: "sd-heading", text: current ? "Also required" : "Required for this stage" });
     title3.createSpan({ cls: "sd-row-facts", text: current ? `${also.length} more this stage asks for` : plural(also.length, "material") });
-    rows(parent, also, row3);
+    rows(parent, also, row2);
   }
   const head = parent.createDiv({ cls: "sd-section-head" });
   const title2 = head.createDiv({ cls: "sd-section-title" });
@@ -49034,12 +48944,12 @@ function renderSessionMaterials(parent, context, current, links) {
   if (split.helps.length) {
     const groups = groupByPurpose(split.helps, split.index);
     const chosen = state.stuck.get(stage.id);
-    const active = groups.find((group2) => group2.purpose.key === chosen) ?? groups[0];
+    const active = groups.find((group) => group.purpose.key === chosen) ?? groups[0];
     if (groups.length > 1) {
       filterTabs(
         parent,
         "What the helping materials are for",
-        groups.map((group2) => [group2.purpose.key, `${group2.purpose.label} \xB7 ${group2.materials.length}`]),
+        groups.map((group) => [group.purpose.key, `${group.purpose.label} \xB7 ${group.materials.length}`]),
         active.purpose.key,
         (key) => {
           state.stuck.set(stage.id, key);
@@ -49049,9 +48959,9 @@ function renderSessionMaterials(parent, context, current, links) {
     } else {
       parent.createDiv({ cls: "sd-stage-part", text: `${active.purpose.label} \xB7 ${active.materials.length}` });
     }
-    rows(parent, active.types.flatMap((type) => type.materials), row3, active.bestFit);
+    rows(parent, active.types.flatMap((type) => type.materials), row2, active.bestFit);
   }
-  renderKept(parent, split.kept, row3, state);
+  renderKept(parent, split.kept, row2, state);
 }
 function renderStageMaterialList(parent, context) {
   const { view, unit, stage } = context;
@@ -49059,18 +48969,18 @@ function renderStageMaterialList(parent, context) {
   const total = split.required.length + split.helps.length + split.kept.length;
   if (!total) return;
   const state = materialsState(view.leaf, unit.id);
-  const row3 = rowContext(context, state);
+  const row2 = rowContext(context, state);
   const fold = parent.createEl("details", { cls: "sd-stop-materials" });
-  keepFold(fold, state, `stage:${stage.id}`, [...split.required, ...split.helps, ...split.kept].some((material) => row3.open.has(material.key)));
+  keepFold(fold, state, `stage:${stage.id}`, [...split.required, ...split.helps, ...split.kept].some((material) => row2.open.has(material.key)));
   fold.createEl("summary", { cls: "sd-stop-summary", text: `Materials for this stage \xB7 ${total}` });
-  const part2 = (label, materials2) => {
-    if (!materials2.length) return;
-    fold.createDiv({ cls: "sd-stage-part", text: `${label} \xB7 ${materials2.length}` });
-    rows(fold, materials2, row3);
+  const part2 = (label, materials) => {
+    if (!materials.length) return;
+    fold.createDiv({ cls: "sd-stage-part", text: `${label} \xB7 ${materials.length}` });
+    rows(fold, materials, row2);
   };
   part2("Required", split.required);
   part2("Helps", split.helps);
-  renderKept(fold, split.kept, row3, state);
+  renderKept(fold, split.kept, row2, state);
 }
 
 // src/designs/study-desk/unit.ts
@@ -49088,12 +48998,12 @@ function crumbsFor(context, mode) {
   const module2 = view.plugin.store.get(unit.moduleId);
   const here = unitLabel(unit.record, module2);
   const position = context.studyMap.stages.indexOf(context.stage);
-  const page2 = mode === "session" ? `Stage ${position + 1}` : "Materials";
+  const page = mode === "session" ? `Stage ${position + 1}` : "Materials";
   return [
     { label: "Modules", go: () => view.plugin.nav.openModules() },
     { label: moduleName(module2), go: () => view.plugin.nav.openModule(unit.moduleId) },
     { label: here.place, go: () => showMode(context, "plan") },
-    ...mode === "plan" ? [] : [{ label: page2 }]
+    ...mode === "plan" ? [] : [{ label: page }]
   ];
 }
 function opener(context, resource) {
@@ -49116,7 +49026,7 @@ function renderDeskUnit(view) {
   if (!first) return false;
   const stage = selectedStage(view, unit.id, studyMap, first, Boolean(temporary));
   const options = stageMaterialOptions(view, unit);
-  let materials2 = null;
+  let materials = null;
   const context = {
     view,
     unit,
@@ -49126,7 +49036,7 @@ function renderDeskUnit(view) {
     stage,
     options,
     expected: view.plugin.store.artifactGuard(unit.id, typeof studyMap.record.id === "string" ? studyMap.record.id : null),
-    materials: () => materials2 ??= lectureMaterialsFor2(view, unit, durable, options)
+    materials: () => materials ??= lectureMaterialsFor2(view, unit, durable, options)
   };
   const mode = unitMode(view.leaf, unit.id);
   if (mode === "session") renderSession(context);
@@ -49225,14 +49135,14 @@ function stageMaterials(context, stage) {
 function renderPlanSide(layout, context) {
   const { view, unit, durable, studyMap } = context;
   const side = layout.createDiv({ cls: "sd-side" });
-  const progress2 = sideGroup(side, "Progress");
+  const progress = sideGroup(side, "Progress");
   const { done } = stageProgress(studyMap.stages);
-  stageBars(progress2, studyMap.stages.length, done, studyMap.stages.findIndex((stage) => stage.id === studyMap.currentStageId));
-  progress2.createEl("p", { cls: "sd-note", text: `${done} of ${plural(studyMap.stages.length, "stage")} done.` });
+  stageBars(progress, studyMap.stages.length, done, studyMap.stages.findIndex((stage) => stage.id === studyMap.currentStageId));
+  progress.createEl("p", { cls: "sd-note", text: `${done} of ${plural(studyMap.stages.length, "stage")} done.` });
   const { store, nav } = view.plugin;
   const module2 = store.get(unit.moduleId);
   const order = orderedUnits(store, unit.moduleId, unit.componentId);
-  const position = order.findIndex((row3) => row3.id === unit.id);
+  const position = order.findIndex((row2) => row2.id === unit.id);
   if (position >= 0 && (position > 0 || position < order.length - 1)) {
     const adjacent = sideGroup(side, "Before and after");
     for (const [label, record7] of [["Before", order[position - 1]], ["After", order[position + 1]]]) {
@@ -49251,8 +49161,8 @@ function renderPlanSide(layout, context) {
     return record7 ? [{ id, title: asLabel(record7) }] : [];
   });
   if (concepts.length) {
-    const group2 = sideGroup(side, "Concepts in this lecture");
-    const chips = group2.createDiv({ cls: "sd-concept-chips" });
+    const group = sideGroup(side, "Concepts in this lecture");
+    const chips = group.createDiv({ cls: "sd-concept-chips" });
     for (const { id, title: title2 } of concepts) {
       button(chips, title2, () => nav.openAtlas({ concept: id, lens: "prerequisites" }), "quiet").addClass("sd-concept-chip");
     }
@@ -49263,16 +49173,16 @@ function renderPlanSide(layout, context) {
     return record7 ? [{ key, record: record7 }] : [];
   });
   if (kit.length) {
-    const group2 = sideGroup(side, "Lecture kit");
+    const group = sideGroup(side, "Lecture kit");
     const glyphs = { ultimate_reference: "file-text", exercise_bank: "list-checks", mock_exam: "graduation-cap" };
     for (const { key, record: record7 } of kit) {
       const label = key === "ultimate_reference" ? "Reference note" : artifactLabel(key);
-      const row3 = deskRow(group2, "sd-kit-card", `${label}: ${asLabel(record7)}`, () => nav.openRecord(record7));
-      icon(row3.createSpan({ cls: "sd-kit-icon" }), glyphs[key] ?? "file-text");
-      const copy = row3.createSpan({ cls: "sd-row-copy" });
+      const row2 = deskRow(group, "sd-kit-card", `${label}: ${asLabel(record7)}`, () => nav.openRecord(record7));
+      icon(row2.createSpan({ cls: "sd-kit-icon" }), glyphs[key] ?? "file-text");
+      const copy = row2.createSpan({ cls: "sd-row-copy" });
       copy.createEl("strong", { text: label });
       copy.createSpan({ cls: "sd-row-facts", text: asLabel(record7) });
-      chevron(row3);
+      chevron(row2);
     }
   }
   const notes = sideGroup(side, "Notes");
@@ -49280,8 +49190,8 @@ function renderPlanSide(layout, context) {
   textLink(notes, "Add note", () => view.plugin.openUnitNote(unit.record, studyMap.record));
   const draft = view.plugin.getUnitNoteDraft(unit.id, studyMap.stages.map((stage) => stage.record));
   if (typeof draft.text === "string" && draft.text.trim()) notes.createDiv({ cls: "sd-row-facts", text: "Unsaved draft kept locally." });
-  const adjust2 = disclosure(side, "Adjust this plan", "sd-side-disclosure");
-  renderPlanControls(view, adjust2, unit, durable, studyMap, context.temporary, context.options);
+  const adjust = disclosure(side, "Adjust this plan", "sd-side-disclosure");
+  renderPlanControls(view, adjust, unit, durable, studyMap, context.temporary, context.options);
   view.renderArtifacts(disclosure(side, "Unit artifacts and evidence", "sd-side-disclosure"), unit);
 }
 function renderSession(context) {
@@ -49292,26 +49202,26 @@ function renderSession(context) {
   button(actions, "Materials", () => showMode(context, "materials"), "quiet");
   button(actions, "Add note", () => view.plugin.openUnitNote(unit.record, studyMap.record), "quiet");
   button(actions, "End session", () => view.plugin.reviewSessionEnd(), "quiet");
-  const position = Math.max(studyMap.stages.findIndex((row3) => row3.id === stage.id), 0);
+  const position = Math.max(studyMap.stages.findIndex((row2) => row2.id === stage.id), 0);
   const done = stage.status === "complete";
   const next = nextOpenStage(studyMap.stages, stage.id);
   const strip = root.createDiv({ cls: "sd-strip", attr: { role: "group", "aria-label": "Stages in this lecture" } });
-  studyMap.stages.forEach((row3, index) => {
-    const state = row3.id === stage.id ? "is-current" : row3.status === "complete" ? "is-done" : "";
-    const status = row3.status === "pending" ? "not started" : row3.status.replaceAll("-", " ");
-    const labelText = `Stage ${index + 1} \xB7 ${row3.title} \xB7 ${plural(row3.doneWhen.length, "proof")} \xB7 ${status}`;
+  studyMap.stages.forEach((row2, index) => {
+    const state = row2.id === stage.id ? "is-current" : row2.status === "complete" ? "is-done" : "";
+    const status = row2.status === "pending" ? "not started" : row2.status.replaceAll("-", " ");
+    const labelText = `Stage ${index + 1} \xB7 ${row2.title} \xB7 ${plural(row2.doneWhen.length, "proof")} \xB7 ${status}`;
     const tab = strip.createEl("button", {
       cls: `sd-strip-tab is-clickable ${state}`.trim(),
-      attr: { type: "button", "aria-pressed": String(row3.id === stage.id), title: labelText }
+      attr: { type: "button", "aria-pressed": String(row2.id === stage.id), title: labelText }
     });
     labelControl(tab, labelText);
     tab.createSpan({ cls: "sd-strip-bar" });
     const label = tab.createSpan({ cls: "sd-strip-label" });
-    if (row3.status === "complete" && row3.id !== stage.id) icon(label.createSpan({ cls: "sd-strip-check" }), "check");
+    if (row2.status === "complete" && row2.id !== stage.id) icon(label.createSpan({ cls: "sd-strip-check" }), "check");
     else label.createSpan({ cls: "sd-strip-number", text: String(index + 1) });
-    label.createSpan({ cls: "sd-strip-title", text: row3.title });
+    label.createSpan({ cls: "sd-strip-title", text: row2.title });
     tab.addEventListener("click", () => {
-      void view.selectStage(row3.id);
+      void view.selectStage(row2.id);
     });
   });
   const book = root.createDiv({ cls: "sd-book-spread" });
@@ -49371,29 +49281,29 @@ function renderSession(context) {
   if (!done) {
     const proofs = right.createDiv({ cls: "sd-proofs" });
     stage.doneWhen.forEach((criterion, index) => {
-      const row3 = proofs.createEl("label", { cls: `sd-proof${marks[index] ? " is-checked" : ""}` });
-      const box = row3.createEl("input", { attr: { type: "checkbox" } });
+      const row2 = proofs.createEl("label", { cls: `sd-proof${marks[index] ? " is-checked" : ""}` });
+      const box = row2.createEl("input", { attr: { type: "checkbox" } });
       box.checked = Boolean(marks[index]);
       if (marks[index]) box.setAttr("checked", "checked");
-      row3.createSpan({ cls: "sd-reading", text: criterion });
+      row2.createSpan({ cls: "sd-reading", text: criterion });
       box.addEventListener("change", () => {
         marks[index] = box.checked;
         view.plugin.setDoneWhen(unit.id, stage.id, index, box.checked, stage.doneWhen);
-        row3.toggleClass("is-checked", box.checked);
+        row2.toggleClass("is-checked", box.checked);
         refresh();
       });
     });
   }
   const why = current ? asText(current.record.angle) ?? routeForResource(current, context.options)?.angle ?? null : null;
   if (why) {
-    const group2 = sideGroup(right, "Why this one");
-    group2.createEl("p", { cls: "sd-note", text: why });
+    const group = sideGroup(right, "Why this one");
+    group.createEl("p", { cls: "sd-note", text: why });
   }
   const before = position > 0 ? studyMap.stages[position - 1] : null;
   if (before) {
-    const group2 = sideGroup(right, "Builds on");
-    group2.createEl("p", { cls: "sd-note", text: `Stage ${position}, ${before.title}.` });
-    textLink(group2, "Go back", () => {
+    const group = sideGroup(right, "Builds on");
+    group.createEl("p", { cls: "sd-note", text: `Stage ${position}, ${before.title}.` });
+    textLink(group, "Go back", () => {
       void view.selectStage(before.id);
     });
   }
@@ -49402,10 +49312,10 @@ function renderSession(context) {
     return record7 ? [{ id, label: asLabel(record7) }] : [];
   });
   if (concepts.length) {
-    const group2 = sideGroup(right, concepts.length === 1 ? "Concept" : "Concepts");
+    const group = sideGroup(right, concepts.length === 1 ? "Concept" : "Concepts");
     for (const concept of concepts) {
-      group2.createEl("p", { cls: "sd-note", text: concept.label });
-      textLink(group2, "Open in Atlas", () => view.plugin.nav.openAtlas({ concept: concept.id, lens: "prerequisites" }));
+      group.createEl("p", { cls: "sd-note", text: concept.label });
+      textLink(group, "Open in Atlas", () => view.plugin.nav.openAtlas({ concept: concept.id, lens: "prerequisites" }));
     }
   }
   view.renderStageContext(disclosure(right, "Stage notes and history", "sd-side-disclosure"), unit, studyMap, stage);
@@ -49438,1887 +49348,9 @@ var studyDeskScreens = {
   // no design-owned graph screen, so the base view draws it, restyled.
 };
 
-// src/features/home/elsewhere.ts
-function elsewhereRows(view) {
-  const pointer2 = readResumePointer(
-    view.plugin.store.data?.resume_pointer
-  );
-  const rows2 = [];
-  for (const record7 of candidateModules(view.plugin.store)) {
-    const recordId = asString(record7.id);
-    if (!recordId || recordId === pointer2.module_id) {
-      continue;
-    }
-    rows2.push({
-      record: record7,
-      type: asString(record7.kind) === "skill" ? "Skill" : "Module",
-      open: () => view.plugin.nav.openModule(
-        recordId
-      )
-    });
-  }
-  return rows2;
-}
-function renderElsewhere(view, root) {
-  const sectionEl = section(
-    root,
-    "Continue elsewhere",
-    "Other active modules and projects, kept secondary to the current session."
-  );
-  const visibleRows = elsewhereRows(view).slice(0, 5);
-  if (!visibleRows.length) {
-    empty(
-      sectionEl,
-      "No other active work",
-      "New modules and projects will appear here when projected."
-    );
-    return;
-  }
-  const list3 = sectionEl.createDiv({
-    cls: "los-home-list"
-  });
-  for (const row3 of visibleRows) {
-    const nextAction = row3.type === "Project" ? "" : view.moduleNextAction(
-      row3.record
-    );
-    view.renderHomeRow(
-      list3,
-      {
-        title: asLabel(
-          row3.record
-        ),
-        detail: `${row3.type}${nextAction ? ` \xB7 ${nextAction}` : ""}`,
-        actionLabel: "Open",
-        action: row3.open
-      }
-    );
-  }
-}
-function renderHomeRow(parent, item) {
-  const row3 = parent.createDiv({
-    cls: "los-home-row"
-  });
-  const copy = row3.createDiv({
-    cls: "los-home-row-copy"
-  });
-  copy.createEl("strong", {
-    text: item.title
-  });
-  if (item.detail) {
-    copy.createDiv({
-      cls: "los-micro",
-      text: item.detail
-    });
-  }
-  if (item.actionLabel && item.action) {
-    button(
-      row3,
-      item.actionLabel,
-      item.action,
-      "tertiary"
-    );
-  }
-  return row3;
-}
-function nextWorkspaceDate(view, workspace) {
-  const directDeadline = asString(workspace.deadline);
-  if (directDeadline) {
-    return directDeadline;
-  }
-  const moduleIds = new Set(
-    asStrings(
-      workspace.module_ids
-    )
-  );
-  const dates = [];
-  for (const row3 of view.plugin.store.rows(
-    "academic_deadlines"
-  )) {
-    const kind = asString(row3.kind);
-    const moduleId = asString(row3.module_id);
-    const startDate = asString(row3.start_date);
-    if (kind === "exam" && moduleId && startDate && moduleIds.has(moduleId)) {
-      dates.push(startDate);
-    }
-    if (kind === "registration-window" && startDate && asRecords(
-      row3.modules
-    ).some(
-      (module2) => {
-        const nestedModuleId = asString(
-          module2.module_id
-        );
-        return Boolean(nestedModuleId) && moduleIds.has(
-          nestedModuleId
-        );
-      }
-    )) {
-      dates.push(startDate);
-    }
-  }
-  return dates.sort()[0] ?? "9999";
-}
-function moduleNextAction(view, module2) {
-  const moduleId = asString(module2.id);
-  if (!moduleId) {
-    return "";
-  }
-  const workspace = view.plugin.store.of("workspace").filter(
-    (row3) => row3.is_open === true && asStrings(
-      row3.module_ids
-    ).includes(moduleId)
-  ).sort(
-    (left, right) => compareStrings(view.nextWorkspaceDate(left), view.nextWorkspaceDate(right))
-  )[0];
-  if (workspace?.next_action) {
-    return projectedExcerpt(
-      workspace.next_action,
-      100
-    );
-  }
-  for (const unit of view.plugin.store.unitsFor(moduleId)) {
-    const unitId = asString(unit.id);
-    if (!unitId) {
-      continue;
-    }
-    const map = view.plugin.store.mapForUnit(
-      unitId
-    );
-    if (!map) {
-      continue;
-    }
-    const stages = asRecords(map.stages);
-    const currentStageId = asString(
-      map.current_stage
-    );
-    const stage = (currentStageId ? stages.find(
-      (row3) => asString(row3.id) === currentStageId
-    ) : void 0) ?? stages.find(
-      (row3) => asString(row3.status) === "active"
-    ) ?? stages.find(
-      (row3) => row3.is_open === true
-    );
-    const stageTitle = stage ? asString(stage.title) : null;
-    if (stageTitle) {
-      return stageTitle;
-    }
-  }
-  return "";
-}
-
-// src/designs/focus/collection.ts
-var AREAS2 = /* @__PURE__ */ new Set(["all", "program-bachelors", "program-skills", "program-job", "projects"]);
-function normalizeCollectionScope(scope) {
-  if (!scope || scope === "open") return "all";
-  return AREAS2.has(scope) ? scope : "all";
-}
-var collections = /* @__PURE__ */ new WeakMap();
-function focusCollection(root) {
-  let state = collections.get(root);
-  if (!state) {
-    state = { scope: "all", query: "", scroll: 0, selected: null };
-    collections.set(root, state);
-  }
-  return state;
-}
-async function openFocusCollection(nav, scope) {
-  const leaf = await nav.openModules();
-  const root = leaf?.view?.contentEl;
-  if (!root) return;
-  const state = focusCollection(root);
-  const normalized = scope ? normalizeCollectionScope(scope) : void 0;
-  if (normalized && normalized !== state.scope) {
-    Object.assign(state, { scope: normalized, query: "", scroll: 0, selected: null });
-  }
-  state.refresh?.();
-}
-var requestedModes = /* @__PURE__ */ new Map();
-function requestFocusSession(unitId) {
-  requestedModes.set(unitId, "session");
-}
-function requestFocusPlan(unitId) {
-  requestedModes.set(unitId, "plan");
-}
-function consumeFocusUnitHint(unitId) {
-  const mode = requestedModes.get(unitId) ?? null;
-  requestedModes.delete(unitId);
-  return mode;
-}
-
-// src/features/atlas/module-map.ts
-function moduleMap(store, moduleId) {
-  const record7 = store.get(moduleId);
-  const module2 = record7 ? readModuleRecord(record7) : null;
-  if (!record7 || !module2) return null;
-  const ordered = orderModuleUnits(module2, store.unitsFor(moduleId).map(normalizeUnitRecord).filter(nonNull));
-  const units = ordered.map((row3) => readUnitRecord(row3.record, row3.id)).filter(nonNull);
-  const blocks = units.filter((unit) => unit.kind === "exam-block");
-  const lectures = units.filter((unit) => unit.kind !== "exam-block");
-  const drawn = lectures.some((unit) => unit.knowledgeNodes.length) ? lectures : blocks;
-  const rows2 = drawn.filter((unit) => unit.knowledgeNodes.length).map((unit) => ({ unit, label: unitLabel(unit.record, record7), ideas: unit.knowledgeNodes }));
-  if (!rows2.length) return null;
-  return {
-    moduleId,
-    rows: rows2,
-    examBlocks: drawn === lectures ? blocks : [],
-    unmapped: drawn.filter((unit) => !unit.knowledgeNodes.length),
-    ideas: rows2.reduce((sum, row3) => sum + row3.ideas.length, 0)
-  };
-}
-function moduleMapFacts(map) {
-  return `${plural(map.rows.length, "lecture")} \xB7 ${plural(map.ideas, "idea")}`;
-}
-
-// src/designs/focus/parts.ts
-function page(root, name, store) {
-  root.onscroll = null;
-  root.empty();
-  root.addClass("los-root", "focus-root");
-  root.setAttr("data-focus-screen", name);
-  manifestFreshness(root, store);
-  return root;
-}
-function commandBar(root, crumbs, view) {
-  const bar = root.createDiv({ cls: "focus-commandbar" });
-  const location = bar.createDiv({ cls: "focus-location" });
-  const { leaf, plugin: { router } } = view;
-  const history = location.createDiv({ cls: "focus-history", attr: { role: "group", "aria-label": "Navigation history" } });
-  for (const [direction, label, glyph] of [["back", "Back", "chevron-left"], ["forward", "Forward", "chevron-right"]]) {
-    const control2 = history.createEl("button", { cls: "focus-history-btn", attr: { type: "button", "aria-label": label } });
-    control2.disabled = !router.paneHistoryAvailable(leaf, direction);
-    icon(control2.createSpan({ attr: { "aria-hidden": "true" } }), glyph);
-    control2.addEventListener("click", () => {
-      void router.movePaneHistory(leaf, direction);
-    });
-  }
-  const trail = location.createEl("nav", { cls: "focus-crumbs", attr: { "aria-label": "Location" } });
-  crumbs.forEach((crumb, index) => {
-    if (index) icon(trail.createSpan({ cls: "focus-crumb-sep", attr: { "aria-hidden": "true" } }), "chevron-right");
-    const last = index === crumbs.length - 1;
-    if (crumb.go && !last) {
-      trail.createEl("button", { cls: "focus-crumb is-clickable", text: crumb.label, attr: { type: "button" } }).addEventListener("click", () => crumb.go?.());
-    } else {
-      trail.createSpan({ cls: `focus-crumb${last ? " is-current" : ""}`, text: crumb.label, ...last ? { attr: { "aria-current": "page" } } : {} });
-    }
-  });
-  return bar.createDiv({ cls: "focus-toolbar-actions" });
-}
-function heading(parent, eyebrow, title2, detail = "") {
-  if (eyebrow) parent.createDiv({ cls: "focus-eyebrow", text: eyebrow });
-  parent.createEl("h1", { cls: "focus-title", text: title2 });
-  if (detail) parent.createEl("p", { cls: "focus-lede", text: detail });
-}
-function row(parent, label, action) {
-  const target = parent.createEl("button", { cls: "focus-row is-clickable", attr: { type: "button", "aria-label": label } });
-  target.addEventListener("click", () => action());
-  return target;
-}
-function chevron2(parent, glyph = "chevron-right") {
-  icon(parent.createSpan({ cls: "focus-chevron", attr: { "aria-hidden": "true" } }), glyph);
-}
-function stageBars2(parent, total, done, current = null) {
-  const capped = Math.min(10, total);
-  const filled = capped && total ? done === total ? capped : Math.min(capped - 1, Math.round(capped * done / total)) : 0;
-  const active = current !== null && capped && total ? Math.min(capped - 1, Math.round(capped * current / total)) : null;
-  const bars = parent.createDiv({ cls: "focus-bars", attr: { "aria-hidden": "true" } });
-  for (let index = 0; index < capped; index += 1) {
-    const state = index === active ? "is-current" : index < filled ? "is-done" : "";
-    bars.createSpan({ cls: `focus-bar ${state}`.trim() });
-  }
-  return bars;
-}
-function progress(parent, complete, total) {
-  const wrap = parent.createDiv({ cls: "focus-progress" });
-  const bar = wrap.createEl("progress", { attr: { max: String(Math.max(total, 1)), value: String(complete), "aria-label": "Recorded study stages" } });
-  bar.value = complete;
-  bar.max = Math.max(total, 1);
-  wrap.createSpan({ cls: "focus-muted", text: `${complete} of ${total} stages complete` });
-}
-function moduleRow2(parent, store, module2, open) {
-  const target = row(parent, `Open module: ${asLabel(module2)}`, open);
-  const id = asString(module2.id) ?? "";
-  target.addClass("focus-module-row");
-  target.setAttrs({ "data-record-id": id, "data-cover": coverOf(module2) });
-  target.createSpan({ cls: "focus-spine", attr: { "aria-hidden": "true" } });
-  const copy = target.createDiv({ cls: "focus-row-copy" });
-  copy.createEl("strong", { text: asLabel(module2) });
-  const units = store.unitsFor(id);
-  const stages = units.flatMap((unit) => asRecords(store.mapForUnit(asString(unit.id) ?? "")?.stages));
-  const { done, total } = stageProgress(stages);
-  copy.createSpan({ cls: "focus-muted", text: moduleFacts(store, module2) });
-  if (total) stageBars2(target, total, done);
-  const isDone = Boolean(total && done === total);
-  const stateText = isDone ? "Done" : done ? `${done} of ${total} stages complete` : moduleState(store, module2) || "Open module";
-  target.createSpan({ cls: `focus-row-state${isDone ? " is-complete" : ""}`, text: stateText });
-  chevron2(target);
-  return target;
-}
-function textLink2(parent, label, go) {
-  const link = button(parent, label, go, "tertiary");
-  link.addClass("focus-link");
-  return link;
-}
-function sideCard(parent, title2, pill) {
-  const card = parent.createDiv({ cls: "focus-dock-card" });
-  const head = card.createDiv({ cls: "focus-section-head" });
-  head.createDiv({ cls: "focus-eyebrow", text: title2 });
-  if (pill) head.createSpan({ cls: `focus-pill${pill.tone ? ` is-${pill.tone}` : ""}`, text: pill.text });
-  return card;
-}
-
-// src/designs/focus/modules.ts
-var AREAS3 = [
-  ["all", "All"],
-  ["program-bachelors", "Bachelor\u2019s"],
-  ["program-skills", "Skills"],
-  ["program-job", "Job"],
-  ["projects", "Thesis & projects"]
-];
-function areaOf2(module2) {
-  return module2.kind === "project" ? "projects" : asString(module2.area_id) ?? "";
-}
-function renderFocusModules(view) {
-  if (view.groupId) return false;
-  const state = focusCollection(view.contentEl);
-  state.refresh = () => view.render();
-  renderModulesCatalog(view, state, view.query, (query) => {
-    state.query = query;
-    view.query = query;
-  });
-  return true;
-}
-function renderFocusModulesForLearn(view) {
-  const mapped = view.programId === "program-all" ? "all" : view.programId === "program-thesis-projects" ? "projects" : AREAS3.find(([key]) => key === view.programId)?.[0];
-  if (!mapped) return false;
-  const state = focusCollection(view.contentEl);
-  if (state.scope !== mapped) Object.assign(state, { scope: mapped, scroll: 0, selected: null });
-  state.refresh = () => renderFocusModulesForLearn(view);
-  renderModulesCatalog(view, state, state.query);
-  return true;
-}
-function renderModulesCatalog(view, state, initialQuery = "", onQuery) {
-  const { plugin: { store, nav } } = view;
-  const root = page(view.contentEl, "modules", store);
-  root.setAttr("data-focus-collection", state.scope);
-  const barActions = commandBar(root, [{ label: "Modules" }], view);
-  const tabsSlot = barActions.createDiv({ cls: "focus-area-tabs" });
-  const searchWrap = barActions.createEl("label", { cls: "focus-search-field" });
-  icon(searchWrap.createSpan({ attr: { "aria-hidden": "true" } }), "search");
-  const input = searchWrap.createEl("input", {
-    cls: "focus-search",
-    attr: { type: "search", placeholder: "Find a module or lecture", "aria-label": "Find a module or lecture" }
-  });
-  input.value = state.query || initialQuery;
-  const body = root.createDiv({ cls: "focus-page" });
-  const head = body.createDiv({ cls: "focus-page-head" });
-  const copy = head.createDiv({ cls: "focus-heading-copy" });
-  heading(copy, state.scope === "projects" ? "Your projects" : "Curriculum", "Modules", "Across semesters, skill tracks and projects.");
-  const status = head.createSpan({ cls: "focus-muted", attr: { role: "status", "aria-live": "polite" } });
-  const layout = body.createDiv({ cls: "focus-module-layout" });
-  const listCol = layout.createDiv({ cls: "focus-module-groups" });
-  const sideCol = layout.createDiv({ cls: "focus-home-dock" });
-  const upcomingCard = sideCard(sideCol, "Coming up");
-  const dates = todayItems(view).filter((item) => item.actionLabel !== "Open review");
-  if (!dates.length) upcomingCard.createEl("p", { cls: "focus-muted", text: "No dates ahead." });
-  for (const item of dates.slice(0, 5)) {
-    const slot = item.action ? upcomingCard.createEl("button", { cls: "focus-dock-item is-clickable", attr: { type: "button" } }) : upcomingCard.createDiv({ cls: "focus-dock-item" });
-    slot.createEl("strong", { text: item.title });
-    slot.createSpan({ cls: "focus-muted", text: item.detail });
-    if (item.action) slot.addEventListener("click", () => item.action?.());
-  }
-  const allModules = store.modules().filter((module2) => !module2.compatibility_only).sort((a, b) => compareStrings(asLabel(a), asLabel(b)));
-  const actionable = allModules.filter((module2) => module2.is_actionable === true);
-  const current = currentSemesterKey(store);
-  const areaCounts = AREAS3.map(([key, label]) => {
-    const count4 = key === "all" ? actionable.length : actionable.filter((module2) => areaOf2(module2) === key).length;
-    return [key, `${label} \xB7 ${count4}`];
-  });
-  const openModule = (module2) => {
-    const id = asString(module2.id);
-    if (!id) return;
-    if ("selectedElementId" in view) view.selectedElementId = id;
-    state.selected = id;
-    state.scroll = root.scrollTop;
-    return nav.openModule(id);
-  };
-  function drawTabs() {
-    tabsSlot.empty();
-    filterTabs(tabsSlot, "Module areas", areaCounts, state.scope, (next) => {
-      Object.assign(state, { scope: next, scroll: 0, selected: null });
-      root.setAttr("data-focus-collection", state.scope);
-      draw();
-      drawTabs();
-      tabsSlot.querySelector?.('[aria-pressed="true"]')?.focus();
-    });
-  }
-  function draw() {
-    listCol.empty();
-    const needle = foldCase(input.value.trim());
-    const scoped = allModules.filter((module2) => state.scope === "all" || areaOf2(module2) === state.scope);
-    const lectureHits = /* @__PURE__ */ new Map();
-    const shown = scoped.filter((module2) => {
-      const moduleId = asString(module2.id);
-      const matches3 = needle && moduleId ? store.unitsFor(moduleId).filter((unit) => foldCase(asLabel(unit)).includes(needle)) : [];
-      if (matches3.length) lectureHits.set(module2, matches3);
-      return !needle || matches3.length > 0 || foldCase(asLabel(module2)).includes(needle);
-    });
-    const openRows = shown.filter((module2) => module2.is_actionable === true);
-    const closedRows = shown.filter((module2) => module2.is_actionable !== true);
-    status.setText(`${openRows.length} open \xB7 ${closedRows.length} closed${needle ? ` matching \u201C${input.value.trim()}\u201D` : ""}`);
-    if (!shown.length) {
-      listCol.createEl("p", {
-        cls: "focus-muted",
-        text: needle ? `No module or lecture matches \u201C${input.value.trim()}\u201D.` : "No modules in this area."
-      });
-      return;
-    }
-    const academics = openRows.filter((module2) => module2.kind === "academic");
-    const currentCourses = current ? academics.filter((module2) => module2.semester === current) : [];
-    const past = academics.filter((module2) => !currentCourses.includes(module2));
-    const projects = openRows.filter((module2) => areaOf2(module2) === "projects");
-    const tracks = openRows.filter((module2) => !academics.includes(module2) && !projects.includes(module2));
-    const appendRows = (parent, rows2) => {
-      for (const module2 of rows2) {
-        const target = moduleRow2(parent, store, module2, () => openModule(module2));
-        target.toggleClass("is-current", state.selected === asString(module2.id));
-        for (const unit of lectureHits.get(module2) ?? []) {
-          const unitId = asString(unit.id);
-          if (!unitId) continue;
-          const hit = row(parent, `Open lecture: ${asLabel(unit)}`, () => nav.openUnit(unitId));
-          hit.addClass("focus-module-hit");
-          hit.createDiv({ cls: "focus-row-copy" }).createEl("strong", { text: asLabel(unit) });
-          chevron2(hit);
-        }
-      }
-    };
-    const semesterTitle = store.currentSemester() ? `This semester \xB7 ${asLabel(store.currentSemester())}` : "This semester";
-    const groups = [
-      [semesterTitle, currentCourses],
-      [currentCourses.length ? "Still open from earlier semesters" : "Open courses", past],
-      ["Skills and job", tracks],
-      ["Thesis and projects", projects]
-    ];
-    for (const [title2, rows2] of groups) {
-      if (!rows2.length) continue;
-      const section4 = listCol.createDiv({ cls: "focus-module-group" });
-      section4.createDiv({ cls: "focus-eyebrow", text: `${title2} \xB7 ${rows2.length}` });
-      appendRows(section4, rows2);
-    }
-    if (closedRows.length) {
-      const closed = listCol.createEl("details", { cls: "focus-closed-modules" });
-      closed.open = Boolean(needle);
-      closed.createEl("summary", { text: `${closedRows.length} closed module${closedRows.length === 1 ? "" : "s"}` });
-      appendRows(closed.createDiv({ cls: "focus-module-list" }), closedRows);
-    }
-  }
-  input.addEventListener("input", () => {
-    state.query = input.value;
-    onQuery?.(input.value);
-    draw();
-  });
-  drawTabs();
-  draw();
-  root.scrollTop = state.scroll;
-}
-function renderFocusModule(view) {
-  const record7 = view.moduleId ? view.plugin.store.get(view.moduleId) : null;
-  const module2 = readModuleRecord(record7, view.moduleId);
-  if (!module2 || !record7) return false;
-  const { plugin } = view;
-  const root = page(view.contentEl, "module", plugin.store);
-  const collection = focusCollection(root);
-  const actions = commandBar(root, [
-    { label: collection.scope === "projects" ? "Thesis & projects" : "Modules", go: () => openFocusCollection(plugin.nav) },
-    { label: moduleName(record7) }
-  ], view);
-  const pointer2 = readResumePointer(plugin.store.data?.resume_pointer);
-  if (pointer2.module_id === module2.id && pointer2.unit_id && pointer2.stage_id) {
-    const unitId = pointer2.unit_id;
-    const stageId = pointer2.stage_id;
-    button(actions, "Resume session", () => {
-      requestFocusSession(unitId);
-      return plugin.nav.openUnit(unitId, stageId);
-    }, "cta");
-  }
-  const body = root.createDiv({ cls: "focus-page" });
-  const header = body.createDiv({ cls: "focus-module-header", attr: { "data-cover": coverOf(record7) } });
-  const copy = header.createDiv({ cls: "focus-heading-copy" });
-  heading(copy, module2.kind === "academic" ? "Academic module" : "Module", moduleLongTitle(record7), view.headline(module2));
-  const tab = view.tab ?? view.defaultTab(module2);
-  const tabRow = body.createDiv({ cls: "focus-filters" });
-  filterTabs(
-    tabRow,
-    "Module sections",
-    [...MODULE_TABS].sort(([a], [b]) => a === "units" ? -1 : b === "units" ? 1 : 0),
-    tab,
-    (next) => view.selectTab(next)
-  );
-  const mMap = moduleMap(plugin.store, module2.id);
-  if (mMap) {
-    button(tabRow, `Revision map \xB7 ${moduleMapFacts(mMap)}`, () => plugin.router.navigate({ name: "atlas", concept: null, module: module2.id, lens: "prerequisites" }), "quiet");
-  }
-  if (tab === "overview") {
-    view.renderOverview(body, module2);
-  } else if (tab === "resources") {
-    view.renderSources(body, module2);
-  } else if (tab === "logistics") {
-    view.renderLogistics(body, module2);
-  } else {
-    const layout = body.createDiv({ cls: "focus-module-layout" });
-    const main = layout.createDiv({ cls: "focus-module-groups" });
-    if (module2.components.length) {
-      filterTabs(
-        main,
-        "Module components",
-        [["", "All components"], ...module2.components.map((item) => [item.id, item.title])],
-        view.componentId ?? "",
-        (id) => view.selectComponent(id || null)
-      );
-    }
-    const units = orderModuleUnits(module2, plugin.store.unitsFor(module2.id, view.componentId).map(normalizeUnitRecord).filter(nonNull));
-    const resumed = resolveResumeTarget(plugin.store);
-    const pointerUnitId = resumed.unit ? resumed.pointer.unit_id : null;
-    if (!units.length) {
-      main.createEl("p", { cls: "focus-muted", text: "No units in this component. Choose All components." });
-    } else {
-      renderModuleUnitGroups(main, units, (parent, unit) => {
-        const work = unitWork(plugin.store, unit.id);
-        const stages = work?.map.stages ?? [];
-        const done = work?.done ?? 0;
-        const label = unitLabel(plugin.store.get(unit.id), record7);
-        const target = row(parent, `Open unit: ${unit.title}`, () => {
-          view.selectedElementId = unit.id;
-          return plugin.nav.openUnit(unit.id);
-        });
-        if (pointerUnitId && pointerUnitId === unit.id) target.addClass("is-current");
-        if (label.number) target.createSpan({ cls: "focus-stage-number focus-mono", text: label.number.padStart(2, "0") });
-        const rowCopy = target.createDiv({ cls: "focus-row-copy" });
-        rowCopy.createEl("strong", { text: label.number ? label.title : unit.title });
-        rowCopy.createSpan({
-          cls: "focus-muted",
-          text: stages.length ? `${done} of ${stages.length} stages complete` : unit.record.needs_study_map === true ? "Needs a study map" : "No study map yet"
-        });
-        if (stages.length) stageBars2(target, stages.length, done);
-        const complete = Boolean(stages.length && done === stages.length);
-        const nextText = !work ? unit.record.needs_study_map === true ? "Needs a study map" : "No study plan yet" : complete ? "Done" : work.next ? `Stage ${stages.indexOf(work.next) + 1} \xB7 ${work.next.title}` : "No open stage";
-        target.createSpan({ cls: `focus-row-state${complete ? " is-complete" : ""}`, text: nextText });
-        chevron2(target);
-      });
-    }
-    const side = layout.createDiv({ cls: "focus-home-dock" });
-    const workspace = plugin.store.workspacesForModule(module2.id).find((entry) => entry.is_open === true && asText(entry.next_action));
-    if (workspace) {
-      const plan2 = sideCard(side, "Your plan");
-      plan2.createEl("strong", { text: asLabel(workspace) });
-      plan2.createEl("p", { cls: "focus-muted", text: asText(workspace.next_action) ?? "" });
-      textLink2(plan2, "Open plan", () => view.selectTab("overview"));
-    }
-    const deadlines = view.deadlinesFor(module2);
-    if (deadlines.length) {
-      const dates = sideCard(side, "Academic dates");
-      view.renderDeadlineRows(dates, module2, deadlines);
-    }
-  }
-  button(body, collection.scope === "projects" ? "Back to projects" : "Back to modules", () => openFocusCollection(plugin.nav), "quiet");
-  return true;
-}
-
-// src/designs/focus/learning.ts
-function renderResumeHero(parent, view) {
-  const { plugin } = view;
-  const { pointer: pointer2, unit, unitMap: projected, module: module2 } = resolveResumeTarget(plugin.store);
-  const map = projected ? readStudyMap(projected) : null;
-  const stage = map?.stages.find((item) => item.id === pointer2.stage_id);
-  if (!unit || !stage || !map || !pointer2.unit_id) return false;
-  const unitId = pointer2.unit_id;
-  const stageIndex = map.stages.indexOf(stage);
-  const { done, total } = stageProgress(map.stages);
-  const startsWith = currentWorkResource(stage.resources);
-  const card = parent.createDiv({ cls: "focus-resume" });
-  const top = card.createDiv({ cls: "focus-resume-head" });
-  top.createDiv({ cls: "focus-eyebrow", text: "Continue where you stopped" });
-  if (module2) top.createSpan({ cls: "focus-pill is-accent", text: moduleName(module2) });
-  card.createEl("h2", { text: asLabel(unit) });
-  card.createEl("p", {
-    cls: "focus-resume-meta",
-    text: `Next: Stage ${stageIndex + 1} \xB7 ${stage.title}`
-  });
-  if (startsWith) {
-    card.createEl("p", {
-      cls: "focus-muted",
-      text: `Starts with: ${startsWith.label}`
-    });
-  }
-  const foot = card.createDiv({ cls: "focus-resume-foot" });
-  stageBars2(foot, total, done, stageIndex >= 0 ? stageIndex : null);
-  progress(foot, done, total);
-  const actions = foot.createDiv({ cls: "focus-resume-actions" });
-  button(actions, "Study plan", () => {
-    requestFocusPlan(unitId);
-    return plugin.nav.openUnit(unitId, stage.id);
-  }, "quiet");
-  button(actions, "Resume session", () => {
-    requestFocusSession(unitId);
-    return plugin.nav.openUnit(unitId, stage.id);
-  }, "cta");
-  return true;
-}
-function renderFocusLearn(view) {
-  const { plugin } = view;
-  if (!view.programId || !plugin.store.get(view.programId) || ["inbox", "queue-needs-map"].includes(view.programId)) {
-    return false;
-  }
-  return renderFocusModulesForLearn(view);
-}
-function renderFocusHome(view) {
-  const { plugin } = view;
-  const { store, nav } = plugin;
-  const root = page(view.contentEl, "home", store);
-  const barActions = commandBar(root, [{ label: "Home" }], view);
-  button(barActions, "Search", () => nav.openGlobalSearch(), "quiet");
-  button(barActions, "Quick capture", () => nav.openCapture(), "quiet");
-  const body = root.createDiv({ cls: "focus-page" });
-  heading(body, "LearningOS", "Focus workspace");
-  const grid = body.createDiv({ cls: "focus-home-grid" });
-  const main = grid.createDiv({ cls: "focus-home-main" });
-  if (!renderResumeHero(main, view)) {
-    const card = main.createDiv({ cls: "focus-resume" });
-    empty(card, "Choose where to begin", "No previous study session has been recorded.");
-    button(card, "Open Modules", () => openFocusCollection(nav, "all"), "cta");
-  }
-  const elsewhereHead = main.createDiv({ cls: "focus-section-head" });
-  elsewhereHead.createEl("h2", { text: "Continue elsewhere" });
-  textLink2(elsewhereHead, "All modules", () => openFocusCollection(nav, "all"));
-  const elsewhereList = main.createDiv({ cls: "focus-module-list" });
-  const elsewhere = elsewhereRows(view).slice(0, 5);
-  for (const item of elsewhere) moduleRow2(elsewhereList, store, item.record, item.open);
-  if (!elsewhere.length) {
-    elsewhereList.createEl("p", { cls: "focus-muted", text: "No other open study modules right now." });
-  }
-  const dock = grid.createDiv({ cls: "focus-home-dock" });
-  const openPlans = [];
-  for (const module2 of candidateModules(store)) {
-    const moduleId = asString(module2.id);
-    if (!moduleId) continue;
-    const workspace = store.workspacesForModule(moduleId).find((entry) => entry.is_open === true && asText(entry.next_action));
-    if (workspace) openPlans.push({ module: module2, workspace });
-  }
-  if (openPlans.length) {
-    const plansCard = sideCard(dock, "Plans suggest", { text: `${openPlans.length}` });
-    const list3 = plansCard.createDiv({ cls: "focus-dock-list" });
-    for (const { module: module2, workspace } of openPlans.slice(0, 3)) {
-      const moduleId = asString(module2.id) ?? "";
-      const entry = list3.createEl("button", { cls: "focus-dock-item is-clickable", attr: { type: "button" } });
-      entry.createEl("strong", { text: `${moduleName(module2)} \xB7 ${asLabel(workspace)}` });
-      entry.createSpan({ cls: "focus-muted", text: asText(workspace.next_action) ?? "" });
-      entry.addEventListener("click", () => {
-        void nav.openModule(moduleId);
-      });
-    }
-  }
-  const todayCard = sideCard(dock, "Today & coming up");
-  const items = todayItems(view).slice(0, 5);
-  if (!items.length) {
-    todayCard.createEl("p", { cls: "focus-muted", text: "Nothing time-sensitive is recorded." });
-  } else {
-    const list3 = todayCard.createDiv({ cls: "focus-dock-list" });
-    for (const item of items) {
-      const rowEl = item.action ? list3.createEl("button", { cls: "focus-dock-item is-clickable", attr: { type: "button" } }) : list3.createDiv({ cls: "focus-dock-item" });
-      rowEl.createEl("strong", { text: item.title });
-      rowEl.createSpan({ cls: "focus-muted", text: item.detail });
-      if (item.actionLabel) rowEl.createSpan({ cls: "focus-eyebrow", text: item.actionLabel });
-      if (item.action) rowEl.addEventListener("click", () => item.action?.());
-    }
-  }
-  const unmappedUnits = [];
-  for (const module2 of candidateModules(store)) {
-    const moduleId = asString(module2.id);
-    if (!moduleId) continue;
-    for (const unit of orderedUnits(store, moduleId)) {
-      if (unit.needs_study_map === true) unmappedUnits.push({ module: module2, unit });
-    }
-  }
-  if (unmappedUnits.length) {
-    const needMapCard = sideCard(dock, "Needs a study map", { text: `${unmappedUnits.length}`, tone: "warning" });
-    const list3 = needMapCard.createDiv({ cls: "focus-dock-list" });
-    for (const { module: module2, unit } of unmappedUnits.slice(0, 4)) {
-      const unitId = asString(unit.id) ?? "";
-      const label = unitLabel(unit, module2);
-      const entry = list3.createEl("button", { cls: "focus-dock-item is-clickable", attr: { type: "button" } });
-      entry.createEl("strong", { text: `${moduleName(module2)} \xB7 ${label.title}` });
-      entry.createSpan({ cls: "focus-muted", text: "Ready for a study map" });
-      entry.addEventListener("click", () => {
-        void nav.openUnit(unitId);
-      });
-    }
-  }
-}
-
-// src/designs/focus/nav.ts
-function renderFocusNav(view) {
-  const { plugin, contentEl: root } = view;
-  root.empty();
-  root.addClass("los-root", "los-app-nav", "focus-root", "focus-nav");
-  const brand = root.createDiv({ cls: "focus-brand" });
-  brand.createEl("strong", { text: "LearningOS" });
-  brand.createSpan({ cls: "focus-eyebrow", text: "Focus 2.0" });
-  const search = root.createEl("button", {
-    cls: "focus-nav-search is-clickable",
-    attr: { type: "button", "aria-label": "Search LearningOS" }
-  });
-  icon(search.createSpan({ attr: { "aria-hidden": "true" } }), "search");
-  search.createSpan({ text: "Search" });
-  search.createEl("kbd", { cls: "focus-kbd", text: "\u2318K" });
-  search.addEventListener("click", () => plugin.nav.openGlobalSearch());
-  const item = (parent, glyph, label, key, go, count4 = 0) => {
-    const current = plugin.activeNav === key || key === "modules" && plugin.activeNav === "learn";
-    const control2 = parent.createEl("button", {
-      cls: `focus-nav-item is-clickable${current ? " is-active" : ""}`,
-      attr: {
-        type: "button",
-        "aria-current": current ? "page" : "false",
-        "aria-label": count4 ? `${label}, ${count4} waiting` : label
-      }
-    });
-    icon(control2.createSpan({ cls: "focus-nav-icon", attr: { "aria-hidden": "true" } }), glyph);
-    control2.createSpan({ text: label });
-    if (count4) control2.createSpan({ cls: "focus-nav-count", text: String(count4) });
-    control2.addEventListener("click", () => go());
-  };
-  const primary = root.createDiv({ cls: "focus-nav-primary", attr: { role: "navigation", "aria-label": "Main destinations" } });
-  enableButtonGroupKeyboardNavigation(primary, "vertical");
-  renderNavItems(
-    primary,
-    primaryNavItems(plugin, {
-      includeLearn: false,
-      icons: { modules: "book-open", garden: "leaf", review: "circle-check" }
-    }),
-    item
-  );
-  const activeUnits = plugin.store?.ready ? inProgressUnits(plugin.store) : [];
-  if (activeUnits.length) {
-    const work = root.createDiv({ cls: "focus-nav-work", attr: { role: "navigation", "aria-label": "In progress units" } });
-    work.createDiv({ cls: "focus-eyebrow", text: "In progress" });
-    const list3 = work.createDiv({ cls: "focus-nav-primary" });
-    enableButtonGroupKeyboardNavigation(list3, "vertical");
-    for (const { module: module2, unit, unitId, done, total, next } of activeUnits.slice(0, 6)) {
-      const label = unitLabel(unit, module2);
-      const short = moduleName(module2);
-      const text4 = `${short} \xB7 ${label.number ? `L${label.number}` : label.place}`;
-      const button2 = list3.createEl("button", {
-        cls: "focus-nav-item is-clickable",
-        attr: {
-          type: "button",
-          "data-cover": coverOf(module2),
-          "aria-label": `${short} ${label.title}, ${done} of ${total} stages complete`
-        }
-      });
-      button2.createSpan({ cls: "focus-nav-dot", attr: { "aria-hidden": "true" } });
-      button2.createSpan({ text: text4 });
-      button2.createSpan({ cls: "focus-nav-count focus-mono", text: `${done}/${total}` });
-      button2.addEventListener("click", () => {
-        requestFocusSession(unitId);
-        void plugin.nav.openUnit(unitId, next.id);
-      });
-    }
-  }
-  const footer = root.createDiv({ cls: "focus-nav-footer" });
-  item(footer, "plus", "Quick capture", "capture", () => plugin.nav.openCapture());
-  mountNavMore(footer, plugin, {
-    detailsCls: "focus-nav-more",
-    secondaryCls: "focus-nav-secondary",
-    includeCapture: false,
-    buildSummary: (more) => more.createEl("summary", { text: "More", cls: "focus-nav-item" }),
-    draw: item
-  });
-  footer.createDiv({
-    cls: "focus-nav-status",
-    text: `Focus 2.0 \xB7 ${designPalette(plugin.settings) === "nightfall" ? "Nightfall" : "Daylight"}`
-  });
-}
-
-// src/features/unit/material-filters.ts
-function emptyMaterialFilters() {
-  return { query: "", medium: "", action: "", access: "" };
-}
-function materialMatches(facet, filters) {
-  const query = foldCase(filters.query.trim());
-  return (!query || foldCase(facet.search).includes(query)) && (!filters.medium || facet.medium === filters.medium) && (!filters.action || facet.action === filters.action) && (!filters.access || facet.access === filters.access);
-}
-function hasMaterialFilters(filters) {
-  return Boolean(filters.query.trim() || filters.medium || filters.action || filters.access);
-}
-var ACCESS = {
-  local: "Local or in vault",
-  remote: "Remote",
-  "local-missing": "Local copy missing",
-  none: "Location needed"
-};
-function renderMaterialFilters(parent, facets, filters, changed, actionHeading = "Learning action") {
-  const root = parent.createDiv({ cls: "los-material-filters" });
-  const fields = root.createDiv({ cls: "los-material-filter-fields", attr: { role: "group", "aria-label": "Filter materials" } });
-  const label = fields.createEl("label", { cls: "los-material-filter-field" });
-  label.createSpan({ text: "Find material" });
-  const search = label.createEl("input", { attr: { type: "search", "aria-label": "Find material", placeholder: "Title, task or section" } });
-  search.value = filters.query;
-  search.addEventListener("input", () => {
-    filters.query = search.value;
-    updateReset();
-    changed();
-  });
-  const selects = [];
-  const select2 = (title2, key, values) => {
-    const field2 = fields.createEl("label", { cls: "los-material-filter-field" });
-    field2.createSpan({ text: title2 });
-    const control2 = field2.createEl("select", { attr: { "aria-label": title2 } });
-    control2.createEl("option", { text: key === "medium" ? "All media" : key === "access" ? "All access" : "All purposes / actions", attr: { value: "" } });
-    for (const [value, text4] of values) control2.createEl("option", { text: text4, attr: { value } });
-    control2.value = filters[key];
-    control2.addEventListener("change", () => {
-      filters[key] = control2.value;
-      updateReset();
-      changed();
-    });
-    selects.push({ control: control2, key });
-  };
-  const unique2 = (values) => [...new Map(values).entries()];
-  select2("Medium", "medium", unique2(facets.map((item) => [item.medium, item.mediumLabel])));
-  if (facets.some((item) => item.action)) select2(actionHeading, "action", unique2(facets.map((item) => [item.action, item.actionLabel])));
-  select2("Access", "access", unique2(facets.map((item) => [item.access, ACCESS[item.access]])));
-  const feedback = root.createDiv({ cls: "los-material-filter-feedback" });
-  const count4 = feedback.createSpan({ cls: "los-micro", attr: { role: "status", "aria-live": "polite" } });
-  const reset = button(feedback, "Clear filters", () => {
-    Object.assign(filters, emptyMaterialFilters());
-    search.value = "";
-    for (const { control: control2 } of selects) control2.value = "";
-    updateReset();
-    changed();
-  }, "quiet");
-  const updateReset = () => {
-    reset.disabled = !hasMaterialFilters(filters);
-  };
-  updateReset();
-  return { updateCount(visible, total) {
-    count4.setText(`${visible} of ${total} materials${hasMaterialFilters(filters) ? " \xB7 Filters active. Clear to restore the full list." : " \xB7 Complete list. Authored order is preserved."}`);
-  } };
-}
-
-// src/designs/focus/materials.ts
-var USE_GLYPH = {
-  required: "\u25CF",
-  helps: "\u25D0",
-  reference: "\u25CB",
-  deferred: "\xB7"
-};
-function renderStageMatrix(parent, uses) {
-  if (uses.length > 9) {
-    parent.createSpan({ cls: "focus-muted focus-mono", text: stageRuns(uses), attr: { title: usedInWords(uses) } });
-    return;
-  }
-  const matrix = parent.createSpan({
-    cls: "focus-stage-matrix",
-    attr: { role: "img", "aria-label": usedInWords(uses), title: usedInWords(uses) }
-  });
-  uses.forEach((use, idx) => {
-    const tone = use ?? "none";
-    const cell = matrix.createSpan({ cls: `focus-stage-cell is-${tone}` });
-    cell.createSpan({ cls: "focus-mono", text: `S${idx + 1}` });
-    cell.createSpan({ text: use ? USE_GLYPH[use] : "\xB7" });
-  });
-}
-function renderRowDetails(rowEl, material, ctx, availability, opener2, source, compact) {
-  const { view, unit, stage } = ctx;
-  const details = rowEl.createDiv({
-    cls: "focus-mrow-detail",
-    attr: { role: "region", "aria-label": `Details: ${material.title}` }
-  });
-  if (compact && material.why && !(material.detail ?? "").includes(material.why)) {
-    details.createEl("p", { cls: "focus-muted", text: material.why });
-  }
-  if (material.detail && !(compact && material.detail === material.why)) {
-    details.createEl("p", { cls: "focus-muted", text: material.detail });
-  }
-  renderMaterialCautions(details, material.route?.record ?? material.resource?.record ?? {});
-  const facts = details.createDiv({ cls: "focus-mrow-facts" });
-  if (material.locator) facts.createSpan({ text: `Pages: ${material.locator}` });
-  const url = safeWebUrl(material.resource?.record.url ?? material.route?.record.url);
-  facts.createSpan({ text: `Where: ${[whereLabel(availability), url?.hostname.replace(/^www\./, "")].filter(Boolean).join(" \xB7 ")}` });
-  if (source) facts.createSpan({ text: `Source: ${asLabel(source)}` });
-  facts.createSpan({ text: usedInWords(material.uses) });
-  if (availability.kind === "none" || availability.kind === "local-missing") {
-    details.createDiv({ cls: "focus-muted", text: availability.detail });
-  }
-  const placement = stage ? material.placements.find((entry) => entry.stageId === stage.id) ?? null : null;
-  const spanPlacement = placement && placement.resource.resourceIndex !== void 0 ? { stageId: placement.stageId, resourceIndex: placement.resource.resourceIndex } : void 0;
-  const deps = {
-    plugin: view.plugin,
-    unitId: unit.id,
-    ...stage ? { stageId: stage.id } : {},
-    renderer: {},
-    refresh: ctx.refresh
-  };
-  const routeId = material.route?.routeId ?? null;
-  if (routeId) renderRouteSpan(details, deps, routeId, spanPlacement);
-  const actions = details.createDiv({ cls: "focus-mrow-actions" });
-  let count4 = 0;
-  if (opener2) {
-    button(actions, opener2.label, () => opener2.go(), "cta");
-    count4 += 1;
-  }
-  if (routeId && availability.kind === "local") {
-    const spanState = routeSpanStatus(deps, routeId, spanPlacement);
-    const inspectBtn = button(
-      actions,
-      spanState === "ready" ? "Inspect again" : "Inspect the pages",
-      () => inspectRouteSpan(deps, routeId, spanPlacement),
-      "quiet"
-    );
-    inspectBtn.disabled = spanState === "loading";
-    count4 += 1;
-  }
-  if (material.sourceId && source) {
-    button(actions, "Show in Library", () => view.plugin.nav.openLibrary(material.sourceId ?? void 0), "quiet");
-    count4 += 1;
-  }
-  const route2 = material.route;
-  if (route2?.canChoose && route2.sourceId && route2.locator) {
-    renderRouteChoiceButton(actions, view.plugin, unit.id, route2, ctx.expected, {
-      label: route2.selected ? "Remove choice" : "Choose for this lecture",
-      variant: "quiet"
-    });
-    count4 += 1;
-  }
-  if (stage && placement?.resource.sourceId) {
-    const renderer = stageResourceRenderer(view, unit, stage, ctx.expected, material.route ? [material.route] : []);
-    const rated = placement.resource;
-    const rate = (verdict) => renderer.rateResource?.(rated.sourceId ?? "", rated.id, verdict);
-    overflowMenu(actions, [
-      ["Helpful", () => rate("helpful")],
-      ["Too advanced", () => rate("too-advanced")],
-      ["Useful for review", () => rate("useful-for-review")]
-    ], rated.id ? `Rate ${material.title}` : `Rate ${material.title} (whole source)`);
-    count4 += 1;
-  }
-  if (!count4) details.createSpan({ cls: "focus-muted", text: "Nothing to open here yet." });
-}
-function renderFocusMaterialRow(parent, material, ctx, options = {}) {
-  const compact = Boolean(options.compact);
-  const { store } = ctx.view.plugin;
-  const availability = materialAvailability(store, material);
-  const opener2 = materialOpener(ctx.view.plugin, material);
-  const source = material.sourceId ? store.get(material.sourceId) : null;
-  const isOpen = ctx.open.has(material.key);
-  const typeDef = materialTypeDef(material.type);
-  const rowEl = parent.createDiv({ cls: `focus-mrow${isOpen ? " is-open" : ""}` });
-  const bar = rowEl.createDiv({ cls: "focus-mrow-bar" });
-  const toggleOpen = () => {
-    if (isOpen) ctx.open.delete(material.key);
-    else ctx.open.add(material.key);
-    ctx.refresh();
-  };
-  const mainBtn = bar.createEl("button", {
-    cls: "focus-mrow-open is-clickable",
-    attr: { type: "button", "aria-label": `${opener2 ? opener2.label : "Inspect"}: ${material.title}` }
-  });
-  icon(mainBtn.createSpan({ cls: "focus-mrow-icon", attr: { "aria-hidden": "true" } }), typeDef.icon);
-  const copy = mainBtn.createDiv({ cls: "focus-mrow-copy" });
-  const titleLine = copy.createDiv({ cls: "focus-mrow-title-line" });
-  titleLine.createSpan({ cls: "focus-mrow-title", text: material.title });
-  if (options.bestFit && !material.picked) titleLine.createSpan({ cls: "focus-pill is-accent", text: "Best fit" });
-  if (material.picked) badge(titleLine, "Your pick", "accent");
-  if (material.course) titleLine.createSpan({ cls: "focus-pill is-info", text: "Course" });
-  if (availability.kind === "local-missing") titleLine.createSpan({ cls: "focus-pill is-warning", text: "Copy missing" });
-  if (!compact && material.why) copy.createDiv({ cls: "focus-mrow-why", text: material.why });
-  const origin = materialOrigin(store, ctx.unit.moduleId, material);
-  const metaParts = [
-    typeDef.singular,
-    origin,
-    shortLocator(material.locator),
-    whereLabel(availability)
-  ].filter(Boolean);
-  copy.createDiv({ cls: "focus-mrow-meta", text: metaParts.join(" \xB7 ") });
-  mainBtn.addEventListener("click", () => {
-    if (opener2) opener2.go();
-    else toggleOpen();
-  });
-  if (!compact) renderStageMatrix(bar, material.uses);
-  const detailsBtn = bar.createEl("button", {
-    cls: `focus-mrow-chevron${isOpen ? " is-open" : ""}`,
-    attr: {
-      type: "button",
-      "aria-expanded": String(isOpen),
-      "aria-label": `Details for ${material.title}`
-    }
-  });
-  icon(detailsBtn, "chevron-right");
-  detailsBtn.addEventListener("click", toggleOpen);
-  if (isOpen) renderRowDetails(rowEl, material, ctx, availability, opener2, source, compact);
-  return rowEl;
-}
-function renderStuckHelpers(parent, helps, stageIndex, state, ctx) {
-  if (!helps.length || !ctx.stage) return;
-  const stage = ctx.stage;
-  const groups = groupByPurpose(helps, stageIndex);
-  if (!groups.length) return;
-  const panel = parent.createDiv({ cls: "focus-stuck-panel" });
-  const head = panel.createDiv({ cls: "focus-section-head" });
-  head.createEl("h3", { text: "If you get stuck" });
-  head.createSpan({ cls: "focus-muted", text: `${plural(helps.length, "helper")} across ${groups.length} purposes` });
-  const remembered = state.stuck.get(stage.id);
-  const activeKey = groups.some((group2) => group2.purpose.key === remembered) ? remembered : groups[0].purpose.key;
-  const headerSlot = panel.createDiv();
-  const listSlot = panel.createDiv({ cls: "focus-mrows" });
-  const rowCtx = { ...ctx, open: openInStage(state, stage.id) };
-  const renderGroup3 = (key) => {
-    listSlot.empty();
-    const active = groups.find((group2) => group2.purpose.key === key) ?? groups[0];
-    for (const material of active.materials) {
-      renderFocusMaterialRow(listSlot, material, rowCtx, {
-        compact: true,
-        bestFit: active.bestFit === material
-      });
-    }
-  };
-  if (groups.length > 1) {
-    filterTabs(
-      headerSlot,
-      "Helpful material purpose",
-      groups.map((group2) => [group2.purpose.key, `${group2.purpose.label} \xB7 ${group2.materials.length}`]),
-      activeKey,
-      (next) => {
-        state.stuck.set(stage.id, next);
-        renderGroup3(next);
-      }
-    );
-  } else {
-    headerSlot.createDiv({ cls: "focus-eyebrow", text: groups[0].purpose.label });
-  }
-  renderGroup3(activeKey);
-}
-function renderKeptReference(parent, kept, state, ctx) {
-  if (!kept.length || !ctx.stage) return;
-  const rowOpen = openInStage(state, ctx.stage.id);
-  const fold = parent.createEl("details", { cls: "focus-kept" });
-  keepFold(fold, state, `kept:${ctx.stage.id}`, kept.some((material) => rowOpen.has(material.key)));
-  const summary = fold.createEl("summary", { cls: "focus-kept-summary" });
-  icon(summary.createSpan({ attr: { "aria-hidden": "true" } }), "archive");
-  summary.createSpan({ cls: "focus-kept-copy", text: `Kept for reference \xB7 ${kept.length} \u2014 ${namesOf(kept)}` });
-  icon(summary.createSpan({ cls: "focus-kept-chevron", attr: { "aria-hidden": "true" } }), "chevron-down");
-  const rows2 = fold.createDiv({ cls: "focus-mrows" });
-  const rowCtx = { ...ctx, open: rowOpen };
-  for (const material of kept) renderFocusMaterialRow(rows2, material, rowCtx, { compact: true });
-}
-function renderPurposeGroupedMaterials(parent, visible, durable, state, ctx) {
-  if (!visible.length) {
-    parent.createEl("p", { cls: "focus-muted", text: "No lecture material matches these filters." });
-    return;
-  }
-  const activeIdx = Math.max(0, durable.stages.findIndex((item) => item.id === durable.currentStageId));
-  const groups = groupByPurpose(visible, activeIdx);
-  const rowCtx = { ...ctx, stage: null, open: state.open };
-  const stack2 = parent.createDiv({ cls: "focus-module-groups" });
-  for (const group2 of groups) {
-    const def = purposeDef(group2.purpose.key);
-    const box = stack2.createDiv({ cls: "focus-mgroup" });
-    const head = box.createDiv({ cls: "focus-mgroup-head" });
-    head.createEl("strong", { text: `${group2.purpose.label} \xB7 ${group2.materials.length}` });
-    head.createSpan({ cls: "focus-muted", text: def.says });
-    const rows2 = box.createDiv({ cls: "focus-mrows" });
-    for (const material of group2.materials) {
-      renderFocusMaterialRow(rows2, material, rowCtx, {
-        compact: false,
-        bestFit: group2.bestFit === material
-      });
-    }
-  }
-}
-
-// src/designs/focus/unit.ts
-var ATTENTION_LIMIT = 8;
-var attention = /* @__PURE__ */ new WeakMap();
-var isComplete = (stage) => stage.status === "complete";
-var isSkipped = (stage) => stage.status === "skipped";
-function hostAttention(view) {
-  let host = attention.get(view);
-  if (!host) {
-    host = { units: /* @__PURE__ */ new Map(), shownUnitId: null, detour: null };
-    attention.set(view, host);
-  }
-  return host;
-}
-function freshAttention(unitId) {
-  return {
-    unitId,
-    mode: "plan",
-    materialScope: "stage",
-    filters: { stage: emptyMaterialFilters(), unit: emptyMaterialFilters(), course: emptyMaterialFilters() },
-    scroll: /* @__PURE__ */ new Map(),
-    materialsReturn: "plan",
-    materialsVisited: false
-  };
-}
-function copyAttention(state) {
-  const copy = {
-    ...state,
-    scroll: new Map(state.scroll),
-    filters: {
-      stage: { ...state.filters.stage },
-      unit: { ...state.filters.unit },
-      course: { ...state.filters.course }
-    }
-  };
-  delete copy.lastKey;
-  return copy;
-}
-function rememberAttention(host, unitId, state = host.units.get(unitId) ?? freshAttention(unitId)) {
-  host.units.delete(unitId);
-  host.units.set(unitId, state);
-  for (const oldest of host.units.keys()) {
-    if (host.units.size <= ATTENTION_LIMIT) break;
-    host.units.delete(oldest);
-  }
-  return state;
-}
-function locationKey(mode, stageId, scope) {
-  return `${mode}|${stageId}|${mode === "materials" ? scope : ""}`;
-}
-function prepareLocation(context, mode, stageId = context.stage.id, scope = context.state.materialScope) {
-  const { state, view } = context;
-  if (state.lastKey) state.scroll.set(state.lastKey, view.contentEl.scrollTop);
-  state.mode = mode;
-  state.materialScope = scope;
-  delete state.lastKey;
-  view.contentEl.scrollTop = state.scroll.get(locationKey(mode, stageId, scope)) ?? 0;
-}
-function show(context, mode) {
-  const { state } = context;
-  if (mode === "materials" && state.mode !== "materials") {
-    state.materialsReturn = state.mode === "plan" || state.mode === "overview" ? state.mode : "session";
-    if (!state.materialsVisited) state.materialScope = state.mode === "session" ? "stage" : "unit";
-    state.materialsVisited = true;
-  }
-  prepareLocation(context, mode);
-  context.view.render();
-}
-function openStage2(context, stageId) {
-  prepareLocation(context, "session", stageId);
-  if (context.stage.id === stageId) context.view.render();
-  else void context.view.selectStage(stageId);
-}
-function leaveForLecture(context, destinationId) {
-  const { view, unit, stage, map, state, host } = context;
-  if (state.lastKey) state.scroll.set(state.lastKey, view.contentEl.scrollTop);
-  if (host.detour?.destinationId === unit.id) {
-    host.detour.destinationId = destinationId;
-  } else {
-    host.detour = {
-      destinationId,
-      origin: {
-        unitId: unit.id,
-        title: unit.title,
-        stageId: stage.id,
-        stageNumber: map.stages.findIndex((item) => item.id === stage.id) + 1,
-        attention: copyAttention(state)
-      }
-    };
-  }
-  void view.plugin.nav.openUnit(destinationId);
-}
-function returnFromDetour(context, detour) {
-  const { host, view } = context;
-  host.detour = null;
-  rememberAttention(host, detour.origin.unitId, copyAttention(detour.origin.attention));
-  void view.plugin.nav.openUnit(detour.origin.unitId, detour.origin.stageId);
-}
-function stageState(stage, map) {
-  return isComplete(stage) ? "Complete" : isSkipped(stage) ? "Skipped" : stage.id === map.currentStageId ? "Current" : "Not started";
-}
-function countDone(map) {
-  return stageProgress(map.stages).done;
-}
-function adjust(parent, context) {
-  const details = disclosure(parent, "Adjust study plan", "focus-adjust-plan");
-  renderPlanControls(context.view, details, context.unit, context.durable, context.map, context.temporary, context.options);
-}
-function note(context) {
-  context.view.plugin.openUnitNote(context.unit.record, context.durable.record);
-}
-function collectButtons(root) {
-  const out = [];
-  const walk = (node) => {
-    const tag2 = (node.tag ?? node.tagName ?? "").toLowerCase();
-    if (tag2 === "button") out.push(node);
-    for (const child of Array.from(node.children ?? [])) walk(child);
-  };
-  walk(root);
-  return out;
-}
-function buttonText(node) {
-  const stub = node;
-  return (stub.allText?.() ?? node.textContent ?? stub.text ?? "").trim();
-}
-function renderFocusUnit(view) {
-  let rendered = false;
-  withRenderFocus(view.contentEl, () => {
-    rendered = renderFocusUnitContent(view);
-  });
-  return rendered;
-}
-function renderMaplessUnit(view, unit) {
-  const { plugin } = view;
-  const module2 = plugin.store.get(unit.moduleId);
-  const here = unitLabel(unit.record, module2);
-  const root = page(view.contentEl, "mapless", plugin.store);
-  commandBar(root, [
-    { label: "Modules", go: () => plugin.nav.openModules() },
-    { label: module2 ? moduleName(module2) : "Module", go: () => plugin.nav.openModule(unit.moduleId) },
-    { label: here.place }
-  ], view);
-  const body = root.createDiv({ cls: "focus-page" });
-  heading(body, module2 ? asLabel(module2) : "Unit", unit.title, unit.knowledgeSummary ?? "");
-  const callout = body.createDiv({ cls: "focus-callout" });
-  callout.createEl("strong", { text: "Needs a study map" });
-  callout.createEl("p", {
-    cls: "focus-muted",
-    text: unit.record.needs_study_map === true ? "This unit has not yet been broken down into stages. Open your module overview or author a study map to start studying." : "No study map is published for this unit yet."
-  });
-  button(callout, "Back to module", () => plugin.nav.openModule(unit.moduleId), "quiet");
-  view.renderArtifacts(body, unit);
-  return true;
-}
-function renderFocusUnitContent(view) {
-  const host = hostAttention(view);
-  if (host.shownUnitId !== view.unitId) {
-    const left = host.shownUnitId ? host.units.get(host.shownUnitId) : void 0;
-    if (left?.lastKey) {
-      left.scroll.set(left.lastKey, view.contentEl.scrollTop);
-      delete left.lastKey;
-    }
-    host.shownUnitId = view.unitId;
-  }
-  const unit = readUnitRecord(view.unitId ? view.plugin.store.get(view.unitId) : null, view.unitId);
-  if (!unit) return false;
-  const projected = view.plugin.store.mapForUnit(unit.id);
-  if (!projected) return renderMaplessUnit(view, unit);
-  const durable = readStudyMap(projected);
-  const { studyMap: map, temporary } = sittingStudyMap(view, unit.id, durable);
-  if (!map.stages[0]) return renderMaplessUnit(view, unit);
-  if (host.detour?.origin.unitId === unit.id) host.detour = null;
-  const state = rememberAttention(host, unit.id);
-  const hint = consumeFocusUnitHint(unit.id);
-  if (hint) state.mode = hint;
-  const stage = selectedStage(view, unit.id, map, map.stages[0], Boolean(temporary));
-  const context = {
-    view,
-    unit,
-    durable,
-    map,
-    stage,
-    temporary: Boolean(temporary),
-    options: stageMaterialOptions(view, unit),
-    state,
-    host,
-    guards: view.plugin.store.artifactGuard(unit.id, asString(durable.record.id))
-  };
-  if (state.lastKey) state.scroll.set(state.lastKey, view.contentEl.scrollTop);
-  const scrollKey = locationKey(state.mode, stage.id, state.materialScope);
-  state.lastKey = scrollKey;
-  const root = page(view.contentEl, state.mode, view.plugin.store);
-  const module2 = view.plugin.store.get(unit.moduleId);
-  const here = unitLabel(unit.record, module2);
-  const position = map.stages.findIndex((item) => item.id === stage.id) + 1;
-  const modeLabel = state.mode === "materials" ? "Materials" : state.mode === "overview" ? "Overview" : state.mode === "wrapup" ? "End session" : `Stage ${position}`;
-  const crumbs = [
-    { label: "Modules", go: () => view.plugin.nav.openModules() },
-    { label: module2 ? moduleName(module2) : "Module", go: () => view.plugin.nav.openModule(unit.moduleId) },
-    { label: here.place, go: () => show(context, "plan") },
-    ...state.mode === "plan" ? [] : [{ label: modeLabel }]
-  ];
-  const barActions = commandBar(root, crumbs, view);
-  const detour = host.detour;
-  if (detour?.destinationId === unit.id) {
-    button(barActions, `Back to ${detour.origin.title} \xB7 Stage ${detour.origin.stageNumber}`, () => returnFromDetour(context, detour), "quiet");
-  }
-  if (state.mode !== "wrapup") {
-    const peers = barActions.createDiv({ cls: "focus-peer-nav" });
-    filterTabs(
-      peers,
-      "Unit sections",
-      [["plan", "Study plan"], ["session", "Session"], ["materials", "Materials"], ["overview", "Overview"]],
-      state.mode,
-      (next) => show(context, next)
-    );
-    button(barActions, "End session", () => show(context, "wrapup"), "quiet");
-    const strip = root.createDiv({
-      cls: "focus-stage-strip",
-      attr: { role: "navigation", "aria-label": "Stages in sequence" }
-    });
-    for (const [index, item] of map.stages.entries()) {
-      const done = isComplete(item);
-      const current = item.id === stage.id;
-      const glyph = done ? "\u2713" : current ? "\u25CF" : "\u25CB";
-      const pill = strip.createEl("button", {
-        cls: `focus-stage-pill${done ? " is-done" : ""}${current ? " is-current" : ""}`,
-        attr: {
-          type: "button",
-          "aria-current": current ? "step" : "false",
-          "aria-label": `Stage ${index + 1}: ${item.title}`
-        }
-      });
-      pill.createSpan({ cls: "focus-stage-pill-num focus-mono", text: `${String(index + 1).padStart(2, "0")} ${glyph}` });
-      pill.createSpan({ text: item.title });
-      pill.addEventListener("click", () => openStage2(context, item.id));
-    }
-    button(strip, `Study plan \xB7 Stage ${position} of ${map.stages.length}`, () => show(context, "plan"), "quiet").addClass("focus-compact-plan");
-  }
-  if (context.temporary) {
-    root.createDiv({
-      cls: "focus-callout",
-      text: `For this sitting: ${map.stages.length} of ${durable.stages.length} stages. Recording work or a new snapshot ends this order.`
-    });
-  }
-  if (state.mode === "session") session(root, context);
-  else if (state.mode === "materials") materials(root, context);
-  else if (state.mode === "wrapup") wrapup(root, context);
-  else plan(root, context);
-  root.scrollTop = state.scroll.get(scrollKey) ?? 0;
-  return true;
-}
-function plan(root, context) {
-  const { view, unit, map, state } = context;
-  const body = root.createDiv({ cls: "focus-page" });
-  const head = body.createDiv({ cls: "focus-page-head" });
-  const copy = head.createDiv({ cls: "focus-heading-copy" });
-  heading(
-    copy,
-    state.mode === "overview" ? "Overview" : "Study plan",
-    unit.title,
-    state.mode === "overview" ? "The lecture\u2019s knowledge, material comparison and existing artifacts." : "An ordered path through the lecture, with materials and completion criteria at each stage."
-  );
-  if (state.mode === "plan") {
-    button(head, "Resume stage", () => openStage2(context, map.currentStageId ?? context.stage.id), "cta");
-  }
-  const meta = body.createDiv({ cls: "focus-plan-meta" });
-  progress(meta, countDone(map), map.stages.length);
-  adjust(meta, context);
-  if (state.mode === "overview") {
-    renderMaterialOverview(view, body, unit, context.options, view.plugin.store.materialSynthesisForUnit(unit.id), false);
-    view.renderArtifacts(body, unit);
-    return;
-  }
-  const list3 = body.createDiv({ cls: "focus-plan-list", attr: { role: "list", "aria-label": "Stages in order" } });
-  for (const [index, item] of map.stages.entries()) {
-    const entry = list3.createDiv({ attr: { role: "listitem" } });
-    const target = row(entry, `Open stage: ${item.title}`, () => openStage2(context, item.id));
-    if (item.id === map.currentStageId) target.addClass("is-current");
-    target.createSpan({ cls: "focus-stage-number focus-mono", text: String(index + 1).padStart(2, "0") });
-    const rowCopy = target.createDiv({ cls: "focus-row-copy" });
-    rowCopy.createEl("strong", { text: item.title });
-    rowCopy.createSpan({
-      cls: "focus-muted",
-      text: item.objective ?? `${item.resources.length} materials \xB7 ${item.doneWhen.length} completion criteria`
-    });
-    target.createSpan({ cls: `focus-row-state${isComplete(item) ? " is-complete" : ""}`, text: stageState(item, map) });
-    chevron2(target);
-  }
-  const nearby = body.createDiv({ cls: "focus-nearby" });
-  button(nearby, "Add session note", () => note(context), "quiet");
-  const artifacts = disclosure(body, "Unit artifacts and evidence");
-  view.renderArtifacts(artifacts, unit);
-}
-function materialCard(parent, context, resource, prominent = false) {
-  const { view, unit, stage, guards, options } = context;
-  const route2 = routeForResource(resource, options);
-  const source = resource.sourceId ? view.plugin.store.get(resource.sourceId) : null;
-  const availability = placementAvailability(resource, route2, source);
-  return renderPlacementCard(parent, resource, route2, source, {
-    plugin: view.plugin,
-    unitId: unit.id,
-    stageId: stage.id,
-    renderer: stageResourceRenderer(view, unit, stage, guards, options),
-    refresh: () => view.render()
-  }, {
-    prominent,
-    purposeFallback: learningActionLabel(resource.kind),
-    missingLocationLabel: "Location needed",
-    showInstructions: prominent && (availability.kind === "none" || availability.kind === "local-missing")
-  });
-}
-function session(root, context) {
-  const { view, unit, stage, map, durable } = context;
-  const position = map.stages.findIndex((item) => item.id === stage.id) + 1;
-  const allMaterials = lectureMaterialsFor(view.plugin.store, unit, durable, context.options);
-  const split = splitStage(allMaterials, durable, stage);
-  const mState = materialsState(view.leaf, unit.id);
-  const doneWhenCount = stage.doneWhen.length;
-  const marks = doneWhenCount ? view.plugin.getDoneWhen(unit.id, stage.id, stage.doneWhen) : [];
-  const cockpit = root.createDiv({ cls: "focus-cockpit" });
-  const main = cockpit.createDiv({ cls: "focus-cockpit-main focus-stage" });
-  const dock = cockpit.createDiv({ cls: "focus-cockpit-dock" });
-  const head = main.createDiv({ cls: "focus-stage-head" });
-  const badges = head.createDiv({ cls: "focus-stage-badges" });
-  badge(badges, `Stage ${String(position).padStart(2, "0")} / ${String(map.stages.length).padStart(2, "0")}`, "role").addClass("focus-stage-position");
-  badge(badges, stageState(stage, map), "role");
-  if (stage.examCritical) badge(badges, "Exam-critical", "status");
-  const verifiedPill = doneWhenCount ? badges.createSpan({ cls: "focus-pill" }) : null;
-  heading(head, "", stage.title, stage.objective ?? "");
-  const current = main.createDiv({ cls: "focus-current-work" });
-  const workHead = current.createDiv({ cls: "focus-section-head" });
-  workHead.createEl("h2", { text: "Start here" });
-  workHead.createSpan({
-    cls: "focus-muted",
-    text: `${stage.resources.filter((item) => !item.scopeTriage || item.scopeTriage === "required-now").length} required`
-  });
-  const resource = currentWorkResource(stage.resources);
-  let openCardBtn = null;
-  if (resource) {
-    const card = materialCard(current, context, resource, true);
-    openCardBtn = collectButtons(card).find((btn) => buttonText(btn) === "Open" || buttonText(btn) === "Open source") ?? null;
-    const nextRequired = stage.resources.slice(stage.resources.indexOf(resource) + 1).find((item) => triageGroup(item) === "required");
-    if (nextRequired) {
-      const next = disclosure(current, `Next required task in the authored order \xB7 ${nextRequired.label}`, "focus-next-required");
-      next.createEl("p", { cls: "focus-muted", text: "This is also required. Opening it does not resolve the current task; follow any prerequisites in the authored instructions." });
-      materialCard(next, context, nextRequired, true);
-    }
-  } else {
-    current.createEl("p", { cls: "focus-muted", text: "No required material is named for this stage. The complete catalogue remains available below." });
-  }
-  if (split.helps.length && split.index >= 0) {
-    renderStuckHelpers(main, split.helps, split.index, mState, {
-      view,
-      unit,
-      stages: durable.stages,
-      expected: context.guards,
-      stage,
-      refresh: () => view.render()
-    });
-  }
-  renderKeptReference(main, split.kept, mState, {
-    view,
-    unit,
-    stages: durable.stages,
-    expected: context.guards,
-    stage,
-    refresh: () => view.render()
-  });
-  const all = main.createDiv({ cls: "focus-material-total" });
-  const copy = all.createDiv({ cls: "focus-row-copy" });
-  copy.createEl("strong", { text: `All ${stage.resources.length} stage materials` });
-  copy.createSpan({ cls: "focus-muted", text: triageSummary(stage.resources) || "No material placements on this stage." });
-  button(all, "Compare all", () => {
-    context.state.materialScope = "stage";
-    show(context, "materials");
-  }, "quiet");
-  const proofCard = dock.createDiv({ cls: "focus-proof-card" });
-  const criteriaSection = proofCard.createDiv({ cls: "focus-criteria" });
-  const criteriaHead = criteriaSection.createDiv({ cls: "focus-section-head" });
-  criteriaHead.createEl("h2", { text: doneWhenCount ? "Done when" : "Stage completion" });
-  const countEl = doneWhenCount ? criteriaHead.createSpan({ cls: "focus-muted", attr: { "aria-live": "polite" } }) : null;
-  const foot = proofCard.createDiv({ cls: "focus-stage-footer" });
-  const prevStage = position > 1 ? map.stages[position - 2] : null;
-  if (prevStage) {
-    button(foot, `\u2039 Stage ${String(position - 1).padStart(2, "0")}`, () => openStage2(context, prevStage.id), "quiet");
-  }
-  let completeBtn = null;
-  if (isComplete(stage)) {
-    const bar = foot.createDiv({ cls: "los-unit-actionbar" });
-    bar.createSpan({ cls: "los-micro los-unit-actionbar-rule", text: "Recorded complete. Completion is study progress, not learner evidence." });
-    const next = nextOpenStage(map.stages, stage.id);
-    button(bar, next ? "Next stage" : "Review session", () => next ? openStage2(context, next.id) : show(context, "wrapup"), "cta");
-    overflowMenu(bar, stageMenuItems(view, unit, stage, context.guards), "More unit actions");
-  } else {
-    view.renderActionBar(foot, unit, stage, context.guards);
-    completeBtn = collectButtons(foot).find((btn) => buttonText(btn) === "Complete stage") ?? null;
-  }
-  const proofStateSpans = [];
-  const syncProofState = () => {
-    const checked = marks.filter(Boolean).length;
-    const allVerified = !doneWhenCount || checked === doneWhenCount;
-    if (countEl) countEl.setText(`${checked} of ${doneWhenCount} criteria checked`);
-    if (verifiedPill) {
-      verifiedPill.setText(`${checked}/${doneWhenCount} Proofs Verified`);
-      verifiedPill.toggleClass("is-success", allVerified);
-    }
-    proofStateSpans.forEach((span, idx) => {
-      span.setText(marks[idx] ? "Verified in session" : `Required proof ${String(idx + 1).padStart(2, "0")}`);
-    });
-    proofCard.toggleClass("is-verified", Boolean(doneWhenCount && allVerified));
-    if (!isComplete(stage) && completeBtn) {
-      const promoteComplete = allVerified || !openCardBtn;
-      completeBtn.toggleClass("los-btn--cta", promoteComplete);
-      completeBtn.toggleClass("los-btn--quiet", !promoteComplete);
-      if (openCardBtn) {
-        openCardBtn.toggleClass("los-btn--cta", !promoteComplete);
-        openCardBtn.toggleClass("los-btn--quiet", promoteComplete);
-      }
-    }
-  };
-  if (doneWhenCount) {
-    criteriaSection.createEl("p", {
-      cls: "focus-muted focus-criteria-meaning",
-      text: "Checks are your local working marks. Complete stage records progress; learner evidence is recorded separately."
-    });
-    stage.doneWhen.forEach((criterion, index) => {
-      const label = criteriaSection.createEl("label", { cls: "focus-criterion" });
-      const box = label.createEl("input", { attr: { type: "checkbox", "aria-label": criterion } });
-      box.checked = Boolean(marks[index]);
-      const copyBox = label.createDiv({ cls: "focus-criterion-body" });
-      copyBox.createSpan({ text: criterion });
-      const sub = copyBox.createSpan({ cls: "focus-eyebrow focus-criterion-state" });
-      proofStateSpans.push(sub);
-      box.addEventListener("change", () => {
-        marks[index] = box.checked;
-        view.plugin.setDoneWhen(unit.id, stage.id, index, box.checked, stage.doneWhen);
-        syncProofState();
-      });
-    });
-  } else {
-    criteriaSection.createEl("p", {
-      cls: "focus-muted focus-criteria-meaning",
-      text: "No explicit completion checklist is recorded for this stage."
-    });
-  }
-  syncProofState();
-  const scratch = dock.createDiv({ cls: "focus-scratch" });
-  const scratchHead = scratch.createDiv({ cls: "focus-section-head" });
-  scratchHead.createDiv({ cls: "focus-eyebrow", text: "Working scratch \xB7 Session note draft" });
-  textLink2(scratchHead, "Review and save \u2192", () => note(context));
-  const draft = view.plugin.getUnitNoteDraft(unit.id, map.stages.map((item) => item.record));
-  const scratchEditor = scratch.createEl("textarea", {
-    cls: "focus-note-scratch",
-    attr: {
-      "aria-label": "Working session scratch",
-      placeholder: "Jot derivations, rough intuitions or questions as you work\u2026"
-    }
-  });
-  scratchEditor.value = draft.text;
-  const scratchFoot = scratch.createDiv({ cls: "focus-section-head" });
-  const scratchHint = scratchFoot.createSpan({ cls: "focus-muted", attr: { "aria-live": "polite" } });
-  const syncScratchHint = () => {
-    scratchHint.setText(scratchEditor.value.trim() ? "Local draft kept across tabs until saved." : "Optional scratchpad.");
-  };
-  syncScratchHint();
-  scratchEditor.addEventListener("input", () => {
-    view.plugin.setUnitNoteDraft(
-      unit.id,
-      draft.title,
-      scratchEditor.value,
-      view.plugin.store.artifactGuard(unit.id)
-    );
-    syncScratchHint();
-  });
-  button(scratchFoot, "Review and save note", () => note(context), "quiet");
-  const conceptsCard = sideCard(dock, "Builds on & stage concepts");
-  if (prevStage) {
-    conceptsCard.createDiv({
-      cls: "focus-muted",
-      text: `Builds on: Stage ${String(position - 1).padStart(2, "0")} \xB7 ${prevStage.title}`
-    });
-  }
-  if (stage.concepts.length) {
-    const chips = conceptsCard.createDiv({ cls: "focus-concept-chips" });
-    for (const id of stage.concepts) {
-      const record7 = view.plugin.store.get(id);
-      if (record7) chip(chips, record7, (target) => view.plugin.nav.openRecord(target));
-    }
-  } else {
-    conceptsCard.createEl("p", { cls: "focus-muted", text: "No concepts linked on this stage." });
-  }
-  textLink2(conceptsCard, "Open in Atlas", () => view.plugin.nav.openAtlas({
-    concept: stage.concepts[0] ?? null,
-    module: stage.concepts[0] ? null : unit.moduleId,
-    lens: "prerequisites"
-  }));
-  const contextBox = sideCard(dock, "Session context");
-  const details = disclosure(contextBox, "Stage notes, history and connections", "focus-stage-context");
-  view.renderStageContext(details, unit, map, stage);
-}
-function placementFacet(context, resource) {
-  const route2 = routeForResource(resource, context.options);
-  const source = resource.sourceId ? context.view.plugin.store.get(resource.sourceId) : null;
-  const format = asString(resource.record.format) ?? route2?.format ?? asString(source?.source_type) ?? (resource.kind === "watch" ? "video" : resource.kind === "practise" ? "exercise" : "");
-  return {
-    medium: materialTypeKey(format),
-    mediumLabel: materialTypeLabel(format),
-    action: resource.kind,
-    actionLabel: learningActionLabel(resource.kind),
-    access: placementAvailability(resource, route2, source).kind,
-    search: [
-      resource.label,
-      resource.locator,
-      learningActionLabel(resource.kind),
-      format,
-      route2?.angle,
-      resource.record.angle,
-      resource.record.angle_detail,
-      source?.title
-    ].filter(Boolean).join(" ")
-  };
-}
-function lectureMaterialFacet(context, material) {
-  const source = material.sourceId ? context.view.plugin.store.get(material.sourceId) : null;
-  const typeDef = materialTypeDef(material.type);
-  const pDef = purposeDef(material.purpose);
-  return {
-    medium: material.type,
-    mediumLabel: typeDef.singular,
-    action: material.purpose,
-    actionLabel: pDef.label,
-    access: materialAvailability(context.view.plugin.store, material).kind,
-    search: [
-      material.title,
-      asString(source?.title),
-      material.locator,
-      material.why,
-      typeDef.plural,
-      pDef.label
-    ].filter(Boolean).join(" ")
-  };
-}
-function routeFacet(option, ownerTitle = "") {
-  return {
-    medium: materialTypeKey(option.format),
-    mediumLabel: materialTypeLabel(option.format),
-    action: option.depth,
-    actionLabel: purposeLabel(option.depth),
-    access: projectedAvailability(option.record).kind,
-    search: [
-      option.title,
-      option.locator,
-      option.angle,
-      option.record.angle_detail,
-      option.format,
-      purposeLabel(option.depth),
-      ownerTitle
-    ].filter(Boolean).join(" ")
-  };
-}
-function filteredMaterials(body, entries2, state, facet, render2, actionHeading = "Learning action") {
-  const facets = entries2.map(facet);
-  const controls = renderMaterialFilters(body, facets, state, () => draw(), actionHeading);
-  const result = body.createDiv({ cls: "focus-material-results" });
-  const draw = () => {
-    const visible = entries2.filter((_, index) => materialMatches(facets[index], state));
-    controls.updateCount(visible.length, entries2.length);
-    result.empty();
-    render2(result, visible);
-  };
-  draw();
-}
-function materials(root, context) {
-  const { view, unit, stage, state, durable } = context;
-  const owners = view.plugin.store.unitsFor(unit.moduleId, unit.componentId).map((record7) => readUnitRecord(record7, asString(record7.id))).filter((other) => Boolean(other && other.id !== unit.id));
-  const courseEntries = owners.flatMap((owner) => stageMaterialOptions(view, owner).map((option) => ({ owner, option })));
-  const module2 = view.plugin.store.get(unit.moduleId);
-  const courseTitle = module2 ? asLabel(module2) : "this module";
-  const body = root.createDiv({ cls: "focus-page" });
-  const actions = body.createDiv({ cls: "focus-section-head" });
-  const stageNumber = context.map.stages.findIndex((item) => item.id === stage.id) + 1;
-  const unitMaterials = lectureMaterialsFor(view.plugin.store, unit, durable, context.options);
-  const scopes = {
-    stage: {
-      title: "Stage materials",
-      location: `${unit.title} \xB7 Stage ${stageNumber} of ${context.map.stages.length}`,
-      description: `${plural(stage.resources.length, "material")} for ${stage.title}. Required now, If stuck and Reference keep the authored task order. Filters change only what is shown.`
-    },
-    unit: {
-      title: "Unit materials",
-      location: unit.title,
-      description: lectureMaterialsFacts(unitMaterials, durable.stages.length)
-    },
-    course: {
-      title: "Course sources",
-      location: courseTitle,
-      description: `${plural(courseEntries.length, "material route")} from other lectures in ${courseTitle}. Each stays with its own lecture.`
-    }
-  };
-  const scope = scopes[state.materialScope];
-  heading(actions.createDiv({ cls: "focus-heading-copy" }), scope.location, scope.title);
-  const returnLabel = state.materialsReturn === "plan" ? "Back to study plan" : state.materialsReturn === "overview" ? "Back to overview" : "Back to session";
-  button(actions, returnLabel, () => show(context, state.materialsReturn), "quiet");
-  body.createEl("p", { cls: "focus-lede", text: scope.description });
-  filterTabs(
-    body,
-    "Material scope",
-    [
-      ["stage", `This stage \xB7 ${stage.resources.length}`],
-      ["unit", `Unit materials \xB7 ${unitMaterials.length}`],
-      ["course", `Course sources \xB7 ${courseEntries.length}`]
-    ],
-    state.materialScope,
-    (next) => {
-      prepareLocation(context, "materials", stage.id, next);
-      view.render();
-    }
-  );
-  if (state.materialScope === "unit") {
-    const mState = materialsState(view.leaf, unit.id);
-    filteredMaterials(
-      body,
-      unitMaterials,
-      state.filters.unit,
-      (material) => lectureMaterialFacet(context, material),
-      (results, visible) => {
-        const split = results.createDiv({ cls: "focus-materials-split" });
-        const mainCol = split.createDiv({ cls: "focus-module-groups" });
-        if (durable.stages.length && durable.stages.length <= 9) {
-          const matrixBar = mainCol.createDiv({ cls: "focus-matrix-header" });
-          matrixBar.createSpan({ cls: "focus-eyebrow", text: "Stage matrix" });
-          const headerCells = matrixBar.createDiv({ cls: "focus-stage-matrix" });
-          durable.stages.forEach((_, idx) => {
-            headerCells.createSpan({ cls: "focus-stage-cell focus-mono", text: `S${idx + 1}` });
-          });
-        }
-        renderPurposeGroupedMaterials(mainCol, visible, durable, mState, {
-          view,
-          unit,
-          stages: durable.stages,
-          expected: context.guards,
-          refresh: () => view.render()
-        });
-        const sideCol = split.createDiv({ cls: "focus-home-dock" });
-        const legend = sideCard(sideCol, "Stage matrix legend");
-        for (const [glyph, desc] of [
-          ["\u25CF", "Required in that stage"],
-          ["\u25D0", "Helps if you get stuck"],
-          ["\u25CB", "Kept for reference"],
-          ["\xB7", "Not used in that stage"]
-        ]) {
-          legend.createDiv({ cls: "focus-muted", text: `${glyph}  ${desc}` });
-        }
-      },
-      "Purpose"
-    );
-  } else if (state.materialScope === "course") {
-    filteredMaterials(
-      body,
-      courseEntries,
-      state.filters.course,
-      ({ option, owner }) => routeFacet(option, owner.title),
-      (results, visible) => {
-        if (!visible.length) {
-          results.createEl("p", {
-            cls: "focus-muted",
-            text: courseEntries.length ? "No course material matches. Clear the filters to restore the complete list." : "No additional material routes are registered for the other lectures."
-          });
-        }
-        for (const owner of owners) {
-          const routes = visible.filter((entry) => entry.owner.id === owner.id);
-          if (!routes.length) continue;
-          const section4 = results.createDiv({ cls: "focus-course-unit" });
-          section4.createEl("h2", { text: owner.title });
-          for (const { option } of routes) {
-            renderRouteCard(
-              section4,
-              option,
-              option.sourceId ? view.plugin.store.get(option.sourceId) : null,
-              {
-                plugin: view.plugin,
-                unitId: owner.id,
-                renderer: stageResourceRenderer(view, unit, stage, context.guards, context.options),
-                refresh: () => view.render()
-              },
-              { missingLocationLabel: "Location needed" }
-            );
-          }
-          button(section4, "Go to lecture", () => leaveForLecture(context, owner.id), "quiet");
-        }
-      },
-      "Purpose"
-    );
-  } else {
-    filteredMaterials(
-      body,
-      stage.resources,
-      state.filters.stage,
-      (resource) => placementFacet(context, resource),
-      (results, visible) => {
-        const columns = results.createDiv({ cls: "focus-material-columns" });
-        const needed = columns.createDiv({ cls: "focus-material-needed" });
-        const reference = columns.createDiv({ cls: "focus-material-reference" });
-        for (const [key, label, parent] of [["required", "Required now", needed], ["stuck", "If stuck", needed], ["reference", "Depth & reference", reference]]) {
-          const all = stage.resources.filter((resource) => triageGroup(resource) === key);
-          const resources = visible.filter((resource) => triageGroup(resource) === key);
-          const section4 = parent.createDiv({ cls: `focus-material-group is-${key}` });
-          section4.createEl("h2", {
-            cls: "focus-eyebrow",
-            text: `${label} \xB7 ${resources.length}${resources.length === all.length ? "" : ` of ${all.length}`}`
-          });
-          for (const resource of resources) materialCard(section4, context, resource, key === "required");
-          if (!resources.length) {
-            section4.createEl("p", {
-              cls: "focus-muted",
-              text: all.length ? "No matches here. Clear the filters to restore this group." : "No materials in this group."
-            });
-          }
-        }
-      }
-    );
-    body.createEl("p", {
-      cls: "focus-muted",
-      text: "A material\u2019s learning action, medium and access are separate. Filtering never completes, removes or reorders required work."
-    });
-  }
-}
-function wrapup(root, context) {
-  const { view, unit, map, stage } = context;
-  const body = root.createDiv({ cls: "focus-page focus-wrapup" });
-  heading(body, "Session wrap-up", "Leave a clear place to return.", "Review what was recorded. Add one note for the session if it will help next time.");
-  const status = body.createDiv({ cls: "focus-callout" });
-  status.createEl("strong", { text: "Review your recorded changes" });
-  status.createEl("p", { text: "Stage progress and saved notes appear in the session\u2019s exact change review. Drafts below stay on this device until explicitly saved." });
-  button(status, "Review session changes", () => view.plugin.reviewSessionEnd(), "cta");
-  const next = body.createDiv({ cls: "focus-return-point" });
-  next.createDiv({ cls: "focus-eyebrow", text: "When you return" });
-  const current = map.stages.find((item) => item.id === map.currentStageId) ?? stage;
-  next.createEl("h2", { text: current.title });
-  next.createEl("p", { cls: "focus-muted", text: `${unit.title} \xB7 Stage ${map.stages.findIndex((item) => item.id === current.id) + 1}` });
-  body.createEl("h2", { text: "Session note \xB7 optional" });
-  const draft = view.plugin.getUnitNoteDraft(unit.id, map.stages.map((item) => item.record));
-  const editor = body.createEl("textarea", {
-    cls: "los-note-editor focus-note-editor",
-    attr: {
-      "aria-label": "Optional session note",
-      placeholder: "What did you work out? Where did you get stuck? What should you try next?"
-    }
-  });
-  editor.value = draft.text;
-  const local = body.createDiv({ cls: "focus-section-head" });
-  const hint = local.createSpan({ cls: "focus-muted", attr: { "aria-live": "polite" } });
-  const updateHint = () => {
-    hint.setText(editor.value.trim() ? "Draft kept locally. Review and save it to attach it to this lecture." : "Optional. Nothing entered yet.");
-  };
-  updateHint();
-  editor.addEventListener("input", () => {
-    view.plugin.setUnitNoteDraft(
-      unit.id,
-      draft.title,
-      editor.value,
-      view.plugin.store.artifactGuard(unit.id)
-    );
-    updateHint();
-  });
-  button(local, "Review and save note", () => note(context), "quiet");
-  const actions = body.createDiv({ cls: "focus-wrapup-actions" });
-  button(actions, "Keep studying", () => show(context, "session"), "quiet");
-  body.createEl("p", { cls: "focus-muted", text: "Review the exact changes before choosing whether to commit or push them. Unsaved note text remains a local draft." });
-}
-
-// src/designs/focus/index.ts
-var focusScreens = {
-  nav: renderFocusNav,
-  home: renderFocusHome,
-  learn: renderFocusLearn,
-  moduleList: renderFocusModules,
-  moduleDetail: renderFocusModule,
-  unit: renderFocusUnit
-  // Atlas is the shared list/inspector renderer in every design (P4 step 29):
-  // no design-owned graph screen, so the base view draws it, restyled.
-};
-
 // src/designs/registry.ts
 var SCREENS = {
-  "study-desk": studyDeskScreens,
-  focus: focusScreens
+  "study-desk": studyDeskScreens
 };
 function drawDesignScreen(plugin, key, host) {
   if (!plugin.store.ready || plugin.settings.uiDesign === BASE_VIEWS_DESIGN_ID) return false;
@@ -51337,7 +49369,7 @@ var BoardRefreshModal = class extends import_obsidian10.Modal {
   }
   cleanup = null;
   onOpen() {
-    const heading2 = this.contentEl.createEl("h2", {
+    const heading = this.contentEl.createEl("h2", {
       text: `Refresh ${this.title}`,
       attr: { id: "los-atlas-board-review" }
     });
@@ -51359,7 +49391,7 @@ var BoardRefreshModal = class extends import_obsidian10.Modal {
     this.cleanup = makeModalAccessible(this.contentEl, {
       close: () => this.close(),
       hostClass: "los-atlas-board-preview",
-      labelledBy: heading2.getAttribute("id"),
+      labelledBy: heading.getAttribute("id"),
       initialFocus: () => cancel
     });
   }
@@ -51479,8 +49511,8 @@ var AtlasView = class extends import_obsidian11.ItemView {
       if (!value || typeof value !== "object" || !Array.isArray(value.relations)) {
         return { ok: false, error: "Malformed atlas context response." };
       }
-      const match = value.relations.find((row3) => {
-        const candidate2 = row3;
+      const match = value.relations.find((row2) => {
+        const candidate2 = row2;
         return Boolean(candidate2) && candidate2?.from === edge.from && candidate2?.type === edge.type && candidate2?.to === edge.to;
       });
       return { ok: true, row: match ?? null };
@@ -51554,8 +49586,8 @@ var AtlasView = class extends import_obsidian11.ItemView {
       return;
     }
     const needsBinding = action.kind === "restore" && projected.status === "vetoed";
-    const page2 = Number(action.page);
-    if (needsBinding && (!action.sourceId.trim() || !action.materialRelpath.trim() || !/^[0-9a-f]{64}$/.test(action.fileSha256.trim()) || !Number.isInteger(page2) || page2 < 1 || !action.quote.trim())) {
+    const page = Number(action.page);
+    if (needsBinding && (!action.sourceId.trim() || !action.materialRelpath.trim() || !/^[0-9a-f]{64}$/.test(action.fileSha256.trim()) || !Number.isInteger(page) || page < 1 || !action.quote.trim())) {
       this.relationAction = {
         ...action,
         error: "Restoring a vetoed connection needs one complete evidence binding from a previously unused source."
@@ -51592,7 +49624,7 @@ var AtlasView = class extends import_obsidian11.ItemView {
           source_id: action.sourceId.trim(),
           material_relpath: action.materialRelpath.trim(),
           file_sha256: action.fileSha256.trim(),
-          page: page2,
+          page,
           quote: action.quote.trim()
         });
         next.evidence = evidence2;
@@ -51703,7 +49735,7 @@ var AtlasView = class extends import_obsidian11.ItemView {
   adopt(state) {
     const previousRoute = this.state;
     const previous = this.concept;
-    const attention2 = {
+    const attention = {
       query: this.query,
       browseAll: this.concepts.browseAll,
       visibleLimit: this.concepts.visibleLimit,
@@ -51742,13 +49774,13 @@ var AtlasView = class extends import_obsidian11.ItemView {
           this.conceptFuture.length = 0;
         }
       }
-      this.conceptAttention.set(previous, attention2);
+      this.conceptAttention.set(previous, attention);
       const restored = this.conceptAttention.get(this.concept);
       this.query = restored?.query ?? "";
       this.concepts.browseAll = restored?.browseAll ?? false;
       this.concepts.visibleLimit = restored?.visibleLimit ?? 30;
-      this.concepts.domain = restored ? restored.domain : attention2.domain;
-      this.concepts.subdomain = restored ? restored.subdomain : attention2.subdomain;
+      this.concepts.domain = restored ? restored.domain : attention.domain;
+      this.concepts.subdomain = restored ? restored.subdomain : attention.subdomain;
       this.concepts.selected = restored?.selected ?? this.concept;
       this.concepts.recentsOnly = restored?.recentsOnly ?? false;
       this.concepts.disclosures.clear();
@@ -51909,12 +49941,12 @@ function asMastersPlanningDashboard(value, knownConceptIds = /* @__PURE__ */ new
   if (!catalog) return value.comparisons.length === 0 ? value : null;
   const sourceIds = new Set(catalog.candidate_sources.map((source) => source.id));
   for (const comparison of value.comparisons) {
-    const module2 = catalog.candidate_modules.find((row3) => row3.id === comparison.candidate_module_id);
-    if (!module2 || !comparison.source_assessments.some((row3) => row3.role === "selected")) return null;
+    const module2 = catalog.candidate_modules.find((row2) => row2.id === comparison.candidate_module_id);
+    if (!module2 || !comparison.source_assessments.some((row2) => row2.role === "selected")) return null;
     const assessed = /* @__PURE__ */ new Map();
-    for (const row3 of comparison.source_assessments) {
-      if (assessed.has(row3.candidate_source_id) || !sourceIds.has(row3.candidate_source_id) || row3.concept_ids.some((id) => !knownConceptIds.has(id)) || row3.role !== "comparison" && row3.review_status !== "deep-reviewed") return null;
-      assessed.set(row3.candidate_source_id, row3);
+    for (const row2 of comparison.source_assessments) {
+      if (assessed.has(row2.candidate_source_id) || !sourceIds.has(row2.candidate_source_id) || row2.concept_ids.some((id) => !knownConceptIds.has(id)) || row2.role !== "comparison" && row2.review_status !== "deep-reviewed") return null;
+      assessed.set(row2.candidate_source_id, row2);
     }
     const expected = new Set(module2.source_ids);
     if (assessed.size !== expected.size || [...assessed.keys()].some((id) => !expected.has(id))) return null;
@@ -52074,20 +50106,20 @@ var BoundaryView = class extends import_obsidian12.ItemView {
       modules.createDiv({ cls: "los-micro", text: "No candidate modules in this revision." });
     }
     for (const module2 of catalog.candidate_modules) {
-      const row3 = modules.createDiv({ cls: "los-masters-row" });
-      const heading2 = row3.createDiv({ cls: "los-masters-row-head" });
-      heading2.createEl("strong", { text: module2.title });
-      badge(heading2, module2.planning_state, "role");
+      const row2 = modules.createDiv({ cls: "los-masters-row" });
+      const heading = row2.createDiv({ cls: "los-masters-row-head" });
+      heading.createEl("strong", { text: module2.title });
+      badge(heading, module2.planning_state, "role");
       badge(
-        heading2,
+        heading,
         module2.fact_state.status.replaceAll("-", " "),
         module2.fact_state.status === "verified-current" ? "status" : "role"
       );
       if (module2.fact_state.as_of) {
-        row3.createDiv({ cls: "los-micro", text: `Facts checked as of ${module2.fact_state.as_of}` });
+        row2.createDiv({ cls: "los-micro", text: `Facts checked as of ${module2.fact_state.as_of}` });
       }
       if (module2.unresolved_references.length) {
-        row3.createDiv({
+        row2.createDiv({
           cls: "los-micro",
           text: `${module2.unresolved_references.length} unresolved reference${module2.unresolved_references.length === 1 ? "" : "s"}`
         });
@@ -52124,29 +50156,29 @@ var BoundaryView = class extends import_obsidian12.ItemView {
         const count4 = [...groups.values()].reduce((total, rows2) => total + rows2.length, 0);
         results.createDiv({ cls: "los-micro", text: `${count4} matching source${count4 === 1 ? "" : "s"}` });
         for (const [name, entries2] of [...groups].sort(([a], [b]) => compareStrings(a, b))) {
-          const group2 = disclosure(results, `${name} (${entries2.length})`, "los-masters-group");
-          if (query) group2.parentElement?.setAttribute("open", "");
+          const group = disclosure(results, `${name} (${entries2.length})`, "los-masters-group");
+          if (query) group.parentElement?.setAttribute("open", "");
           for (const source of entries2) {
-            const row3 = group2.createDiv({ cls: "los-masters-row" });
-            const heading2 = row3.createDiv({ cls: "los-masters-row-head" });
-            heading2.createEl("strong", { text: source.title });
-            badge(heading2, source.planning_state, "role");
+            const row2 = group.createDiv({ cls: "los-masters-row" });
+            const heading = row2.createDiv({ cls: "los-masters-row-head" });
+            heading.createEl("strong", { text: source.title });
+            badge(heading, source.planning_state, "role");
             badge(
-              heading2,
+              heading,
               source.fact_state.status.replaceAll("-", " "),
               source.fact_state.status === "verified-current" ? "status" : "role"
             );
-            if (source.type) badge(heading2, source.type, "level");
+            if (source.type) badge(heading, source.type, "level");
             const lists = sourceLists(source);
-            if (lists.length > 1) row3.createDiv({ cls: "los-micro", text: `Also listed in ${lists.slice(1).join(", ")}` });
-            if (source.possible_use) row3.createEl("p", { text: source.possible_use });
+            if (lists.length > 1) row2.createDiv({ cls: "los-micro", text: `Also listed in ${lists.slice(1).join(", ")}` });
+            if (source.possible_use) row2.createEl("p", { text: source.possible_use });
             if (source.url) {
               const address = source.url;
-              button(row3, "Open online", () => this.plugin.openResource({ url: address }), "info");
+              button(row2, "Open online", () => this.plugin.openResource({ url: address }), "info");
             }
             for (const [label, address] of Object.entries(source.identifiers ?? {})) {
               button(
-                row3,
+                row2,
                 source.child_titles?.[label] ?? label,
                 () => this.plugin.openResource({ url: address }),
                 "info"
@@ -52163,21 +50195,21 @@ var BoundaryView = class extends import_obsidian12.ItemView {
       const reviewed = section(root, "Approved source assessments");
       const sourceTitle = new Map(catalog.candidate_sources.map((source) => [source.id, source.title]));
       for (const assessment of assessments) {
-        const row3 = reviewed.createDiv({ cls: "los-masters-row" });
-        const heading2 = row3.createDiv({ cls: "los-masters-row-head" });
-        heading2.createEl("strong", {
+        const row2 = reviewed.createDiv({ cls: "los-masters-row" });
+        const heading = row2.createDiv({ cls: "los-masters-row-head" });
+        heading.createEl("strong", {
           text: sourceTitle.get(assessment.candidate_source_id) || assessment.candidate_source_id
         });
-        badge(heading2, assessment.role, assessment.role === "selected" ? "status" : "role");
+        badge(heading, assessment.role, assessment.role === "selected" ? "status" : "role");
         badge(
-          heading2,
+          heading,
           assessment.review_status.replaceAll("-", " "),
           assessment.review_status === "deep-reviewed" ? "status" : "role"
         );
         const summary2 = assessment.contribution || assessment.reason;
-        if (summary2) row3.createEl("p", { text: summary2 });
+        if (summary2) row2.createEl("p", { text: summary2 });
         if (assessment.concept_ids.length) {
-          row3.createDiv({
+          row2.createDiv({
             cls: "los-micro",
             text: `Concepts: ${assessment.concept_ids.join(", ")}`
           });
@@ -52189,18 +50221,18 @@ var BoundaryView = class extends import_obsidian12.ItemView {
       const comparisons = section(root, "Approved source comparisons");
       const sourceTitle = new Map(catalog.candidate_sources.map((source) => [source.id, source.title]));
       for (const pair of pairs) {
-        const row3 = comparisons.createDiv({ cls: "los-masters-row" });
-        const heading2 = row3.createDiv({ cls: "los-masters-row-head" });
-        heading2.createEl("strong", {
+        const row2 = comparisons.createDiv({ cls: "los-masters-row" });
+        const heading = row2.createDiv({ cls: "los-masters-row-head" });
+        heading.createEl("strong", {
           text: `${sourceTitle.get(pair.left_candidate_source_id) || pair.left_candidate_source_id} \u2194 ${sourceTitle.get(pair.right_candidate_source_id) || pair.right_candidate_source_id}`
         });
-        badge(heading2, pair.relation.replaceAll("-", " "), "role");
-        row3.createEl("p", { text: pair.narrative });
-        row3.createDiv({
+        badge(heading, pair.relation.replaceAll("-", " "), "role");
+        row2.createEl("p", { text: pair.narrative });
+        row2.createDiv({
           cls: "los-micro",
           text: `Concepts: ${pair.concept_ids.join(", ")}`
         });
-        const evidence2 = row3.createDiv({ cls: "los-masters-evidence" });
+        const evidence2 = row2.createDiv({ cls: "los-masters-evidence" });
         const leftTitle = sourceTitle.get(pair.left_candidate_source_id) || pair.left_candidate_source_id;
         const rightTitle = sourceTitle.get(pair.right_candidate_source_id) || pair.right_candidate_source_id;
         for (const [side, title2] of [
@@ -52230,10 +50262,10 @@ function renderGardenShelveAction(parent, plugin, target, onChanged = null) {
   const wrap = parent.createDiv({ cls: "los-ai-action-row" });
   const providers = plugin.aiActions.providers();
   const available = providers.filter(
-    (row3) => Boolean(row3.available)
+    (row2) => Boolean(row2.available)
   );
   let provider = available.some(
-    (row3) => row3.id === plugin.settings.preferredAiProvider
+    (row2) => row2.id === plugin.settings.preferredAiProvider
   ) ? plugin.settings.preferredAiProvider : available[0]?.id || "manual-bundle";
   if (provider !== plugin.settings.preferredAiProvider) {
     plugin.settings.preferredAiProvider = provider;
@@ -52627,6 +50659,173 @@ var GardenView = class extends import_obsidian14.ItemView {
     return card;
   }
 };
+
+// src/features/home/elsewhere.ts
+function elsewhereRows(view) {
+  const pointer2 = readResumePointer(
+    view.plugin.store.data?.resume_pointer
+  );
+  const rows2 = [];
+  for (const record7 of candidateModules(view.plugin.store)) {
+    const recordId = asString(record7.id);
+    if (!recordId || recordId === pointer2.module_id) {
+      continue;
+    }
+    rows2.push({
+      record: record7,
+      type: asString(record7.kind) === "skill" ? "Skill" : "Module",
+      open: () => view.plugin.nav.openModule(
+        recordId
+      )
+    });
+  }
+  return rows2;
+}
+function renderElsewhere(view, root) {
+  const sectionEl = section(
+    root,
+    "Continue elsewhere",
+    "Other active modules and projects, kept secondary to the current session."
+  );
+  const visibleRows = elsewhereRows(view).slice(0, 5);
+  if (!visibleRows.length) {
+    empty(
+      sectionEl,
+      "No other active work",
+      "New modules and projects will appear here when projected."
+    );
+    return;
+  }
+  const list3 = sectionEl.createDiv({
+    cls: "los-home-list"
+  });
+  for (const row2 of visibleRows) {
+    const nextAction = row2.type === "Project" ? "" : view.moduleNextAction(
+      row2.record
+    );
+    view.renderHomeRow(
+      list3,
+      {
+        title: asLabel(
+          row2.record
+        ),
+        detail: `${row2.type}${nextAction ? ` \xB7 ${nextAction}` : ""}`,
+        actionLabel: "Open",
+        action: row2.open
+      }
+    );
+  }
+}
+function renderHomeRow(parent, item) {
+  const row2 = parent.createDiv({
+    cls: "los-home-row"
+  });
+  const copy = row2.createDiv({
+    cls: "los-home-row-copy"
+  });
+  copy.createEl("strong", {
+    text: item.title
+  });
+  if (item.detail) {
+    copy.createDiv({
+      cls: "los-micro",
+      text: item.detail
+    });
+  }
+  if (item.actionLabel && item.action) {
+    button(
+      row2,
+      item.actionLabel,
+      item.action,
+      "tertiary"
+    );
+  }
+  return row2;
+}
+function nextWorkspaceDate(view, workspace) {
+  const directDeadline = asString(workspace.deadline);
+  if (directDeadline) {
+    return directDeadline;
+  }
+  const moduleIds = new Set(
+    asStrings(
+      workspace.module_ids
+    )
+  );
+  const dates = [];
+  for (const row2 of view.plugin.store.rows(
+    "academic_deadlines"
+  )) {
+    const kind = asString(row2.kind);
+    const moduleId = asString(row2.module_id);
+    const startDate = asString(row2.start_date);
+    if (kind === "exam" && moduleId && startDate && moduleIds.has(moduleId)) {
+      dates.push(startDate);
+    }
+    if (kind === "registration-window" && startDate && asRecords(
+      row2.modules
+    ).some(
+      (module2) => {
+        const nestedModuleId = asString(
+          module2.module_id
+        );
+        return Boolean(nestedModuleId) && moduleIds.has(
+          nestedModuleId
+        );
+      }
+    )) {
+      dates.push(startDate);
+    }
+  }
+  return dates.sort()[0] ?? "9999";
+}
+function moduleNextAction(view, module2) {
+  const moduleId = asString(module2.id);
+  if (!moduleId) {
+    return "";
+  }
+  const workspace = view.plugin.store.of("workspace").filter(
+    (row2) => row2.is_open === true && asStrings(
+      row2.module_ids
+    ).includes(moduleId)
+  ).sort(
+    (left, right) => compareStrings(view.nextWorkspaceDate(left), view.nextWorkspaceDate(right))
+  )[0];
+  if (workspace?.next_action) {
+    return projectedExcerpt(
+      workspace.next_action,
+      100
+    );
+  }
+  for (const unit of view.plugin.store.unitsFor(moduleId)) {
+    const unitId = asString(unit.id);
+    if (!unitId) {
+      continue;
+    }
+    const map = view.plugin.store.mapForUnit(
+      unitId
+    );
+    if (!map) {
+      continue;
+    }
+    const stages = asRecords(map.stages);
+    const currentStageId = asString(
+      map.current_stage
+    );
+    const stage = (currentStageId ? stages.find(
+      (row2) => asString(row2.id) === currentStageId
+    ) : void 0) ?? stages.find(
+      (row2) => asString(row2.status) === "active"
+    ) ?? stages.find(
+      (row2) => row2.is_open === true
+    );
+    const stageTitle = stage ? asString(stage.title) : null;
+    if (stageTitle) {
+      return stageTitle;
+    }
+  }
+  return "";
+}
 
 // src/views/home-view.ts
 var import_obsidian15 = require("obsidian");
@@ -53117,14 +51316,14 @@ function renderRelated(view, detail, record7) {
     type,
     rows2
   ] of orderedGroups) {
-    const group2 = wrap.createDiv({
+    const group = wrap.createDiv({
       cls: "los-related-group"
     });
-    group2.createDiv({
+    group.createDiv({
       cls: "los-group-title",
       text: `${RELATED_LABELS[type] ?? type} \xB7 ${rows2.length}`
     });
-    const shown = group2.createDiv({
+    const shown = group.createDiv({
       cls: "los-related-chips"
     });
     for (const relatedRecord of rows2.slice(0, 5)) {
@@ -53138,7 +51337,7 @@ function renderRelated(view, detail, record7) {
     }
     if (rows2.length > 5) {
       const rest = disclosure(
-        group2,
+        group,
         `View all ${rows2.length}`
       );
       const restChips = rest.createDiv({
@@ -53186,14 +51385,14 @@ function renderSourceDetail(view, detail, record7) {
     if (!value) {
       continue;
     }
-    const row3 = facts.createDiv({
+    const row2 = facts.createDiv({
       cls: "los-fact-row"
     });
-    row3.createSpan({
+    row2.createSpan({
       cls: "los-fact-label",
       text: label
     });
-    row3.createSpan({
+    row2.createSpan({
       cls: "los-fact-value",
       text: value
     });
@@ -53384,7 +51583,7 @@ function renderTechnical(view, detail, record7) {
 
 // src/features/library/collections.ts
 function renderRecordRow(view, list3, record7, isPack = false) {
-  const row3 = list3.createEl(
+  const row2 = list3.createEl(
     "button",
     {
       cls: "los-route-row is-clickable",
@@ -53395,7 +51594,7 @@ function renderRecordRow(view, list3, record7, isPack = false) {
       }
     }
   );
-  const copy = row3.createDiv({
+  const copy = row2.createDiv({
     cls: "los-route-row-copy"
   });
   copy.createEl(
@@ -53420,11 +51619,11 @@ function renderRecordRow(view, list3, record7, isPack = false) {
       text: meta
     });
   }
-  row3.createSpan({
+  row2.createSpan({
     cls: "los-route-open",
     text: "Open \u2192"
   });
-  row3.addEventListener(
+  row2.addEventListener(
     "click",
     () => {
       view.selectedElementId = record7.id;
@@ -53632,14 +51831,14 @@ function renderOrderedCollection(view, detail, collection, title2) {
           entry.sourceId
         )
       );
-      const row3 = wrap.createDiv({
+      const row2 = wrap.createDiv({
         cls: "los-pack-entry"
       });
-      row3.createSpan({
+      row2.createSpan({
         cls: "los-pack-order",
         text: String(index + 1)
       });
-      const copy = row3.createDiv({
+      const copy = row2.createDiv({
         cls: "los-route-row-copy"
       });
       const open = copy.createEl(
@@ -53754,7 +51953,7 @@ function renderLegacyList(view, root) {
     cls: "los-route-list"
   });
   for (const record7 of rows2) {
-    const row3 = list3.createEl(
+    const row2 = list3.createEl(
       "button",
       {
         cls: "los-route-row is-clickable",
@@ -53764,7 +51963,7 @@ function renderLegacyList(view, root) {
         }
       }
     );
-    const copy = row3.createDiv({
+    const copy = row2.createDiv({
       cls: "los-route-row-copy"
     });
     copy.createEl(
@@ -53781,11 +51980,11 @@ function renderLegacyList(view, root) {
         record7.state
       ].filter(Boolean).join(" \xB7 ")
     });
-    row3.createSpan({
+    row2.createSpan({
       cls: "los-route-open",
       text: record7.path ? "Open file \u2192" : "Open \u2192"
     });
-    row3.addEventListener(
+    row2.addEventListener(
       "click",
       () => {
         view.selectedElementId = record7.id;
@@ -53817,7 +52016,7 @@ function renderHome(view, root) {
   );
   view.renderCollectionSwitch(root);
   const groups = view.plugin.store.thematicGroups().map(readThematicGroup2).filter(
-    (group2) => group2 !== null
+    (group) => group !== null
   );
   if (!groups.length) {
     empty(
@@ -53830,15 +52029,15 @@ function renderHome(view, root) {
   const grid = root.createDiv({
     cls: "los-group-grid los-library-group-grid"
   });
-  for (const group2 of groups) {
-    const count4 = view.collection === "topic-packs" ? view.plugin.store.topicPacksForGroup(group2.id).length : view.plugin.store.sourcesForGroup(group2.id).length;
+  for (const group of groups) {
+    const count4 = view.collection === "topic-packs" ? view.plugin.store.topicPacksForGroup(group.id).length : view.plugin.store.sourcesForGroup(group.id).length;
     const card = grid.createEl(
       "button",
       {
         cls: "los-group-card is-clickable",
         attr: {
           type: "button",
-          "aria-label": `Open ${group2.title}`
+          "aria-label": `Open ${group.title}`
         }
       }
     );
@@ -53848,7 +52047,7 @@ function renderHome(view, root) {
     head.createEl(
       "h2",
       {
-        text: group2.title
+        text: group.title
       }
     );
     const countLabel = view.collection === "topic-packs" ? `pack${count4 === 1 ? "" : "s"}` : `source${count4 === 1 ? "" : "s"}`;
@@ -53856,11 +52055,11 @@ function renderHome(view, root) {
       cls: "los-group-count",
       text: `${count4} ${countLabel}`
     });
-    if (group2.description) {
+    if (group.description) {
       card.createEl(
         "p",
         {
-          text: group2.description
+          text: group.description
         }
       );
     }
@@ -53871,10 +52070,10 @@ function renderHome(view, root) {
     card.addEventListener(
       "click",
       () => {
-        view.selectedElementId = group2.id;
+        view.selectedElementId = group.id;
         view.plugin.nav.openLibraryGroup(
           view.collection,
-          group2.id
+          group.id
         );
       }
     );
@@ -53917,7 +52116,7 @@ function renderGroup2(view, root) {
     view.renderSourceBrowser(root);
     return;
   }
-  const group2 = readThematicGroup2(
+  const group = readThematicGroup2(
     view.groupId ? view.plugin.store.get(
       view.groupId
     ) : null
@@ -53929,7 +52128,7 @@ function renderGroup2(view, root) {
     "quiet"
   );
   back.addClass("los-route-back");
-  if (!group2) {
+  if (!group) {
     empty(
       root,
       "Thematic group unavailable",
@@ -53942,7 +52141,7 @@ function renderGroup2(view, root) {
   pageHeader(
     root,
     "Topic Packs",
-    group2.title,
+    group.title,
     "Purpose-built collections in this thematic group."
   );
   const toolbar = root.createDiv({
@@ -53954,8 +52153,8 @@ function renderGroup2(view, root) {
       cls: "los-search los-route-search",
       attr: {
         type: "search",
-        placeholder: `Search ${group2.title} topic packs\u2026`,
-        "aria-label": `Search ${group2.title} topic packs`
+        placeholder: `Search ${group.title} topic packs\u2026`,
+        "aria-label": `Search ${group.title} topic packs`
       }
     }
   );
@@ -53969,7 +52168,7 @@ function renderGroup2(view, root) {
     }
   );
   const all = readLibraryRecords(
-    view.plugin.store.topicPacksForGroup(group2.id)
+    view.plugin.store.topicPacksForGroup(group.id)
   );
   const needle = foldCase(view.query.trim());
   const words2 = needle.split(/\s+/).filter(Boolean);
@@ -54006,7 +52205,7 @@ function renderGroup2(view, root) {
     empty(
       root,
       "No matching results",
-      `Nothing in ${group2.title} matches the current search.`,
+      `Nothing in ${group.title} matches the current search.`,
       "Clear search",
       async () => {
         view.query = "";
@@ -54314,9 +52513,9 @@ function push2(map, key, value) {
 function buildIndex(store) {
   const groups = store.thematicGroups();
   const groupById = /* @__PURE__ */ new Map();
-  for (const group2 of groups) {
-    const id = asString(group2.id);
-    if (id) groupById.set(id, group2);
+  for (const group of groups) {
+    const id = asString(group.id);
+    if (id) groupById.set(id, group);
   }
   const sourcesByGroup = /* @__PURE__ */ new Map();
   const sourcesByModule = /* @__PURE__ */ new Map();
@@ -54380,11 +52579,11 @@ function buildIndex(store) {
 }
 function unregisteredMaterial(context) {
   if (context.unregistered) return context.unregistered;
-  const { index, materials: materials2 } = context;
+  const { index, materials } = context;
   const found = [];
   for (const parent of index.materialParents) {
     const where = parent.replace(/^materials\//, "");
-    for (const entry of materials2.list(parent)) {
+    for (const entry of materials.list(parent)) {
       if (index.claimedMaterial.has(entry.path)) continue;
       if (MATERIAL_BOOKKEEPING.has(foldCase(entry.name))) continue;
       const base = materialEntry(entry);
@@ -54401,8 +52600,8 @@ function unregisteredMaterial(context) {
   context.unregistered = found;
   return found;
 }
-function createFinderContext(store, materials2) {
-  return { store, materials: materials2, index: buildIndex(store) };
+function createFinderContext(store, materials) {
+  return { store, materials, index: buildIndex(store) };
 }
 function sourcesInGroup(index, groupId) {
   return index.sourcesByGroup.get(groupId) ?? NO_RECORDS;
@@ -54446,12 +52645,12 @@ function folderEntry(options) {
   };
 }
 function sourceEntry(context, source) {
-  const { index, materials: materials2 } = context;
+  const { index, materials } = context;
   const id = asString(source.id) ?? "";
   const materialPath = asString(source.material_path);
   const url = asString(source.url);
   const hasLocal = Boolean(materialPath) && source.material_exists === true;
-  const isFolder = hasLocal && materials2.isDirectory(materialPath ?? "");
+  const isFolder = hasLocal && materials.isDirectory(materialPath ?? "");
   const typeLabel = MATERIAL_TYPE_BY_ID.get(typeIdOf(index, source))?.label ?? "Other";
   const [fileLabel, fileIcon] = fileKind(materialPath ?? "");
   return {
@@ -54461,7 +52660,7 @@ function sourceEntry(context, source) {
     icon: isFolder ? "folder" : hasLocal ? fileIcon : url ? "globe" : "file-question",
     kindLabel: isFolder ? `${typeLabel.replace(/s$/, "")} collection` : hasLocal ? fileLabel : url ? "Web link" : "Registry entry",
     isFolder,
-    count: isFolder ? materials2.count(materialPath ?? "") : null,
+    count: isFolder ? materials.count(materialPath ?? "") : null,
     detail: [
       authorLine(source),
       isFolder ? "local collection" : hasLocal ? "local copy" : url ? hostOf(url) : ""
@@ -54557,15 +52756,15 @@ function plural3(count4, noun) {
 function rootEntries(context) {
   const { index, store } = context;
   const entries2 = [];
-  for (const group2 of index.groups) {
-    const id = asString(group2.id);
+  for (const group of index.groups) {
+    const id = asString(group.id);
     if (!id) continue;
     const sources = sourcesInGroup(index, id);
     const modules = modulesInGroup(index, id);
     entries2.push(folderEntry({
       segment: segment("domain", id),
       kind: "domain",
-      name: titleOf(group2),
+      name: titleOf(group),
       icon: "folder",
       kindLabel: "Domain",
       count: tally(sources, (source) => typeIdOf(index, source)).size + (modules.length ? 1 : 0),
@@ -54712,15 +52911,15 @@ function folderAt(context, path) {
 }
 function domainFolder(context, groupId, rest, full) {
   const { index } = context;
-  const group2 = index.groupById.get(groupId) ?? null;
-  const title2 = group2 ? titleOf(group2) : groupId;
+  const group = index.groupById.get(groupId) ?? null;
+  const title2 = group ? titleOf(group) : groupId;
   if (!rest.length) {
     return folder({
       path: full,
       name: title2,
       icon: "folder-open",
       kindLabel: "Domain",
-      description: asText(group2?.description) ?? "",
+      description: asText(group?.description) ?? "",
       entries: domainEntries(context, groupId)
     });
   }
@@ -54891,23 +53090,23 @@ function shelfFolder(context, shelf, rest, full) {
       icon: iconName,
       kindLabel: isPacks ? "Pack" : "Catalogue",
       description: asText(record7.purpose) ?? "",
-      entries: shelfSources(store, record7).map(({ source, group: group2, why }) => ({
+      entries: shelfSources(store, record7).map(({ source, group, why }) => ({
         ...sourceEntry(context, source),
-        ...group2 || why ? { collectionContext: { group: group2, why } } : {}
+        ...group || why ? { collectionContext: { group, why } } : {}
       }))
     });
   }
   return sourceFolder(context, tail, full);
 }
 function sourceFolder(context, rest, full) {
-  const { store, materials: materials2 } = context;
+  const { store, materials } = context;
   const [head = "", ...tail] = rest;
   const [prefix, sourceId] = parseSegment(head);
   if (prefix !== "source") return unavailable(full);
   const source = store.get(sourceId);
   if (source?.type !== "source") return unavailable(full);
   const materialPath = normalizeRelativePath(asString(source.material_path) ?? "");
-  if (!materialPath || source.material_exists !== true || !materials2.isDirectory(materialPath)) {
+  if (!materialPath || source.material_exists !== true || !materials.isDirectory(materialPath)) {
     return unavailable(full);
   }
   if (!tail.length) {
@@ -54917,7 +53116,7 @@ function sourceFolder(context, rest, full) {
       icon: "folder-open",
       kindLabel: "Local collection",
       description: authorLine(source),
-      entries: materials2.list(materialPath).map(materialEntry),
+      entries: materials.list(materialPath).map(materialEntry),
       sourceId
     });
   }
@@ -54926,7 +53125,7 @@ function sourceFolder(context, rest, full) {
     const [segPrefix, rawPath] = parseSegment(seg);
     if (segPrefix !== "at") return unavailable(full);
     const segPath = normalizeRelativePath(rawPath);
-    if (!segPath || !isStrictChildPath(currentPath, segPath) || !materials2.isDirectory(segPath)) {
+    if (!segPath || !isStrictChildPath(currentPath, segPath) || !materials.isDirectory(segPath)) {
       return unavailable(full);
     }
     currentPath = segPath;
@@ -54936,7 +53135,7 @@ function sourceFolder(context, rest, full) {
     name: currentPath.split("/").pop() || currentPath,
     icon: "folder-open",
     kindLabel: "Folder",
-    entries: materials2.list(currentPath).map(materialEntry),
+    entries: materials.list(currentPath).map(materialEntry),
     sourceId
   });
 }
@@ -54989,14 +53188,14 @@ function matches2(entry, words2) {
   return words2.every((word) => hay.includes(word));
 }
 function renderPlace(parent, options) {
-  const row3 = parent.createEl("button", {
+  const row2 = parent.createEl("button", {
     cls: `los-finder-place is-clickable${options.active ? " is-active" : ""}`,
     attr: { type: "button" }
   });
-  if (options.active) row3.setAttribute("aria-current", "true");
-  icon(row3.createSpan({ cls: "los-finder-place-icon" }), options.icon);
-  row3.createSpan({ cls: "los-finder-place-label", text: options.label });
-  row3.addEventListener("click", () => {
+  if (options.active) row2.setAttribute("aria-current", "true");
+  icon(row2.createSpan({ cls: "los-finder-place-icon" }), options.icon);
+  row2.createSpan({ cls: "los-finder-place-label", text: options.label });
+  row2.addEventListener("click", () => {
     void options.onOpen();
   });
 }
@@ -55005,12 +53204,12 @@ function renderSidebar(view, parent, root) {
     cls: "los-finder-sidebar",
     attr: { role: "navigation", "aria-label": "Library places" }
   });
-  const group2 = (title2) => {
+  const group = (title2) => {
     const wrap = sidebar.createDiv({ cls: "los-finder-places" });
     wrap.createEl("h3", { cls: "los-finder-places-title", text: title2 });
     return wrap.createDiv({ cls: "los-finder-places-list" });
   };
-  const favourites = group2("Favourites");
+  const favourites = group("Favourites");
   renderPlace(favourites, {
     label: "Library",
     icon: "library",
@@ -55035,7 +53234,7 @@ function renderSidebar(view, parent, root) {
   ];
   for (const [title2, entries2] of sections) {
     if (!entries2.length) continue;
-    const list3 = group2(title2);
+    const list3 = group(title2);
     for (const entry of entries2) {
       renderPlace(list3, {
         label: entry.name,
@@ -55125,7 +53324,7 @@ function renderRow(view, list3, entry) {
   const selected = view.folderSelection === entry.segment;
   const parentPath = [...view.folderPath];
   let openedOnClick = false;
-  const row3 = list3.createEl("button", {
+  const row2 = list3.createEl("button", {
     cls: `los-finder-row is-clickable${selected ? " is-selected" : ""}`,
     attr: {
       type: "button",
@@ -55133,15 +53332,15 @@ function renderRow(view, list3, entry) {
       "aria-label": entry.isFolder ? `${selected ? "Open" : "Preview"} ${entry.name}, folder. Enter to open.` : `${selected ? "Open" : "Preview"} ${entry.name}, ${entry.kindLabel}. Enter to open.`
     }
   });
-  if (selected) row3.setAttribute("aria-current", "true");
-  icon(row3.createSpan({ cls: "los-finder-row-icon" }), entry.icon);
-  const name = row3.createDiv({ cls: "los-finder-row-name" });
+  if (selected) row2.setAttribute("aria-current", "true");
+  icon(row2.createSpan({ cls: "los-finder-row-icon" }), entry.icon);
+  const name = row2.createDiv({ cls: "los-finder-row-name" });
   name.createSpan({ cls: "los-finder-row-title", text: entry.name });
   if (entry.detail) {
     name.createSpan({ cls: "los-finder-row-detail", text: entry.detail });
   }
-  row3.createSpan({ cls: "los-finder-row-kind", text: entry.kindLabel });
-  const trailing = row3.createSpan({ cls: "los-finder-row-trailing" });
+  row2.createSpan({ cls: "los-finder-row-kind", text: entry.kindLabel });
+  const trailing = row2.createSpan({ cls: "los-finder-row-trailing" });
   if (entry.alsoIn > 1) {
     badge(trailing, `in ${entry.alsoIn} domains`, "info");
   }
@@ -55152,25 +53351,25 @@ function renderRow(view, list3, entry) {
     });
     icon(trailing.createSpan({ cls: "los-finder-row-chevron" }), "chevron-right");
   }
-  row3.addEventListener("click", (event) => {
+  row2.addEventListener("click", (event) => {
     if (!isCurrentFolder(view, parentPath) || event.detail > 1) return;
     if (selected) {
       openedOnClick = true;
       void view.activateEntry(entry);
     } else void view.selectFolderEntry(entry.segment);
   });
-  row3.addEventListener("dblclick", () => {
+  row2.addEventListener("dblclick", () => {
     if (!openedOnClick && isCurrentFolder(view, parentPath)) {
       void view.activateEntry(entry);
     }
     openedOnClick = false;
   });
-  row3.addEventListener("keydown", (event) => {
+  row2.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.altKey || event.ctrlKey || event.metaKey || !isCurrentFolder(view, parentPath)) return;
     event.preventDefault();
     void view.activateEntry(entry);
   });
-  return row3;
+  return row2;
 }
 function renderList2(view, parent, entries2, focusSelection) {
   const parentPath = [...view.folderPath];
@@ -55186,8 +53385,8 @@ function renderList2(view, parent, entries2, focusSelection) {
   header.createSpan({ text: "Kind" });
   header.createSpan({ text: "Items" });
   for (const entry of entries2) {
-    const row3 = renderRow(view, list3, entry);
-    if (focusSelection && entry.segment === view.folderSelection) row3.focus();
+    const row2 = renderRow(view, list3, entry);
+    if (focusSelection && entry.segment === view.folderSelection) row2.focus();
   }
   list3.addEventListener("keydown", (event) => {
     if (!isCurrentFolder(view, parentPath)) return;
@@ -55243,30 +53442,30 @@ function renderColumns(view, parent, trail, words2) {
     for (const entry of entries2) {
       const opened = entry.segment === openedSegment;
       const selected = isCurrent2 && view.folderSelection === entry.segment;
-      const row3 = column.createEl("button", {
+      const row2 = column.createEl("button", {
         cls: "los-finder-column-row is-clickable" + (opened ? " is-open" : "") + (selected ? " is-selected" : ""),
         attr: {
           type: "button",
           "aria-label": `${entry.isFolder ? "Open" : "Preview"} ${entry.name}, ${entry.kindLabel}. Enter to open.`
         }
       });
-      if (opened || selected) row3.setAttribute("aria-current", "true");
-      icon(row3.createSpan({ cls: "los-finder-row-icon" }), entry.icon);
-      row3.createSpan({ cls: "los-finder-row-title", text: entry.name });
+      if (opened || selected) row2.setAttribute("aria-current", "true");
+      icon(row2.createSpan({ cls: "los-finder-row-icon" }), entry.icon);
+      row2.createSpan({ cls: "los-finder-row-title", text: entry.name });
       if (entry.isFolder) {
-        icon(row3.createSpan({ cls: "los-finder-row-chevron" }), "chevron-right");
+        icon(row2.createSpan({ cls: "los-finder-row-chevron" }), "chevron-right");
       }
-      row3.addEventListener("click", (event) => {
+      row2.addEventListener("click", (event) => {
         if (event.detail > 1) return;
         if (entry.isFolder) void view.openFolder([...folder2.path, entry.segment]);
         else void view.openFolder(folder2.path, entry.segment);
       });
-      row3.addEventListener("dblclick", () => {
+      row2.addEventListener("dblclick", () => {
         if (!entry.isFolder && isCurrentFolder(view, folder2.path)) {
           void view.activateEntry(entry);
         }
       });
-      row3.addEventListener("keydown", (event) => {
+      row2.addEventListener("keydown", (event) => {
         if (event.key !== "Enter" || event.altKey || event.ctrlKey || event.metaKey) return;
         event.preventDefault();
         if (entry.isFolder) void view.openFolder([...folder2.path, entry.segment]);
@@ -55545,12 +53744,12 @@ function sourceFilterTally(view, sources, dimension) {
 }
 function sourceFilterLabel(view, dimension, value) {
   if (dimension === "domain") {
-    const group2 = view.plugin.store.get(value);
-    return group2 ? asString(group2.title) ?? value : value;
+    const group = view.plugin.store.get(value);
+    return group ? asString(group.title) ?? value : value;
   }
   if (dimension === "topic") {
     const topic = view.plugin.store.topics().find(
-      (row3) => asString(row3.id) === value
+      (row2) => asString(row2.id) === value
     );
     return topic ? asString(topic.title) ?? value : value;
   }
@@ -56335,15 +54534,15 @@ function renderSources(view, root, module2) {
     }
   }
   for (const [role, roleEntries] of groups) {
-    const group2 = root.createDiv({
+    const group = root.createDiv({
       cls: "los-source-role"
     });
-    group2.createDiv({
+    group.createDiv({
       cls: "los-group-title",
       text: role.replaceAll("-", " ")
     });
     for (const entry of roleEntries) {
-      const row3 = group2.createDiv({
+      const row2 = group.createDiv({
         cls: "los-row"
       });
       const source = entry.sourceId ? view.plugin.store.get(
@@ -56351,7 +54550,7 @@ function renderSources(view, root, module2) {
       ) : null;
       if (source) {
         chip(
-          row3,
+          row2,
           source,
           (record7) => {
             const id = asString(
@@ -56364,11 +54563,11 @@ function renderSources(view, root, module2) {
           }
         );
       }
-      row3.createEl("p", {
+      row2.createEl("p", {
         text: entry.why
       });
       if (entry.unitRouteCount) {
-        row3.createDiv({
+        row2.createDiv({
           cls: "los-micro",
           text: `${entry.unitRouteCount} routed unit(s)`
         });
@@ -56409,10 +54608,10 @@ function renderGroups(view, root) {
     cls: "los-route-list los-semester-module-list"
   });
   for (const module2 of modules) {
-    const progress2 = readProgress(
+    const progress = readProgress(
       view.plugin.store.progress(module2.id)
     );
-    const row3 = list3.createEl(
+    const row2 = list3.createEl(
       "button",
       {
         cls: "los-route-row los-semester-module-row is-clickable",
@@ -56423,7 +54622,7 @@ function renderGroups(view, root) {
         }
       }
     );
-    const copy = row3.createDiv({
+    const copy = row2.createDiv({
       cls: "los-route-row-copy"
     });
     copy.createEl("strong", {
@@ -56431,17 +54630,17 @@ function renderGroups(view, root) {
     });
     const facts = [
       module2.code,
-      progress2.stagesTotal ? `${progress2.stagesComplete} of ${progress2.stagesTotal} stages` : `${progress2.unitsTotal} unit${progress2.unitsTotal === 1 ? "" : "s"}`
+      progress.stagesTotal ? `${progress.stagesComplete} of ${progress.stagesTotal} stages` : `${progress.unitsTotal} unit${progress.unitsTotal === 1 ? "" : "s"}`
     ].filter(Boolean);
     copy.createDiv({
       cls: "los-route-meta",
       text: facts.join(" \xB7 ")
     });
-    row3.createSpan({
+    row2.createSpan({
       cls: "los-route-open",
       text: "Open \u2192"
     });
-    row3.addEventListener(
+    row2.addEventListener(
       "click",
       () => {
         view.selectedElementId = module2.id;
@@ -56454,7 +54653,7 @@ function renderGroupList(view, root) {
   const groupRecord = view.groupId ? view.plugin.store.get(
     view.groupId
   ) : null;
-  const group2 = readThematicGroup(groupRecord);
+  const group = readThematicGroup(groupRecord);
   const back = button(
     root,
     "\u2039 Modules",
@@ -56462,7 +54661,7 @@ function renderGroupList(view, root) {
     "quiet"
   );
   back.addClass("los-route-back");
-  if (!group2) {
+  if (!group) {
     empty(
       root,
       "Thematic group unavailable",
@@ -56475,8 +54674,8 @@ function renderGroupList(view, root) {
   pageHeader(
     root,
     "Modules",
-    group2.title,
-    group2.description || "Modules in this thematic group."
+    group.title,
+    group.description || "Modules in this thematic group."
   );
   const search = root.createEl(
     "input",
@@ -56484,8 +54683,8 @@ function renderGroupList(view, root) {
       cls: "los-search los-route-search",
       attr: {
         type: "search",
-        placeholder: `Search ${group2.title} modules\u2026`,
-        "aria-label": `Search ${group2.title} modules`
+        placeholder: `Search ${group.title} modules\u2026`,
+        "aria-label": `Search ${group.title} modules`
       }
     }
   );
@@ -56496,13 +54695,13 @@ function renderGroupList(view, root) {
       view.query = search.value;
       await view.plugin.router.remember({
         name: "module-list",
-        groupId: group2.id,
+        groupId: group.id,
         query: view.query
       });
       view.render();
     }
   );
-  const all = view.plugin.store.modulesForGroup(group2.id).map(
+  const all = view.plugin.store.modulesForGroup(group.id).map(
     (record7) => readModuleRecord(record7)
   ).filter(nonNull);
   const needle = foldCase(view.query.trim());
@@ -56531,13 +54730,13 @@ function renderGroupList(view, root) {
     empty(
       root,
       "No matching modules",
-      `Nothing in ${group2.title} matches \u201C${view.query.trim()}\u201D.`,
+      `Nothing in ${group.title} matches \u201C${view.query.trim()}\u201D.`,
       "Clear search",
       async () => {
         view.query = "";
         await view.plugin.router.remember({
           name: "module-list",
-          groupId: group2.id,
+          groupId: group.id,
           query: ""
         });
         view.render();
@@ -56549,7 +54748,7 @@ function renderGroupList(view, root) {
     cls: "los-route-list"
   });
   for (const module2 of rows2) {
-    const row3 = list3.createEl(
+    const row2 = list3.createEl(
       "button",
       {
         cls: "los-route-row is-clickable",
@@ -56560,7 +54759,7 @@ function renderGroupList(view, root) {
         }
       }
     );
-    const copy = row3.createDiv({
+    const copy = row2.createDiv({
       cls: "los-route-row-copy"
     });
     copy.createEl("strong", {
@@ -56578,11 +54777,11 @@ function renderGroupList(view, root) {
         text: meta
       });
     }
-    row3.createSpan({
+    row2.createSpan({
       cls: "los-route-open",
       text: "Open \u2192"
     });
-    row3.addEventListener(
+    row2.addEventListener(
       "click",
       () => {
         view.selectedElementId = module2.id;
@@ -56744,18 +54943,18 @@ var NavView = class extends import_obsidian18.ItemView {
   }
   nav(parent, iconName, label, key, action, count4 = null) {
     const active = this.plugin.activeNav === key;
-    const row3 = parent.createEl("button", {
+    const row2 = parent.createEl("button", {
       cls: `los-app-nav-item is-clickable${active ? " is-active" : ""}`,
       attr: { type: "button", "aria-current": active ? "page" : "false" }
     });
-    icon(row3.createSpan(), iconName);
-    row3.createSpan({ text: label });
+    icon(row2.createSpan(), iconName);
+    row2.createSpan({ text: label });
     if (count4) {
-      row3.createSpan({ cls: "los-nav-count", text: String(count4) });
-      row3.setAttr("aria-label", `${label}, ${count4} waiting`);
+      row2.createSpan({ cls: "los-nav-count", text: String(count4) });
+      row2.setAttr("aria-label", `${label}, ${count4} waiting`);
     }
-    row3.addEventListener("click", action);
-    return row3;
+    row2.addEventListener("click", action);
+    return row2;
   }
   render() {
     if (drawDesignScreen(this.plugin, "nav", this)) return;
@@ -56967,10 +55166,10 @@ var ProgramView = class extends import_obsidian19.ItemView {
       }
     }
     for (const module2 of modules) {
-      const row3 = list3.createDiv({
+      const row2 = list3.createDiv({
         cls: "los-learning-row"
       });
-      const copy = row3.createDiv({
+      const copy = row2.createDiv({
         cls: "los-learning-copy"
       });
       const title2 = button(
@@ -56999,7 +55198,7 @@ var ProgramView = class extends import_obsidian19.ItemView {
         module2.credits ? `${projectedExcerpt(module2.credits, 20)} LP` : "",
         examination
       ].filter(Boolean).join(" \xB7 ");
-      const metaRow = row3.createDiv({ cls: "los-learning-meta los-micro" });
+      const metaRow = row2.createDiv({ cls: "los-learning-meta los-micro" });
       if (status) metaRow.createSpan({ cls: statusTone(module2.status), text: status });
       if (status && rest) metaRow.createSpan({ text: " \xB7 " });
       if (rest) metaRow.createSpan({ text: rest });
@@ -57007,14 +55206,14 @@ var ProgramView = class extends import_obsidian19.ItemView {
     if (Boolean(program.semester_bound)) {
       const semesters2 = disclosure(root, "Semesters");
       for (const semester of readProgramSemesters(program.semesters)) {
-        const row3 = semesters2.createDiv({
+        const row2 = semesters2.createDiv({
           cls: "los-row"
         });
-        row3.createEl("strong", {
+        row2.createEl("strong", {
           text: semester.title
         });
         badge(
-          row3,
+          row2,
           semester.status,
           semester.status
         );
@@ -57031,14 +55230,14 @@ var ProgramView = class extends import_obsidian19.ItemView {
     const coordination = this.plugin.store.get("coordination");
     const sections = isRecord(coordination?.sections) ? coordination.sections : {};
     const rows2 = COORDINATION_HEADINGS.map(
-      (heading2) => [
-        heading2,
+      (heading) => [
+        heading,
         projectedExcerpt(
-          sections[heading2],
+          sections[heading],
           1600
         )
       ]
-    ).filter((row3) => Boolean(row3[1]));
+    ).filter((row2) => Boolean(row2[1]));
     if (!rows2.length) {
       return;
     }
@@ -57047,14 +55246,14 @@ var ProgramView = class extends import_obsidian19.ItemView {
       "Semester coordination",
       "los-coordination-details"
     );
-    for (const [heading2, body] of rows2) {
-      const row3 = panel.createDiv({
+    for (const [heading, body] of rows2) {
+      const row2 = panel.createDiv({
         cls: "los-coordination-row"
       });
-      row3.createEl("strong", {
-        text: heading2
+      row2.createEl("strong", {
+        text: heading
       });
-      row3.createEl("p", {
+      row2.createEl("p", {
         text: body
       });
     }
@@ -57069,7 +55268,7 @@ var ProgramView = class extends import_obsidian19.ItemView {
       cls: "los-card-grid"
     });
     const units = this.plugin.store.units().filter(
-      (row3) => row3.needs_study_map === true
+      (row2) => row2.needs_study_map === true
     );
     for (const unit of units) {
       unitCard(grid, this.plugin, unit);
@@ -57550,9 +55749,9 @@ var DraftStore = class {
         recoveredStages[stageId] = entry.text;
       }
     }
-    const recoveredText = recovered.map((row3) => `### ${row3.title}
+    const recoveredText = recovered.map((row2) => `### ${row2.title}
 
-${row3.text.trim()}`).join("\n\n");
+${row2.text.trim()}`).join("\n\n");
     return {
       title: saved?.title || (recovered.length ? "Recovered stage drafts" : ""),
       text: [String(saved?.text || "").trim(), recoveredText].filter(Boolean).join("\n\n"),
@@ -58411,7 +56610,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:6ebac7eddd46fcf818b93389033113f732c4d086ceb31e4308211bb48310b0ec" : "unavailable";
+  return true ? "sha256:4f6e84d9f9b668015cbc30d0c3035bc657b40f341a9ff2c94041183c03599040" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -59640,7 +57839,7 @@ function explicitAiContext(plugin, context = {}) {
   const stage = context.stageId ? plugin.store.stage(context.stageId) : null;
   const stageResources = Array.isArray(stage?.resources) ? stage.resources : [];
   const unitSelections = Array.isArray(unit?.source_selections) ? unit.source_selections.filter(
-    (row3) => typeof row3 === "object" && row3 !== null && !Array.isArray(row3)
+    (row2) => typeof row2 === "object" && row2 !== null && !Array.isArray(row2)
   ) : [];
   const resources = stageResources.length ? stageResources : unitSelections;
   return {
@@ -59649,8 +57848,8 @@ function explicitAiContext(plugin, context = {}) {
     component_id: context.componentId || unit?.component_id || null,
     unit_id: unit?.id || context.unitId || null,
     stage_id: stage?.id || context.stageId || null,
-    selected_source_ids: [...new Set(resources.map((row3) => row3.source_id).filter((value) => typeof value === "string" && value.length > 0))],
-    selected_materials: resources.map((row3) => row3.material_uri || row3.vault_path || row3.url || row3.material_path || row3.locator).filter((value) => typeof value === "string" && value.length > 0),
+    selected_source_ids: [...new Set(resources.map((row2) => row2.source_id).filter((value) => typeof value === "string" && value.length > 0))],
+    selected_materials: resources.map((row2) => row2.material_uri || row2.vault_path || row2.url || row2.material_path || row2.locator).filter((value) => typeof value === "string" && value.length > 0),
     manifest_snapshot: plugin.store.snapshotId,
     active_file_supplement: plugin.app.workspace.getActiveFile?.()?.path || null
   };
@@ -59670,7 +57869,7 @@ function definitionFor(host, abilityId) {
   return expansion && "ability" in expansion ? expansion.ability : null;
 }
 function rowFor(host, abilityId) {
-  return host.plugin.abilityHorizon.current()?.abilities.find((row3) => row3.id === abilityId) ?? null;
+  return host.plugin.abilityHorizon.current()?.abilities.find((row2) => row2.id === abilityId) ?? null;
 }
 function ensureAbility(host, abilityId) {
   host.plugin.abilityHorizon.ensure();
@@ -59701,7 +57900,7 @@ async function send(host, draftId, action, done) {
   }
 }
 function editClaim(host, draft) {
-  const row3 = rowFor(host, draft.abilityId) ?? {
+  const row2 = rowFor(host, draft.abilityId) ?? {
     id: draft.abilityId,
     title: draft.abilityTitle,
     lifecycle: "active",
@@ -59717,9 +57916,9 @@ function editClaim(host, draft) {
   const expansion = host.plugin.abilityHorizon.expansion(draft.abilityId);
   const focus = expansion && "ability" in expansion ? expansion : null;
   new AbilityClaimDraftModal(host.app, {
-    ability: row3,
+    ability: row2,
     definition: focus?.ability ?? null,
-    workspaces: abilityWorkspaces(host.plugin.store, row3),
+    workspaces: abilityWorkspaces(host.plugin.store, row2),
     workPointers: abilityWorkPointers(host.plugin.store, focus),
     existing: draft,
     save: (next) => host.plugin.saveAbilityDraftEdit(next),
@@ -59728,7 +57927,7 @@ function editClaim(host, draft) {
 }
 function editConnection(host, draft) {
   const brief = host.plugin.abilityHorizon.current();
-  const from = brief?.abilities.find((row3) => row3.id === draft.fromAbility);
+  const from = brief?.abilities.find((row2) => row2.id === draft.fromAbility);
   if (!brief || !from) {
     new import_obsidian20.Notice("The ability map is not loaded, so this connection cannot be edited yet.");
     return;
@@ -59750,8 +57949,8 @@ function drop(host, id) {
 function renderClaimDraft(parent, host, draft) {
   ensureAbility(host, draft.abilityId);
   const definition2 = definitionFor(host, draft.abilityId);
-  const row3 = rowFor(host, draft.abilityId);
-  const workspaces = row3 ? abilityWorkspaces(host.plugin.store, row3) : [];
+  const row2 = rowFor(host, draft.abilityId);
+  const workspaces = row2 ? abilityWorkspaces(host.plugin.store, row2) : [];
   const horizonReady = Boolean(host.plugin.abilityHorizon.current());
   const loading = horizonReady && !definition2 && !host.plugin.abilityHorizon.expansionError(draft.abilityId);
   parent.createDiv({ cls: "los-review-eyebrow", text: `Worked attempt \xB7 draft${draft.supersedes ? " \xB7 correction" : ""}` });
@@ -59894,7 +58093,7 @@ function renderConnectionDraft(parent, host, draft) {
   const actions = parent.createDiv({ cls: "los-actions los-review-actions" });
   const confirm = button(actions, confirming ? "Recording\u2026" : "Confirm & record", () => {
     if (host.sending || host.plugin.isAbilityDraftConfirming(draft.id)) return;
-    const current = host.plugin.listAbilityDrafts().find((row3) => row3.id === draft.id);
+    const current = host.plugin.listAbilityDrafts().find((row2) => row2.id === draft.id);
     if (!current || current.kind !== "connection" || current.updatedAt !== draft.updatedAt) {
       new import_obsidian20.Notice("The draft changed; review it again before confirming.");
       host.render();
@@ -59924,15 +58123,15 @@ function renderConnectionDraft(parent, host, draft) {
   button(actions, "Edit", () => editConnection(host, draft), "quiet").disabled = confirming;
   button(actions, "Not this", () => drop(host, draft.id), "tertiary").disabled = confirming;
 }
-function renderConflict(parent, host, row3) {
+function renderConflict(parent, host, row2) {
   parent.createDiv({ cls: "los-review-eyebrow", text: "Conflicting attempts \xB7 Core" });
-  parent.createEl("h2", { text: row3.title });
+  parent.createEl("h2", { text: row2.title });
   rule(parent);
   const claim = part(parent, "What Core says");
-  for (const reason of row3.reasons) claim.createEl("p", { text: sentence(reason) });
+  for (const reason of row2.reasons) claim.createEl("p", { text: sentence(reason) });
   const evidence2 = part(parent, "Evidence");
-  if (!row3.evidence.length) evidence2.createEl("p", { cls: "los-micro", text: "The ledger is in the ability detail." });
-  for (const item of row3.evidence) {
+  if (!row2.evidence.length) evidence2.createEl("p", { cls: "los-micro", text: "The ledger is in the ability detail." });
+  for (const item of row2.evidence) {
     evidence2.createDiv({ cls: "los-review-pointer-text", text: `${RESULT_LABEL[item.result]} \xB7 ${item.work_ref}` });
   }
   rule(parent);
@@ -59942,7 +58141,7 @@ function renderConflict(parent, host, row3) {
   });
   rule(parent);
   const actions = parent.createDiv({ cls: "los-actions los-review-actions" });
-  button(actions, "Open the ability", () => host.plugin.nav.openAbilities({ ability: row3.id, detail: true }), "cta");
+  button(actions, "Open the ability", () => host.plugin.nav.openAbilities({ ability: row2.id, detail: true }), "cta");
 }
 function coreAction(host, target) {
   if (!target) return null;
@@ -60117,7 +58316,7 @@ var ReviewView = class extends import_obsidian21.ItemView {
     });
     summary.createSpan({
       cls: "los-micro",
-      text: brief ? brief.abilities.some((row3) => row3.evidence.length) ? `${brief.abilities.filter((row3) => row3.evidence.length).length} ${brief.abilities.filter((row3) => row3.evidence.length).length === 1 ? "ability has" : "abilities have"} recorded work` : "No learner attempt recorded" : horizon2.error ? "Ability records unavailable" : "Reading ability records\u2026"
+      text: brief ? brief.abilities.some((row2) => row2.evidence.length) ? `${brief.abilities.filter((row2) => row2.evidence.length).length} ${brief.abilities.filter((row2) => row2.evidence.length).length === 1 ? "ability has" : "abilities have"} recorded work` : "No learner attempt recorded" : horizon2.error ? "Ability records unavailable" : "Reading ability records\u2026"
     });
     if (!entries2.length) {
       empty(
@@ -60145,7 +58344,7 @@ var ReviewView = class extends import_obsidian21.ItemView {
     enableButtonGroupKeyboardNavigation(list3, "vertical");
     for (const entry of entries2) {
       const active = entry.key === selected?.key;
-      const row3 = list3.createEl("button", {
+      const row2 = list3.createEl("button", {
         cls: `los-review-item is-clickable is-${entry.kind}${active ? " is-selected" : ""}`,
         attr: {
           type: "button",
@@ -60153,9 +58352,9 @@ var ReviewView = class extends import_obsidian21.ItemView {
           "aria-pressed": String(active)
         }
       });
-      row3.createSpan({ cls: "los-review-item-title", text: entry.title });
-      row3.createSpan({ cls: "los-review-item-context", text: entry.context });
-      row3.addEventListener("click", () => this.select(entry.key));
+      row2.createSpan({ cls: "los-review-item-title", text: entry.title });
+      row2.createSpan({ cls: "los-review-item-context", text: entry.context });
+      row2.addEventListener("click", () => this.select(entry.key));
     }
     listPane.createDiv({
       cls: "los-micro los-review-queue-note",
@@ -60292,10 +58491,10 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
   }
   filteredOperations() {
     if (this.operationsFilter === "attention") {
-      return this.operations.filter((row3) => row3.needs_attention);
+      return this.operations.filter((row2) => row2.needs_attention);
     }
     if (this.operationsFilter === "recoveries") {
-      return this.operations.filter((row3) => row3.replayed || row3.attempts > 1);
+      return this.operations.filter((row2) => row2.replayed || row2.attempts > 1);
     }
     return this.operations;
   }
@@ -60320,23 +58519,23 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
     filterTabs(root, "Operations filters", OPERATIONS_FILTERS, this.operationsFilter, (value) => {
       this.operationsFilter = value;
       this.render();
-    }, (value) => value === "all" ? this.operations.length : value === "attention" ? this.operations.filter((row3) => row3.needs_attention).length : this.operations.filter((row3) => row3.replayed || row3.attempts > 1).length);
+    }, (value) => value === "all" ? this.operations.length : value === "attention" ? this.operations.filter((row2) => row2.needs_attention).length : this.operations.filter((row2) => row2.replayed || row2.attempts > 1).length);
     const rows2 = this.filteredOperations();
     if (rows2.length === 0) {
       empty(root, "No operations", this.operationsFilter === "all" ? "No causal operations are on record yet." : "Nothing matches this filter.");
     }
-    for (const row3 of rows2) {
-      const glyph = row3.recovery_requirement !== "none" ? "!" : row3.replayed ? "\u27F3" : row3.canonical_outcome === "COMMITTED" ? "\u2713" : "\u2715";
-      const label = row3.recovery_requirement !== "none" ? "Ambiguous" : row3.replayed ? "Replayed" : row3.canonical_outcome === "COMMITTED" ? "Settled" : "Refused";
-      const time = row3.started_at === null ? "--:--" : new Date(row3.started_at * 1e3).toTimeString().slice(0, 5);
-      const duration = row3.duration_ms === null ? "" : ` \xB7 ${Math.round(row3.duration_ms)} ms`;
+    for (const row2 of rows2) {
+      const glyph = row2.recovery_requirement !== "none" ? "!" : row2.replayed ? "\u27F3" : row2.canonical_outcome === "COMMITTED" ? "\u2713" : "\u2715";
+      const label = row2.recovery_requirement !== "none" ? "Ambiguous" : row2.replayed ? "Replayed" : row2.canonical_outcome === "COMMITTED" ? "Settled" : "Refused";
+      const time = row2.started_at === null ? "--:--" : new Date(row2.started_at * 1e3).toTimeString().slice(0, 5);
+      const duration = row2.duration_ms === null ? "" : ` \xB7 ${Math.round(row2.duration_ms)} ms`;
       const item = button(
         root,
-        `${time}  ${row3.capability}  ${glyph} ${label}${duration}`,
+        `${time}  ${row2.capability}  ${glyph} ${label}${duration}`,
         () => {
-          if (row3.request_id) void this.loadOperationDetail(row3.request_id);
+          if (row2.request_id) void this.loadOperationDetail(row2.request_id);
         },
-        this.selectedRequest !== null && row3.request_id === this.selectedRequest ? "info" : "quiet"
+        this.selectedRequest !== null && row2.request_id === this.selectedRequest ? "info" : "quiet"
       );
       void item;
     }
@@ -60370,9 +58569,9 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
     copy.createEl("strong", { text: current.capability });
     copy.createDiv({ cls: "los-micro", text: `Request ${current.request_id}` });
     const outcomes = section(detail, "Outcomes", "What the authority plane proves.");
-    const heading2 = outcomes.createDiv({ cls: "los-health-check-head" });
-    heading2.createEl("strong", { text: `Canonical: ${diagnosis.canonical_outcome}` });
-    badge(heading2, current.ui_outcome, current.ui_outcome === "SETTLED" ? "status" : "role");
+    const heading = outcomes.createDiv({ cls: "los-health-check-head" });
+    heading.createEl("strong", { text: `Canonical: ${diagnosis.canonical_outcome}` });
+    badge(heading, current.ui_outcome, current.ui_outcome === "SETTLED" ? "status" : "role");
     factList(outcomes, [
       ["Canonical outcome", diagnosis.canonical_outcome],
       ["UI outcome", current.ui_outcome],
@@ -60388,10 +58587,10 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       }
     }
     const timeline = section(detail, "Timeline", "Causal stages in execution order.");
-    for (const row3 of current.timeline) {
-      const glyph = row3.state === "passed" ? "\u2713" : row3.state === "failed" ? "!" : "\u2013";
+    for (const row2 of current.timeline) {
+      const glyph = row2.state === "passed" ? "\u2713" : row2.state === "failed" ? "!" : "\u2013";
       timeline.createEl("p", {
-        text: `${glyph} ${row3.stage}${row3.detail ? ` \u2014 ${row3.detail}` : ""}`
+        text: `${glyph} ${row2.stage}${row2.detail ? ` \u2014 ${row2.detail}` : ""}`
       });
     }
     factList(
@@ -60476,14 +58675,14 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
     if (this.health) {
       const checks = section(root, "Health checks", `Generated ${this.health.generated_at}`);
       for (const check of this.health.checks) {
-        const row3 = checks.createDiv({ cls: "los-health-check" });
-        const heading2 = row3.createDiv({ cls: "los-health-check-head" });
-        heading2.createEl("strong", { text: check.summary });
-        badge(heading2, check.status, check.status === "ok" ? "status" : "role");
+        const row2 = checks.createDiv({ cls: "los-health-check" });
+        const heading = row2.createDiv({ cls: "los-health-check-head" });
+        heading.createEl("strong", { text: check.summary });
+        badge(heading, check.status, check.status === "ok" ? "status" : "role");
         if (check.status !== "ok") {
-          row3.createEl("p", { cls: "los-health-remedy", text: `Next action: ${check.remedy}` });
+          row2.createEl("p", { cls: "los-health-remedy", text: `Next action: ${check.remedy}` });
         }
-        factList(disclosure(row3, "Check details"), [
+        factList(disclosure(row2, "Check details"), [
           ["Check", check.id],
           ["Owner", check.owner],
           ["Remedy", check.remedy]
@@ -60788,11 +58987,11 @@ var ShelvingChoiceStore = class {
   choose(unitId, rows2, itemId, selected) {
     let unit = this.units.get(unitId);
     if (!unit) {
-      unit = new Map(rows2.filter((row4) => row4.approvable).map((row4) => [row4.item.id, { fingerprint: row4.fingerprint, selected: row4.selected }]));
+      unit = new Map(rows2.filter((row3) => row3.approvable).map((row3) => [row3.item.id, { fingerprint: row3.fingerprint, selected: row3.selected }]));
       this.units.set(unitId, unit);
     }
-    const row3 = rows2.find((candidate2) => candidate2.item.id === itemId);
-    if (row3?.approvable) unit.set(itemId, { fingerprint: row3.fingerprint, selected });
+    const row2 = rows2.find((candidate2) => candidate2.item.id === itemId);
+    if (row2?.approvable) unit.set(itemId, { fingerprint: row2.fingerprint, selected });
   }
   /** IDs that left the proposal carry nothing forward. */
   keepOnly(unitId, itemIds) {
@@ -60829,13 +59028,13 @@ function reconcile(items, choices) {
   const rows2 = items.map((item) => reconcileItem(item, choices));
   return {
     rows: rows2,
-    kept: rows2.filter((row3) => row3.kept).length,
-    changed: rows2.filter((row3) => row3.mark === "changed").map((row3) => row3.item.title),
-    added: rows2.filter((row3) => row3.mark === "new").length
+    kept: rows2.filter((row2) => row2.kept).length,
+    changed: rows2.filter((row2) => row2.mark === "changed").map((row2) => row2.item.title),
+    added: rows2.filter((row2) => row2.mark === "new").length
   };
 }
 function selectedIds(reconciliation) {
-  return reconciliation.rows.filter((row3) => row3.approvable && row3.selected).map((row3) => row3.item.id);
+  return reconciliation.rows.filter((row2) => row2.approvable && row2.selected).map((row2) => row2.item.id);
 }
 function count2(value, one, many) {
   return `${value} ${value === 1 ? one : many}`;
@@ -60928,7 +59127,7 @@ var ShelvingView = class extends import_obsidian22.ItemView {
     const summary = section(root, "Proposed changes", packet.summary || "Select only changes you want to apply.");
     const changes = reconciliationSummary(reconciliation);
     if (changes) summary.createEl("p", { cls: "los-shelving-reconcile", text: changes, attr: { role: "status" } });
-    for (const row3 of reconciliation.rows) this.renderItem(summary, unit.id, reconciliation, row3);
+    for (const row2 of reconciliation.rows) this.renderItem(summary, unit.id, reconciliation, row2);
     const guard = root.createDiv({ cls: "los-validation-preview" });
     guard.createEl("strong", { text: "Apply is explicit and selected-only." });
     guard.createEl("p", { text: "The core validates and regenerates atomically; broad AI writes are never accepted." });
@@ -60939,12 +59138,12 @@ var ShelvingView = class extends import_obsidian22.ItemView {
       { moduleId: unit.module_id, unitId: unit.id }
     ), "warm");
   }
-  renderItem(parent, unitId, reconciliation, row3) {
-    const { item } = row3;
-    const target = parent.createDiv({ cls: `los-proposal-row${row3.mark ? ` is-${row3.mark}` : ""}` });
-    if (row3.approvable) {
+  renderItem(parent, unitId, reconciliation, row2) {
+    const { item } = row2;
+    const target = parent.createDiv({ cls: `los-proposal-row${row2.mark ? ` is-${row2.mark}` : ""}` });
+    if (row2.approvable) {
       const toggle = target.createEl("input", { attr: { type: "checkbox", "aria-label": `Select ${item.title}` } });
-      toggle.checked = row3.selected;
+      toggle.checked = row2.selected;
       toggle.addEventListener("change", () => {
         this.plugin.shelvingChoices.choose(unitId, reconciliation.rows, item.id, toggle.checked);
       });
@@ -60954,14 +59153,14 @@ var ShelvingView = class extends import_obsidian22.ItemView {
     const copy = target.createDiv({ cls: "los-proposal-copy" });
     const head = copy.createDiv({ cls: "los-proposal-head" });
     head.createEl("h3", { text: item.title });
-    if (row3.mark === "changed") badge(head, "Changed since you looked", "attention").addClass("los-proposal-mark");
-    if (row3.mark === "new") badge(head, "New", "info").addClass("los-proposal-mark");
+    if (row2.mark === "changed") badge(head, "Changed since you looked", "attention").addClass("los-proposal-mark");
+    if (row2.mark === "new") badge(head, "New", "info").addClass("los-proposal-mark");
     const where = [shelvingKindLabel(item.kind), item.destination].filter(Boolean).join(" \xB7 ");
     if (where) copy.createDiv({ cls: "los-detail-id", text: where });
-    if (row3.blocked === "unknown-fields") {
+    if (row2.blocked === "unknown-fields") {
       copy.createEl("p", { cls: "los-proposal-refusal", text: `This item uses a field this version of LearningOS cannot show (${item.unknownFields.join(", ")}), so it cannot be approved here. Update the plugin, or review the packet with an agent.` });
     }
-    if (row3.blocked === "no-content") {
+    if (row2.blocked === "no-content") {
       copy.createEl("p", { cls: "los-proposal-refusal", text: "This item has no text to write, so it cannot be approved here: Core refuses to apply an item without it. Ask an agent to propose it again with its text." });
     }
     if (item.rationale) copy.createEl("p", { text: item.rationale });
@@ -61028,7 +59227,7 @@ var ShelvingView = class extends import_obsidian22.ItemView {
   renderQueue(root) {
     const wrap = section(root, "Ready to shelve");
     const rows2 = this.plugin.store.units().filter(
-      (row3) => row3.status === "ready-to-shelve"
+      (row2) => row2.status === "ready-to-shelve"
     );
     if (!rows2.length) empty(wrap, "No unit is waiting", "Keep working from any active unit.");
     for (const unit of rows2) unitCard(wrap, this.plugin, unit);
@@ -61082,12 +59281,12 @@ function renderStageContext(view, center, unit, studyMap, stage) {
     typeof studyMap.record.id === "string" ? studyMap.record.id : null
   );
   const detours = studyMap.detours.filter(
-    (row3) => asString(
-      row3.spawned_by_stage
+    (row2) => asString(
+      row2.spawned_by_stage
     ) === stage.id && asString(
-      row3.status
+      row2.status
     ) !== "resolved" && asString(
-      row3.id
+      row2.id
     ) !== null
   );
   if (!stage.attachments.length && !detours.length && !stage.sourceFeedback.length) {
@@ -61116,17 +59315,17 @@ function renderStageContext(view, center, unit, studyMap, stage) {
     const classification = asString(
       detour.classification
     ) ?? "required-now";
-    const row3 = detail.createDiv({
+    const row2 = detail.createDiv({
       cls: "los-detour-row"
     });
-    row3.createEl("strong", {
+    row2.createEl("strong", {
       text: "Open prerequisite detour"
     });
-    row3.createEl("p", {
+    row2.createEl("p", {
       text: `${title2} \xB7 ${classification} \xB7 returns here`
     });
     button(
-      row3,
+      row2,
       "Resolve and return",
       () => view.mutate(
         () => view.plugin.gateway.resolveDetour(
@@ -61427,18 +59626,6 @@ function registerApplication(plugin) {
   plugin.addCommand({ id: "open-diagnostics", name: "Open Diagnostics", callback: () => plugin.nav.openDiagnostics() });
   plugin.addCommand({ id: "rebuild-projection", name: "Validate and rebuild projection", callback: () => plugin.generate() });
   plugin.addCommand({ id: "end-learning-session", name: "End learning session safely", callback: () => plugin.reviewSessionEnd() });
-  plugin.addCommand({ id: "next-interface-design", name: "Switch to the next interface design", callback: () => {
-    const index = INTERFACE_DESIGNS.findIndex((design) => design.id === plugin.settings.uiDesign);
-    const next = INTERFACE_DESIGNS[(index + 1) % INTERFACE_DESIGNS.length];
-    if (next) void plugin.setInterfaceDesign(next.id);
-  } });
-  for (const design of INTERFACE_DESIGNS) {
-    plugin.addCommand({
-      id: `use-interface-design-${design.id}`,
-      name: `Use the ${design.label} interface`,
-      callback: () => plugin.setInterfaceDesign(design.id)
-    });
-  }
   applyInterfaceDesign([document.body], plugin.settings);
   plugin.app.workspace.onLayoutReady(async () => {
     if (!plugin.isLifecycleActive()) return;
@@ -61663,18 +59850,18 @@ var GlobalSearchModal = class extends import_obsidian24.Modal {
       return;
     }
     const list3 = this.results.createDiv({ cls: "los-search-result-list" });
-    for (const row3 of rows2.slice(0, 24)) {
+    for (const row2 of rows2.slice(0, 24)) {
       const result = list3.createEl("button", {
         cls: "los-search-result is-clickable",
-        attr: { type: "button", "aria-label": `Open ${row3.title}` }
+        attr: { type: "button", "aria-label": `Open ${row2.title}` }
       });
       const copy = result.createDiv({ cls: "los-search-result-copy" });
-      copy.createEl("strong", { text: row3.title });
-      copy.createDiv({ cls: "los-micro", text: row3.subtitle });
+      copy.createEl("strong", { text: row2.title });
+      copy.createDiv({ cls: "los-micro", text: row2.subtitle });
       result.createSpan({ cls: "los-search-open", text: "Open \u2192" });
       result.addEventListener("click", () => {
         this.close();
-        row3.open();
+        row2.open();
       });
     }
     if (rows2.length > 24) {
@@ -62720,7 +60907,7 @@ function evidence(item) {
     workspace_id: origin ? text3(origin.workspace_id) : null
   };
 }
-function row2(item) {
+function row(item) {
   if (item.reason_codes !== void 0 && item.reason_codes.length !== item.reasons.length) return null;
   return {
     id: item.id,
@@ -62809,7 +60996,7 @@ function relatedEncounter(item) {
   };
 }
 function definition(item) {
-  const base = row2(item);
+  const base = row(item);
   return base ? {
     ...base,
     claim: item.claim,
@@ -62821,7 +61008,7 @@ function definition(item) {
 }
 function asAbilityBrief(value) {
   if (!(0, import_responses_validator8.validateAbilityBriefWire)(value)) return null;
-  const abilities = list2(value.abilities, row2);
+  const abilities = list2(value.abilities, row);
   if (abilities.some((item) => item === null)) return null;
   const candidates = list2(value.candidate_connections, candidate);
   return {
@@ -63568,7 +61755,7 @@ function isHiddenRecord(record7, archivedModuleIds) {
 }
 function projectedRows(value) {
   return Array.isArray(value) ? value.filter(
-    (row3) => isRecord2(row3)
+    (row2) => isRecord2(row2)
   ) : [];
 }
 function buildStoreIndexes(manifest, records) {
@@ -63577,28 +61764,28 @@ function buildStoreIndexes(manifest, records) {
   );
   const deprecatedConceptIds = [
     ...new Set(
-      records.flatMap((row3) => isDeprecatedConcept(row3) && typeof row3.id === "string" ? [row3.id] : [])
+      records.flatMap((row2) => isDeprecatedConcept(row2) && typeof row2.id === "string" ? [row2.id] : [])
     )
   ].sort(compareStrings);
   const rowsByGroup = /* @__PURE__ */ new Map();
-  for (const [group2, value] of Object.entries(manifest)) {
+  for (const [group, value] of Object.entries(manifest)) {
     if (!Array.isArray(value)) continue;
     rowsByGroup.set(
-      group2,
+      group,
       projectedRows(value).filter(
-        (row3) => !isHiddenRecord(row3, archivedModuleIds)
+        (row2) => !isHiddenRecord(row2, archivedModuleIds)
       )
     );
   }
   const visibleRecords = records.filter(
-    (row3) => !isHiddenRecord(row3, archivedModuleIds)
+    (row2) => !isHiddenRecord(row2, archivedModuleIds)
   );
   const rowsByType = /* @__PURE__ */ new Map();
-  for (const row3 of visibleRecords) {
-    if (typeof row3.type !== "string") continue;
-    const rows2 = rowsByType.get(row3.type);
-    if (rows2) rows2.push(row3);
-    else rowsByType.set(row3.type, [row3]);
+  for (const row2 of visibleRecords) {
+    if (typeof row2.type !== "string") continue;
+    const rows2 = rowsByType.get(row2.type);
+    if (rows2) rows2.push(row2);
+    else rowsByType.set(row2.type, [row2]);
   }
   const sourceMapByModule = /* @__PURE__ */ new Map();
   for (const sourceMap of rowsByGroup.get("module_source_maps") ?? []) {
@@ -63720,10 +61907,10 @@ var ManifestStore = class {
       assertManifest(parsed);
       const manifest = parsed;
       const records = (manifest.records || []).filter(
-        (row3) => row3 && typeof row3 === "object"
+        (row2) => row2 && typeof row2 === "object"
       );
       const byId = new Map(
-        records.flatMap((row3) => typeof row3.id === "string" ? [[row3.id, row3]] : [])
+        records.flatMap((row2) => typeof row2.id === "string" ? [[row2.id, row2]] : [])
       );
       const indexedGroups = [
         "programs",
@@ -63735,10 +61922,10 @@ var ManifestStore = class {
         "topic_packs",
         "unit_material_syntheses"
       ];
-      for (const group2 of indexedGroups) {
-        for (const row3 of manifest[group2]) {
-          if (typeof row3?.id === "string") {
-            byId.set(row3.id, row3);
+      for (const group of indexedGroups) {
+        for (const row2 of manifest[group]) {
+          if (typeof row2?.id === "string") {
+            byId.set(row2.id, row2);
           }
         }
       }
@@ -63790,9 +61977,9 @@ var ManifestStore = class {
    * startup. Every list accessor drops non-objects at the boundary, so no view
    * has to defend itself row by row.
    */
-  rows(group2) {
+  rows(group) {
     if (!this.data) return [];
-    return [...this.indexes.rowsByGroup.get(group2) ?? []];
+    return [...this.indexes.rowsByGroup.get(group) ?? []];
   }
   isHiddenRecord(record7) {
     return isHiddenRecord(
@@ -63807,14 +61994,14 @@ var ManifestStore = class {
     return this.rows("modules");
   }
   currentSemester() {
-    return this.rows("semesters").filter((row3) => row3.status === "current").sort((a, b) => Number(a.order || 0) - Number(b.order || 0))[0] || null;
+    return this.rows("semesters").filter((row2) => row2.status === "current").sort((a, b) => Number(a.order || 0) - Number(b.order || 0))[0] || null;
   }
   /** Open learning modules remain reachable across semester changes. */
   openAcademicModules() {
-    return this.modules().filter((row3) => {
-      if (row3.compatibility_only) return false;
-      if (row3.kind !== "academic" && row3.kind !== "project") return false;
-      if (row3.is_settled === true) return false;
+    return this.modules().filter((row2) => {
+      if (row2.compatibility_only) return false;
+      if (row2.kind !== "academic" && row2.kind !== "project") return false;
+      if (row2.is_settled === true) return false;
       return true;
     }).sort((a, b) => compareStrings(String(a.title || a.id || ""), String(b.title || b.id || "")));
   }
@@ -63823,7 +62010,7 @@ var ManifestStore = class {
   }
   projectForUnit(unit) {
     const ids = Array.isArray(unit?.project_ids) ? unit.project_ids : [];
-    return ids.map((id) => this.get(id)).find((row3) => row3?.type === "project") || null;
+    return ids.map((id) => this.get(id)).find((row2) => row2?.type === "project") || null;
   }
   thematicGroups() {
     return this.rows("thematic_groups").slice().sort((a, b) => Number(a.order || 0) - Number(b.order || 0) || compareStrings(String(a.title || ""), String(b.title || "")));
@@ -63836,16 +62023,16 @@ var ManifestStore = class {
     return rows2.length ? rows2 : this.of("topic-pack");
   }
   catalogues() {
-    return this.of("collection").filter((row3) => row3.collection_kind !== "topic-pack");
+    return this.of("collection").filter((row2) => row2.collection_kind !== "topic-pack");
   }
   modulesForGroup(groupId) {
-    return this.modules().filter((row3) => (row3.thematic_group_ids || []).includes(groupId));
+    return this.modules().filter((row2) => (row2.thematic_group_ids || []).includes(groupId));
   }
   sourcesForGroup(groupId) {
-    return this.sources().filter((row3) => (row3.thematic_group_ids || []).includes(groupId));
+    return this.sources().filter((row2) => (row2.thematic_group_ids || []).includes(groupId));
   }
   topicPacksForGroup(groupId) {
-    return this.topicPacks().filter((row3) => (row3.thematic_group_ids || []).includes(groupId));
+    return this.topicPacks().filter((row2) => (row2.thematic_group_ids || []).includes(groupId));
   }
   /** ADR-015: the Module x Concept crossing, evidence included. */
   moduleConceptEdges() {
@@ -63868,25 +62055,25 @@ var ManifestStore = class {
     return this.data?.atlas_boards ?? [];
   }
   relations() {
-    return this.rows("relations").flatMap((row3) => {
-      const from = projectedText(row3.from);
-      const type = projectedText(row3.type);
-      const to = projectedText(row3.to);
+    return this.rows("relations").flatMap((row2) => {
+      const from = projectedText(row2.from);
+      const type = projectedText(row2.type);
+      const to = projectedText(row2.to);
       return from && type && to ? [{
         from,
         type,
         to,
-        context: projectedText(row3.context),
-        source: projectedText(row3.source),
-        origin: row3.origin === "aram" ? "aram" : "pilot",
-        status: ["retracted", "vetoed"].includes(String(row3.status)) ? String(row3.status) : "active",
-        pinned: row3.pinned === true,
-        status_reason: projectedText(row3.status_reason),
-        evidence_disputed: row3.evidence_disputed === true,
-        evidence: Array.isArray(row3.evidence) ? row3.evidence : [],
+        context: projectedText(row2.context),
+        source: projectedText(row2.source),
+        origin: row2.origin === "aram" ? "aram" : "pilot",
+        status: ["retracted", "vetoed"].includes(String(row2.status)) ? String(row2.status) : "active",
+        pinned: row2.pinned === true,
+        status_reason: projectedText(row2.status_reason),
+        evidence_disputed: row2.evidence_disputed === true,
+        evidence: Array.isArray(row2.evidence) ? row2.evidence : [],
         evidence_state: ["disputed", "stale", "verified"].includes(
-          String(row3.evidence_state)
-        ) ? String(row3.evidence_state) : "missing"
+          String(row2.evidence_state)
+        ) ? String(row2.evidence_state) : "missing"
       }] : [];
     });
   }
@@ -63913,25 +62100,25 @@ var ManifestStore = class {
   }
   aiAction(actionId) {
     const available = this.data?.ai_actions?.available;
-    return this.rows("ai_actions_available").find((row3) => row3.id === actionId) || (Array.isArray(available) ? available : []).find((row3) => row3?.id === actionId) || null;
+    return this.rows("ai_actions_available").find((row2) => row2.id === actionId) || (Array.isArray(available) ? available : []).find((row2) => row2?.id === actionId) || null;
   }
   aiProviders() {
     const rows2 = this.data?.ai_actions?.provider_adapters;
-    return Array.isArray(rows2) ? rows2.filter((row3) => row3 && typeof row3 === "object") : [];
+    return Array.isArray(rows2) ? rows2.filter((row2) => row2 && typeof row2 === "object") : [];
   }
   aiRequestsForTarget(targetId) {
     const rows2 = this.data?.ai_actions?.requests;
-    return (Array.isArray(rows2) ? rows2 : []).filter((row3) => row3?.target?.id === targetId);
+    return (Array.isArray(rows2) ? rows2 : []).filter((row2) => row2?.target?.id === targetId);
   }
   latestAiRequest(targetId) {
     return this.aiRequestsForTarget(targetId).slice().sort((a, b) => compareStrings(String(b.created_at || ""), String(a.created_at || "")))[0] || null;
   }
   modulesFor(programId) {
-    return this.modules().filter((row3) => row3.area_id === programId);
+    return this.modules().filter((row2) => row2.area_id === programId);
   }
   unitsFor(moduleId, componentId = null) {
-    const rows2 = this.units().filter((row3) => row3.module_id === moduleId);
-    return componentId ? rows2.filter((row3) => row3.component_id === componentId) : rows2;
+    const rows2 = this.units().filter((row2) => row2.module_id === moduleId);
+    return componentId ? rows2.filter((row2) => row2.component_id === componentId) : rows2;
   }
   mapForUnit(unitId) {
     const mapId = this.data?.indexes?.unit_to_study_map?.[unitId];
@@ -63978,7 +62165,7 @@ var ManifestStore = class {
       (id) => typeof id === "string"
     ) : [];
     return ids.map((id) => this.get(id)).filter(
-      (row3) => row3 !== null
+      (row2) => row2 !== null
     );
   }
   useModules(sourceId) {
@@ -63987,7 +62174,7 @@ var ManifestStore = class {
       (id) => typeof id === "string"
     ) : [];
     return ids.map((id) => this.get(id)).filter(
-      (row3) => row3 !== null && row3.type === "module"
+      (row2) => row2 !== null && row2.type === "module"
     );
   }
   useUnits(sourceId) {
@@ -63996,7 +62183,7 @@ var ManifestStore = class {
       (id) => typeof id === "string"
     ) : [];
     return ids.map((id) => this.get(id)).filter(
-      (row3) => row3 !== null
+      (row2) => row2 !== null
     );
   }
   search(query, types = null) {
@@ -64044,7 +62231,7 @@ var ManifestStore = class {
         }
       }
     }
-    return [...ids].map((value) => ({ rec: this.get(value) })).filter((row3) => row3.rec);
+    return [...ids].map((value) => ({ rec: this.get(value) })).filter((row2) => row2.rec);
   }
 };
 
@@ -64592,20 +62779,24 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     this.gateway.noteSettlementObserved(confirmation);
   }
   /**
-   * Switching design changes how things are drawn and nothing else, so it writes
-   * only `data.json`. It redraws every open view in place: routes, scroll-owning
-   * leaves and drafts stay where they are, so a learner can compare two designs
-   * of the same screen by flipping back and forth.
+   * Study Desk is the only design, so this chooses nothing: any id — a retired
+   * one, an unknown one — resolves to it, and the call re-applies the body
+   * marker and redraws every open view in place: routes, scroll-owning leaves
+   * and drafts stay where they are. It remains because `AppSurface` declares
+   * it and the regression suites request a redraw through it.
    */
   async setInterfaceDesign(id) {
     this.settings.uiDesign = normalizeInterfaceDesign(id);
     this.redrawForDesign();
     await this.persistSettings();
   }
-  async setDesignPalette(palette) {
-    rememberDesignPalette(this.settings, palette);
+  /**
+   * The default scheme is the only scheme, so there is nothing to choose; the
+   * call only re-applies the marker (removing any scheme class an earlier build
+   * left on the body) and redraws. It remains for the `AppSurface` contract.
+   */
+  async setDesignPalette(_palette) {
     this.redrawForDesign();
-    await this.persistSettings();
   }
   redrawForDesign() {
     applyInterfaceDesign([document.body], this.settings);

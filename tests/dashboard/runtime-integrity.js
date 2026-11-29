@@ -88,7 +88,7 @@ module.exports = async function run() {
     let foreignRenders = 0;
     unrelated.view = { render() { foreignRenders += 1; } };
     await plugin.reloadStore();
-    await plugin.setInterfaceDesign('focus');
+    await plugin.setInterfaceDesign('study-desk');
     check('projection refresh and design switches do not render unrelated Obsidian tabs', foreignRenders === 0);
     plugin.onunload();
   }
@@ -674,10 +674,8 @@ module.exports = async function run() {
      * colour, and light/dark must not drift apart — is stronger here: raw colour
      * is legal ONLY inside the two token blocks, and both must define the same
      * token names. */
-    /* Selectable schemes (25-palettes.css) are palette blocks too: raw colour
-     * is legal inside one and nowhere else, and every one of them must declare
-     * the same token names, so a scheme cannot ship with a token the others
-     * have and it lacks. */
+    /* The frame restatement (25-palettes.css) is a palette block too: raw colour
+     * is legal inside it and nowhere else. */
     const tokenBlocks = css.match(
       /(?:^|\n)(?:body\.los-palette-[a-z]+ )?(?:\.theme-dark )?\.los-root \{[\s\S]*?\n\}/g) || [];
     /* A design may restate its schemes for Obsidian's own frame, in Obsidian's
@@ -793,9 +791,9 @@ module.exports = async function run() {
         }
       }
     }
-    /* Spine colours are drawn only by the design that offers these two schemes.
+    /* Spine colours are drawn only by Study Desk, on the default scheme.
      * A spine is a non-text mark on its surface; a book cover carries a title. */
-    for (const palette of palettes.filter((row) => row.name === 'light' || row.name === 'lamplight')) {
+    for (const palette of palettes.filter((row) => row.name === 'light')) {
       for (const cover of ['wine', 'teal', 'ochre', 'moss', 'slate', 'plum', 'stone']) {
         for (const [foreground, background, minimum] of [
           [`--los-cover-${cover}`, '--los-paper', 3],
@@ -812,21 +810,10 @@ module.exports = async function run() {
         }
       }
     }
-    for (const palette of palettes.filter((row) => row.name === 'daylight' || row.name === 'nightfall')) {
-      for (const [foreground, background, minimum] of [
-        ['--los-nav-ink', '--los-nav-surface', 4.5],
-        ['--los-nav-muted', '--los-nav-surface', 4.5],
-        ['--los-nav-ink', '--los-nav-selected', 4.5],
-        ['--los-nav-focus', '--los-nav-surface', 3],
-        ['--los-nav-focus', '--los-nav-selected', 3],
-      ]) {
-        const front = resolvePaletteToken(palette.tokens, foreground);
-        const back = resolvePaletteToken(palette.tokens, background);
-        const ratio = front && back ? contrastRatio(front, back) : 0;
-        if (ratio < minimum) contrastFailures.push(`${palette.name} ${foreground}/${background} ${ratio.toFixed(2)} < ${minimum}`);
-      }
-    }
-    check('every selectable palette meets numeric WCAG 2.2 AA contrast',
+    /* The default scheme and its host dark counterpart are the two blocks left
+     * (25-palettes.css holds only the frame restatement, which is not a
+     * `.los-root` block) — the gate stays over both. */
+    check('the default scheme and its dark counterpart meet numeric WCAG 2.2 AA contrast',
       palettes.length >= 2 && contrastFailures.length === 0,
       contrastFailures.join('; '));
     check('narrow-screen workspace is responsive', css.includes('.los-unit-layout') && css.includes('@media (max-width: 720px)'));

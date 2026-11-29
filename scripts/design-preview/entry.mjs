@@ -21,7 +21,6 @@ const preview = await (await fetch('preview-config.json')).json();
 const app = makeApp(document.getElementById('nav'), document.getElementById('main'), manifestText);
 app.savedSettings = {
   uiDesign: params.get('design') ?? 'study-desk',
-  ...(params.get('appearance') ? { uiDesignPalettes: { [params.get('design') ?? 'study-desk']: params.get('appearance') } } : {}),
 };
 const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'preview', dir: 'preview' });
 // The synthetic preview can show the real graph/detail renderers without a

@@ -7,69 +7,70 @@ const { createSourceModuleLoader } = require('../source-module-loader');
 const body = () => global.document.body;
 
 module.exports = async function run() {
-  heading('interface designs: the switch');
+  heading('interface designs: the single design');
   {
+    /* Study Desk is the only design (Aram, 2026-11-29). There is no switch:
+     * nothing in Settings, nothing under More, no command. What remains is the
+     * marker on the body — the class the stylesheet selects and the startup
+     * snapshot keeps — and the guarantee that every retired or unknown id
+     * degrades to it rather than to an unstyled app. */
     const { app, plugin } = await boot({ settings: { uiDesign: undefined } });
     const home = () => app.workspace.getLeavesOfType(VIEW.home)[0].view.contentEl;
     const nav = () => app.workspace.getLeavesOfType(VIEW.nav)[0].view.contentEl;
+    const bodyClasses = () => [...body().classes].filter((name) => name.startsWith('los-')).sort();
     check('a vault that never chose defaults to Study Desk',
       plugin.settings.uiDesign === 'study-desk' && body().getAttribute('data-los-ui') === 'study-desk');
     check('Study Desk draws its own screens', home().find('sd-hero').length === 1 && nav().find('sd-nav-search').length === 1);
-    check('Study Desk offers the toggle under More', nav().find('los-design-switch').length === 2
-      && nav().find('los-design-switch-option').length >= 4);
-
-    await plugin.setDesignPalette('lamplight');
-    check('Study Desk remembers its own scheme',
-      body().getAttribute('data-los-palette') === 'lamplight'
-      && plugin.settings.uiDesignPalettes['study-desk'] === 'lamplight');
-    await plugin.setInterfaceDesign('focus');
-    check('switching sets the Focus attribute and redraws in place with Daylight',
-      body().getAttribute('data-los-ui') === 'focus'
-      && body().getAttribute('data-los-palette') === 'daylight'
-      && home().find('focus-resume').length === 1 && nav().find('focus-nav-search').length === 1);
-    check('every design’s sidebar offers the way back',
-      nav().find('los-design-switch').length >= 1
-      && nav().findText('los-design-switch-option', 'Study Desk') !== null);
-
     /* Obsidian 1.15 paints a saved snapshot of the workspace while it starts,
-     * and the snapshot keeps only the body's `class` and `style`. The design
-     * and the scheme must therefore be classes, or every launch shows the base
-     * palette and the wrong layout until the real views replace the picture. */
-    const bodyClasses = () => [...body().classes].filter((name) => name.startsWith('los-')).sort();
-    check('the design and its scheme ride in body classes the startup snapshot keeps',
-      JSON.stringify(bodyClasses()) === JSON.stringify(['los-palette-daylight', 'los-ui-focus']),
-      bodyClasses().join(' '));
-    await plugin.setDesignPalette('nightfall');
-    check('switching the scheme swaps its class rather than adding another',
-      JSON.stringify(bodyClasses()) === JSON.stringify(['los-palette-nightfall', 'los-ui-focus']),
-      bodyClasses().join(' '));
-    check('Focus keeps its own scheme', body().getAttribute('data-los-palette') === 'nightfall'
-      && plugin.settings.uiDesignPalettes.focus === 'nightfall'
-      && plugin.settings.uiDesignPalettes['study-desk'] === 'lamplight');
+     * and the snapshot keeps only the body's `class` and `style`, so the design
+     * must be a class. The default scheme is the base palette and needs none. */
+    check('the body carries the Study Desk class and no other design or scheme class',
+      JSON.stringify(bodyClasses()) === JSON.stringify(['los-ui-study-desk']), bodyClasses().join(' '));
+    check('the default scheme sets no palette marker',
+      !body().hasAttribute('data-los-palette'));
+    check('no design switch is drawn under More',
+      nav().find('los-design-switch').length === 0 && nav().find('los-design-switch-option').length === 0);
+    check('More keeps its secondary destinations without the switch',
+      nav().find('sd-nav-more').length === 1 && nav().find('sd-nav-secondary').length === 1
+      && nav().findText('sd-nav-item', 'Diagnostics') !== null
+      && nav().findText('sd-nav-item', 'Rebuild projection') !== null);
+    check('no design command is registered',
+      !plugin.commands.some((command) => /interface-design/.test(command.id)));
+    /* Markers an earlier build left on the body are its own classes; the next
+     * apply must remove them rather than leave a retired design's hook behind. */
+    body().addClass('los-ui-focus', 'los-palette-daylight'); body().setAttr('data-los-palette', 'daylight');
     await plugin.setInterfaceDesign('study-desk');
-    check('coming back restores Study Desk and its scheme exactly',
-      body().getAttribute('data-los-ui') === 'study-desk'
-      && body().getAttribute('data-los-palette') === 'lamplight'
-      && home().find('sd-hero').length === 1);
-    await plugin.setInterfaceDesign('focus');
-    check('and going again restores Focus’s scheme', body().getAttribute('data-los-palette') === 'nightfall');
-    await plugin.setDesignPalette('carbon');
-    check('a scheme a design was not drawn for falls back to its default',
-      body().getAttribute('data-los-palette') === 'daylight');
-    await plugin.setInterfaceDesign('classic');
-    check('retired classic degrades to Study Desk',
-      plugin.settings.uiDesign === 'study-desk' && body().getAttribute('data-los-ui') === 'study-desk');
+    check('classes a retired design or scheme left on the body are removed',
+      JSON.stringify(bodyClasses()) === JSON.stringify(['los-ui-study-desk'])
+      && !body().hasAttribute('data-los-palette'), bodyClasses().join(' '));
     await plugin.setInterfaceDesign('no-such-design');
-    check('an unknown design degrades to Study Desk',
-      plugin.settings.uiDesign === 'study-desk' && body().getAttribute('data-los-ui') === 'study-desk');
-    check('the switch is reachable as commands',
-      ['next-interface-design', 'use-interface-design-study-desk', 'use-interface-design-focus']
-        .every((id) => plugin.commands.some((command) => command.id === id))
-      && !plugin.commands.some((command) => command.id === 'use-interface-design-classic'));
+    check('an unknown design id degrades to Study Desk',
+      plugin.settings.uiDesign === 'study-desk' && body().getAttribute('data-los-ui') === 'study-desk'
+      && home().find('sd-hero').length === 1);
     plugin.onunload();
     check('unloading leaves the body clean', !body().hasAttribute('data-los-ui')
       && !body().hasAttribute('data-los-palette')
       && ![...body().classes].some((name) => name.startsWith('los-ui-') || name.startsWith('los-palette-')));
+  }
+  for (const saved of ['focus', 'classic']) {
+    /* `boot` hands the saved object to `loadData`, so this is exactly the path a
+     * vault that chose a retired design takes on its next launch. */
+    const { app, plugin } = await boot({ settings: { uiDesign: saved } });
+    const home = app.workspace.getLeavesOfType(VIEW.home)[0].view.contentEl;
+    const nav = app.workspace.getLeavesOfType(VIEW.nav)[0].view.contentEl;
+    check(`a saved '${saved}' degrades to Study Desk through the settings-load path`,
+      plugin.settings.uiDesign === 'study-desk' && body().getAttribute('data-los-ui') === 'study-desk'
+      && home.find('sd-hero').length === 1 && nav.find('sd-nav-search').length === 1
+      && home.find('focus-root').length === 0 && !body().classes.has('los-ui-focus'));
+    plugin.onunload();
+  }
+  {
+    const { app, plugin } = await boot({ settings: { uiDesign: '__base_views__' } });
+    const home = app.workspace.getLeavesOfType(VIEW.home)[0].view.contentEl;
+    check('the base-views sentinel yields no los-ui-* class and no design screen',
+      !body().hasAttribute('data-los-ui') && ![...body().classes].some((name) => name.startsWith('los-ui-'))
+      && home.find('sd-hero').length === 0);
+    plugin.onunload();
   }
 
   heading('interface designs: a restart reuses the restored tab');
@@ -544,7 +545,7 @@ module.exports = async function run() {
   }
 
   heading('interface designs: an incoherent resume pointer draws no resume action');
-  for (const design of ['__base_views__', 'focus', 'study-desk']) {
+  for (const design of ['__base_views__', 'study-desk']) {
     const { app, plugin } = await boot({
       settings: { uiDesign: design },
       patchManifest(manifest) {
@@ -692,19 +693,6 @@ module.exports = async function run() {
     check('the stage rail can still open the skipped stage explicitly',
       view.stageId === 'stage-fixture-conditioning');
     plugin.onunload();
-
-    const focusRun = await boot({ settings: { uiDesign: 'focus' }, patchManifest: skipMiddle });
-    await focusRun.plugin.nav.openUnit('unit-fixture-sad-l04');
-    const focusView = focusRun.app.workspace.getLeavesOfType(VIEW.unit)[0].view;
-    focusView.contentEl.find('focus-row')
-      .find((node) => node.allText().includes('Event spaces'))?.fire('click');
-    await waitFor(() => focusView.stageId === 'stage-fixture-foundations');
-    const focusNext = focusView.contentEl.findText('los-btn', 'Next stage');
-    check('Focus offers Next stage from a completed stage', focusNext !== null);
-    focusNext?.fire('click');
-    await waitFor(() => focusView.stageId === 'stage-fixture-self-test');
-    check('Focus Next opens the next open stage', focusView.stageId === 'stage-fixture-self-test');
-    focusRun.plugin.onunload();
   }
   {
     const { app, plugin } = await boot({ patchManifest(manifest) {
@@ -733,7 +721,7 @@ module.exports = async function run() {
   }
 
   heading('interface designs: paused sessions stay quiet and explicitly reachable');
-  for (const design of ['__base_views__', 'study-desk', 'focus']) {
+  for (const design of ['__base_views__', 'study-desk']) {
     const { app, plugin, calls } = await boot({
       settings: { uiDesign: design },
       patchManifest(manifest) {
@@ -792,56 +780,6 @@ module.exports = async function run() {
     action.fire('change');
     check('appending defaults to a reference placement',
       kind.value === 'reference' && triage.value === 'reference-only');
-    plugin.onunload();
-  }
-
-  heading('Focus projects: unified Modules area filter and reliable return');
-  for (const projectCount of [0, 2]) {
-    const { app, plugin, calls } = await boot({ patchManifest(manifest) {
-      for (const record of [...manifest.modules, ...manifest.records]) {
-        if (record.id === 'module-fixture-thesis' && projectCount === 0) record.kind = 'skill';
-        if (record.id === 'module-fixture-python' && projectCount === 2) record.kind = 'project';
-      }
-    } });
-    await plugin.setInterfaceDesign('focus');
-    const nav = app.workspace.getLeavesOfType(VIEW.nav)[0].view.contentEl;
-    nav.findText('focus-nav-item', 'Modules').fire('click');
-    await waitFor(() => app.workspace.getLeavesOfType(VIEW.module)[0]?.view.contentEl.getAttribute('data-focus-screen') === 'modules');
-    const view = app.workspace.getLeavesOfType(VIEW.module)[0].view;
-    view.contentEl.findText('los-filter-tab', 'Thesis & projects').fire('click');
-    await waitFor(() => view.contentEl.getAttribute('data-focus-collection') === 'projects');
-    check(`Thesis & projects tab opens all ${projectCount} projected projects`,
-      view.contentEl.getAttribute('data-focus-screen') === 'modules'
-      && view.contentEl.find('focus-row').length === projectCount);
-    if (!projectCount) check('an empty project collection has an honest recovery',
-      view.contentEl.allText().includes('No modules in this area')
-      && view.contentEl.findText('los-filter-tab', 'All') !== null);
-    else {
-      const input = view.contentEl.find('focus-search')[0];
-      input.value = 'thesis'; input.fire('input');
-      view.contentEl.scrollTop = 173;
-      view.contentEl.find('focus-row')[0].fire('click');
-      await waitFor(() => view.contentEl.getAttribute('data-focus-screen') === 'module');
-      view.contentEl.findText('los-btn', 'Back to projects').fire('click');
-      await waitFor(() => view.contentEl.getAttribute('data-focus-screen') === 'modules');
-      check('project detail returns to the selected collection, query, row and position',
-        view.contentEl.getAttribute('data-focus-collection') === 'projects'
-        && view.contentEl.find('focus-search')[0].value === 'thesis'
-        && view.contentEl.find('focus-module-row').length === 1
-        && view.contentEl.find('focus-module-row')[0].classes.has('is-current')
-        && view.contentEl.scrollTop === 173);
-      const other = app.workspace.getLeaf(true);
-      await other.setViewState({ type: VIEW.module, state: { screen: 'groups' } });
-      check('a separate module leaf keeps independent collection attention',
-        other.view.contentEl.getAttribute('data-focus-collection') === 'all'
-        && view.contentEl.getAttribute('data-focus-collection') === 'projects');
-    }
-    await plugin.nav.openLearn('program-thesis-projects');
-    const learn = app.workspace.getLeavesOfType(VIEW.program)[0].view;
-    check('Learn project route renders Focus Modules with projects pre-selected and no Core write',
-      learn.contentEl.getAttribute('data-focus-screen') === 'modules'
-      && learn.contentEl.getAttribute('data-focus-collection') === 'projects'
-      && calls.envelopes.length === 0);
     plugin.onunload();
   }
 };

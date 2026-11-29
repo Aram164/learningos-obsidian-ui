@@ -275,7 +275,7 @@ async function runSafetyAndFocusRegressions() {
 
 module.exports = async function run() {
   heading('Atlas parity: one task list under every design');
-  for (const design of ['__base_views__', 'focus', 'study-desk']) {
+  for (const design of ['__base_views__', 'study-desk']) {
     await runDesign(design);
   }
   await runSafetyAndFocusRegressions();

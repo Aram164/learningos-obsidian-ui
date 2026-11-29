@@ -40,7 +40,6 @@ const ARRAY_STATUS_LITERALS = new Set([
  */
 const STATUS_COMPARISON_ALLOWLIST = new Map([
   ['src/projection/readers.ts', { max: 1, reason: 'Single stageProgress() helper counting complete stages.' }],
-  ['src/designs/focus/unit.ts', { max: 6, reason: 'Display state labels and completion badges for stages.' }],
   ['src/designs/study-desk/unit.ts', { max: 8, reason: 'Display labels, chips, and stage-strip checks for stages.' }],
   ['src/features/unit/stage.ts', { max: 6, reason: 'Stage transition dispatch, display labels, and complete badge.' }],
   ['src/features/unit/shell.ts', { max: 2, reason: 'Stage rail complete/skipped marker rendering.' }],

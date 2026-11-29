@@ -2,11 +2,9 @@ import type { ManifestStore } from '../manifest-store';
 import { BASE_VIEWS_DESIGN_ID, normalizeInterfaceDesign } from '../app/interface-design';
 import type { DesignScreens } from './screens';
 import { studyDeskScreens } from './study-desk';
-import { focusScreens } from './focus';
 
 const SCREENS: Readonly<Record<string, DesignScreens>> = {
   'study-desk': studyDeskScreens,
-  focus: focusScreens,
 };
 
 /**

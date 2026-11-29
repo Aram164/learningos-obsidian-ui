@@ -51,20 +51,13 @@ export const DEFAULT_SETTINGS = {
    */
   atlasAdvancedCanvas: false,
   /**
-   * Selected colour scheme. 'wine' is the base palette in 00-tokens.css and
-   * sets no marker; every other value is applied as the class
-   * `los-palette-<id>` (and the attribute `data-los-palette`) on
-   * `document.body` and swaps the root tokens in 25-palettes.css. An unknown
-   * value falls back to 'wine' rather than leaving the app unstyled.
-   */
-  palette: 'wine',
-  /**
-   * Which interface design is on screen (`app/interface-design.ts`). Defaults to
-   * 'study-desk'; an unknown or retired value falls back to 'study-desk'.
+   * Which interface design is on screen (`app/interface-design.ts`). Study Desk
+   * is the only design, so this is always `'study-desk'` at runtime: an unknown
+   * or retired value (a saved `'focus'` or `'classic'`) falls back to it. The
+   * colour scheme needs no setting — the default is the only one, and dark
+   * colours follow Obsidian's own light/dark mode.
    */
   uiDesign: 'study-desk',
-  /** The colour scheme each design last showed, by design id. */
-  uiDesignPalettes: {} as Record<string, string>,
   pythonPath: '',
   preferredAiProvider: 'manual-bundle',
   /**

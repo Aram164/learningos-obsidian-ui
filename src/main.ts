@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as nodePath from 'node:path';
 
 import { APPLICATION_VIEW_TYPES, detachApplication, registerApplication } from './app/registration';
-import { applyInterfaceDesign, BASE_VIEWS_DESIGN_ID, normalizeInterfaceDesign, rememberDesignPalette } from './app/interface-design';
+import { applyInterfaceDesign, BASE_VIEWS_DESIGN_ID, normalizeInterfaceDesign } from './app/interface-design';
 import { AppNavigator } from './app/navigator';
 import { ApplicationRouter } from './app/router';
 import { UnitNoteModal } from './app/unit-note-modal';
@@ -737,10 +737,11 @@ export class LearningOSUI extends Plugin implements AppSurface {
   }
 
   /**
-   * Switching design changes how things are drawn and nothing else, so it writes
-   * only `data.json`. It redraws every open view in place: routes, scroll-owning
-   * leaves and drafts stay where they are, so a learner can compare two designs
-   * of the same screen by flipping back and forth.
+   * Study Desk is the only design, so this chooses nothing: any id — a retired
+   * one, an unknown one — resolves to it, and the call re-applies the body
+   * marker and redraws every open view in place: routes, scroll-owning leaves
+   * and drafts stay where they are. It remains because `AppSurface` declares
+   * it and the regression suites request a redraw through it.
    */
   async setInterfaceDesign(id: string): Promise<void> {
     this.settings.uiDesign = normalizeInterfaceDesign(id);
@@ -748,10 +749,13 @@ export class LearningOSUI extends Plugin implements AppSurface {
     await this.persistSettings();
   }
 
-  async setDesignPalette(palette: string): Promise<void> {
-    rememberDesignPalette(this.settings, palette);
+  /**
+   * The default scheme is the only scheme, so there is nothing to choose; the
+   * call only re-applies the marker (removing any scheme class an earlier build
+   * left on the body) and redraws. It remains for the `AppSurface` contract.
+   */
+  async setDesignPalette(_palette: string): Promise<void> {
     this.redrawForDesign();
-    await this.persistSettings();
   }
 
   private redrawForDesign(): void {

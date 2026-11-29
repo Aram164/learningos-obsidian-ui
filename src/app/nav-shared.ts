@@ -1,6 +1,5 @@
 import { enableButtonGroupKeyboardNavigation } from '../accessibility/button-group';
 import { reviewQueueCount } from '../features/review/queue';
-import { renderDesignSwitch } from './design-switch';
 import type { InterfaceDesignSettings } from './interface-design';
 import type { AppNavigator } from './navigator';
 import type { AppSurface } from './surface';
@@ -19,8 +18,6 @@ export type NavSharedPlugin = Pick<
   | 'generate'
   | 'listAbilityDrafts'
   | 'scheduleDraftSave'
-  | 'setDesignPalette'
-  | 'setInterfaceDesign'
   | 'store'
 > & {
   readonly settings: InterfaceDesignSettings & { navMoreOpen: boolean };
@@ -126,7 +123,7 @@ export function renderNavItems(parent: HTMLElement, items: readonly NavItem[], d
   }
 }
 
-/** Shared More disclosure: persists open state, renders secondary destinations and theme controls. */
+/** Shared More disclosure: persists open state and renders the secondary destinations. */
 export function mountNavMore(
   parent: HTMLElement,
   plugin: NavSharedPlugin,
@@ -149,6 +146,5 @@ export function mountNavMore(
   const secondary = more.createDiv({ cls: options.secondaryCls });
   if (options.keyboardGroup) enableButtonGroupKeyboardNavigation(secondary, 'vertical');
   renderNavItems(secondary, secondaryNavItems(plugin, options.includeCapture ?? true), options.draw);
-  renderDesignSwitch(secondary, plugin);
   return secondary;
 }
