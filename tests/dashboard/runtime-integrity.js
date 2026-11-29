@@ -834,6 +834,27 @@ module.exports = async function run() {
       && /\.los-global-search\s*\{[^}]*width:\s*100%/.test(css)
       && css.includes('max-width: calc(100vw - 32px)')
       && css.includes('overflow-x: hidden'));
+    /* Relation cards (F1/F2). One grid track under a compound selector that
+     * beats the `.los-root button` reset; the orphaned wrapper classes and the
+     * view-width fallback are gone; no at-rule is left empty. The container
+     * bodies are brace-matched from each at-rule so nested rules count. */
+    const connectionBody = (css.match(/\.los-root button\.los-atlas-connection\s*\{([^}]*)\}/) || [])[1] ?? '';
+    check('Atlas relation cards are one grid track under a selector that beats the button reset',
+      /grid-template-columns:\s*minmax\(0, 1fr\);/.test(connectionBody) && !/grid-template-columns:[^;]*\bauto\b/.test(connectionBody));
+    check('no orphaned relation-card wrapper or action class remains in the stylesheet',
+      !css.includes('los-atlas-connection-copy') && !css.includes('los-atlas-connection-action'));
+    const losViewBodies = [];
+    for (const match of css.matchAll(/@container\s+los-view[^{]*\{/g)) {
+      let depth = 1; let index = match.index + match[0].length;
+      while (depth > 0 && index < css.length) {
+        if (css[index] === '{') depth += 1; else if (css[index] === '}') depth -= 1;
+        index += 1;
+      }
+      losViewBodies.push(css.slice(match.index + match[0].length, index - 1));
+    }
+    check('no los-view container rule restyles the relation card (the card never measures the leaf)',
+      losViewBodies.length > 0 && losViewBodies.every((body) => !body.includes('.los-atlas-connection')));
+    check('the stylesheet leaves no empty container or media block', !/@(?:container|media)[^{]*\{\s*\}/.test(css));
     const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
     /*
      * One lock on disk, one lock named in the README, and the two agree.

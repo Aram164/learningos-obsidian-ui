@@ -3,7 +3,6 @@
 # its FAILing set equals this list exactly: an unexpected pass fails the run just like an
 # unexpected fail, so a line is removed in the same commit that turns its invariant green.
 # Green at baseline (not listed): INV-2, INV-6, INV-7.
-INV-1  # F1/F2 — Atlas relation card is a two-track grid (title track collapses to 0px); fixed in Phase 2 (Track 1 CSS)
 INV-3  # F7 — compact Atlas select has no "Recently visited" option; fixed in Phase 2/3 (F7)
 INV-4  # F9 — Review draft badge stays absolute while the leaf container is single-column; fixed in Phase 2
 INV-5  # F8 — `.los-root h1` !important beats the design (26.4px, Study Desk wants 40px); fixed in Phase 2

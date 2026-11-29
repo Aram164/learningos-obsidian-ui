@@ -76,10 +76,9 @@
 @container los-view (max-width: 980px) {
   .los-domain-note-workspace.has-selection { grid-template-columns: minmax(0, 1fr); }
 }
+/* The rail is `display: none` from 900px down (below), so only the header's
+ * About Atlas disclosure still needs its own narrower width here. */
 @container los-view (max-width: 780px) {
-  .los-domain-layout { grid-template-columns: minmax(0, 1fr); }
-  .los-domain-rail { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
-  .los-domain-rail-label { grid-column: 1 / -1; }
   .los-domain-about { max-width: 65%; }
 }
 @container los-view (max-width: 560px) {
@@ -144,8 +143,6 @@
 .los-ability-selection-dock { margin: 0 0 var(--los-3); padding: var(--los-3); }
 .los-ability-selection-dock > div { flex-basis: 100%; }
 .los-root .los-ability-endcap { margin-top: 28px; }
-@container los-view (max-width: 1100px) {
-}
 @container los-view (max-width: 900px) {
   .los-atlas-browser-layout, .los-domain-layout { grid-template-columns: minmax(0, 1fr); }
   .los-atlas-place-rail, .los-domain-rail { display: none; }

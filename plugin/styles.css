@@ -1064,21 +1064,20 @@
   gap: var(--los-2);
 }
 
-.los-atlas-connection {
+/* One relation row is one button whose title, metadata and context stack in
+ * a single track. The compound selector also out-ranks the `.los-root button`
+ * reset (01-controls.css), whose (0,1,1) silently won this card's padding,
+ * radius and background. */
+.los-root button.los-atlas-connection {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--los-2);
   padding: var(--los-3);
   border: 1px solid var(--los-line);
   border-radius: var(--los-r-md);
   background: var(--los-paper-2);
-  grid-template-columns: minmax(0, 1fr) auto;
 }
-
-.los-atlas-connection-copy {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
+.los-atlas-connection > .los-micro { min-width: 0; overflow-wrap: anywhere; }
 
 .los-atlas-connection-title {
   display: flex;
@@ -1088,16 +1087,13 @@
   font-size: 12px;
   font-weight: 700;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .los-atlas-connection-context {
   color: var(--los-ink-soft);
   font-size: 11px;
   font-style: italic;
-}
-
-.los-atlas-connection-action {
-  align-self: center;
 }
 
 /*
@@ -1257,20 +1253,6 @@
 
 .los-atlas-diagnostic.is-empty {
   opacity: 0.72;
-}
-
-/* -------------------------------------------------------- narrow widths */
-
-@container los-view (max-width: 980px) {
-  .los-atlas-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@container los-view (max-width: 720px) {
-  .los-atlas-connection {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* --------------------------------------------------------------------------
@@ -1487,6 +1469,9 @@
 .los-atlas-inspector-actions { padding-top: var(--los-3); margin-top: var(--los-3); border-top: 1px solid var(--los-line); }
 .los-atlas-inspector .los-disclosure-body { min-width: 0; }
 .los-atlas-inspector .los-filter-tabs { flex-wrap: wrap; }
+/* Narrow widths. This block must follow the top-level `.los-atlas-body` rule
+ * above: same specificity, so source order is what lets the collapse win. An
+ * earlier copy of it sat before that rule and never applied. */
 @container los-view (max-width: 980px) {
   .los-atlas-body { grid-template-columns: minmax(0, 1fr); }
   .los-atlas-inspector { max-width: none; }
@@ -6049,10 +6034,9 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
 @container los-view (max-width: 980px) {
   .los-domain-note-workspace.has-selection { grid-template-columns: minmax(0, 1fr); }
 }
+/* The rail is `display: none` from 900px down (below), so only the header's
+ * About Atlas disclosure still needs its own narrower width here. */
 @container los-view (max-width: 780px) {
-  .los-domain-layout { grid-template-columns: minmax(0, 1fr); }
-  .los-domain-rail { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
-  .los-domain-rail-label { grid-column: 1 / -1; }
   .los-domain-about { max-width: 65%; }
 }
 @container los-view (max-width: 560px) {
@@ -6117,8 +6101,6 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
 .los-ability-selection-dock { margin: 0 0 var(--los-3); padding: var(--los-3); }
 .los-ability-selection-dock > div { flex-basis: 100%; }
 .los-root .los-ability-endcap { margin-top: 28px; }
-@container los-view (max-width: 1100px) {
-}
 @container los-view (max-width: 900px) {
   .los-atlas-browser-layout, .los-domain-layout { grid-template-columns: minmax(0, 1fr); }
   .los-atlas-place-rail, .los-domain-rail { display: none; }
