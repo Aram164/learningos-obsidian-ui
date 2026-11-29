@@ -1,35 +1,9 @@
 'use strict';
 const { boot, VIEW, tick, check, heading } = require('./support');
-
-// Native selector/focus semantics needed for the keyboard journey.
-function browserDom(root) {
-  const wire = (node, parent = null) => {
-    node.parentElement = parent; node.ownerDocument = global.document;
-    Object.defineProperties(node, {
-      tagName: { configurable: true, get: () => node.tag.toUpperCase() },
-      className: { configurable: true, get: () => [...node.classes].join(' ') },
-      textContent: { configurable: true, get: () => node.allText() },
-      isConnected: { configurable: true, get: () => root.contains(node) },
-    });
-    node.matches = (selector) => selector.split(',').some((item) => {
-      const part = item.trim();
-      if (part === '[role="group"]') return node.getAttribute('role') === 'group';
-      if (part === 'button') return node.tag === 'button';
-      if (part === 'input[type="search"]') return node.tag === 'input' && node.getAttribute('type') === 'search';
-      const match = part.match(/^(input|textarea)\.([a-z-]+)$/);
-      return Boolean(match && node.tag === match[1] && node.classes.has(match[2]));
-    });
-    node.closest = (selector) => node.matches(selector) ? node : node.parentElement?.closest(selector) ?? null;
-    node.querySelectorAll = (selector) => node.children.flatMap((child) => [
-      ...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector),
-    ]);
-    const spawn = node._spawn;
-    node._spawn = function(tag, opts) { return wire(spawn.call(this, tag, opts), this); };
-    for (const child of node.children) wire(child, node);
-    return node;
-  };
-  return wire(root);
-}
+// The shared selector/focus engine, so a selector fix is made once (it covers every
+// form this keyboard journey used to whitelist locally: [role="group"], button,
+// input[type="search"], input.cls / textarea.cls).
+const { browserDom } = require('./browser-dom');
 const viewOf = (app) => app.workspace.getLeavesOfType(VIEW.atlas)[0].view;
 const choose = (root, key) => root.find('los-domain-choice').find((row) => row.getAttribute('data-los-tab') === key);
 const summary = (details) => details.children.find((child) => child.tag === 'summary');

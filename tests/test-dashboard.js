@@ -2,6 +2,8 @@
 'use strict';
 
 const { performance } = require('perf_hooks');
+const fs = require('fs');
+const path = require('path');
 const { result } = require('./dashboard/support');
 
 const SUITE_NAMES = [
@@ -24,6 +26,15 @@ const SUITE_NAMES = [
   'study-desk-materials',
   'focus-interface',
 ];
+
+// A suite runs only when it is listed above: selectSuites() maps every name to
+// `./dashboard/<name>`, so a forgotten registration is silently never run. Read the
+// directory against the list so that cannot happen quietly (D-infra §D2.1).
+const NON_SUITE_MODULES = new Set(['browser-dom.js', 'support.js']);
+for (const file of fs.readdirSync(path.join(__dirname, 'dashboard'))) {
+  if (!file.endsWith('.js') || NON_SUITE_MODULES.has(file) || SUITE_NAMES.includes(file.replace(/\.js$/, ''))) continue;
+  throw new Error(`tests/dashboard/${file} is not registered in SUITE_NAMES (tests/test-dashboard.js); it would never run.`);
+}
 
 function selectSuites() {
   const arg = process.argv.slice(2).find((item) => item.startsWith('--suite='));

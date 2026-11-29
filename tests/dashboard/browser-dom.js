@@ -1,5 +1,16 @@
 'use strict';
 
+// `[attr]`, `[attr=v]`, `[attr="v"]`, `[attr='v']` — the attribute forms both branches below parse.
+const ATTRIBUTE_START = /^\[([A-Za-z0-9_:-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/;
+const ATTRIBUTE_WHOLE = /^\[([A-Za-z0-9_:-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]$/;
+
+function attributeMatches(node, match) {
+  const actual = node.getAttribute(match[1]);
+  if (actual === null) return false;
+  const expected = match[2] ?? match[3] ?? match[4];
+  return expected === undefined || actual === expected;
+}
+
 function matchSimpleSelector(node, simple) {
   let rest = simple.trim();
   if (!rest) return false;
@@ -18,13 +29,19 @@ function matchSimpleSelector(node, simple) {
       if (!m || !node.classes.has(m[1])) return false;
       rest = rest.slice(m[0].length);
     } else if (rest.startsWith('[')) {
-      const m = rest.match(/^\[([A-Za-z0-9_:-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/);
-      if (!m) return false;
-      const actual = node.getAttribute(m[1]);
-      if (actual === null) return false;
-      const expected = m[2] ?? m[3] ?? m[4];
-      if (expected !== undefined && actual !== expected) return false;
+      const m = rest.match(ATTRIBUTE_START);
+      if (!m || !attributeMatches(node, m)) return false;
       rest = rest.slice(m[0].length);
+    } else if (rest.startsWith(':not(')) {
+      // Only `:not([attr])` / `:not([attr="v"])` / `:not([attr='v'])`: the forms
+      // src/accessibility/modal.ts FOCUSABLE needs so buttons and inputs are seen
+      // under the harness for the first time. No `:not(.class)`, no selector lists;
+      // anything else still never matches, as before.
+      const close = rest.indexOf(')');
+      const m = close < 0 ? null : rest.slice(':not('.length, close).match(ATTRIBUTE_WHOLE);
+      if (!m) return false;
+      if (attributeMatches(node, m)) return false;
+      rest = rest.slice(close + 1);
     } else {
       return false;
     }
