@@ -6,6 +6,8 @@
 <link rel="stylesheet" href="styles.css">
 <style>
   html, body { height: 100%; margin: 0; }
+  /* The 216px + 1fr split below is the default; entry.mjs overrides the body
+     grid for the ?nav=0 and ?width=<px> parameters (rendered layout witness). */
   body { display: grid; grid-template-columns: 216px minmax(0, 1fr); font: 13px -apple-system, sans-serif; }
   #nav, #main { height: 100vh; overflow: auto; }
   .workspace-leaf-content, .view-content { height: 100%; }

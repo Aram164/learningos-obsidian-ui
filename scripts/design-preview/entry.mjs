@@ -3,6 +3,19 @@ import { LearningOSUI } from '../../src/main';
 import { answerAbilityRead } from '../../tests/ability-fixtures.js';
 
 const params = new URLSearchParams(location.search);
+// Pane geometry for the rendered layout witness (scripts/rendered-check.mjs).
+// `nav=0` drops the 216px nav column; `width=<px>` fixes the main pane's width
+// (clamped to 280–2400, non-numeric ignored). With neither, the preview is
+// exactly what index.html declares.
+const widthParam = params.get('width');
+const parsedWidth = widthParam !== null && widthParam.trim() !== '' ? Number(widthParam) : NaN;
+const paneWidth = Number.isFinite(parsedWidth) ? Math.min(2400, Math.max(280, Math.round(parsedWidth))) : null;
+const noNav = params.get('nav') === '0';
+if (noNav) document.getElementById('nav').style.display = 'none';
+if (paneWidth !== null) document.getElementById('main').style.width = `${paneWidth}px`;
+if (noNav || paneWidth !== null) {
+  document.body.style.gridTemplateColumns = `${noNav ? '0px' : '216px'} ${paneWidth !== null ? `${paneWidth}px` : 'minmax(0, 1fr)'}`;
+}
 const manifestText = await (await fetch('manifest.json')).text();
 const preview = await (await fetch('preview-config.json')).json();
 const app = makeApp(document.getElementById('nav'), document.getElementById('main'), manifestText);

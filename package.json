@@ -38,6 +38,7 @@
     "contract:responses": "node scripts/generate-responses.mjs",
     "test:response-validation-diff": "node tests/test-response-validation-diff.js",
     "preview:design": "node scripts/design-preview/serve.mjs",
+    "test:rendered": "node scripts/rendered-check.mjs",
     "test:atlas-boards": "node tests/test-atlas-boards.js",
     "test:atlas-evidence": "node tests/test-atlas-evidence.js"
   },

@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert';
 import os from 'node:os';
 import path from 'node:path';
@@ -46,6 +46,10 @@ test('UI CI policy', () => {
     // exhausted 90 minutes before artifact creation.
     assert.ok(!yml.includes('not live_install'), 'deprecated live_install deselection must stay removed');
     assert.match(yml, /python3 install\.py --local-build\b/);
+    // Rendered layout witness: the simulated harness cannot see layout (no engine, no
+    // cascade, no :not(), no Tab), so the composed CSS is proven on a real Chrome in CI.
+    assert.match(yml, /name: Rendered layout witness \(headless Chrome\)/);
+    assert.match(yml, /run: npm run test:rendered/);
     const timeout = Number(yml.match(/timeout-minutes:\s*(\d+)/)?.[1]);
     assert.equal(timeout, 180, `timeout-minutes ${timeout} is not the 180-minute bound`);
     // SPEC (bm): the paired gate reproduces the verified project
@@ -80,6 +84,15 @@ test('UI CI policy', () => {
     assert.match(yml, /GITHUB_STEP_SUMMARY/);
     assert.match(yml, /name: ui-ci-provenance/);
     assert.ok(!yml.includes('plugin/ci-resolved-core.json'), 'provenance artifact must stay outside plugin/');
+    // The cross-repo link that makes every dashboard suite run in hosted UI CI lives only in
+    // Core: its `make system-check` ends with `npm --prefix ../obsidian-ui run check`. Pin it
+    // from this side whenever the sibling checkout is present (it is in CI and in the dev pair).
+    const coreMakefile = path.resolve('../repository/Makefile');
+    if (existsSync(coreMakefile)) {
+        assert.match(readFileSync(coreMakefile, 'utf8'), /npm --prefix \.\.\/obsidian-ui run check/);
+    } else {
+        console.log('  [skip] ../repository/Makefile absent: cross-repo system-check link not checked');
+    }
 });
 
 test('source graph bans Node builtins outside host adapters and view imports across pure layers', () => {

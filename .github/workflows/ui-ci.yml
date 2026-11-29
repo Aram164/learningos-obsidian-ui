@@ -171,6 +171,14 @@ jobs:
       - name: Exercise the fixture installer path
         run: python3 install.py --local-build --vault fixture-vault --dry-run --node "$(command -v node)"
 
+      # Rendered layout witness: the simulated harness has no layout engine, no cascade,
+      # no :not() and no Tab order, so the composed CSS is only ever proven on a real
+      # browser here (Chrome is preinstalled on ubuntu-24.04; Node 22 has a global WebSocket,
+      # so no Playwright/Puppeteer). The known-red list scripts/rendered-check.known-red.txt
+      # governs until later phases empty it — deliberately without --strict.
+      - name: Rendered layout witness (headless Chrome)
+        run: npm run test:rendered
+
       - name: Upload built plugin
         uses: actions/upload-artifact@v4
         with:
