@@ -8,6 +8,8 @@ import { conceptOf, neighbourhood, type AtlasGraph } from './graph';
 import { plural, moduleTrail } from './narrative';
 import type { AtlasHost } from './ports';
 
+const RECENT_CONCEPTS_OPTION = '__recent__';
+
 interface BrowsePlace {
   readonly id: string;
   readonly title: string;
@@ -56,17 +58,20 @@ function chooseDomain(host: AtlasHost, id: string | null): void {
   host.render();
 }
 
+function showRecents(host: AtlasHost): void {
+  if (host.state.concept) { host.showConceptOverview(null, false, true); return; }
+  Object.assign(host.concepts, { domain: null, subdomain: null, browseAll: false, recentsOnly: true, selected: null });
+  host.query = '';
+  host.render();
+}
+
 export function renderConceptRail(parent: HTMLElement, host: AtlasHost, graph: AtlasGraph): void {
   const rail = parent.createEl('nav', { cls: 'los-atlas-place-rail', attr: { 'aria-label': 'Browse knowledge domains' } });
   rail.createDiv({ cls: 'los-atlas-group-head los-micro', text: 'Browse' });
   const overview = button(rail, 'All domains', () => chooseDomain(host, null), 'quiet');
   overview.setAttr('aria-pressed', String(!host.concepts.domain && !host.concepts.recentsOnly));
-  button(rail, 'Recently visited', () => {
-    if (host.state.concept) { host.showConceptOverview(null, false, true); return; }
-    Object.assign(host.concepts, { domain: null, subdomain: null, browseAll: false, recentsOnly: true, selected: null });
-    host.query = '';
-    host.render();
-  }, 'quiet');
+  const recent = button(rail, 'Recently visited', () => showRecents(host), 'quiet');
+  recent.setAttr('aria-pressed', String(host.concepts.recentsOnly));
   rail.createDiv({ cls: 'los-atlas-group-head los-micro', text: 'Domains' });
   for (const place of conceptPlaces(host, graph)) {
     const control = button(rail, place.title, () => chooseDomain(host, place.id), 'quiet');
@@ -93,9 +98,13 @@ export function renderConceptBreadcrumb(parent: HTMLElement, host: AtlasHost): v
 export function renderConceptDomainFilter(parent: HTMLElement, host: AtlasHost, graph: AtlasGraph): void {
   const select = parent.createEl('select', { cls: 'los-atlas-domain-filter', attr: { 'aria-label': 'Browse domain' } });
   select.createEl('option', { text: 'All domains', attr: { value: '' } });
+  select.createEl('option', { text: 'Recently visited', attr: { value: RECENT_CONCEPTS_OPTION } });
   for (const place of conceptPlaces(host, graph)) select.createEl('option', { text: place.title, attr: { value: place.id } });
-  select.value = host.concepts.domain ?? '';
-  select.addEventListener('change', () => chooseDomain(host, select.value || null));
+  select.value = host.concepts.recentsOnly ? RECENT_CONCEPTS_OPTION : host.concepts.domain ?? '';
+  select.addEventListener('change', () => {
+    if (select.value === RECENT_CONCEPTS_OPTION) showRecents(host);
+    else chooseDomain(host, select.value || null);
+  });
 }
 
 function conceptRow(parent: HTMLElement, host: AtlasHost, graph: AtlasGraph, id: string, update: () => void, recent = false): void {

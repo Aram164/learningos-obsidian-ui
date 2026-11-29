@@ -62,7 +62,8 @@ module.exports = async function run() {
     root().find('los-atlas-mode-meaning')[0].allText().includes('Related ideas') || root().find('los-atlas-mode-meaning')[0].allText().includes('No additional related-idea'));
   root().findText('los-filter-tab', 'Learning path').fire('click'); await tick();
   check('learning path explains complete prerequisite order and offers no misleading depth control',
-    !root().find('los-atlas-depth').length && !root().findText('los-btn', 'Show further connections')
+    !root().find('los-atlas-depth').length
+    && !root().find('los-btn').some((control) => control.allText().startsWith('Show further'))
     && !root().find('los-atlas-focused-scope').length
     && root().find('los-atlas-mode-meaning')[0].allText().includes('complete authored prerequisite order'));
   root().findText('los-btn', 'Back to concepts').fire('click'); await tick();
@@ -94,6 +95,56 @@ module.exports = async function run() {
   root().findText('los-btn', 'Clear filters and search').fire('click'); await tick();
   check('explicit reset recovers the full Atlas inventory from an empty result',
     root().find('los-atlas-search-input')[0].value === '' && new Set(seedIds()).size === plugin.store.of('concept').length);
+  const furtherAction = () => root().find('los-atlas-focused-scope')[0]?.find('los-btn')
+    .find((control) => control.allText().startsWith('Show further'));
+  view().go({ concept: 'concept-bayes', lens: 'prerequisites', depth: 1 });
+  await tick();
+  const depthAction = furtherAction();
+  check('depth 1 offers a concept expansion when depth 2 reveals another prerequisite',
+    view().state.depth === 1 && depthAction?.allText() === 'Show further concepts at depth 2');
+  if (depthAction) depthAction.fire('click');
+  else view().go({ depth: 2 });
+  await tick();
+  check('depth 2 includes the further prerequisite and has no further action',
+    view().state.depth === 2 && !furtherAction()
+    && root().find('los-atlas-outline-row').some((row) =>
+      row.getAttribute('data-relation-id') === 'concept-bedingte-wahrscheinlichkeit--requires--concept-wahrscheinlichkeit'));
+
+  view().go({ concept: 'concept-unassigned', depth: 1 });
+  await tick();
+  check('depth 1 offers no further action when there is no depth remainder',
+    view().state.depth === 1 && !furtherAction());
+
+  view().showConceptOverview(null);
+  await tick();
+  const picker = () => root().find('los-atlas-domain-filter')[0];
+  const rail = () => root().find('los-atlas-place-rail')[0];
+  const recent = () => rail().findText('los-btn', 'Recently visited');
+  check('the compact picker offers Recently visited and every rail choice exposes its state',
+    picker().children.some((option) => option.getAttribute('value') === '__recent__'
+      && option.allText() === 'Recently visited')
+    && rail().find('los-btn').every((control) => control.hasAttribute('aria-pressed'))
+    && recent().getAttribute('aria-pressed') === 'false');
+
+  picker().value = '__recent__';
+  picker().fire('change');
+  await tick();
+  check('selecting Recently visited renders its heading and synchronizes both controls',
+    view().concepts.recentsOnly && picker().value === '__recent__'
+    && recent().getAttribute('aria-pressed') === 'true'
+    && root().find('los-atlas-browser-content')[0].children.some(
+      (node) => node.tag === 'h2' && node.allText() === 'Recently visited'));
+  picker().value = 'mathematics';
+  picker().fire('change');
+  await tick();
+  check('the compact picker still switches from recents to a domain',
+    !view().concepts.recentsOnly && view().concepts.domain === 'mathematics'
+    && picker().value === 'mathematics');
+  recent().fire('click');
+  await tick();
+  check('the rail enters the same recents state as the compact picker',
+    view().concepts.recentsOnly && picker().value === '__recent__'
+    && recent().getAttribute('aria-pressed') === 'true');
   check('all preview, browse, map and return actions are read only', calls.envelopes.length === 0);
   plugin.onunload();
 };

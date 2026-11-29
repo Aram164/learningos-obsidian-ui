@@ -367,7 +367,7 @@ Reduced motion removes hover transitions.
 Atlas uses the Library browsing pattern: persistent domains, breadcrumbs,
 compact rows and an adjacent preview. A title previews a concept; Map opens
 its authored connections, with Back to concepts retaining the browse path.
-The domain picker remains available when the place rail collapses at 900 px;
+The domain picker and Recently visited remain available when the place rail collapses at 900 px;
 list and preview stack below 600 px. Notes and ordered shelves scroll within
 their panels so choosing a record does not send the workspace header away.
 

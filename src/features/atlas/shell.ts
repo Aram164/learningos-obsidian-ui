@@ -651,6 +651,7 @@ function renderAtlasView(root: HTMLElement, host: AtlasHost): void {
   renderConnectAction(focusHead, host, view.focus.id);
   const mapControls = detail.createDiv({ cls: 'los-atlas-map-controls' });
   renderLensBar(mapControls, host);
+  const hasFurtherConcepts = view.beyond.prerequisites.length > 0 || view.beyond.dependents.length > 0;
   if (host.state.lens !== 'path') renderDepth(mapControls, host, view.beyond.prerequisites.length + view.beyond.dependents.length);
   renderMapMeaning(detail, host, graph, view.focus.id);
   const body = detail.createDiv({ cls: 'los-atlas-body' });
@@ -663,8 +664,10 @@ function renderAtlasView(root: HTMLElement, host: AtlasHost): void {
   if (host.state.lens !== 'path') {
     const scope = main.createDiv({ cls: 'los-atlas-focused-scope' });
     scope.createDiv({ cls: 'los-micro', attr: { role: 'status' }, text: subgraphSummary(graph, view) });
-    const further = conceptDisclosure(scope, host, `${view.focus.id}:explore`, 'Explore further');
-    button(further, 'Show further connections', () => host.go({ depth: 2 }), 'quiet');
+    if (host.state.depth === 1 && hasFurtherConcepts) {
+      const further = conceptDisclosure(scope, host, `${view.focus.id}:explore`, 'Explore further');
+      button(further, 'Show further concepts at depth 2', () => host.go({ depth: 2 }), 'quiet');
+    }
   }
   const inspectedId = host.concepts.inspections?.get(view.focus.id);
   const inspected = inspectedId && graph.conceptById.has(inspectedId)

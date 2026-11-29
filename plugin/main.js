@@ -42484,6 +42484,7 @@ function renderDiagnostics(parent, host, graph) {
 }
 
 // src/features/atlas/browser.ts
+var RECENT_CONCEPTS_OPTION = "__recent__";
 var placeLabel = (host, id) => domainLabel(readDomainCatalog(host.plugin.store), id);
 function conceptPlaces(host, graph) {
   const catalog = readDomainCatalog(host.plugin.store);
@@ -42523,20 +42524,22 @@ function chooseDomain(host, id) {
   host.query = "";
   host.render();
 }
+function showRecents(host) {
+  if (host.state.concept) {
+    host.showConceptOverview(null, false, true);
+    return;
+  }
+  Object.assign(host.concepts, { domain: null, subdomain: null, browseAll: false, recentsOnly: true, selected: null });
+  host.query = "";
+  host.render();
+}
 function renderConceptRail(parent, host, graph) {
   const rail = parent.createEl("nav", { cls: "los-atlas-place-rail", attr: { "aria-label": "Browse knowledge domains" } });
   rail.createDiv({ cls: "los-atlas-group-head los-micro", text: "Browse" });
   const overview = button(rail, "All domains", () => chooseDomain(host, null), "quiet");
   overview.setAttr("aria-pressed", String(!host.concepts.domain && !host.concepts.recentsOnly));
-  button(rail, "Recently visited", () => {
-    if (host.state.concept) {
-      host.showConceptOverview(null, false, true);
-      return;
-    }
-    Object.assign(host.concepts, { domain: null, subdomain: null, browseAll: false, recentsOnly: true, selected: null });
-    host.query = "";
-    host.render();
-  }, "quiet");
+  const recent = button(rail, "Recently visited", () => showRecents(host), "quiet");
+  recent.setAttr("aria-pressed", String(host.concepts.recentsOnly));
   rail.createDiv({ cls: "los-atlas-group-head los-micro", text: "Domains" });
   for (const place of conceptPlaces(host, graph)) {
     const control2 = button(rail, place.title, () => chooseDomain(host, place.id), "quiet");
@@ -42565,9 +42568,13 @@ function renderConceptBreadcrumb(parent, host) {
 function renderConceptDomainFilter(parent, host, graph) {
   const select2 = parent.createEl("select", { cls: "los-atlas-domain-filter", attr: { "aria-label": "Browse domain" } });
   select2.createEl("option", { text: "All domains", attr: { value: "" } });
+  select2.createEl("option", { text: "Recently visited", attr: { value: RECENT_CONCEPTS_OPTION } });
   for (const place of conceptPlaces(host, graph)) select2.createEl("option", { text: place.title, attr: { value: place.id } });
-  select2.value = host.concepts.domain ?? "";
-  select2.addEventListener("change", () => chooseDomain(host, select2.value || null));
+  select2.value = host.concepts.recentsOnly ? RECENT_CONCEPTS_OPTION : host.concepts.domain ?? "";
+  select2.addEventListener("change", () => {
+    if (select2.value === RECENT_CONCEPTS_OPTION) showRecents(host);
+    else chooseDomain(host, select2.value || null);
+  });
 }
 function conceptRow2(parent, host, graph, id, update, recent = false) {
   const concept = conceptOf(graph, id);
@@ -43207,6 +43214,7 @@ function renderAtlasView(root, host) {
   renderConnectAction(focusHead, host, view.focus.id);
   const mapControls = detail.createDiv({ cls: "los-atlas-map-controls" });
   renderLensBar(mapControls, host);
+  const hasFurtherConcepts = view.beyond.prerequisites.length > 0 || view.beyond.dependents.length > 0;
   if (host.state.lens !== "path") renderDepth(mapControls, host, view.beyond.prerequisites.length + view.beyond.dependents.length);
   renderMapMeaning(detail, host, graph, view.focus.id);
   const body = detail.createDiv({ cls: "los-atlas-body" });
@@ -43217,8 +43225,10 @@ function renderAtlasView(root, host) {
   if (host.state.lens !== "path") {
     const scope = main.createDiv({ cls: "los-atlas-focused-scope" });
     scope.createDiv({ cls: "los-micro", attr: { role: "status" }, text: subgraphSummary(graph, view) });
-    const further = conceptDisclosure(scope, host, `${view.focus.id}:explore`, "Explore further");
-    button(further, "Show further connections", () => host.go({ depth: 2 }), "quiet");
+    if (host.state.depth === 1 && hasFurtherConcepts) {
+      const further = conceptDisclosure(scope, host, `${view.focus.id}:explore`, "Explore further");
+      button(further, "Show further concepts at depth 2", () => host.go({ depth: 2 }), "quiet");
+    }
   }
   const inspectedId = host.concepts.inspections?.get(view.focus.id);
   const inspected = inspectedId && graph.conceptById.has(inspectedId) ? neighbourhood(graph, inspectedId, { depth: host.state.depth, includeSemanticNeighbours: host.state.lens === "semantic" }) : view;
@@ -56628,7 +56638,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:1dc23e31f6b718f34fd6abcc1c48aa7a6b08a3d8a53450d8d7ae3b663e1708ca" : "unavailable";
+  return true ? "sha256:c28384470c4a169c8eedced4fa6e17f39f9d47a615a31b2e46aba72b9e8cb202" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
