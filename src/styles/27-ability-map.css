@@ -714,10 +714,6 @@
   .los-root.los-ability-draft { padding: var(--los-4); }
 }
 
-@container los-view (max-width: 980px) {
-  .los-ability-plane,
-  .los-ability-plane.has-inspector { grid-template-columns: minmax(0, 1fr); }
-}
 @container los-view (max-width: 600px) {
   .los-ability-graph, .los-ability-detail-head, .los-ability-detail-section { padding: var(--los-3); }
   .los-root .los-ability-list-row { grid-template-columns: minmax(0, 1fr); gap: var(--los-1); }
@@ -819,6 +815,8 @@
 .los-ability-edge-outline { padding-left: var(--los-4); }
 .los-ability-graph-foot { margin-top: var(--los-2); padding: var(--los-2); }
 .los-ability-inspector { max-height: min(80vh, 900px); overflow: auto; }
+/* Narrow leaf. This block follows the base plane rules above: same specificity,
+ * so source order is what lets the collapse win (an earlier copy never did). */
 @container los-view (max-width: 980px) {
   .los-ability-plane.has-inspector { grid-template-columns: minmax(0, 1fr); }
   .los-ability-inspector { max-height: none; }

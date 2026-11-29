@@ -423,11 +423,13 @@
   text-align: left;
 }
 
-/* Use the learning pane's width: the app may be wide while a split is small. */
+/* Use the learning pane's width: the app may be wide while a split is small.
+ * The inspector rules out-specify their base rules below (sticky, column
+ * actions): same-specificity copies here would lose on source order. */
 @container los-view (max-width: 1080px) {
   .los-finder-body { grid-template-columns: minmax(0, 1fr); }
-  .los-finder-inspector { position: static; }
-  .los-finder-inspector .los-actions { flex-direction: row; flex-wrap: wrap; }
+  .los-root .los-finder-inspector { position: static; }
+  .los-root .los-finder-inspector .los-actions { flex-direction: row; flex-wrap: wrap; }
 }
 
 @container los-view (max-width: 740px) {
@@ -581,57 +583,4 @@
   border-color: var(--los-warning);
   background: var(--los-warning-wash);
   color: var(--los-warning-strong);
-}
-
-/* ── Narrow panes ──
- *
- * The Library often lives in a split. Below ~980px the inspector moves under
- * the list rather than squeezing it; below ~720px the places move to the top,
- * because a 208px sidebar beside a 300px list leaves no list at all. */
-
-@media (max-width: 980px) {
-  .los-finder-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .los-finder-inspector {
-    position: static;
-  }
-
-  .los-finder-inspector .los-actions {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-}
-
-@media (max-width: 720px) {
-  .los-finder {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .los-finder-sidebar {
-    position: static;
-  }
-
-  .los-finder-places-list {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
-  .los-root .los-finder-place {
-    width: auto;
-  }
-
-  .los-finder-list-header,
-  .los-root .los-finder-row {
-    grid-template-columns: 20px minmax(0, 1fr) 96px;
-  }
-
-  .los-finder-row-kind {
-    display: none;
-  }
-
-  .los-finder-list-header span:nth-child(2) {
-    display: none;
-  }
 }

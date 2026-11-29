@@ -485,28 +485,42 @@ const INVARIANTS = [
   },
   {
     id: 'INV-6', catching: 'Finder CSS reconciliation guard', optional: false,
-    title: 'Library folder list stacks its inspector at 640 and places it beside at 1400, places never clipped',
+    title: 'Library folder list stacks its inspector up to 740px and places it beside at 1400, places never clipped',
     async run(ctx) {
       const parts = [];
       let pass = true;
+      // 740px is the `@container los-view` breakpoint the Finder now settles on
+      // (the viewport twins are gone); 480 and 760 bracket it from either side
+      // of the pane, while the rule itself measures the leaf's content box.
       for (const design of ctx.designs) {
         const facts = [];
-        for (const width of [640, 1400]) {
+        for (const width of [480, 640, 760, 1400]) {
           const page = await ctx.load(design, width);
           await ctx.surface(page, design, width, 'library-folder', OPEN_LIBRARY,
             "document.querySelector('#main .los-finder-list') && document.querySelector('#main .los-finder-inspector')");
-          const { list, inspector, place, root } = await ctx.measure(page, {
-            list: { sel: '#main .los-finder-list' }, inspector: { sel: '#main .los-finder-inspector' },
-            place: { sel: '#main .los-finder-place', all: true }, root: { sel: '#main .los-root' },
+          const { list, inspector, place, placesList, root } = await ctx.measure(page, {
+            list: { sel: '#main .los-finder-list' }, inspector: { sel: '#main .los-finder-inspector', props: ['position'] },
+            place: { sel: '#main .los-finder-place', all: true },
+            placesList: { sel: '#main .los-finder-places-list', props: ['display', 'gridTemplateColumns'] },
+            root: { sel: '#main .los-root', props: ['paddingLeft', 'paddingRight'] },
           });
+          if (!list[0] || !inspector[0]) { pass = false; facts.push(`${width}:list or inspector absent`); continue; }
           const rootRight = root[0]?.rect.right ?? Infinity;
           const clippedPlaces = place.filter((p) => p.rect.right > rootRight + TOLERANCE).length;
           const stacked = inspector[0].rect.top >= list[0].rect.bottom - TOLERANCE;
           const beside = inspector[0].rect.left >= list[0].rect.right - TOLERANCE;
-          const ok = width === 640 ? stacked : beside;
+          // Stacked also means in flow: the base inspector is sticky, and only the
+          // container rule's static copy makes the stacked layout behave as one.
+          const inFlow = inspector[0].position === 'static';
+          // 740px is a `@container los-view` rule: it measures the root's content box
+          // (pane minus padding), so the expectation follows the measured content width.
+          const content = root[0] ? root[0].rect.width - px(root[0].paddingLeft) - px(root[0].paddingRight) : width;
+          const expectStacked = content <= 740;
+          const ok = expectStacked ? (stacked && inFlow) : beside;
           if (!ok || clippedPlaces > 0) pass = false;
-          facts.push(`${width}:${ok ? (width === 640 ? 'stacked' : 'beside') : (stacked ? 'stacked' : beside ? 'beside' : 'neither')},`
-            + `${place.length} places,${clippedPlaces} clipped`);
+          const listTracks = placesList[0] ? tracksOf(placesList[0].gridTemplateColumns).length : 0;
+          facts.push(`${width}(content ${round(content)}px):${ok ? (expectStacked ? 'stacked' : 'beside') : (stacked ? 'stacked' : beside ? 'beside' : 'neither')},`
+            + `inspector ${inspector[0].position},${place.length} places,${clippedPlaces} clipped,places-list ${placesList[0]?.display ?? 'absent'}/${listTracks} col`);
         }
         parts.push(`${design}: ${facts.join(' ')}`);
       }

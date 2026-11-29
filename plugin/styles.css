@@ -1809,20 +1809,17 @@
 .los-nav-secondary { display: flex; flex-direction: column; margin-top: var(--los-1); }
 @media (max-width: 1020px) {
   .los-home-columns { grid-template-columns: minmax(0, 1fr) minmax(280px, 0.8fr); gap: var(--los-4); }
-  .los-unit-layout { grid-template-columns: 200px minmax(0, 1fr); }
   .los-library-layout { grid-template-columns: 160px minmax(0, 1fr); }
   .los-library-detail { grid-column: 1 / -1; }
 }
 
 @media (max-width: 720px) {
-  .los-root { padding: var(--los-3); }
   .los-page-header { margin-bottom: var(--los-4); }
   .los-section { margin-bottom: var(--los-5); }
   .los-continue-body, .los-unit-layout, .los-library-layout, .los-capture-grid,
   .los-home-columns { grid-template-columns: minmax(0, 1fr); }
   .los-home-column { gap: var(--los-2); }
   .los-card-grid, .los-workspace-grid { grid-template-columns: minmax(0, 1fr); }
-  .los-resource-row > .los-actions { grid-column: 1 / -1; }
   .los-continue-body > .los-actions { justify-content: flex-start; }
   .los-library-rail { flex-direction: row; flex-wrap: wrap; }
   .los-library-mode { width: auto; }
@@ -4358,11 +4355,13 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
   text-align: left;
 }
 
-/* Use the learning pane's width: the app may be wide while a split is small. */
+/* Use the learning pane's width: the app may be wide while a split is small.
+ * The inspector rules out-specify their base rules below (sticky, column
+ * actions): same-specificity copies here would lose on source order. */
 @container los-view (max-width: 1080px) {
   .los-finder-body { grid-template-columns: minmax(0, 1fr); }
-  .los-finder-inspector { position: static; }
-  .los-finder-inspector .los-actions { flex-direction: row; flex-wrap: wrap; }
+  .los-root .los-finder-inspector { position: static; }
+  .los-root .los-finder-inspector .los-actions { flex-direction: row; flex-wrap: wrap; }
 }
 
 @container los-view (max-width: 740px) {
@@ -4516,59 +4515,6 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
   border-color: var(--los-warning);
   background: var(--los-warning-wash);
   color: var(--los-warning-strong);
-}
-
-/* ── Narrow panes ──
- *
- * The Library often lives in a split. Below ~980px the inspector moves under
- * the list rather than squeezing it; below ~720px the places move to the top,
- * because a 208px sidebar beside a 300px list leaves no list at all. */
-
-@media (max-width: 980px) {
-  .los-finder-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .los-finder-inspector {
-    position: static;
-  }
-
-  .los-finder-inspector .los-actions {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-}
-
-@media (max-width: 720px) {
-  .los-finder {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .los-finder-sidebar {
-    position: static;
-  }
-
-  .los-finder-places-list {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
-  .los-root .los-finder-place {
-    width: auto;
-  }
-
-  .los-finder-list-header,
-  .los-root .los-finder-row {
-    grid-template-columns: 20px minmax(0, 1fr) 96px;
-  }
-
-  .los-finder-row-kind {
-    display: none;
-  }
-
-  .los-finder-list-header span:nth-child(2) {
-    display: none;
-  }
 }
 /* ── Ability map (Figma A1 40:1117 · A2 40:1203) ─────────────────────────────
  * The Atlas destination. One ability group at a time: a rail of separate
@@ -5286,10 +5232,6 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
   .los-root.los-ability-draft { padding: var(--los-4); }
 }
 
-@container los-view (max-width: 980px) {
-  .los-ability-plane,
-  .los-ability-plane.has-inspector { grid-template-columns: minmax(0, 1fr); }
-}
 @container los-view (max-width: 600px) {
   .los-ability-graph, .los-ability-detail-head, .los-ability-detail-section { padding: var(--los-3); }
   .los-root .los-ability-list-row { grid-template-columns: minmax(0, 1fr); gap: var(--los-1); }
@@ -5391,6 +5333,8 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
 .los-ability-edge-outline { padding-left: var(--los-4); }
 .los-ability-graph-foot { margin-top: var(--los-2); padding: var(--los-2); }
 .los-ability-inspector { max-height: min(80vh, 900px); overflow: auto; }
+/* Narrow leaf. This block follows the base plane rules above: same specificity,
+ * so source order is what lets the collapse win (an earlier copy never did). */
 @container los-view (max-width: 980px) {
   .los-ability-plane.has-inspector { grid-template-columns: minmax(0, 1fr); }
   .los-ability-inspector { max-height: none; }

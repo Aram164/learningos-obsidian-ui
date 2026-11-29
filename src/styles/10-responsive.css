@@ -1,19 +1,16 @@
 @media (max-width: 1020px) {
   .los-home-columns { grid-template-columns: minmax(0, 1fr) minmax(280px, 0.8fr); gap: var(--los-4); }
-  .los-unit-layout { grid-template-columns: 200px minmax(0, 1fr); }
   .los-library-layout { grid-template-columns: 160px minmax(0, 1fr); }
   .los-library-detail { grid-column: 1 / -1; }
 }
 
 @media (max-width: 720px) {
-  .los-root { padding: var(--los-3); }
   .los-page-header { margin-bottom: var(--los-4); }
   .los-section { margin-bottom: var(--los-5); }
   .los-continue-body, .los-unit-layout, .los-library-layout, .los-capture-grid,
   .los-home-columns { grid-template-columns: minmax(0, 1fr); }
   .los-home-column { gap: var(--los-2); }
   .los-card-grid, .los-workspace-grid { grid-template-columns: minmax(0, 1fr); }
-  .los-resource-row > .los-actions { grid-column: 1 / -1; }
   .los-continue-body > .los-actions { justify-content: flex-start; }
   .los-library-rail { flex-direction: row; flex-wrap: wrap; }
   .los-library-mode { width: auto; }

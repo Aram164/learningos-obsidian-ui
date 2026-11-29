@@ -79,9 +79,9 @@ module.exports = async function run() {
     check('unloaded vault callbacks cannot reload or publish the projection', loads === 1);
   }
   {
-    /* Manifest reloads and design switches own only LearningOS views; native or
-     * third-party Obsidian leaves (such as Markdown) may expose render() too and
-     * must not be redrawn by LearningOS. */
+    /* Manifest reloads and a redraw of the interface design own only LearningOS
+     * views; native or third-party Obsidian leaves (such as Markdown) may expose
+     * render() too and must not be redrawn by LearningOS. */
     const { app, plugin } = await boot();
     const unrelated = app.workspace.getLeaf(true);
     unrelated.viewType = 'markdown';
@@ -89,7 +89,7 @@ module.exports = async function run() {
     unrelated.view = { render() { foreignRenders += 1; } };
     await plugin.reloadStore();
     await plugin.setInterfaceDesign('study-desk');
-    check('projection refresh and design switches do not render unrelated Obsidian tabs', foreignRenders === 0);
+    check('projection refresh and an interface-design redraw do not render unrelated Obsidian tabs', foreignRenders === 0);
     plugin.onunload();
   }
   {
