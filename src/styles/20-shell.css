@@ -153,8 +153,6 @@
   .los-home-header { padding-right: 0; }
   .los-home-header-actions { position: static; flex-wrap: wrap; margin-top: var(--los-3); }
   .los-root .los-home-search-launcher { width: min(100%, 330px); }
-  .los-review-split { grid-template-columns: minmax(0, 1fr); }
-  .los-review-detail { padding: var(--los-4); }
 }
 
 @container los-view (max-width: 560px) {

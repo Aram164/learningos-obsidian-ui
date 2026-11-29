@@ -345,8 +345,10 @@ Library retains full wrapped place labels, placing the inspector below the
 list before places move above it. Unit uses rail/current stage, contracts the
 rail at 980 px of content width and stacks it at 700 px; the stage list remains
 scrollable and complete. Atlas moves the inspector below the graph at 980 px,
-and stacks list cells at 600 px. Review stacks at 850 px. These depend on the
-pane's content width, including splits in a wide window. Modals use their
+and stacks list cells at 600 px. Review stacks at 850 px, and its whole
+collapse — split, detail padding, badge and eyebrow — is one
+`@container los-view (max-width: 850px)` block in `28-review-split.css`.
+These depend on the pane's content width, including splits in a wide window. Modals use their
 available viewport, keep navigation and close controls reachable, and retain
 material totals and reconciliation at narrow widths.
 

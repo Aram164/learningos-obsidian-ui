@@ -5,6 +5,5 @@
 # Green at baseline (not listed): INV-2, INV-6, INV-7. Heading-size guards, measured green
 # before the base flags went (not listed): INV-10, INV-11, INV-12.
 INV-3  # F7 — compact Atlas select has no "Recently visited" option; fixed in Phase 2/3 (F7)
-INV-4  # F9 — Review draft badge stays absolute while the leaf container is single-column; fixed in Phase 2
 INV-8  # F10 — Shift+Tab from the dialog container is not intercepted (Tab×40 containment itself passes); Phase 4 (Track 3). The preview has no `.workspace` inert background, so this half measures the trap alone.
 INV-9  # F12 — a material-row chevron click redraws the Unit and focus falls to <body>; Phase 4 (Track 3)

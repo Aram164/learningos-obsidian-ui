@@ -180,11 +180,14 @@
 }
 .los-root .los-app-nav-item.is-active .los-nav-count { color: var(--los-accent-strong); }
 
-@media (max-width: 820px) {
-  .los-review-split { grid-template-columns: minmax(0, 1fr); }
-  .los-review-detail { padding: var(--los-3); }
-  .los-review-draft-badge { position: static; margin-bottom: var(--los-2); }
-  .los-review-eyebrow { padding-right: 0; }
+/* The whole Review collapse keys on the leaf (DESIGN.md, Responsive and
+ * accessibility contract). This block follows the base rules above and
+ * out-specifies them: the shell module's earlier (0,1,0) copy never won. */
+@container los-view (max-width: 850px) {
+  .los-root .los-review-split { grid-template-columns: minmax(0, 1fr); }
+  .los-root .los-review-detail { padding: var(--los-3); }
+  .los-root .los-review-draft-badge { position: static; margin-bottom: var(--los-2); }
+  .los-root .los-review-eyebrow { padding-right: 0; }
 }
 
 /* ── Shelving approval gate (Plan B, 2026-11-12) ─────────────────────────────

@@ -422,11 +422,13 @@ const INVARIANTS = [
   },
   {
     id: 'INV-4', catching: 'F9', optional: false,
-    title: 'Review draft badge follows the leaf container (static in flow, overlapping nothing)',
+    title: 'Review collapse (one track, static badge, no reserved eyebrow padding) follows the leaf container in both designs',
     async run(ctx) {
       const parts = [];
       let pass = true;
-      for (const design of ctx.designs) {
+      // F9 lives in the base cascade (modules 20 and 28), not in a design sheet, so
+      // Study Desk and the base views are both measured whatever --design says.
+      for (const design of [...new Set([...ctx.designs, BASE_VIEWS])]) {
         // Viewport 1400 > 820 so the viewport media query stays inactive while the
         // 700px pane is inside the 850px leaf container: the disagreement F9 describes.
         const page = await ctx.load(design, 700, 1400);
@@ -438,10 +440,11 @@ const INVARIANTS = [
         await ctx.surface(page, design, 700, 'review-draft',
           `await globalThis.__plugin.nav.openReview(${JSON.stringify(REVIEW_DRAFT_ID)});`,
           "document.querySelector('#main .los-review-draft-badge')", '#main .los-review-draft-badge');
-        const { badge, detail, split } = await ctx.measure(page, {
+        const { badge, detail, split, eyebrow } = await ctx.measure(page, {
           badge: { sel: '#main .los-review-draft-badge', props: ['position'] },
           detail: { sel: '#main .los-review-detail', children: true },
           split: { sel: '#main .los-review-split', props: ['gridTemplateColumns'] },
+          eyebrow: { sel: '#main .los-review-eyebrow', props: ['paddingRight'] },
         });
         const b = badge[0];
         const siblings = (detail[0]?.children ?? []).filter((child) => !String(child.cls).includes('los-review-draft-badge'));
@@ -451,11 +454,12 @@ const INVARIANTS = [
         const overlaps = siblings.filter((child) => intersects(b.rect, child.rect));
         const staticPosition = b.position === 'static';
         const noOverlap = !nextBlock || b.rect.bottom <= nextBlock.rect.top + TOLERANCE;
-        if (!(staticPosition && noOverlap)) pass = false;
+        const tracks = split[0] ? tracksOf(split[0].gridTemplateColumns).length : 0;
+        if (!(staticPosition && noOverlap && tracks === 1)) pass = false;
         parts.push(`${design}: position=${b.position}, badge.bottom=${round(b.rect.bottom)}, `
           + `${overlaps.length} sibling block(s) intersected${overlaps.length ? ` (${overlaps.map((child) => child.cls).join(', ')})` : ''}`
           + `${nextBlock ? `, next block top=${round(nextBlock.rect.top)}` : ', badge is the last block in flow'}`
-          + `, review split tracks=${split[0] ? tracksOf(split[0].gridTemplateColumns).length : 'absent'}`);
+          + `, eyebrow padding-right=${eyebrow[0]?.paddingRight ?? 'absent'}, review split tracks=${tracks}`);
       }
       return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
     },
