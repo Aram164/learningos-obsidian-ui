@@ -233,10 +233,9 @@ module.exports = async function run() {
 
   heading('Study Desk materials: the lecture page (C2, C3)');
   {
-    const { app, plugin, calls } = await boot({ patchManifest: richLecture });
+    const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest: richLecture });
     const opened = [];
     plugin.openResource = (record) => { opened.push(record); };
-    await plugin.setInterfaceDesign('study-desk');
     await plugin.nav.openUnit('unit-fixture-sad-l04');
     const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
     const root = () => view.contentEl;
@@ -328,6 +327,7 @@ module.exports = async function run() {
   {
     const unitId = 'unit-fixture-sad-l04';
     const { app, plugin } = await boot({
+      settings: { uiDesign: 'study-desk' },
       patchManifest(manifest) {
         richLecture(manifest);
         manifest.records.find((record) => record.id === 'source-fixture-video').url = null;
@@ -337,7 +337,6 @@ module.exports = async function run() {
         delete route.url;
       },
     });
-    await plugin.setInterfaceDesign('study-desk');
     await plugin.nav.openUnit(unitId);
     const first = app.workspace.getLeavesOfType(VIEW.unit)[0];
     const second = app.workspace.getLeaf(true);
@@ -420,8 +419,7 @@ module.exports = async function run() {
         scope_triage: 'helpful-now', is_entry: false, locator: 'Lecture 9', angle: 'Fixture deep-dive video: why here.',
       });
     };
-    const { app, plugin, calls } = await boot({ patchManifest: twoPurposes });
-    await plugin.setInterfaceDesign('study-desk');
+    const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest: twoPurposes });
     await plugin.nav.openUnit('unit-fixture-sad-l04');
     const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
     const root = () => view.contentEl;

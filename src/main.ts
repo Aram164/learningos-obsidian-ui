@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as nodePath from 'node:path';
 
 import { APPLICATION_VIEW_TYPES, detachApplication, registerApplication } from './app/registration';
-import { applyInterfaceDesign, BASE_VIEWS_DESIGN_ID, normalizeInterfaceDesign } from './app/interface-design';
+import { BASE_VIEWS_DESIGN_ID, normalizeInterfaceDesign } from './app/interface-design';
 import { AppNavigator } from './app/navigator';
 import { ApplicationRouter } from './app/router';
 import { UnitNoteModal } from './app/unit-note-modal';
@@ -734,36 +734,6 @@ export class LearningOSUI extends Plugin implements AppSurface {
     // The record retired, so the recovery actually settled: only now may the
     // stream claim it. Restart paths stashed no trace and emit nothing here.
     this.gateway.noteSettlementObserved(confirmation);
-  }
-
-  /**
-   * Study Desk is the only design, so this chooses nothing: any id — a retired
-   * one, an unknown one — resolves to it, and the call re-applies the body
-   * marker and redraws every open view in place: routes, scroll-owning leaves
-   * and drafts stay where they are. It remains because `AppSurface` declares
-   * it and the regression suites request a redraw through it.
-   */
-  async setInterfaceDesign(id: string): Promise<void> {
-    this.settings.uiDesign = normalizeInterfaceDesign(id);
-    this.redrawForDesign();
-    await this.persistSettings();
-  }
-
-  /**
-   * The default scheme is the only scheme, so there is nothing to choose; the
-   * call only re-applies the marker (removing any scheme class an earlier build
-   * left on the body) and redraws. It remains for the `AppSurface` contract.
-   */
-  async setDesignPalette(_palette: string): Promise<void> {
-    this.redrawForDesign();
-  }
-
-  private redrawForDesign(): void {
-    applyInterfaceDesign([document.body], this.settings);
-    if (!this.isLifecycleActive()) return;
-    const active = this.router.attendedRoute();
-    if (active) this.activeNav = this.router.descriptor(active).nav;
-    this.redrawApplicationViews();
   }
 
   /** The active destination is a display fact, so the Navigator is the only

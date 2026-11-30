@@ -36,17 +36,6 @@ module.exports = async function run() {
       && nav().findText('sd-nav-item', 'Rebuild projection') !== null);
     check('no design command is registered',
       !plugin.commands.some((command) => /interface-design/.test(command.id)));
-    /* Markers an earlier build left on the body are its own classes; the next
-     * apply must remove them rather than leave a retired design's hook behind. */
-    body().addClass('los-ui-focus', 'los-palette-daylight'); body().setAttr('data-los-palette', 'daylight');
-    await plugin.setInterfaceDesign('study-desk');
-    check('classes a retired design or scheme left on the body are removed',
-      JSON.stringify(bodyClasses()) === JSON.stringify(['los-ui-study-desk'])
-      && !body().hasAttribute('data-los-palette'), bodyClasses().join(' '));
-    await plugin.setInterfaceDesign('no-such-design');
-    check('an unknown design id degrades to Study Desk',
-      plugin.settings.uiDesign === 'study-desk' && body().getAttribute('data-los-ui') === 'study-desk'
-      && home().find('sd-hero').length === 1);
     plugin.onunload();
     check('unloading leaves the body clean', !body().hasAttribute('data-los-ui')
       && !body().hasAttribute('data-los-palette')
@@ -62,6 +51,26 @@ module.exports = async function run() {
       plugin.settings.uiDesign === 'study-desk' && body().getAttribute('data-los-ui') === 'study-desk'
       && home.find('sd-hero').length === 1 && nav.find('sd-nav-search').length === 1
       && home.find('focus-root').length === 0 && !body().classes.has('los-ui-focus'));
+    plugin.onunload();
+  }
+  {
+    /* Markers an earlier build left on the body are its own classes; the
+     * settings-load apply must remove them rather than leave a retired
+     * design's hook behind. */
+    body().addClass('los-ui-focus', 'los-palette-daylight'); body().setAttr('data-los-palette', 'daylight');
+    const { plugin } = await boot({ settings: { uiDesign: 'focus' } });
+    const classes = [...body().classes].filter((name) => name.startsWith('los-')).sort();
+    check('classes a retired design or scheme left on the body are removed on load',
+      JSON.stringify(classes) === JSON.stringify(['los-ui-study-desk'])
+      && !body().hasAttribute('data-los-palette'), classes.join(' '));
+    plugin.onunload();
+  }
+  {
+    const { app, plugin } = await boot({ settings: { uiDesign: 'no-such-design' } });
+    const home = app.workspace.getLeavesOfType(VIEW.home)[0].view.contentEl;
+    check('an unknown design id degrades to Study Desk through the settings-load path',
+      plugin.settings.uiDesign === 'study-desk' && body().getAttribute('data-los-ui') === 'study-desk'
+      && home.find('sd-hero').length === 1);
     plugin.onunload();
   }
   {
@@ -128,8 +137,7 @@ module.exports = async function run() {
 
   heading('interface designs: Study Desk keeps every write path');
   {
-    const { app, plugin, calls } = await boot();
-    await plugin.setInterfaceDesign('study-desk');
+    const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk' } });
     await plugin.nav.openUnit('unit-fixture-sad-l04');
     const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
     check('opening a unit shows its plan', view.contentEl.find('sd-route').length === 1);
@@ -175,8 +183,7 @@ module.exports = async function run() {
 
   heading('interface designs: the Atlas as the shared list');
   {
-    const { app, plugin } = await boot();
-    await plugin.setInterfaceDesign('study-desk');
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' } });
     await plugin.nav.openAtlas({ concept: null, lens: 'prerequisites' });
     const view = app.workspace.getLeavesOfType(VIEW.atlas)[0].view;
     check('Study Desk Atlas is the shared list/inspector, restyled not redrawn',
@@ -208,8 +215,7 @@ module.exports = async function run() {
       unit('unit-fixture-analysis').kind = 'exam-block';
       unit('unit-fixture-analysis').knowledge_map = { summary: 'Exam practice.', nodes: [node('knowledge-fx-an-mock', 'Mixed mocks')] };
     };
-    const { app, plugin, calls } = await boot({ patchManifest: lectureMaps });
-    await plugin.setInterfaceDesign('study-desk');
+    const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest: lectureMaps });
     const before = calls.envelopes.length;
     await plugin.nav.openAtlas({ concept: null, module: 'module-fixture-m2', lens: 'prerequisites' });
     const view = app.workspace.getLeavesOfType(VIEW.atlas)[0].view;
@@ -251,8 +257,7 @@ module.exports = async function run() {
 
   heading('interface designs: Study Desk catalogue, view-owned mode, completed stage');
   {
-    const { app, plugin } = await boot();
-    await plugin.setInterfaceDesign('study-desk');
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' } });
     await plugin.nav.openModules();
     const modulesView = app.workspace.getLeavesOfType(VIEW.module)[0].view;
     check('the Study Desk module catalogue is not empty',
@@ -581,7 +586,7 @@ module.exports = async function run() {
     plugin.onunload();
   }
   {
-    const { app, plugin } = await boot({ patchManifest(manifest) {
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest(manifest) {
       manifest.stages.find((row) => row.id === 'stage-fixture-conditioning').title
         = 'Foreign stage title';
     } });
@@ -620,12 +625,11 @@ module.exports = async function run() {
     plugin.onunload();
   }
   {
-    const { app, plugin, calls } = await boot({ patchManifest(manifest) {
+    const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest(manifest) {
       const map = manifest.study_maps.find((row) => row.id === 'study-map-fixture-sad-l04');
       map.stages.find((row) => row.id === 'stage-fixture-conditioning').status = 'paused';
       manifest.stages.find((row) => row.id === 'stage-fixture-conditioning').status = 'paused';
     } });
-    await plugin.setInterfaceDesign('study-desk');
     await plugin.nav.openUnit('unit-fixture-sad-l04', 'stage-fixture-conditioning');
     const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
     view.contentEl.findText('los-btn', 'Continue stage')?.fire('click');
@@ -695,7 +699,7 @@ module.exports = async function run() {
     plugin.onunload();
   }
   {
-    const { app, plugin } = await boot({ patchManifest(manifest) {
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest(manifest) {
       const map = manifest.study_maps.find((row) => row.id === 'study-map-fixture-sad-l04');
       map.status = 'ready-to-shelve';
       map.is_study_candidate = false;
@@ -709,7 +713,6 @@ module.exports = async function run() {
       }
       manifest.units.find((row) => row.id === 'unit-fixture-sad-l04').status = 'ready-to-shelve';
     } });
-    await plugin.setInterfaceDesign('study-desk');
     const nav = app.workspace.getLeavesOfType(VIEW.nav)[0].view.contentEl;
     check('a ready-to-shelve map with no open stage leaves the In progress sidebar',
       !nav.allText().includes('In progress') && !nav.allText().includes('1/3'));

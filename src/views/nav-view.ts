@@ -14,8 +14,6 @@ type NavPlugin = Pick<
   | 'generate'
   | 'listAbilityDrafts'
   | 'scheduleDraftSave'
-  | 'setDesignPalette'
-  | 'setInterfaceDesign'
   | 'settings'
   | 'store'
 > & {

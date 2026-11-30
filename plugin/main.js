@@ -56796,7 +56796,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:3915cb5eee9b9ed6fa2ce5d4147de76b2eaf8c91f1c82172c19fe33c020fa536" : "unavailable";
+  return true ? "sha256:6d9302458303e44d0f6981183d89bf4e2b9b7f79cfc5a210d8a3d54646daabb4" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -63076,33 +63076,6 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       this.redrawAbilitySurfaces();
     }
     this.gateway.noteSettlementObserved(confirmation);
-  }
-  /**
-   * Study Desk is the only design, so this chooses nothing: any id — a retired
-   * one, an unknown one — resolves to it, and the call re-applies the body
-   * marker and redraws every open view in place: routes, scroll-owning leaves
-   * and drafts stay where they are. It remains because `AppSurface` declares
-   * it and the regression suites request a redraw through it.
-   */
-  async setInterfaceDesign(id) {
-    this.settings.uiDesign = normalizeInterfaceDesign(id);
-    this.redrawForDesign();
-    await this.persistSettings();
-  }
-  /**
-   * The default scheme is the only scheme, so there is nothing to choose; the
-   * call only re-applies the marker (removing any scheme class an earlier build
-   * left on the body) and redraws. It remains for the `AppSurface` contract.
-   */
-  async setDesignPalette(_palette) {
-    this.redrawForDesign();
-  }
-  redrawForDesign() {
-    applyInterfaceDesign([document.body], this.settings);
-    if (!this.isLifecycleActive()) return;
-    const active = this.router.attendedRoute();
-    if (active) this.activeNav = this.router.descriptor(active).nav;
-    this.redrawApplicationViews();
   }
   /** The active destination is a display fact, so the Navigator is the only
    *  thing it redraws — never the working view the learner is reading. */
