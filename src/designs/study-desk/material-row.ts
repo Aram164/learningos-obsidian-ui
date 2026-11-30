@@ -110,6 +110,18 @@ export function renderStageDots(parent: HTMLElement, uses: readonly StageUse[]):
 const detailScopes = new WeakMap<Set<string>, number>();
 let lastDetailScope = 0;
 
+/** In-place disclosure updates, keyed by the row element they redraw. */
+const disclosureSyncs = new WeakMap<HTMLElement, () => void>();
+
+function detach(el: HTMLElement): void {
+  const parent = el.parentElement as (HTMLElement & { children: HTMLElement[] }) | null;
+  if (parent && Array.isArray(parent.children)) {
+    const index = parent.children.indexOf(el);
+    if (index >= 0) parent.children.splice(index, 1);
+  }
+  el.remove();
+}
+
 function detailsIdFor(context: MaterialRowContext, key: string): string {
   // Each pane, unit and stage disclosure scope already owns its open-row set.
   let scope = detailScopes.get(context.open);
@@ -148,10 +160,25 @@ export function renderMaterialRow(
     attr: { 'data-material-key': material.key },
   });
   const main = row.createDiv({ cls: 'sd-mrow-main' });
+  let details: HTMLElement | null = null;
+  let syncDisclosure: () => void = () => {};
   const toggle = () => {
     if (context.open.has(material.key)) context.open.delete(material.key);
     else context.open.add(material.key);
-    context.refresh();
+    // A disclosure is UI-local: update every rendered copy of this material
+    // in this view in place, never by rebuilding the page. Each peer syncs
+    // against its own disclosure scope, so copies sharing this scope move
+    // together and copies in another stage/pane scope keep their own state.
+    const rootEl = context.view.contentEl;
+    let synced = false;
+    if (rootEl && typeof rootEl.querySelectorAll === 'function') {
+      for (const peer of Array.from(rootEl.querySelectorAll('.sd-mrow'))) {
+        if (peer.getAttribute?.('data-material-key') !== material.key) continue;
+        const sync = disclosureSyncs.get(peer as HTMLElement);
+        if (sync) { sync(); synced = true; }
+      }
+    }
+    if (!synced) syncDisclosure();
   };
   const target = main.createEl('button', {
     cls: 'sd-mrow-open is-clickable',
@@ -184,8 +211,32 @@ export function renderMaterialRow(
   icon(expand, isOpen ? 'chevron-up' : 'chevron-down');
   expand.addEventListener('click', toggle);
 
+  syncDisclosure = () => {
+    const openNow = context.open.has(material.key);
+    row.classList.toggle('is-open', openNow);
+    if (openNow && !details) {
+      details = row.createDiv({
+        cls: 'sd-mrow-details',
+        attr: { id: detailsIdFor(context, material.key), role: 'region', 'aria-label': `Details: ${material.title}` },
+      });
+      renderDetails(details, material, context, availability, opener, Boolean(marks.compact));
+    } else if (!openNow && details) {
+      detach(details);
+      details = null;
+    }
+    const currentId = openNow ? details?.getAttribute('id') : null;
+    for (const control of opener ? [expand] : [target, expand]) {
+      control.setAttribute('aria-expanded', String(openNow));
+      if (currentId) control.setAttribute('aria-controls', currentId);
+      else control.removeAttribute('aria-controls');
+    }
+    expand.setAttribute('aria-label', `${openNow ? 'Hide' : 'Show'} details: ${material.title}`);
+    icon(expand, openNow ? 'chevron-up' : 'chevron-down');
+  };
+  disclosureSyncs.set(row, syncDisclosure);
+
   if (detailsId) {
-    const details = row.createDiv({
+    details = row.createDiv({
       cls: 'sd-mrow-details',
       attr: { id: detailsId, role: 'region', 'aria-label': `Details: ${material.title}` },
     });

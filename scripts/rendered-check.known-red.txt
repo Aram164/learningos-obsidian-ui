@@ -1,7 +1,0 @@
-# Rendered layout witness — invariants measured red at 60a1ded (UI defect pass, 2026-11-29).
-# One invariant id per line; `#` comments allowed. `npm run test:rendered` passes only while
-# its FAILing set equals this list exactly: an unexpected pass fails the run just like an
-# unexpected fail, so a line is removed in the same commit that turns its invariant green.
-# Green at baseline (not listed): INV-2, INV-6, INV-7. Heading-size guards, measured green
-# before the base flags went (not listed): INV-10, INV-11, INV-12.
-INV-9  # F12 — focus survival after the material toggle is deferred with F11 focus restoration.

@@ -358,6 +358,10 @@ group. Restoration is scoped to the same leaf and never steals another
 control's focus. Fixture regressions cover mid-string typing, replacing a
 selection, repeated input, multiple leaves and group activation. Library's
 existing in-place filtering and disclosure-state handling remain authoritative.
+A material row's disclosure is UI-local state: it toggles in place without a
+redraw, so the focused chevron or primary button itself survives expand and
+collapse, and every copy of the material in the same disclosure scope moves
+together while other panes and stages keep their own state.
 Native controls carry accessible labels and token focus rings. Loading and
 empty/error states use the same headers, readable copy and safe action controls.
 Reduced motion removes hover transitions.

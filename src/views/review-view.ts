@@ -334,7 +334,7 @@ export class DiagnosticsView extends ItemView {
     }
   }
 
-  private async loadOperations(): Promise<void> {
+  private async loadOperations(options: { refreshSelectedDetail?: boolean } = {}): Promise<void> {
     if (this.operationsLoading) return;
     this.operationsLoading = true;
     this.operationsError = '';
@@ -344,6 +344,22 @@ export class DiagnosticsView extends ItemView {
       if (!list) throw new Error('Core returned an invalid operations response.');
       this.operations = list.operations;
       this.operationsLoaded = true;
+      if (options.refreshSelectedDetail && this.selectedRequest !== null) {
+        // The list is now a newer observation than any detail fetched before
+        // it. Reload the selected detail under a new generation, or drop the
+        // selection when its row is gone; never present the old detail as
+        // the refreshed answer.
+        const selected = this.selectedRequest;
+        if (this.operations.some((row) => row.request_id === selected)) {
+          void this.loadOperationDetail(selected, true);
+        } else {
+          this.operationDetailGeneration += 1;
+          this.selectedRequest = null;
+          this.operationDetail = null;
+          this.operationDetailLoading = false;
+          this.operationDetailError = '';
+        }
+      }
     } catch (error: unknown) {
       this.operations = [];
       this.operationsLoaded = false;
@@ -354,9 +370,11 @@ export class DiagnosticsView extends ItemView {
     }
   }
 
-  private async loadOperationDetail(requestId: string): Promise<void> {
+  private async loadOperationDetail(requestId: string, force = false): Promise<void> {
     // Re-selecting the row whose detail is on screen needs no second round trip.
-    if (requestId === this.selectedRequest && this.operationDetail?.request_id === requestId) return;
+    // A forced reload (list refresh) always starts a new generation, which is
+    // also what retires any detail request still in flight from before it.
+    if (!force && requestId === this.selectedRequest && this.operationDetail?.request_id === requestId) return;
     const generation = ++this.operationDetailGeneration;
     this.selectedRequest = requestId;
     this.operationDetail = null;
@@ -457,7 +475,13 @@ export class DiagnosticsView extends ItemView {
     const actions = root.createDiv({ cls: 'los-actions' });
     button(actions, 'Refresh operations', () => {
       this.operationsLoaded = false;
-      void this.loadOperations();
+      // Invalidate the old detail generation at once, so a detail request
+      // started before this refresh can never repopulate it afterwards.
+      this.operationDetailGeneration += 1;
+      this.operationDetail = null;
+      this.operationDetailLoading = false;
+      this.operationDetailError = '';
+      void this.loadOperations({ refreshSelectedDetail: true });
     }, 'info');
     this.renderOperationDetail(root);
   }

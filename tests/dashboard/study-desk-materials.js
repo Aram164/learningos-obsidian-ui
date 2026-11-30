@@ -386,8 +386,12 @@ module.exports = async function run() {
     check('redrawing the same pane preserves its disclosure target',
       validTarget(firstRoot, missing(firstRoot)) && controls(chevron(missing(firstRoot))) === target);
 
-    chevron(missing(firstRoot)).fire('click');
-    await waitFor(() => !region(missing(firstRoot)));
+    const chevronBefore = chevron(missing(firstRoot));
+    chevronBefore.focus();
+    chevronBefore.fire('click');
+    check('toggling a disclosure in place keeps the focused control itself (no redraw)',
+      chevron(missing(firstRoot)) === chevronBefore && global.document.activeElement === chevronBefore
+      && expanded(chevronBefore) === 'false' && !region(missing(firstRoot)));
     check('collapsing removes references to the removed region and keeps the other pane expanded',
       expanded(primary(missing(firstRoot))) === 'false'
       && expanded(chevron(missing(firstRoot))) === 'false'

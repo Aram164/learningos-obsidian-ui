@@ -163,6 +163,56 @@ module.exports = async function run() {
       && text().includes('request-unrelated') && !text().includes('fixture.gamma') && !text().includes('Outcomes'));
     plugin.onunload();
   }
+  {
+    const { plugin, view, request, requested, select, text } = await openOperations();
+    select('fixture.alpha');
+    request(A).resolve(detail(A, 'fixture.alpha'));
+    await tick(); await tick();
+    plugin.gateway.operationsList = async () => ({
+      operations: [row(A, 'fixture.alpha'), row(B, 'fixture.beta')],
+    });
+    view.contentEl.find('los-btn').find((control) => control.allText().includes('Refresh operations')).fire('click');
+    await tick(); await tick();
+    check('refreshing the list also re-asks Core for the selected detail',
+      requested.filter((id) => id === A).length === 2, requested.join(','));
+    if (request(A, 1)) {
+      request(A, 1).resolve(detail(A, 'fixture.alpha-refreshed'));
+      await tick(); await tick();
+    }
+    check('the refreshed detail replaces the pre-refresh detail',
+      text().includes('fixture.alpha-refreshed') && !text().includes('Request request-alpha\nfixture.alpha\n'));
+    plugin.onunload();
+  }
+  {
+    const { plugin, view, request, select, text } = await openOperations();
+    select('fixture.alpha');
+    view.contentEl.find('los-btn').find((control) => control.allText().includes('Refresh operations')).fire('click');
+    await tick(); await tick();
+    request(A).resolve(detail(A, 'fixture.stale-alpha'));
+    await tick(); await tick();
+    check('a detail request started before refresh cannot repopulate the refreshed detail',
+      !text().includes('fixture.stale-alpha') && text().includes('Loading operation'),
+      text().slice(0, 200));
+    if (request(A, 1)) {
+      request(A, 1).resolve(detail(A, 'fixture.alpha-refreshed'));
+      await tick(); await tick();
+      check('the post-refresh detail request shows its own answer',
+        text().includes('fixture.alpha-refreshed'));
+    }
+    plugin.onunload();
+  }
+  {
+    const { plugin, view, request, select, text } = await openOperations();
+    select('fixture.alpha');
+    request(A).resolve(detail(A, 'fixture.alpha'));
+    await tick(); await tick();
+    plugin.gateway.operationsList = async () => { throw new Error('refresh failed in fixture'); };
+    view.contentEl.find('los-btn').find((control) => control.allText().includes('Refresh operations')).fire('click');
+    await tick(); await tick();
+    check('a failed refresh shows the list error instead of presenting the old detail as fresh',
+      text().includes('Operations unavailable') && text().includes('refresh failed in fixture'));
+    plugin.onunload();
+  }
   for (const staleOutcome of ['success while loading', 'success after loading', 'error while loading']) {
     const { plugin, request, select, text } = await openOperations();
     select('fixture.alpha');

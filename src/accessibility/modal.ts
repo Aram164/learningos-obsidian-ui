@@ -19,7 +19,9 @@ const FOCUSABLE = [
   'input:not([disabled])',
   'select:not([disabled])',
   'textarea:not([disabled])',
+  'iframe',
   '[tabindex]:not([tabindex="-1"])',
+  '[contenteditable]:not([contenteditable="false"])',
 ].join(',');
 
 /**
@@ -70,23 +72,24 @@ export function makeModalAccessible(
     background.element.setAttribute('aria-hidden', 'true');
   }
 
-  /* Obsidian focuses the first control after `onOpen()` returns. Focusing a
-   * field synchronously inside `onOpen()` therefore loses to the host and can
-   * make a keyboard-launched workflow discard the learner's first keystrokes.
-   * Defer the product-specific target until the next frame, after the host has
-   * completed its own focus pass. */
-  let cancelInitialFocus: (() => void) | null = null;
-  if (options.initialFocus) {
-    const view = document?.defaultView ?? globalThis.window;
-    const focus = (): void => options.initialFocus?.()?.focus?.();
-    if (typeof view?.requestAnimationFrame === 'function') {
-      const frame = view.requestAnimationFrame(focus);
-      cancelInitialFocus = () => view.cancelAnimationFrame?.(frame);
-    } else {
-      const timer = view.setTimeout(focus, 0);
-      cancelInitialFocus = () => view.clearTimeout(timer);
+  const notTabbable = (element: HTMLElement, programmaticTarget = false): boolean => {
+    // A tabindex="-1" heading is no Tab stop, but it is exactly the right
+    // programmatic initial-focus target for a content-heavy dialog.
+    if (!programmaticTarget && element.getAttribute('tabindex') === '-1') return true;
+    if (element.getAttribute('type') === 'hidden') return true;
+    if ((element as HTMLButtonElement).disabled) return true;
+    // A disabled fieldset disables its descendants, except inside its first
+    // legend; the element's own `disabled` property cannot see either case.
+    const fieldset = element.closest?.('fieldset[disabled]');
+    if (fieldset) {
+      const legend = typeof fieldset.querySelector === 'function' ? fieldset.querySelector('legend') : null;
+      if (!(legend && typeof legend.contains === 'function' && legend.contains(element))) return true;
     }
-  }
+    if (element.closest?.('[hidden], [inert], [aria-hidden="true"]')) return true;
+    if (typeof element.checkVisibility === 'function'
+      && !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return true;
+    return false;
+  };
 
   const focusable = (): HTMLElement[] => {
     if (typeof focusRoot.querySelectorAll !== 'function') {
@@ -96,14 +99,51 @@ export function makeModalAccessible(
     return Array.from(
       focusRoot.querySelectorAll<HTMLElement>(FOCUSABLE),
     ).filter((element) =>
-      element.getAttribute('aria-hidden') !== 'true'
-      && !(element as HTMLButtonElement).disabled
-      && !element.closest?.('[hidden]')
+      !notTabbable(element)
       && !Array.from(focusRoot.querySelectorAll('details:not([open])')).some(details =>
         details.contains(element) && details.querySelector('summary') !== element
       ),
     );
   };
+
+  /* Obsidian focuses the first control after `onOpen()` returns. Focusing a
+   * field synchronously inside `onOpen()` therefore loses to the host and can
+   * make a keyboard-launched workflow discard the learner's first keystrokes.
+   * Defer the product-specific target until the next frame, after the host has
+   * completed its own focus pass. */
+  let cancelInitialFocus: (() => void) | null = null;
+  if (options.initialFocus) {
+    const view = document?.defaultView ?? globalThis.window;
+    const focus = (): void => {
+      const target = options.initialFocus?.() ?? null;
+      if (target && typeof target.focus === 'function' && !notTabbable(target, true)) {
+        target.focus();
+        return;
+      }
+      // The caller's target is unusable (absent, hidden or disabled): fall
+      // back to the dialog's labelled heading, then its first tabbable
+      // control, then the dialog itself — never to nothing.
+      const heading = typeof focusRoot.querySelectorAll === 'function'
+        ? Array.from(focusRoot.querySelectorAll<HTMLElement>('[id]'))
+          .find((element) => element.getAttribute('id') === options.labelledBy) ?? null
+        : null;
+      if (heading && typeof heading.focus === 'function') {
+        if (!heading.getAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+        heading.focus();
+        return;
+      }
+      const first = focusable()[0];
+      if (first) { first.focus(); return; }
+      dialog.focus();
+    };
+    if (typeof view?.requestAnimationFrame === 'function') {
+      const frame = view.requestAnimationFrame(focus);
+      cancelInitialFocus = () => view.cancelAnimationFrame?.(frame);
+    } else {
+      const timer = view.setTimeout(focus, 0);
+      cancelInitialFocus = () => view.clearTimeout(timer);
+    }
+  }
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') {

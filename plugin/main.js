@@ -36573,7 +36573,9 @@ var FOCUSABLE = [
   "input:not([disabled])",
   "select:not([disabled])",
   "textarea:not([disabled])",
-  '[tabindex]:not([tabindex="-1"])'
+  "iframe",
+  '[tabindex]:not([tabindex="-1"])',
+  '[contenteditable]:not([contenteditable="false"])'
 ].join(",");
 function makeModalAccessible(content, options) {
   const document2 = content.ownerDocument ?? globalThis.document;
@@ -36600,10 +36602,53 @@ function makeModalAccessible(content, options) {
     background.element.inert = true;
     background.element.setAttribute("aria-hidden", "true");
   }
+  const notTabbable = (element, programmaticTarget = false) => {
+    if (!programmaticTarget && element.getAttribute("tabindex") === "-1") return true;
+    if (element.getAttribute("type") === "hidden") return true;
+    if (element.disabled) return true;
+    const fieldset = element.closest?.("fieldset[disabled]");
+    if (fieldset) {
+      const legend = typeof fieldset.querySelector === "function" ? fieldset.querySelector("legend") : null;
+      if (!(legend && typeof legend.contains === "function" && legend.contains(element))) return true;
+    }
+    if (element.closest?.('[hidden], [inert], [aria-hidden="true"]')) return true;
+    if (typeof element.checkVisibility === "function" && !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return true;
+    return false;
+  };
+  const focusable = () => {
+    if (typeof focusRoot.querySelectorAll !== "function") {
+      return [];
+    }
+    return Array.from(
+      focusRoot.querySelectorAll(FOCUSABLE)
+    ).filter(
+      (element) => !notTabbable(element) && !Array.from(focusRoot.querySelectorAll("details:not([open])")).some(
+        (details) => details.contains(element) && details.querySelector("summary") !== element
+      )
+    );
+  };
   let cancelInitialFocus = null;
   if (options.initialFocus) {
     const view = document2?.defaultView ?? globalThis.window;
-    const focus = () => options.initialFocus?.()?.focus?.();
+    const focus = () => {
+      const target = options.initialFocus?.() ?? null;
+      if (target && typeof target.focus === "function" && !notTabbable(target, true)) {
+        target.focus();
+        return;
+      }
+      const heading = typeof focusRoot.querySelectorAll === "function" ? Array.from(focusRoot.querySelectorAll("[id]")).find((element) => element.getAttribute("id") === options.labelledBy) ?? null : null;
+      if (heading && typeof heading.focus === "function") {
+        if (!heading.getAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+        heading.focus();
+        return;
+      }
+      const first = focusable()[0];
+      if (first) {
+        first.focus();
+        return;
+      }
+      dialog.focus();
+    };
     if (typeof view?.requestAnimationFrame === "function") {
       const frame = view.requestAnimationFrame(focus);
       cancelInitialFocus = () => view.cancelAnimationFrame?.(frame);
@@ -36612,18 +36657,6 @@ function makeModalAccessible(content, options) {
       cancelInitialFocus = () => view.clearTimeout(timer);
     }
   }
-  const focusable = () => {
-    if (typeof focusRoot.querySelectorAll !== "function") {
-      return [];
-    }
-    return Array.from(
-      focusRoot.querySelectorAll(FOCUSABLE)
-    ).filter(
-      (element) => element.getAttribute("aria-hidden") !== "true" && !element.disabled && !element.closest?.("[hidden]") && !Array.from(focusRoot.querySelectorAll("details:not([open])")).some(
-        (details) => details.contains(element) && details.querySelector("summary") !== element
-      )
-    );
-  };
   const onKeyDown = (event) => {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -48411,6 +48444,15 @@ function renderStageDots(parent, uses) {
 }
 var detailScopes = /* @__PURE__ */ new WeakMap();
 var lastDetailScope = 0;
+var disclosureSyncs = /* @__PURE__ */ new WeakMap();
+function detach(el) {
+  const parent = el.parentElement;
+  if (parent && Array.isArray(parent.children)) {
+    const index = parent.children.indexOf(el);
+    if (index >= 0) parent.children.splice(index, 1);
+  }
+  el.remove();
+}
 function detailsIdFor(context, key) {
   let scope = detailScopes.get(context.open);
   if (scope === void 0) {
@@ -48441,10 +48483,25 @@ function renderMaterialRow(parent, material, context, marks = {}) {
     attr: { "data-material-key": material.key }
   });
   const main = row2.createDiv({ cls: "sd-mrow-main" });
+  let details = null;
+  let syncDisclosure = () => {
+  };
   const toggle = () => {
     if (context.open.has(material.key)) context.open.delete(material.key);
     else context.open.add(material.key);
-    context.refresh();
+    const rootEl = context.view.contentEl;
+    let synced = false;
+    if (rootEl && typeof rootEl.querySelectorAll === "function") {
+      for (const peer of Array.from(rootEl.querySelectorAll(".sd-mrow"))) {
+        if (peer.getAttribute?.("data-material-key") !== material.key) continue;
+        const sync = disclosureSyncs.get(peer);
+        if (sync) {
+          sync();
+          synced = true;
+        }
+      }
+    }
+    if (!synced) syncDisclosure();
   };
   const target = main.createEl("button", {
     cls: "sd-mrow-open is-clickable",
@@ -48477,8 +48534,31 @@ function renderMaterialRow(parent, material, context, marks = {}) {
   });
   icon(expand, isOpen ? "chevron-up" : "chevron-down");
   expand.addEventListener("click", toggle);
+  syncDisclosure = () => {
+    const openNow = context.open.has(material.key);
+    row2.classList.toggle("is-open", openNow);
+    if (openNow && !details) {
+      details = row2.createDiv({
+        cls: "sd-mrow-details",
+        attr: { id: detailsIdFor(context, material.key), role: "region", "aria-label": `Details: ${material.title}` }
+      });
+      renderDetails(details, material, context, availability, opener2, Boolean(marks.compact));
+    } else if (!openNow && details) {
+      detach(details);
+      details = null;
+    }
+    const currentId = openNow ? details?.getAttribute("id") : null;
+    for (const control2 of opener2 ? [expand] : [target, expand]) {
+      control2.setAttribute("aria-expanded", String(openNow));
+      if (currentId) control2.setAttribute("aria-controls", currentId);
+      else control2.removeAttribute("aria-controls");
+    }
+    expand.setAttribute("aria-label", `${openNow ? "Hide" : "Show"} details: ${material.title}`);
+    icon(expand, openNow ? "chevron-up" : "chevron-down");
+  };
+  disclosureSyncs.set(row2, syncDisclosure);
   if (detailsId) {
-    const details = row2.createDiv({
+    details = row2.createDiv({
       cls: "sd-mrow-details",
       attr: { id: detailsId, role: "region", "aria-label": `Details: ${material.title}` }
     });
@@ -56666,7 +56746,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:d3a55b77acb94c3416a65fe054dbb038221a99921693de81eb56fe890a6bfe4d" : "unavailable";
+  return true ? "sha256:7db5769a1feb22bc428dca19e7e4f6c532da4e7d7a6f9d936d80d60aa4020d32" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -58500,7 +58580,7 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       this.render();
     }
   }
-  async loadOperations() {
+  async loadOperations(options = {}) {
     if (this.operationsLoading) return;
     this.operationsLoading = true;
     this.operationsError = "";
@@ -58510,6 +58590,18 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       if (!list3) throw new Error("Core returned an invalid operations response.");
       this.operations = list3.operations;
       this.operationsLoaded = true;
+      if (options.refreshSelectedDetail && this.selectedRequest !== null) {
+        const selected = this.selectedRequest;
+        if (this.operations.some((row2) => row2.request_id === selected)) {
+          void this.loadOperationDetail(selected, true);
+        } else {
+          this.operationDetailGeneration += 1;
+          this.selectedRequest = null;
+          this.operationDetail = null;
+          this.operationDetailLoading = false;
+          this.operationDetailError = "";
+        }
+      }
     } catch (error) {
       this.operations = [];
       this.operationsLoaded = false;
@@ -58519,8 +58611,8 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       this.render();
     }
   }
-  async loadOperationDetail(requestId) {
-    if (requestId === this.selectedRequest && this.operationDetail?.request_id === requestId) return;
+  async loadOperationDetail(requestId, force = false) {
+    if (!force && requestId === this.selectedRequest && this.operationDetail?.request_id === requestId) return;
     const generation = ++this.operationDetailGeneration;
     this.selectedRequest = requestId;
     this.operationDetail = null;
@@ -58605,7 +58697,11 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
     const actions = root.createDiv({ cls: "los-actions" });
     button(actions, "Refresh operations", () => {
       this.operationsLoaded = false;
-      void this.loadOperations();
+      this.operationDetailGeneration += 1;
+      this.operationDetail = null;
+      this.operationDetailLoading = false;
+      this.operationDetailError = "";
+      void this.loadOperations({ refreshSelectedDetail: true });
     }, "info");
     this.renderOperationDetail(root);
   }

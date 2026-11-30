@@ -33,8 +33,14 @@
  * invariant id per line, `#` comments allowed) and `--strict` is not given,
  * the run passes only if the FAILing set equals the known-red set exactly —
  * an unexpected pass fails the run just like an unexpected fail, so the list
- * shrinks only deliberately. `--strict` fails on any FAIL. ERROR always fails:
- * an error means the runner or the fixture reach is wrong, never the CSS.
+ * shrinks only deliberately. `--strict` is the release witness: it fails on
+ * any FAIL, on any SKIP of a required (`optional: false`) invariant, and
+ * while the known-red register is non-empty. An invariant may declare
+ * `onlyDesigns` when it applies to one design only; selecting it for another
+ * design executes nothing and therefore certifies nothing. Unknown or empty
+ * `--only` selections are refused (exit 2) before Chrome starts. ERROR
+ * always fails: an error means the runner or the fixture reach is wrong,
+ * never the CSS.
  *
  * Measurement rules: the page only reports numbers (`getBoundingClientRect()`,
  * `getComputedStyle()`, `scrollWidth/clientWidth`, option text); every
@@ -250,7 +256,8 @@ class Page {
     fs.writeFileSync(file, Buffer.from(data, 'base64'));
   }
   async press(key, modifiers = 0) {
-    const base = { key, code: key, windowsVirtualKeyCode: key === 'Tab' ? 9 : 0, modifiers };
+    const codes = { Tab: 9, Enter: 13, ' ': 32, Escape: 27 };
+    const base = { key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: codes[key] ?? 0, modifiers };
     await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
   }
@@ -551,22 +558,35 @@ const INVARIANTS = [
     },
   },
   {
-    id: 'INV-8', catching: 'F10', optional: true,
+    id: 'INV-8', catching: 'F10', optional: false,
     title: 'Global search modal contains real Tab order and Shift+Tab from the dialog wraps to the last control',
     async run(ctx) {
       const parts = [];
       let pass = true;
       const insideExpr = `(() => { const m = document.querySelector('.modal-container .modal'); return Boolean(m && m.contains(document.activeElement)); })()`;
       const lastExpr = `(() => { const m = document.querySelector('.modal-container .modal'); const a = document.activeElement;
-        const controls = [...m.querySelectorAll('input, button, select, textarea, a[href], [tabindex]')].filter((el) => el.tabIndex >= 0 && !el.disabled);
-        return { inside: m.contains(a), isLast: controls.length > 0 && a === controls[controls.length - 1], count: controls.length }; })()`;
+        const controls = [...m.querySelectorAll('input, button, select, textarea, a[href], [tabindex]')].filter((el) => el.tabIndex >= 0 && !el.disabled && el.getAttribute('type') !== 'hidden' && (typeof el.checkVisibility !== 'function' || el.checkVisibility()));
+        const last = controls[controls.length - 1];
+        return { inside: m.contains(a), isLast: controls.length > 0 && a === last, count: controls.length,
+          active: a ? a.tagName + '.' + String(a.className).slice(0, 40) : 'none',
+          last: last ? last.tagName + '.' + String(last.className).slice(0, 40) : 'none' }; })()`;
       for (const design of ctx.designs) {
         const page = await ctx.load(design, 800);
         await page.evaluate("(() => { globalThis.__plugin.nav.openGlobalSearch(''); return true; })()");
         await page.poll("document.querySelector('.modal-container .modal')", 10_000, 'search modal');
+        // Negative controls for the trap's tabbability classification: a
+        // tabindex="-1" button and a hidden input appended inside the modal
+        // must never be treated as Tab stops. Before the classification fix
+        // the trap wraps Shift+Tab onto the injected button and this
+        // invariant fails; afterwards it wraps to the real last control.
+        await page.evaluate(`(() => { const m = document.querySelector('.modal-container .modal');
+          const trap = document.createElement('button'); trap.textContent = 'INV-8 negative control';
+          trap.setAttribute('tabindex', '-1'); trap.setAttribute('data-inv8-trap', 'tabindex');
+          const hidden = document.createElement('input'); hidden.type = 'hidden'; hidden.setAttribute('data-inv8-trap', 'hidden');
+          m.append(trap, hidden); return true; })()`);
         await page.screenshot(ctx.file(design, 800, 'search-modal'));
         const focused = await page.evaluate(`(() => { const m = document.querySelector('.modal-container .modal');
-          const first = [...m.querySelectorAll('input, button, select, textarea, a[href], [tabindex]')].find((el) => el.tabIndex >= 0 && !el.disabled);
+          const first = [...m.querySelectorAll('input, button, select, textarea, a[href], [tabindex]')].find((el) => el.tabIndex >= 0 && !el.disabled && el.getAttribute('type') !== 'hidden');
           first?.focus(); return Boolean(first); })()`);
         let escapedAt = null;
         for (let step = 1; step <= 40; step += 1) {
@@ -579,43 +599,68 @@ const INVARIANTS = [
         const ok = focused && escapedAt === null && after.inside && after.isLast;
         if (!ok) pass = false;
         parts.push(`${design}: ${after.count} controls, Tab×40 ${escapedAt === null ? 'stayed inside' : `escaped at step ${escapedAt}`}, `
-          + `Shift+Tab from dialog ${after.inside ? (after.isLast ? 'wrapped to last control' : 'stayed inside but not on last control') : 'left the modal'}`);
+          + `Shift+Tab from dialog ${after.inside ? (after.isLast ? 'wrapped to last control' : `stayed inside but not on last control (active ${after.active}, last ${after.last})`) : 'left the modal'}`);
       }
       return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
     },
   },
   {
-    id: 'INV-9', catching: 'F12', optional: true,
-    title: 'After a material-row chevron click redraws the Unit, focus returns to that row',
+    id: 'INV-9', catching: 'F12', optional: false, onlyDesigns: DESIGNS,
+    title: 'Material disclosure toggles in place: the exact focused control survives expand and collapse',
     async run(ctx) {
       const parts = [];
       let pass = true;
       let measured = 0;
       for (const design of ctx.designs) {
-        const selector = '#main .sd-mrow-expand';
         const ready = "document.querySelector('#main .sd-page')";
         const page = await ctx.load(design, 1000);
         await ctx.surface(page, design, 1000, `unit-${RESUME_UNIT}`, openUnit(RESUME_UNIT), ready);
-        // Bring the first chevron into the viewport before reading its rect: the click
-        // uses viewport coordinates, and the PNG should show the row it measured.
-        await page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: 'center' }); true`);
-        await sleep(100);
-        // The chevron and the row it belongs to, identified by position in the DOM
-        // (rows carry no data attributes).
-        const chevron = await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null;
-          const row = el.closest('.sd-mrow'); const r = el.getBoundingClientRect();
-          return { x: r.x + r.width / 2, y: r.y + r.height / 2, row: row ? [...document.querySelectorAll('.sd-mrow')].indexOf(row) : -1 }; })()`);
-        if (!chevron) { parts.push(`${design}: no material row rendered for ${RESUME_UNIT} (${selector.slice(7)} absent)`); continue; }
+        await page.evaluate(`(() => { const tab = [...document.querySelectorAll('#main .los-filter-tab')]
+          .find((node) => node.textContent.trim() === 'Materials'); tab?.click(); return Boolean(tab); })()`);
+        await page.poll("[...document.querySelectorAll('#main .sd-mrow-expand')].some((n) => n.getBoundingClientRect().width > 0)", 10_000, 'visible material rows');
+        // Identify the row by its data-material-key, never by DOM position.
+        // Tag the exact chevron element: focus survival means that same node
+        // is still the active element after the toggle, not a rebuilt twin.
+        const setup = await page.evaluate(`(() => { const el = [...document.querySelectorAll('#main .sd-mrow-expand')]
+          .find((node) => node.getBoundingClientRect().width > 0 && (typeof node.checkVisibility !== 'function' || node.checkVisibility())); if (!el) return null;
+          const row = el.closest('.sd-mrow'); el.setAttribute('data-inv9-mark', 'chevron'); el.scrollIntoView({ block: 'center' });
+          const r = el.getBoundingClientRect();
+          const key = row?.getAttribute('data-material-key');
+          const copies = key ? [...(row?.parentElement?.querySelectorAll('.sd-mrow') ?? [])].filter((n) => n.getAttribute('data-material-key') === key).length : 0;
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, key, copies }; })()`);
+        if (!setup) { parts.push(`${design}: no material row rendered for ${RESUME_UNIT} (.sd-mrow-expand absent)`); continue; }
         measured += 1;
         await page.screenshot(ctx.file(design, 1000, `unit-${RESUME_UNIT}-materials`));
-        await page.clickAt(chevron.x, chevron.y);
+        const state = () => page.evaluate(`(() => { const el = document.querySelector('[data-inv9-mark="chevron"]');
+          const row = el?.closest('.sd-mrow'); const details = row?.querySelector('.sd-mrow-details');
+          const key = row?.getAttribute('data-material-key');
+          const copies = key ? [...(row?.parentElement?.querySelectorAll('.sd-mrow') ?? [])].filter((n) => n.getAttribute('data-material-key') === key) : [];
+          return { sameControl: document.activeElement === el, cls: String(document.activeElement?.className ?? ''),
+            expanded: el?.getAttribute('aria-expanded'), controls: el?.getAttribute('aria-controls'),
+            detailsId: details?.getAttribute('id') ?? null, scrollY: window.scrollY,
+            copiesExpanded: copies.map((n) => n.querySelector('.sd-mrow-expand')?.getAttribute('aria-expanded')) }; })()`);
         await sleep(150);
-        const after = await page.evaluate(`(() => { const a = document.activeElement; const row = a?.closest('.sd-mrow');
-          return { cls: String(a?.className ?? a?.tagName), sameRow: Boolean(row && [...document.querySelectorAll('.sd-mrow')].indexOf(row) === ${chevron.row}),
-            isChevronOrPrimary: /sd-mrow-expand|sd-mrow-main/.test(String(a?.className)) }; })()`);
-        const ok = after.sameRow && after.isChevronOrPrimary;
+        await page.evaluate("document.querySelector('[data-inv9-mark=\"chevron\"]').focus(); true");
+        const before = await state();
+        await page.press(' ');
+        await sleep(150);
+        const opened = await state();
+        const clickPoint = await page.evaluate(`(() => { const el = document.querySelector('[data-inv9-mark="chevron"]');
+          el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+        await sleep(100);
+        await page.clickAt(clickPoint.x, clickPoint.y);
+        await sleep(150);
+        const closed = await state();
+        const ok = before.expanded === 'false' && opened.sameControl && opened.cls.includes('sd-mrow-expand')
+          && opened.expanded === 'true' && opened.detailsId !== null && opened.controls === opened.detailsId
+          && opened.copiesExpanded.every((value) => value === 'true')
+          && closed.sameControl && closed.expanded === 'false' && closed.detailsId === null && closed.controls === null
+          && closed.copiesExpanded.every((value) => value === 'false')
+          && Math.abs(closed.scrollY - before.scrollY) <= TOLERANCE;
         if (!ok) pass = false;
-        parts.push(`${design}: activeElement after click = "${after.cls.slice(0, 60)}", same row=${after.sameRow}, chevron/primary=${after.isChevronOrPrimary}`);
+        parts.push(`${design}: key=${setup.key} copies=${setup.copies} Space opened=${opened.expanded} sameControl=${opened.sameControl} `
+          + `click closed=${closed.expanded} sameControl=${closed.sameControl} scroll ${before.scrollY}->${closed.scrollY}`);
       }
       if (measured === 0) return { status: 'SKIP', fact: `no material rows render in the preview for ${RESUME_UNIT} — ${parts.join('; ')}` };
       return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
@@ -699,6 +744,12 @@ async function main() {
   if (typeof WebSocket !== 'function') {
     throw new Error(`Node ${process.version} has no global WebSocket; Node >= 22 is required`);
   }
+  if (options.only) {
+    const known = new Set(INVARIANTS.map((invariant) => invariant.id));
+    const unknown = options.only.filter((id) => !known.has(id));
+    if (unknown.length) throw new Error(`unknown invariant id(s) in --only: ${unknown.join(', ')} (known: ${[...known].join(', ')})`);
+    if (!options.only.length) throw new Error('--only selects no invariants; an empty selection certifies nothing');
+  }
   const designs = [options.design];
   const knownRed = readKnownRed();
   const out = options.out ?? fs.mkdtempSync(path.join(os.tmpdir(), 'los-rendered-'));
@@ -752,6 +803,7 @@ async function main() {
     const results = [];
     for (const invariant of INVARIANTS) {
       if (options.only && !options.only.includes(invariant.id)) continue;
+      if (invariant.onlyDesigns && !invariant.onlyDesigns.includes(options.design)) continue;
       const started = Date.now();
       let result;
       try {
@@ -768,21 +820,29 @@ async function main() {
     const executed = new Set(results.map((r) => r.id));
     const failing = results.filter((r) => r.status === 'FAIL').map((r) => r.id).sort();
     const errored = results.filter((r) => r.status === 'ERROR').map((r) => r.id).sort();
+    const skipped = results.filter((r) => r.status === 'SKIP').map((r) => r.id).sort();
+    const optionalById = new Map(INVARIANTS.map((invariant) => [invariant.id, invariant.optional]));
+    const requiredSkips = skipped.filter((id) => !optionalById.get(id));
     const unexpectedError = errored.length > 0;
     let ratchetOk = true;
     let verdict;
     if (options.strict || knownRed === null) {
-      ratchetOk = failing.length === 0;
-      verdict = options.strict ? 'strict' : 'no known-red list';
+      const registerRed = options.strict && knownRed !== null && knownRed.length > 0;
+      ratchetOk = failing.length === 0 && requiredSkips.length === 0 && results.length > 0 && !registerRed;
+      verdict = options.strict
+        ? `strict${registerRed ? ` (known-red register not empty: ${knownRed.join(', ')})` : ''}${requiredSkips.length ? ` (required SKIP: ${requiredSkips.join(', ')})` : ''}${results.length === 0 ? ' (nothing executed)' : ''}`
+        : 'no known-red list';
     } else {
       const expected = knownRed.filter((id) => executed.has(id)).sort();
       const same = failing.length === expected.length && failing.every((id, index) => id === expected[index]);
-      ratchetOk = same;
+      ratchetOk = same && requiredSkips.length === 0 && results.length > 0;
       verdict = same ? `known-red ratchet matches (${expected.length ? expected.join(', ') : 'none'} red)`
         : `known-red ratchet mismatch: expected [${expected.join(', ')}], measured [${failing.join(', ')}]`;
+      if (requiredSkips.length) verdict += ` (required SKIP: ${requiredSkips.join(', ')})`;
+      if (results.length === 0) verdict += ' (nothing executed)';
     }
     if (!ratchetOk || unexpectedError) exitCode = 1;
-    console.log(`\n${results.length} invariant(s) executed · ${failing.length} FAIL · ${errored.length} ERROR · ${verdict}`);
+    console.log(`\n${results.length} invariant(s) executed · ${failing.length} FAIL · ${errored.length} ERROR · ${skipped.length} SKIP · ${verdict}`);
     console.log(unexpectedError ? 'RESULT: FAIL (an ERROR means the runner or fixture reach is wrong)' : exitCode === 0 ? 'RESULT: PASS' : 'RESULT: FAIL');
   } finally {
     cdp?.close();
