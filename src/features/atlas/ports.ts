@@ -6,18 +6,25 @@ import type { AtlasFilters, EvidenceBinding } from './graph';
 /**
  * The narrow host the Atlas feature needs.
  *
- * The store members are the read boundary; `nav` is the five destinations a
+ * Two different surfaces live in this file, and they are not interchangeable:
+ * `AtlasPlugin` is the broad host capability pick (gateway, mutate and the
+ * open/generate/store members) that feature services such as practice use
+ * directly; `AtlasHost` is the view-facing host, which exposes one named
+ * method per authored change on top of that plugin access. A view should go
+ * through the `AtlasHost` methods, not reach past them to the plugin.
+ *
+ * The store members are the read boundary; `nav` is the nine destinations a
  * concept can lead to.
  *
  * Until ADR-017 nothing here could write at all — ADR-016 decision 9 made the
  * first release read-only, and a feature that cannot reach the gateway cannot
  * grow an authoring affordance by accident. ADR-017 amends that decision, so
  * the gateway is reachable now. What replaces the old blanket ban is a named
- * surface: `AtlasHost` below exposes one method per authored change, never a
- * general `mutate`. A view can only do the things this file lists, and adding
- * a new one is a visible edit to a contract rather than a call site nobody
- * reviews. Navigation is not a plugin member here: views go through the
- * `nav` destinations below, so `router` is deliberately not picked.
+ * surface: one method per authored change, never an unnamed write. A view can
+ * only do the things this file lists, and adding a new one is a visible edit
+ * to a contract rather than a call site nobody reviews. Navigation is not a
+ * plugin member here: views go through the `nav` destinations below, so
+ * `router` is deliberately not picked.
  */
 export type AtlasPlugin = Pick<
   AppSurface,
