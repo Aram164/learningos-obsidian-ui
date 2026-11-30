@@ -32,7 +32,7 @@ import {
   renderRelationEditor,
 } from './relation-editor';
 import type { AtlasHost } from './ports';
-import { conceptDisclosure } from './disclosure';
+import { conceptDisclosure, remainderDisclosure } from './disclosure';
 import { renderConceptBrowser, renderConceptRail, renderConceptBreadcrumb, renderConceptDomainFilter } from './browser';
 
 /**
@@ -667,6 +667,20 @@ function renderAtlasView(root: HTMLElement, host: AtlasHost): void {
     if (host.state.depth === 1 && hasFurtherConcepts) {
       const further = conceptDisclosure(scope, host, `${view.focus.id}:explore`, 'Explore further');
       button(further, 'Show further concepts at depth 2', () => host.go({ depth: 2 }), 'quiet');
+    }
+    if (host.state.depth === 2 && hasFurtherConcepts) {
+      const beyond = remainderDisclosure(scope, host, 'Beyond depth 2');
+      const groups: ReadonlyArray<readonly [string, typeof view.beyond.prerequisites]> = [
+        ['Prerequisites', view.beyond.prerequisites],
+        ['Dependents', view.beyond.dependents],
+      ];
+      for (const [label, concepts] of groups) {
+        if (!concepts.length) continue;
+        beyond.createDiv({ cls: 'los-micro', text: label });
+        for (const concept of concepts) {
+          button(beyond, concept.label, () => host.go({ concept: concept.id }), 'tertiary');
+        }
+      }
     }
   }
   const inspectedId = host.concepts.inspections?.get(view.focus.id);

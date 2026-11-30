@@ -13,6 +13,13 @@ module.exports = async function run() {
       path: 'knowledge/notes/data-systems/dataframe-semantics/note-browse-alias.md', concepts: ['concept-bayes'],
       domain_bucket: 'data-systems' });
     manifest.counts.notes++;
+    manifest.records.push({ ...concept, id: 'concept-probability-foundations', title: 'Probability foundations', aliases: [] });
+    manifest.counts.concepts++;
+    manifest.relations.push({
+      from: 'concept-wahrscheinlichkeit', to: 'concept-probability-foundations', type: 'requires',
+      context: null, source: null, origin: 'pilot', status: 'active', pinned: false,
+      status_reason: null, evidence_disputed: false, evidence: [], evidence_state: 'missing',
+    });
   } });
   await plugin.nav.openAtlas();
   const view = () => app.workspace.getLeavesOfType(VIEW.atlas)[0].view;
@@ -109,6 +116,28 @@ module.exports = async function run() {
     view().state.depth === 2 && !furtherAction()
     && root().find('los-atlas-outline-row').some((row) =>
       row.getAttribute('data-relation-id') === 'concept-bedingte-wahrscheinlichkeit--requires--concept-wahrscheinlichkeit'));
+
+  const beyondDisclosure = () => root().find('los-atlas-disclosure')
+    .find((node) => node.allText().includes('Beyond depth 2'));
+  const beyondButton = () => beyondDisclosure()?.find('los-btn')
+    .find((control) => control.allText() === 'Probability foundations');
+  check('depth 2 names the concept beyond it in a Beyond depth 2 disclosure',
+    Boolean(beyondDisclosure()) && Boolean(beyondButton())
+    && beyondButton().classes.has('los-btn--tertiary')
+    && root().allText().includes('1 concept beyond depth 2, named below'));
+  check('no depth-3 control is offered at depth 2',
+    !root().find('los-btn').some((control) => /depth 3/i.test(control.allText()))
+    && !/depth 3/i.test(root().find('los-atlas-focused-scope')[0]?.allText() ?? ''));
+  const beyond = beyondDisclosure();
+  if (beyond) { beyond.open = true; beyond.fire('toggle'); }
+  check('opening the Beyond depth 2 disclosure flips remainderOpen',
+    view().remainderOpen === true);
+  if (beyondButton()) beyondButton().fire('click');
+  await tick();
+  check('a named beyond-depth concept navigates to that concept',
+    view().state.concept === 'concept-probability-foundations');
+  view().go({ concept: 'concept-bayes', lens: 'prerequisites', depth: 2 });
+  await tick();
 
   view().go({ concept: 'concept-unassigned', depth: 1 });
   await tick();

@@ -41091,17 +41091,39 @@ function questionDestination(target) {
 }
 
 // src/features/atlas/disclosure.ts
-function conceptDisclosure(parent, host, key, label, cls = "") {
+function disclosure3(parent, label, key, open, onToggle, cls = "") {
   const details = parent.createEl("details", {
     cls: `los-disclosure los-atlas-disclosure ${cls}`.trim()
   });
   details.createEl("summary", { text: label });
-  details.open = host.concepts.disclosures.get(key) === true;
+  details.open = open;
   details.setAttribute("data-atlas-disclosure", key);
   details.addEventListener("toggle", () => {
-    if (details.isConnected !== false) host.concepts.disclosures.set(key, details.open);
+    if (details.isConnected !== false) onToggle(details.open);
   });
   return details.createDiv({ cls: "los-disclosure-body" });
+}
+function conceptDisclosure(parent, host, key, label, cls = "") {
+  return disclosure3(
+    parent,
+    label,
+    key,
+    host.concepts.disclosures.get(key) === true,
+    (open) => host.concepts.disclosures.set(key, open),
+    cls
+  );
+}
+function remainderDisclosure(parent, host, label, cls = "") {
+  return disclosure3(
+    parent,
+    label,
+    "remainder",
+    host.remainderOpen,
+    (open) => {
+      host.remainderOpen = open;
+    },
+    cls
+  );
 }
 
 // src/features/atlas/relation-editor.ts
@@ -43261,6 +43283,20 @@ function renderAtlasView(root, host) {
     if (host.state.depth === 1 && hasFurtherConcepts) {
       const further = conceptDisclosure(scope, host, `${view.focus.id}:explore`, "Explore further");
       button(further, "Show further concepts at depth 2", () => host.go({ depth: 2 }), "quiet");
+    }
+    if (host.state.depth === 2 && hasFurtherConcepts) {
+      const beyond = remainderDisclosure(scope, host, "Beyond depth 2");
+      const groups = [
+        ["Prerequisites", view.beyond.prerequisites],
+        ["Dependents", view.beyond.dependents]
+      ];
+      for (const [label, concepts] of groups) {
+        if (!concepts.length) continue;
+        beyond.createDiv({ cls: "los-micro", text: label });
+        for (const concept of concepts) {
+          button(beyond, concept.label, () => host.go({ concept: concept.id }), "tertiary");
+        }
+      }
     }
   }
   const inspectedId = host.concepts.inspections?.get(view.focus.id);
@@ -48474,7 +48510,7 @@ function renderMaterialRow(parent, material, context, marks = {}) {
   const opener2 = openerOf(context, material);
   const isOpen = context.open.has(material.key);
   const detailsId = isOpen ? detailsIdFor(context, material.key) : null;
-  const disclosure3 = {
+  const disclosure4 = {
     "aria-expanded": String(isOpen),
     ...detailsId ? { "aria-controls": detailsId } : {}
   };
@@ -48508,7 +48544,7 @@ function renderMaterialRow(parent, material, context, marks = {}) {
     attr: {
       type: "button",
       "aria-label": opener2 ? `${opener2.label}: ${material.title}` : `Details for ${material.title}`,
-      ...opener2 ? {} : disclosure3
+      ...opener2 ? {} : disclosure4
     }
   });
   target.addEventListener("click", () => {
@@ -48530,7 +48566,7 @@ function renderMaterialRow(parent, material, context, marks = {}) {
   if (!marks.compact) renderStageDots(right, material.uses);
   const expand = right.createEl("button", {
     cls: "sd-mrow-expand is-clickable",
-    attr: { type: "button", ...disclosure3, "aria-label": `${isOpen ? "Hide" : "Show"} details: ${material.title}` }
+    attr: { type: "button", ...disclosure4, "aria-label": `${isOpen ? "Hide" : "Show"} details: ${material.title}` }
   });
   icon(expand, isOpen ? "chevron-up" : "chevron-down");
   expand.addEventListener("click", toggle);
@@ -56760,7 +56796,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:9c4e3618893561100cecad281ed4bc4ac87dd9128a183ea6484d4a0e1917f951" : "unavailable";
+  return true ? "sha256:3915cb5eee9b9ed6fa2ce5d4147de76b2eaf8c91f1c82172c19fe33c020fa536" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
