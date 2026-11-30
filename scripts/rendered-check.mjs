@@ -258,7 +258,11 @@ class Page {
   async press(key, modifiers = 0) {
     const codes = { Tab: 9, Enter: 13, ' ': 32, Escape: 27 };
     const base = { key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: codes[key] ?? 0, modifiers };
-    await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+    // Chromium's native Enter activation needs the character event as well
+    // as the keydown. Tab and Escape have no corresponding text.
+    const text = key === 'Enter' ? '\r' : key === ' ' ? ' ' : '';
+    const down = text ? { type: 'keyDown', text, unmodifiedText: text } : { type: 'rawKeyDown' };
+    await this.send('Input.dispatchKeyEvent', { ...base, ...down });
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
   }
   async clickAt(x, y) {
