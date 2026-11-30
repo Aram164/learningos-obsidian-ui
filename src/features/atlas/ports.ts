@@ -16,7 +16,8 @@ import type { AtlasFilters, EvidenceBinding } from './graph';
  * surface: `AtlasHost` below exposes one method per authored change, never a
  * general `mutate`. A view can only do the things this file lists, and adding
  * a new one is a visible edit to a contract rather than a call site nobody
- * reviews.
+ * reviews. Navigation is not a plugin member here: views go through the
+ * `nav` destinations below, so `router` is deliberately not picked.
  */
 export type AtlasPlugin = Pick<
   AppSurface,
@@ -25,7 +26,6 @@ export type AtlasPlugin = Pick<
   | 'mutate'
   | 'openMaterialReferencePath'
   | 'openVaultPath'
-  | 'router'
   | 'settings'
   | 'store'
 > & {
