@@ -458,7 +458,7 @@ export class ApplicationRouter {
           return Object.fromEntries(
             Object.entries(input as Record<string, unknown>)
               .filter(([, entry]) => entry !== null && entry !== undefined)
-              .sort(([a], [b]) => a.localeCompare(b))
+              .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
               .map(([key, entry]) => [key, strip(entry)]),
           );
         }

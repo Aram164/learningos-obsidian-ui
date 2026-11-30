@@ -56846,7 +56846,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:a4dd5261b2d5a2ed9802c8cfa451fe5527e49395b30be278c998ecc4c3751f5a" : "unavailable";
+  return true ? "sha256:2ef9834f54e017035b72f91b9e5cf41270ff81e32cbde197e0694769f3ff1649" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -60740,7 +60740,7 @@ var ApplicationRouter = class {
         if (Array.isArray(input)) return input.map(strip);
         if (input && typeof input === "object") {
           return Object.fromEntries(
-            Object.entries(input).filter(([, entry]) => entry !== null && entry !== void 0).sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => [key, strip(entry)])
+            Object.entries(input).filter(([, entry]) => entry !== null && entry !== void 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, entry]) => [key, strip(entry)])
           );
         }
         return input;
