@@ -1496,4 +1496,49 @@ module.exports = async function run() {
       selectionCalls().length === 2);
     plugin.onunload();
   }
+
+  heading('a placement keeps its route when its stage overrides the locator');
+  {
+    const { app, plugin } = await boot({ patchManifest(manifest) {
+      const stage = manifest.study_maps.find((item) => item.unit_id === 'unit-fixture-sad-l04').stages[1];
+      const sourceMap = manifest.module_source_maps.find((item) => item.module_id === 'module-fixture-m2');
+      sourceMap.sources[0].unit_routes.push(
+        { id: 'route-identity-one', unit_id: 'unit-fixture-sad-l04', title: 'Identity part one',
+          format: 'book', depth: 'derivation', scope: 'current', locator: 'pdf pp. 1-5',
+          angle: 'Part one angle', source_id: 'source-fixture-book', covers: ['knowledge-fixture-conditioning'] },
+        { id: 'route-identity-two', unit_id: 'unit-fixture-sad-l04', title: 'Identity part two',
+          format: 'book', depth: 'intuition', scope: 'current', locator: 'pdf pp. 6-10',
+          angle: 'Part two angle', source_id: 'source-fixture-book', covers: ['knowledge-fixture-conditioning'] });
+      stage.resources = [
+        { id: 'resource-identity-one', kind: 'read', route_id: 'route-identity-one', source_id: 'source-fixture-book',
+          label: 'Identity part one', locator: 'pdf pp. 1-5', angle: 'Part one angle', scope_triage: 'required-now', is_entry: true },
+        { id: 'resource-identity-two', kind: 'read', route_id: 'route-identity-two', source_id: 'source-fixture-book',
+          label: 'Identity part two', locator: 'pdf p. 7', angle: 'Part two angle', scope_triage: 'required-now', is_entry: false },
+        { id: 'resource-identity-unnamed', kind: 'read', source_id: 'source-fixture-book',
+          label: 'Identity part two', locator: 'pdf p. 8', angle: 'Part two angle', scope_triage: 'helpful-now', is_entry: false },
+      ];
+    } });
+    await plugin.nav.openUnit('unit-fixture-sad-l04');
+    const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
+    if (!plugin.store.ready) throw new Error(`Invalid route-identity fixture: ${plugin.store.error}`);
+    view.contentEl.findText('los-btn', 'Compare all').fire('click');
+    await frame();
+    const drawer = stub.Modal.last.contentEl;
+    const drawerGroup = (key) => drawer.find('los-compare-group')
+      .find((node) => node.getAttribute('data-compare-group') === key);
+    const cards = [];
+    for (const key of ['required', 'stuck', 'reference']) {
+      drawerGroup(key).fire('click');
+      cards.push(...drawer.find('los-compare-body')[0].find('los-material-card'));
+    }
+    const card = (locator) => cards.find((item) => item.find('los-resource-locator')[0]?.allText() === locator);
+    const purpose = (locator) => card(locator)?.find('los-material-purpose')[0].allText();
+    check('a placement with an explicit route_id keeps that route purpose',
+      cards.length === 3 && purpose('pdf pp. 1-5') === 'Derive it');
+    check('a second explicit route on the same source keeps its own purpose when the stage overrides the locator',
+      purpose('pdf p. 7') === 'Build intuition');
+    check('an unbound placement does not inherit a sibling route of the same source',
+      purpose('pdf p. 8') === 'Purpose not yet assigned');
+    plugin.onunload();
+  }
 };
