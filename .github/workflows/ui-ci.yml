@@ -174,10 +174,9 @@ jobs:
       # Rendered layout witness: the simulated harness has no layout engine, no cascade,
       # no :not() and no Tab order, so the composed CSS is only ever proven on a real
       # browser here (Chrome is preinstalled on ubuntu-24.04; Node 22 has a global WebSocket,
-      # so no Playwright/Puppeteer). The known-red list scripts/rendered-check.known-red.txt
-      # governs until later phases empty it — deliberately without --strict.
+      # so no Playwright/Puppeteer). Certification requires the full strict run.
       - name: Rendered layout witness (headless Chrome)
-        run: npm run test:rendered
+        run: npm run test:rendered -- --strict
 
       - name: Upload built plugin
         uses: actions/upload-artifact@v4

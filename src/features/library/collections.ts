@@ -509,7 +509,7 @@ export function renderLegacyList(
           recordType: view.recordType,
           query: view.query,
           domain: view.domain,
-        });
+        }, view.leaf);
 
         view.render();
       },

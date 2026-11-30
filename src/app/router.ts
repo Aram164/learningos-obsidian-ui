@@ -61,7 +61,7 @@ interface NavigationOptions {
   preparePane?: (leaf: object) => void;
   preserveOverlay?: boolean;
   remember?: boolean;
-  pushHistory?: boolean;
+  pushHistory?: boolean | ((current: ApplicationRouteV1) => boolean);
   scrollTop?: number;
   selectedElementId?: string | undefined;
   restoreScrollTop?: number;
@@ -109,6 +109,7 @@ interface RouterHost {
       getLeaf(newLeaf?: boolean | string): RouterLeaf;
       getLeftLeaf?(split?: boolean): RouterLeaf | null;
       revealLeaf(leaf: RouterLeaf): void | Promise<void>;
+      iterateAllLeaves?(callback: (leaf: RouterLeaf) => void): void;
       setActiveLeaf?(leaf: RouterLeaf, options?: { focus?: boolean }): void;
       active?: {
         view?: RouterViewSurface;
@@ -135,6 +136,8 @@ interface RouterHost {
    */
   persistSettings(): Promise<void>;
   setActiveNav(nav: string): void;
+  /** Absent on narrow test hosts; when present, false retires queued work. */
+  isLifecycleActive?(): boolean;
 }
 
 /**
@@ -153,6 +156,7 @@ export class ApplicationRouter {
 
   private readonly plugin: RouterHost;
   private readonly paneHistories = new WeakMap<RouterLeaf, { back: NavigationEntryV1[]; forward: NavigationEntryV1[] }>();
+  private readonly paneRevisions = new WeakMap<RouterLeaf, number>();
   private studyDeskAttention: RouterLeaf | null = null;
   navigation: NavigationStateV1;
   overlay: OverlayStateV1;
@@ -490,7 +494,7 @@ export class ApplicationRouter {
   private studyDeskPane(): RouterLeaf | null {
     const workspace = this.plugin.app.workspace;
     const active = (workspace.activeLeaf ?? workspace.active) as RouterLeaf | null | undefined;
-    if (active && this.paneEntry(active)) return active;
+    if (active && this.leafAttached(active) && this.paneEntry(active)) return active;
     const last = this.studyDeskAttention;
     const type = last?.getViewState?.().type;
     return last && typeof type === 'string'
@@ -499,10 +503,6 @@ export class ApplicationRouter {
 
   attendedRoute(leaf?: RouterLeaf): ApplicationRouteV1 | null {
     return this.paneEntry(leaf ?? this.studyDeskPane())?.route ?? null;
-  }
-
-  currentRoute(leaf?: RouterLeaf): ApplicationRouteV1 {
-    return (this.usesPaneDesign ? this.attendedRoute(leaf) : null) ?? this.navigation.current;
   }
 
   paneHistoryAvailable(leaf: RouterLeaf, direction: 'back' | 'forward'): boolean {
@@ -514,6 +514,7 @@ export class ApplicationRouter {
   }
 
   private async movePaneHistoryNow(leaf: RouterLeaf, direction: 'back' | 'forward'): Promise<void> {
+    if (!this.isActive() || !this.leafAttached(leaf)) return;
     const history = this.paneHistories.get(leaf);
     const current = this.paneEntry(leaf);
     if (!history || !current) return;
@@ -531,40 +532,44 @@ export class ApplicationRouter {
         preferredLeaf: leaf, pushHistory: false,
         restoreScrollTop: entry.scrollTop, restoreSelectedElementId: entry.selectedElementId,
       }, () => { hostMoved = true; });
-    } catch (error) {
+    } finally {
       if (!hostMoved) {
         history.back = snapshot.back;
         history.forward = snapshot.forward;
       }
-      throw error;
     }
   }
 
-  async openLeaf(
-    type: string,
-    state: Record<string, unknown> = {},
-    side: 'main' | 'left' = 'main',
-    preferredLeaf?: RouterLeaf,
-  ): Promise<RouterLeaf> {
-    const leaves = this.plugin.app.workspace.getLeavesOfType(type);
-    let leaf = preferredLeaf && leaves.includes(preferredLeaf) ? preferredLeaf : leaves[0];
-    if (!leaf) {
-      leaf = side === 'left'
-        ? this.plugin.app.workspace.getLeftLeaf?.(false) ?? this.plugin.app.workspace.getLeaf(true)
-        : this.plugin.app.workspace.getLeaf(true);
-    }
-    await leaf.setViewState({ type, active: true, state });
-    await this.plugin.app.workspace.revealLeaf(leaf);
-    this.plugin.app.workspace.setActiveLeaf?.(leaf, { focus: true });
+  async openNavigator(): Promise<RouterLeaf | undefined> {
+    if (!this.isActive()) return;
+    const workspace = this.plugin.app.workspace;
+    const leaf = workspace.getLeavesOfType(VIEW_NAV)[0]
+      ?? workspace.getLeftLeaf?.(false)
+      ?? workspace.getLeaf(true);
+    await leaf.setViewState({ type: VIEW_NAV, active: true, state: {} });
+    await workspace.revealLeaf(leaf);
+    workspace.setActiveLeaf?.(leaf, { focus: true });
     return leaf;
   }
 
-  async openNavigator() { return this.openLeaf(VIEW_NAV, {}, 'left'); }
-
   async persist() {
-    this.plugin.settings.navigation = this.navigation;
+    // Persist a snapshot, never the live state: the settings writer reads
+    // its object when the queued write runs, and a tentative navigation
+    // must not leak into an unrelated save through this shared reference.
+    this.plugin.settings.navigation = JSON.parse(JSON.stringify(this.navigation)) as NavigationStateV1;
     delete this.plugin.settings.lastView;
     await this.plugin.persistSettings();
+  }
+
+  private isActive(): boolean { return this.plugin.isLifecycleActive?.() !== false; }
+
+  /** Whether the host still holds this leaf; hosts that cannot say assume yes. */
+  private leafAttached(leaf: RouterLeaf): boolean {
+    const workspace = this.plugin.app.workspace;
+    if (typeof workspace.iterateAllLeaves !== 'function') return true;
+    let found = false;
+    workspace.iterateAllLeaves((candidate) => { if (candidate === leaf) found = true; });
+    return found;
   }
 
   openOverlay(overlay: Exclude<OverlayStateV1, null>) {
@@ -579,109 +584,163 @@ export class ApplicationRouter {
   clearOverlay() { this.overlay = null; }
 
   /** Replace restorable route state without opening a leaf or adding history. */
-  async remember(route: ApplicationRouteV1): Promise<ApplicationRouteV1> {
+  async remember(
+    route: ApplicationRouteV1,
+    source?: RouterLeaf,
+    updatePane?: () => void | Promise<void>,
+  ): Promise<ApplicationRouteV1> {
     route = this.normalizeRoute(normalizeFolderRoute(route));
-    this.navigation.current = route;
-    await this.persist();
-    return route;
+    const view = source?.view;
+    const revision = source ? this.paneRevisions.get(source) : undefined;
+    return this.enqueueNavigation(async () => {
+      if (!this.isActive()) return route;
+      // A refinement belongs to the place that rendered the control. Keep
+      // the module's native state update in this lane with the settings write.
+      if (source && (!this.leafAttached(source) || source.view !== view
+        || this.paneRevisions.get(source) !== revision)) return route;
+      if (updatePane) await updatePane();
+      if (!this.isActive() || (source && !this.leafAttached(source))) return route;
+      this.navigation.current = route;
+      await this.persist();
+      return route;
+    });
   }
 
   async navigate(route: ApplicationRouteV1, options: NavigationOptions = {}) {
-    return this.enqueueNavigation(() => this.navigateNow(route, options));
+    const attended = this.usesPaneDesign && !options.preferredLeaf ? this.studyDeskPane() : null;
+    return this.enqueueNavigation(() => this.navigateNow(route, options, undefined, attended));
   }
 
   private async navigateNow(
     route: ApplicationRouteV1,
     options: NavigationOptions = {},
     onHostMoved?: () => void,
+    attended: RouterLeaf | null = null,
   ) {
+    if (!this.isActive()) return;
     route = this.normalizeRoute(normalizeFolderRoute(route));
-    if (!options.preserveOverlay) this.clearOverlay();
     const descriptor = this.descriptor(route);
     const remember = options.remember !== false;
-    const pushHistory = options.pushHistory !== false;
     const prior = this.navigation.current;
     const studyDesk = this.usesPaneDesign;
     const workspace = this.plugin.app.workspace;
-    let pane = options.preferredLeaf ?? (studyDesk ? this.studyDeskPane() : null);
-    const panePrior = studyDesk ? this.paneEntry(pane) : null;
-    const pinHome = route.name === 'home' && this.plugin.settings.pinHome && !options.preferredLeaf;
-    if (studyDesk && !options.preferredLeaf) {
-      if (pinHome) {
+    const preferred = options.preferredLeaf;
+    const origin = preferred ?? attended;
+    if (origin && !this.leafAttached(origin)) return;
+
+    let pane = origin ?? (studyDesk ? this.studyDeskPane() : null);
+    if (!studyDesk) {
+      const leaves = workspace.getLeavesOfType(descriptor.type);
+      pane = preferred && leaves.includes(preferred) ? preferred : leaves[0] ?? null;
+    } else if (!preferred) {
+      if (route.name === 'home' && this.plugin.settings.pinHome) {
         const homes = workspace.getLeavesOfType(VIEW_HOME);
-        pane = homes.find((leaf) => leaf.pinned) ?? homes[0] ?? workspace.getLeaf(true);
-      } else if (!pane || (panePrior?.route.name === 'home' && pane.pinned)) {
-        pane = workspace.getLeaf(true);
+        pane = homes.find((leaf) => leaf.pinned) ?? homes[0] ?? null;
+      } else if (pane?.pinned && this.paneEntry(pane)?.route.name === 'home') {
+        pane = null;
       }
     }
-    // Tentative commit: history and the remembered route become visible
-    // before the host move, because the destination renders its history
-    // controls from them. They are rolled back if the host move does not
-    // happen, and persisted only once it has.
-    const existingPaneHistory = studyDesk && pane ? this.paneHistories.get(pane) : undefined;
+    const leaf = pane ?? workspace.getLeaf(true);
+    const previous = this.paneEntry(leaf);
+    const pushHistory = typeof options.pushHistory === 'function'
+      ? options.pushHistory((studyDesk ? previous?.route : null) ?? prior)
+      : options.pushHistory !== false;
+    const priorOverlay = this.overlay;
+    if (!options.preserveOverlay) this.clearOverlay();
+
+    // Make history available to destination rendering before setViewState.
+    // Roll it back on refusal and persist it only after the host has moved.
+    const existingPaneHistory = studyDesk ? this.paneHistories.get(leaf) : undefined;
     const priorPaneHistory = existingPaneHistory
       ? { back: [...existingPaneHistory.back], forward: [...existingPaneHistory.forward] }
       : undefined;
     const priorGlobalHistory = this.navigation.history;
-    if (studyDesk && pane && remember && pushHistory) {
-      const previous = this.paneEntry(pane);
-      if (previous && !this.sameRoute(previous.route, route)) {
-        const history = this.paneHistories.get(pane) ?? { back: [], forward: [] };
-        history.back = [...history.back, previous].slice(-50);
-        history.forward = [];
-        this.paneHistories.set(pane, history);
-      }
+    if (studyDesk && remember && pushHistory && previous && !this.sameRoute(previous.route, route)) {
+      const history = existingPaneHistory ?? { back: [], forward: [] };
+      history.back = [...history.back, previous].slice(-50);
+      history.forward = [];
+      this.paneHistories.set(leaf, history);
     }
-    if (!studyDesk && remember && pushHistory && prior && !this.sameRoute(prior, route)) {
-      const activeView = this.plugin.app.workspace.active?.view;
+    if (!studyDesk && remember && pushHistory && !this.sameRoute(prior, route)) {
+      const activeView = workspace.active?.view;
       const currentScroll = Number(options.scrollTop ?? activeView?.contentEl?.scrollTop ?? 0);
       const selectedElementId = options.selectedElementId || activeView?.selectedElementId || undefined;
       this.navigation.history = [...this.navigation.history, { route: prior, scrollTop: currentScroll, selectedElementId }].slice(-50);
     }
     if (remember) this.navigation.current = route;
-    this.plugin.setActiveNav(descriptor.nav);
-    if (pane) options.preparePane?.(pane);
-    let leaf: RouterLeaf;
+
+    let hostFailure: { error: unknown } | null = null;
+    let adopted = false;
     try {
-      leaf = studyDesk && pane
-        ? await this.showPane(pane, descriptor)
-        : await this.openLeaf(descriptor.type, descriptor.state, 'main', options.preferredLeaf);
+      this.plugin.setActiveNav(descriptor.nav);
+      options.preparePane?.(leaf);
+      try {
+        await leaf.setViewState({ type: descriptor.type, active: true, state: descriptor.state });
+      } catch (error) {
+        const actual = this.paneEntry(leaf);
+        const hostState = leaf.getViewState?.();
+        const expected = this.fromLegacy(descriptor);
+        if (!actual || hostState?.type !== descriptor.type
+          || !this.sameRoute(this.fromLegacy(hostState), expected)
+          || actual.route.name !== expected.name
+          || (previous && this.sameRoute(previous.route, actual.route))) throw error;
+        if (remember) this.navigation.current = actual.route;
+        hostFailure = { error };
+      }
+      adopted = true;
     } catch (error) {
-      if (studyDesk && pane) {
-        // Restore in place: an outer history move holds this same object.
+      hostFailure = { error };
+    }
+    const stillOwned = this.isActive() && this.leafAttached(leaf);
+    if (!stillOwned || !adopted) {
+      this.overlay = priorOverlay;
+      if (studyDesk) {
         if (priorPaneHistory && existingPaneHistory) {
+          // An outer history move holds the same history object.
           existingPaneHistory.back = priorPaneHistory.back;
           existingPaneHistory.forward = priorPaneHistory.forward;
-          this.paneHistories.set(pane, existingPaneHistory);
-        } else if (priorPaneHistory) this.paneHistories.set(pane, priorPaneHistory);
-        else this.paneHistories.delete(pane);
+        } else this.paneHistories.delete(leaf);
       }
       this.navigation.history = priorGlobalHistory;
-      if (remember) {
-        this.navigation.current = prior;
+      this.navigation.current = prior;
+      if (!pane && this.leafAttached(leaf)) leaf.detach?.();
+      if (this.isActive()) {
         this.plugin.setActiveNav(this.descriptor(prior).nav);
+      }
+      if (hostFailure && stillOwned) throw hostFailure.error;
+      return;
+    }
+
+    // The host has adopted the destination, so later presentation failures
+    // leave its route and history committed.
+    if (!previous || !this.sameRoute(previous.route, route)) {
+      this.paneRevisions.set(leaf, (this.paneRevisions.get(leaf) ?? 0) + 1);
+    }
+    onHostMoved?.();
+    try {
+      if (studyDesk) this.noteAttention(leaf);
+      if (hostFailure) throw hostFailure.error;
+      if (Number.isFinite(options.restoreScrollTop) && leaf.view?.contentEl) {
+        leaf.view.contentEl.scrollTop = Number(options.restoreScrollTop);
+      }
+      if (options.restoreSelectedElementId && leaf.view) {
+        leaf.view.selectedElementId = options.restoreSelectedElementId;
+      }
+      if (descriptor.pin && this.plugin.settings.pinHome && !(studyDesk && preferred)) leaf.setPinned?.(true);
+      await workspace.revealLeaf(leaf);
+      if (!this.isActive() || !this.leafAttached(leaf)) return;
+      workspace.setActiveLeaf?.(leaf, { focus: true });
+    } catch (error) {
+      if (remember && this.leafAttached(leaf) && this.isActive()) {
+        try {
+          await this.persist();
+        } catch (saveError) {
+          throw new AggregateError([error, saveError], 'Navigation moved, then both presentation and persistence failed.');
+        }
       }
       throw error;
     }
-    onHostMoved?.();
-    if (Number.isFinite(options.restoreScrollTop) && leaf?.view?.contentEl) {
-      leaf.view.contentEl.scrollTop = Number(options.restoreScrollTop);
-    }
-    if (options.restoreSelectedElementId && leaf?.view) {
-      leaf.view.selectedElementId = options.restoreSelectedElementId;
-    }
-    if (descriptor.pin && this.plugin.settings.pinHome && !(studyDesk && options.preferredLeaf)) leaf.setPinned?.(true);
-    // Persistence failing from here cannot un-move the visible view, so the
-    // tentative route stands as the remembered route and the error surfaces.
     if (remember) await this.persist();
-    return leaf;
-  }
-
-  private async showPane(leaf: RouterLeaf, descriptor: RouteDescriptor): Promise<RouterLeaf> {
-    await leaf.setViewState({ type: descriptor.type, active: true, state: descriptor.state });
-    await this.plugin.app.workspace.revealLeaf(leaf);
-    this.plugin.app.workspace.setActiveLeaf?.(leaf, { focus: true });
-    this.noteAttention(leaf);
     return leaf;
   }
 
@@ -704,10 +763,12 @@ export class ApplicationRouter {
 
   async restore() {
     return this.enqueueNavigation(async () => {
+      if (!this.isActive()) return;
       this.clearOverlay();
       const route = this.navigation.current || { name: 'home' };
       if (route.name !== 'home' && this.plugin.settings.pinHome) {
         const home = await this.navigateNow({ name: 'home' }, { remember: false, pushHistory: false });
+        if (!home) return;
         home.setPinned?.(true);
       }
       // Obsidian restores every tab before this runs. Bring the one that already
@@ -722,36 +783,31 @@ export class ApplicationRouter {
   }
 
   async back() {
-    return this.enqueueNavigation(() => this.backNow());
+    const pane = this.usesPaneDesign ? this.studyDeskPane() : null;
+    return this.enqueueNavigation(() => this.backNow(pane));
   }
 
-  private async backNow() {
-    const pane = this.usesPaneDesign ? this.studyDeskPane() : null;
+  private async backNow(pane: RouterLeaf | null) {
+    if (!this.isActive() || (pane && !this.leafAttached(pane))) return;
     if (pane) {
       if (this.paneHistoryAvailable(pane, 'back')) return this.movePaneHistoryNow(pane, 'back');
-      return this.navigateNow({ name: 'home' }, { pushHistory: false });
+      return this.navigateNow({ name: 'home' }, { pushHistory: false }, undefined, pane);
     }
     const entry = this.navigation.history.at(-1);
     if (!entry) return this.navigateNow({ name: 'home' }, { pushHistory: false });
     const priorHistory = this.navigation.history;
-    const priorCurrent = this.navigation.current;
     const route = normalizeFolderRoute(entry.route);
     this.navigation.history = this.navigation.history.slice(0, -1);
-    this.navigation.current = route;
     let hostMoved = false;
     try {
-      const leaf = await this.navigateNow(route, {
-        remember: false, pushHistory: false, restoreScrollTop: entry.scrollTop || 0,
+      return await this.navigateNow(route, {
+        pushHistory: false, restoreScrollTop: entry.scrollTop || 0,
         restoreSelectedElementId: entry.selectedElementId,
       }, () => { hostMoved = true; });
-      if (hostMoved) await this.persist();
-      return leaf;
-    } catch (error) {
+    } finally {
       if (!hostMoved) {
         this.navigation.history = priorHistory;
-        this.navigation.current = priorCurrent;
       }
-      throw error;
     }
   }
 

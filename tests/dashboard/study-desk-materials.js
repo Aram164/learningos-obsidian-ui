@@ -360,6 +360,10 @@ module.exports = async function run() {
         && controls(chevron(node)) === id);
     };
 
+    check('the native chevron is exposed with an accessible name and a decorative child',
+      chevron(missing(firstRoot)).getAttribute('aria-hidden') === null
+      && chevron(missing(firstRoot)).getAttribute('aria-label')?.startsWith('Show details:')
+      && chevron(missing(firstRoot)).children[0]?.getAttribute('aria-hidden') === 'true');
     check('both controls on an unopened material disclosure expose collapsed state',
       primary(missing(firstRoot)).getAttribute('aria-label').startsWith('Details for')
       && expanded(primary(missing(firstRoot))) === 'false'
@@ -405,6 +409,44 @@ module.exports = async function run() {
       primary(ordinary()).getAttribute('aria-label').startsWith('Open')
       && expanded(primary(ordinary())) === null && controls(primary(ordinary())) === null
       && expanded(chevron(ordinary())) === 'true' && validTarget(firstRoot, ordinary()));
+    plugin.onunload();
+  }
+
+  heading('Material disclosures synchronize across render locations within one stage');
+  {
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' } });
+    const unitId = 'unit-fixture-sad-l04';
+    await plugin.nav.openUnit(unitId);
+    const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
+    const { renderMaterialRow } = load('src/designs/study-desk/material-row.ts');
+    const { readUnitRecord } = load('src/features/unit/model.ts');
+    const { materialsState, openInStage } = load('src/designs/study-desk/materials-state.ts');
+    const root = browserDom(view.contentEl);
+    const unit = readUnitRecord(plugin.store.get(unitId), unitId);
+    const stageA = stage('stage-fixture-foundations', []);
+    const stageB = stage('stage-fixture-conditioning', []);
+    const material = mp.buildLectureMaterials({
+      stages: [{ ...stageA, resources: [resource('Fixture shared material', null, 'read', 'helpful-now', { url: null })] }],
+      options: [], routeOf: () => null, roleOf: () => null, sourceTypeOf: () => null,
+    })[0];
+    const state = materialsState(view.leaf, unitId);
+    const render = (selectedStage) => renderMaterialRow(root.createDiv(), material, {
+      view, unit, stage: selectedStage, stages: [stageA, stageB], expected: {},
+      open: openInStage(state, selectedStage.id), refresh: () => view.render(),
+    }, { compact: true });
+    const [first, copy, otherStage] = [render(stageA), render(stageA), render(stageB)];
+    const control = (row) => row.find('sd-mrow-expand')[0];
+    const details = (row) => row.find('sd-mrow-details')[0];
+    control(first).fire('click');
+    check('same stage copies under different parents both expand with distinct IDs',
+      [first, copy].every((row) => details(row)?.getAttribute('id')
+        && control(row).getAttribute('aria-controls') === details(row).getAttribute('id'))
+      && details(first)?.getAttribute('id') !== details(copy)?.getAttribute('id'));
+    check('the same material in another stage stays collapsed',
+      control(otherStage).getAttribute('aria-expanded') === 'false' && !details(otherStage));
+    control(copy).fire('click');
+    check('either same-stage copy can collapse both in place',
+      [first, copy].every((row) => control(row).getAttribute('aria-expanded') === 'false' && !details(row)));
     plugin.onunload();
   }
 

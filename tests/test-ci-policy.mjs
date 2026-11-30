@@ -49,7 +49,7 @@ test('UI CI policy', () => {
     // Rendered layout witness: the simulated harness cannot see layout (no engine, no
     // cascade, no :not(), no Tab), so the composed CSS is proven on a real Chrome in CI.
     assert.match(yml, /name: Rendered layout witness \(headless Chrome\)/);
-    assert.match(yml, /run: npm run test:rendered/);
+    assert.match(yml, /^\s+run: npm run test:rendered -- --strict[ \t]*$/m);
     const timeout = Number(yml.match(/timeout-minutes:\s*(\d+)/)?.[1]);
     assert.equal(timeout, 180, `timeout-minutes ${timeout} is not the 180-minute bound`);
     // SPEC (bm): the paired gate reproduces the verified project

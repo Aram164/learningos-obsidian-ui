@@ -274,6 +274,8 @@ export class DiagnosticsView extends ItemView {
   private operationsError = '';
   private operationsFilter: OperationsFilter = 'all';
   private viewClosed = false;
+  private viewGeneration = 0;
+  private refreshSelectedDetail = false;
   private selectedRequest: string | null = null;
   private operationDetail: OperationDetailV1 | null = null;
   private operationDetailGeneration = 0;
@@ -302,29 +304,40 @@ export class DiagnosticsView extends ItemView {
     // detail generation is retired. No gateway write is owned here, so
     // nothing durable is abandoned by closing this view.
     this.viewClosed = true;
+    this.viewGeneration += 1;
+    this.healthLoading = false;
+    this.legacyLoading = false;
+    this.operationsLoading = false;
+    this.operationDetailLoading = false;
     this.operationDetailGeneration += 1;
   }
 
   private async loadHealth(): Promise<void> {
-    if (this.healthLoading) return;
+    if (this.viewClosed || this.healthLoading) return;
+    const generation = this.viewGeneration;
     this.healthLoading = true;
     this.healthError = '';
     this.render();
     try {
       const report = asHealthReport(await this.plugin.gateway.healthReport());
+      if (generation !== this.viewGeneration) return;
       if (!report) throw new Error('Core returned an invalid health-report response.');
       this.health = report;
     } catch (error: unknown) {
+      if (generation !== this.viewGeneration) return;
       this.health = null;
       this.healthError = errorMessage(error);
     } finally {
-      this.healthLoading = false;
-      this.render();
+      if (generation === this.viewGeneration) {
+        this.healthLoading = false;
+        this.render();
+      }
     }
   }
 
   private async loadLegacy(): Promise<void> {
-    if (this.legacyLoading) return;
+    if (this.viewClosed || this.legacyLoading) return;
+    const generation = this.viewGeneration;
     this.legacyLoading = true;
     this.legacyError = '';
     this.render();
@@ -332,30 +345,38 @@ export class DiagnosticsView extends ItemView {
       const status = asLegacyArchiveStatus(
         await this.plugin.gateway.legacyArchiveStatus(),
       );
+      if (generation !== this.viewGeneration) return;
       if (!status) throw new Error('Core returned an invalid Legacy Archive status response.');
       this.legacy = status.lock;
       this.legacyLoaded = true;
     } catch (error: unknown) {
+      if (generation !== this.viewGeneration) return;
       this.legacy = null;
       this.legacyLoaded = false;
       this.legacyError = errorMessage(error);
     } finally {
-      this.legacyLoading = false;
-      this.render();
+      if (generation === this.viewGeneration) {
+        this.legacyLoading = false;
+        this.render();
+      }
     }
   }
 
-  private async loadOperations(options: { refreshSelectedDetail?: boolean } = {}): Promise<void> {
-    if (this.operationsLoading) return;
+  private async loadOperations(): Promise<void> {
+    if (this.viewClosed || this.operationsLoading) return;
+    const generation = this.viewGeneration;
     this.operationsLoading = true;
     this.operationsError = '';
     this.render();
     try {
       const list = asOperationsList(await this.plugin.gateway.operationsList(30));
+      if (generation !== this.viewGeneration) return;
       if (!list) throw new Error('Core returned an invalid operations response.');
       this.operations = list.operations;
       this.operationsLoaded = true;
-      if (options.refreshSelectedDetail && this.selectedRequest !== null) {
+      const refreshDetail = this.refreshSelectedDetail;
+      this.refreshSelectedDetail = false;
+      if (refreshDetail && this.selectedRequest !== null) {
         // The list is now a newer observation than any detail fetched before
         // it. Reload the selected detail under a new generation, or drop the
         // selection when its row is gone; never present the old detail as
@@ -372,16 +393,20 @@ export class DiagnosticsView extends ItemView {
         }
       }
     } catch (error: unknown) {
+      if (generation !== this.viewGeneration) return;
       this.operations = [];
       this.operationsLoaded = false;
       this.operationsError = errorMessage(error);
     } finally {
-      this.operationsLoading = false;
-      this.render();
+      if (generation === this.viewGeneration) {
+        this.operationsLoading = false;
+        this.render();
+      }
     }
   }
 
   private async loadOperationDetail(requestId: string, force = false): Promise<void> {
+    if (this.viewClosed) return;
     // Re-selecting the row whose detail is on screen needs no second round trip.
     // A forced reload (list refresh) always starts a new generation, which is
     // also what retires any detail request still in flight from before it.
@@ -492,7 +517,8 @@ export class DiagnosticsView extends ItemView {
       this.operationDetail = null;
       this.operationDetailLoading = false;
       this.operationDetailError = '';
-      void this.loadOperations({ refreshSelectedDetail: true });
+      this.refreshSelectedDetail = true;
+      void this.loadOperations();
     }, 'info');
     this.renderOperationDetail(root);
   }
@@ -515,7 +541,7 @@ export class DiagnosticsView extends ItemView {
         'Operation detail unavailable',
         current
           ? `Core answered for request ${current.request_id}, not this one. Select the operation again.`
-          : 'Core returned no detail for this request. Select the operation again.',
+          : 'Select the operation to load its detail.',
       );
       return;
     }

@@ -1,3 +1,4 @@
+import type { WorkspaceLeaf } from 'obsidian';
 import type {
   LibraryCollectionV1,
   LibraryFolderLayoutV1,
@@ -62,6 +63,7 @@ export interface LibraryFinderHost {
 
 /** Host surface for Library collection and record pages. */
 export interface LibraryCollectionsHost {
+  readonly leaf: WorkspaceLeaf;
   readonly plugin: LibraryPlugin;
   readonly groupId: string | null;
   query: string;

@@ -26,23 +26,22 @@ export async function selectTab(
 
     view.tab = tab;
 
+    const { moduleId, componentId } = view;
     await view.plugin.router.remember({
       name: 'module-detail',
-      moduleId: view.moduleId,
-      componentId: view.componentId,
+      moduleId,
+      componentId,
       tab,
-    });
-
-    await view.leaf.setViewState({
+    }, view.leaf, () => view.leaf.setViewState({
       type: VIEW_MODULE,
       active: true,
       state: {
         screen: 'detail',
-        moduleId: view.moduleId,
-        componentId: view.componentId,
+        moduleId,
+        componentId,
         tab,
       },
-    });
+    }));
   }
 
 export async function selectComponent(
@@ -60,23 +59,22 @@ export async function selectComponent(
       view.tab
       ?? 'units';
 
+    const { moduleId } = view;
     await view.plugin.router.remember({
       name: 'module-detail',
-      moduleId: view.moduleId,
+      moduleId,
       componentId,
       tab,
-    });
-
-    await view.leaf.setViewState({
+    }, view.leaf, () => view.leaf.setViewState({
       type: VIEW_MODULE,
       active: true,
       state: {
         screen: 'detail',
-        moduleId: view.moduleId,
+        moduleId,
         componentId,
         tab,
       },
-    });
+    }));
   }
 
 export function renderSources(

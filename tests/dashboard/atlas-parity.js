@@ -291,6 +291,142 @@ async function runSafetyAndFocusRegressions() {
       view().editor === null && root().find('los-atlas-editor').length === 0,
       view().editor ? `editor for ${view().editor.from}` : 'no editor');
     plugin.gateway.atlasContext = atlasContext;
+
+    // C1: two edit lookups in one concept — the newest intent owns the editor.
+    {
+      const resolvers = [];
+      plugin.gateway.atlasContext = () => new Promise((resolve) => { resolvers.push(resolve); });
+      const edgeA = {
+        id: rowId, from: 'concept-bayes', type: 'requires',
+        to: 'concept-bedingte-wahrscheinlichkeit', status: 'active', pinned: false,
+        evidence: [], evidenceDisputed: false, statusReason: null, origin: 'core', context: '', source: '',
+      };
+      const edgeB = {
+        id: 'concept-logistic-regression--derives--concept-bayes', from: 'concept-logistic-regression',
+        type: 'derives', to: 'concept-bayes', status: 'active', pinned: false,
+        evidence: [], evidenceDisputed: false, statusReason: null, origin: 'core', context: '', source: '',
+      };
+      view().editRelation(edgeA);
+      view().editRelation(edgeB);
+      await tick();
+      resolvers[1]({ relations: [{ from: edgeB.from, type: edgeB.type, to: edgeB.to }] });
+      await tick(); await tick();
+      check('the newer edit lookup opens its editor first',
+        view().editor?.from === 'concept-logistic-regression', view().editor?.from);
+      resolvers[0]({ relations: [storedRow] });
+      await tick(); await tick();
+      check('the older edit lookup cannot replace the newer editor',
+        view().editor?.from === 'concept-logistic-regression', view().editor?.from);
+      view().editor = null;
+      plugin.gateway.atlasContext = atlasContext;
+    }
+
+    // C2: a mutation completing after its editor was replaced touches nothing new.
+    {
+      const change = plugin.gateway.changeConceptRelations.bind(plugin.gateway);
+      let releaseWrite = null;
+      let refuseWrite = null;
+      plugin.gateway.changeConceptRelations = () => new Promise((resolve, reject) => {
+        releaseWrite = resolve; refuseWrite = reject;
+      });
+      const draft = { mode: 'edit', from: 'concept-bayes', type: 'requires', to: 'concept-bedingte-wahrscheinlichkeit', context: '', source: '', picking: null, search: '', error: null, original: storedRow };
+      view().editor = draft;
+      const applied = view().changeRelations([{ action: 'replace', old: storedRow, new: { ...storedRow, pinned: true } }]);
+      await tick();
+      const newerDraft = { ...draft, from: 'concept-logistic-regression', error: null };
+      view().editor = newerDraft;
+      view().edgeId = 'kept-edge';
+      view().tab = 'summary';
+      releaseWrite({});
+      await applied; await tick();
+      check('an obsolete write success cannot clear the newer editor or reselect',
+        view().editor === newerDraft && view().edgeId === 'kept-edge' && view().tab === 'summary',
+        `${view().editor?.from}/${view().edgeId}/${view().tab}`);
+      view().editor = draft;
+      const refused = view().changeRelations([{ action: 'replace', old: storedRow, new: { ...storedRow, pinned: false } }]);
+      await tick();
+      view().editor = newerDraft;
+      refuseWrite(new Error('refused in fixture'));
+      await refused; await tick();
+      check('an obsolete write refusal cannot attach its error to the newer editor',
+        view().editor === newerDraft && !newerDraft.error,
+        newerDraft.error ?? 'no error');
+      view().editor = null;
+      view().startRelationAction({
+        id: rowId,
+      }, 'retract');
+      view().relationAction.reason = 'Fixture retraction';
+      releaseWrite = null;
+      const actionApplied = view().submitRelationAction();
+      await waitFor(() => releaseWrite !== null);
+      view().startRelationAction({ id: rowId }, 'veto');
+      const newerAction = view().relationAction;
+      releaseWrite({});
+      await actionApplied;
+      check('an obsolete action success leaves a newer action for the same edge intact',
+        view().relationAction === newerAction);
+
+      refuseWrite = null;
+      view().startRelationAction({ id: rowId }, 'veto');
+      view().relationAction.reason = 'Fixture veto';
+      const actionRefused = view().submitRelationAction();
+      await waitFor(() => refuseWrite !== null);
+      view().startRelationAction({ id: rowId }, 'retract');
+      const replacement = view().relationAction;
+      refuseWrite(new Error('obsolete action refusal'));
+      await actionRefused;
+      check('an obsolete action refusal leaves the replacement action error-free',
+        view().relationAction === replacement && !replacement.error);
+      view().relationAction = null;
+      plugin.gateway.changeConceptRelations = change;
+    }
+
+    // C3: a failed concept-history move retires the pending traversal.
+    {
+      await plugin.nav.openAtlas({ concept: 'concept-bayes', lens: 'prerequisites' });
+      await waitFor(() => view().state.concept === 'concept-bayes');
+      await plugin.nav.openAtlas({ concept: 'concept-logistic-regression', lens: 'prerequisites' });
+      await waitFor(() => view().state.concept === 'concept-logistic-regression');
+      const leaf = app.workspace.getLeavesOfType(VIEW.atlas)[0];
+      const original = leaf.setViewState.bind(leaf);
+      leaf.setViewState = async () => { throw new Error('host refused traversal in fixture'); };
+      view().conceptBack();
+      await tick(); await tick(); await tick();
+      leaf.setViewState = original;
+      check('a failed concept Back leaves Back usable and its entry intact',
+        view().canConceptBack === true && view().state.concept === 'concept-logistic-regression',
+        `canBack=${view().canConceptBack} concept=${view().state.concept}`);
+      view().conceptBack();
+      await waitFor(() => view().state.concept === 'concept-bayes');
+      check('retrying concept Back after the failure reaches the prior concept',
+        view().state.concept === 'concept-bayes');
+      const reveal = app.workspace.revealLeaf;
+      app.workspace.revealLeaf = async () => { throw new Error('host moved before reveal failed'); };
+      view().conceptForward();
+      await tick(); await tick();
+      app.workspace.revealLeaf = reveal;
+      check('a reveal failure after concept adoption keeps the new concept and its Back entry',
+        view().state.concept === 'concept-logistic-regression' && view().canConceptBack && !view().canConceptForward);
+    }
+
+    // C2: the host can close the leaf before a dispatched write settles.
+    {
+      const atlas = view();
+      atlas.tab = 'summary';
+      atlas.edgeId = 'closed-view-selection';
+      let finishWrite;
+      const change = plugin.gateway.changeConceptRelations;
+      plugin.gateway.changeConceptRelations = () => new Promise((resolve) => { finishWrite = resolve; });
+      const writing = atlas.changeRelations([{ action: 'replace', old: storedRow, new: { ...storedRow, pinned: false } }]);
+      await waitFor(() => Boolean(finishWrite));
+      await atlas.leaf.setViewState({ type: 'markdown', state: {} });
+      const closedState = { tab: atlas.tab, edge: atlas.edgeId, content: atlas.contentEl.allText() };
+      finishWrite({});
+      await writing;
+      check('a dispatched write settles after close without changing its obsolete presentation',
+        atlas.tab === closedState.tab && atlas.edgeId === closedState.edge && atlas.contentEl.allText() === closedState.content);
+      plugin.gateway.changeConceptRelations = change;
+    }
   } finally {
     plugin.onunload();
   }

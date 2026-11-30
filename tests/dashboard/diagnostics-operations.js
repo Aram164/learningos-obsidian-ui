@@ -211,6 +211,38 @@ module.exports = async function run() {
     await tick(); await tick();
     check('a failed refresh shows the list error instead of presenting the old detail as fresh',
       text().includes('Operations unavailable') && text().includes('refresh failed in fixture'));
+    plugin.gateway.operationsList = async () => ({ operations: [row(A, 'fixture.alpha')] });
+    view.contentEl.findText('los-btn', 'Try again').fire('click');
+    await tick(); await tick();
+    check('retrying a failed refresh requests fresh detail for the retained selection', Boolean(request(A, 1)));
+    request(A, 1)?.resolve(detail(A, 'fixture.alpha-after-retry'));
+    await tick(); await tick();
+    check('the detail returned after retry is rendered', text().includes('fixture.alpha-after-retry'));
+    plugin.gateway.operationsList = async () => { throw new Error('second refresh failed'); };
+    view.contentEl.findText('los-btn', 'Refresh operations').fire('click');
+    await tick(); await tick();
+    plugin.gateway.operationsList = async () => ({ operations: [row(B, 'fixture.beta')] });
+    view.contentEl.findText('los-btn', 'Try again').fire('click');
+    await tick(); await tick();
+    check('retry clears a selection that is absent from the refreshed list',
+      view.selectedRequest === null && !request(A, 2) && !text().includes('Operation detail'));
+    plugin.onunload();
+  }
+  {
+    const { plugin, view, request, select, text } = await openOperations();
+    select('fixture.alpha');
+    request(A).resolve(detail(A, 'fixture.alpha'));
+    await tick(); await tick();
+    const list = deferred();
+    plugin.gateway.operationsList = () => list.promise;
+    view.contentEl.findText('los-btn', 'Refresh operations').fire('click');
+    const before = text();
+    await view.leaf.setViewState({ type: 'markdown', state: {} });
+    list.resolve({ operations: [row(A, 'fixture.alpha')] });
+    await tick(); await tick();
+    check('a list finishing after close neither starts detail nor redraws',
+      !request(A, 1) && text() === before);
+    request(A, 1)?.resolve(detail(A, 'fixture.unexpected-alpha'));
     plugin.onunload();
   }
   {

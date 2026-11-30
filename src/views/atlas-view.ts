@@ -159,7 +159,13 @@ export class AtlasView extends ItemView implements AtlasHost {
   semanticOpen = false;
   remainderOpen = false;
   edgeId: string | null = null;
-  editor: RelationDraft | null = null;
+  private draft: RelationDraft | null = null;
+  private editGeneration = 0;
+  get editor(): RelationDraft | null { return this.draft; }
+  set editor(value: RelationDraft | null) {
+    this.editGeneration += 1;
+    this.draft = value;
+  }
   filters: AtlasFilters = { ...EMPTY_FILTERS };
   relationAction: RelationActionState | null = null;
   inspectorOrigin: string | null = null;
@@ -201,11 +207,12 @@ export class AtlasView extends ItemView implements AtlasHost {
 
   editRelation(edge: AtlasEdge): void {
     const epoch = this.asyncEpoch;
+    const edit = ++this.editGeneration;
     void (async () => {
       const lookup = await this.exactRow(edge);
       // A lookup answering for a context the learner has left (another
       // concept, or a closed view) opens nothing and says nothing.
-      if (this.viewClosed || epoch !== this.asyncEpoch) return;
+      if (!this.ownsContext(epoch) || edit !== this.editGeneration) return;
       if (!lookup.ok) {
         new Notice(`The exact stored connection could not be read (${lookup.error}), so it was not opened for editing.`);
         return;
@@ -226,7 +233,7 @@ export class AtlasView extends ItemView implements AtlasHost {
     // The mutation has not been dispatched yet; a stale context dispatches
     // nothing. A mutation already dispatched settles through the gateway
     // regardless of this view (see write()).
-    if (this.viewClosed || epoch !== this.asyncEpoch) return;
+    if (!this.ownsContext(epoch)) return;
     if (!lookup.ok) {
       new Notice(`The exact stored connection could not be read (${lookup.error}), so nothing was pinned or unpinned.`);
       return;
@@ -243,6 +250,7 @@ export class AtlasView extends ItemView implements AtlasHost {
   }
 
   startRelationAction(edge: AtlasEdge, kind: 'veto' | 'retract' | 'restore'): void {
+    this.editGeneration += 1;
     this.edgeId = edge.id;
     this.relationAction = {
       edgeId: edge.id, kind, reason: '', sourceId: '', materialRelpath: '',
@@ -282,8 +290,13 @@ export class AtlasView extends ItemView implements AtlasHost {
       return;
     }
     const epoch = this.asyncEpoch;
+    const edgeId = this.edgeId;
+    const tab = this.tab;
+    const edit = this.editGeneration;
+    const ownsAction = () => this.ownsContext(epoch) && this.relationAction === action
+      && this.editGeneration === edit && this.edgeId === edgeId && this.tab === tab;
     const lookup = await this.exactRow(projected);
-    if (this.viewClosed || epoch !== this.asyncEpoch || this.relationAction !== action) return;
+    if (!ownsAction()) return;
     if (!lookup.ok) {
       this.relationAction = { ...action, error: lookup.error };
       this.render();
@@ -323,15 +336,12 @@ export class AtlasView extends ItemView implements AtlasHost {
         [{ action: 'replace', old, new: next as unknown as RelationRow }],
         this.plugin.store.artifactGuard(RELATION_REGISTRY),
       ),
-      (message) => {
-        if (this.relationAction) this.relationAction.error = message;
-      },
+      ownsAction,
+      (message) => { action.error = message; },
     );
-    if (applied) {
+    if (applied && ownsAction()) {
       this.relationAction = null;
       this.edgeId = action.edgeId;
-      this.render();
-    } else {
       this.render();
     }
   }
@@ -339,9 +349,12 @@ export class AtlasView extends ItemView implements AtlasHost {
   /** Bumped whenever the presented context changes or the view closes. */
   private asyncEpoch = 0;
   private viewClosed = false;
+  private ownsContext(epoch: number): boolean {
+    return !this.viewClosed && epoch === this.asyncEpoch;
+  }
   private renderCleanups: Array<() => void> = [];
   private conceptAttention = new Map<string | null, ConceptAttention>();
-  private pendingConceptBrowse = false;
+  private pendingConceptBrowse: symbol | null = null;
   private pendingConceptPlace: { domain: string | null; browseAll: boolean; recentsOnly: boolean } | null = null;
   private routeAdopted = false;
   private readonly conceptPast: AtlasRouteState[] = [];
@@ -399,23 +412,38 @@ export class AtlasView extends ItemView implements AtlasHost {
   }
 
   go(target: Partial<AtlasRouteState>): void {
+    this.navigateConcept(target);
+  }
+
+  private navigateConcept(target: Partial<AtlasRouteState>, retire?: () => void): void {
     const next = { ...this.state, ...target };
     void this.plugin.nav.openAtlas({
       concept: next.concept,
       module: next.module,
       lens: next.lens,
       depth: next.depth,
-    }, this.leaf);
+    }, this.leaf).then((leaf) => {
+      if (!leaf) retire?.();
+    }).catch((error: unknown) => {
+      retire?.();
+      if (!this.viewClosed) new Notice(errorMessage(error));
+    });
   }
 
   openConceptBrowser(): void {
-    this.pendingConceptBrowse = true;
-    this.go({ concept: null, lens: 'prerequisites' });
+    const browse = Symbol();
+    this.pendingConceptBrowse = browse;
+    this.navigateConcept({ concept: null, lens: 'prerequisites' }, () => {
+      if (this.pendingConceptBrowse === browse) this.pendingConceptBrowse = null;
+    });
   }
 
   showConceptOverview(domain: string | null, browseAll = false, recentsOnly = false): void {
-    this.pendingConceptPlace = { domain, browseAll, recentsOnly };
-    this.go({ concept: null, lens: 'prerequisites' });
+    const place = { domain, browseAll, recentsOnly };
+    this.pendingConceptPlace = place;
+    this.navigateConcept({ concept: null, lens: 'prerequisites' }, () => {
+      if (this.pendingConceptPlace === place) this.pendingConceptPlace = null;
+    });
   }
 
   get canConceptBack(): boolean { return !this.pendingConceptTraversal && this.conceptPast.length > 0; }
@@ -428,8 +456,15 @@ export class AtlasView extends ItemView implements AtlasHost {
     if (this.pendingConceptTraversal) return;
     const target = (direction === 'back' ? this.conceptPast : this.conceptFuture).at(-1);
     if (!target) return;
-    this.pendingConceptTraversal = { direction, target };
-    this.go(target);
+    const traversal = { direction, target };
+    this.pendingConceptTraversal = traversal;
+    this.navigateConcept(target, () => {
+      // A move adopted by setState has already consumed the traversal,
+      // even if the router later reports a reveal or persistence failure.
+      if (this.pendingConceptTraversal !== traversal) return;
+      this.pendingConceptTraversal = null;
+      this.render();
+    });
   }
 
   /**
@@ -457,6 +492,10 @@ export class AtlasView extends ItemView implements AtlasHost {
     }
     this.lens = asAtlasLens(state.lens);
     this.depth = asAtlasDepth(state.depth);
+    if (this.concept !== previous || this.module !== previousRoute.module
+      || this.lens !== previousRoute.lens || this.depth !== previousRoute.depth) {
+      this.asyncEpoch += 1;
+    }
 
     if (this.concept !== previous) {
       if (this.routeAdopted) {
@@ -476,7 +515,6 @@ export class AtlasView extends ItemView implements AtlasHost {
           this.conceptFuture.length = 0;
         }
       }
-      this.asyncEpoch += 1;
       this.conceptAttention.set(previous, attention);
       const restored = this.conceptAttention.get(this.concept);
       // Attention belongs to the inspected record (or the entry browser), so
@@ -512,7 +550,7 @@ export class AtlasView extends ItemView implements AtlasHost {
     // Explicit exploration takes precedence over remembered entry attention.
     // Applying it before adopting the route would be overwritten on re-centre.
     if (this.pendingConceptBrowse && this.concept === null && this.lens === 'prerequisites') {
-      this.pendingConceptBrowse = false;
+      this.pendingConceptBrowse = null;
       this.query = '';
       this.concepts.browseAll = true;
       this.concepts.visibleLimit = 30;
@@ -559,10 +597,13 @@ export class AtlasView extends ItemView implements AtlasHost {
     noteId: string,
     state: 'open' | 'resolved',
   ): Promise<void> {
-    await this.write(() => this.plugin.gateway.saveAtlasQuestion(
+    const epoch = this.asyncEpoch;
+    const ownsQuestion = () => this.ownsContext(epoch);
+    const applied = await this.write(() => this.plugin.gateway.saveAtlasQuestion(
       { id: noteId, state },
       this.plugin.store.artifactGuard(noteId),
-    ));
+    ), ownsQuestion);
+    if (applied && ownsQuestion()) this.render();
   }
 
   /**
@@ -575,16 +616,23 @@ export class AtlasView extends ItemView implements AtlasHost {
   async changeRelations(
     operations: readonly RelationOperation[],
   ): Promise<void> {
+    const epoch = this.asyncEpoch;
+    const draft = this.editor;
+    const edit = this.editGeneration;
+    const action = this.relationAction;
+    const edgeId = this.edgeId;
+    const tab = this.tab;
+    const ownsEdit = () => this.ownsContext(epoch) && this.editGeneration === edit
+      && this.relationAction === action && this.edgeId === edgeId && this.tab === tab;
     const applied = await this.write(
       () => this.plugin.gateway.changeConceptRelations(
         operations,
         this.plugin.store.artifactGuard(RELATION_REGISTRY),
       ),
-      (message) => {
-        if (this.editor) this.editor.error = message;
-      },
+      ownsEdit,
+      (message) => { if (draft) draft.error = message; },
     );
-    if (!applied) return;
+    if (!applied || !ownsEdit()) return;
 
     // Show the result rather than announcing it: the connection just authored
     // is the one selected, and a removed one selects nothing.
@@ -604,6 +652,7 @@ export class AtlasView extends ItemView implements AtlasHost {
    */
   private async write(
     action: () => Promise<unknown>,
+    ownsPresentation: () => boolean,
     onRefusal?: (message: string) => void,
   ): Promise<boolean> {
     if (this.mutationPending) {
@@ -618,13 +667,14 @@ export class AtlasView extends ItemView implements AtlasHost {
     this.mutationPending = true;
     try {
       await this.plugin.mutate(action);
-      this.render();
       return true;
     } catch (error: unknown) {
-      const message = errorMessage(error);
-      onRefusal?.(message);
-      new Notice(message);
-      this.render();
+      if (ownsPresentation()) {
+        const message = errorMessage(error);
+        onRefusal?.(message);
+        new Notice(message);
+        this.render();
+      }
       return false;
     } finally {
       this.mutationPending = false;

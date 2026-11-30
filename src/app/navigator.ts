@@ -247,9 +247,6 @@ export class AppNavigator {
    * contract rather than rejected here.
    */
   openAtlas(target: AtlasTarget = {}, preferredLeaf?: WorkspaceLeaf) {
-    const current = this.router.currentRoute(preferredLeaf);
-    const changingAtlasState = current?.name === 'atlas';
-
     return this.router.navigate(
       {
         name: 'atlas',
@@ -258,7 +255,7 @@ export class AppNavigator {
         lens: asAtlasLens(target.lens),
         depth: asAtlasDepth(target.depth),
       },
-      { pushHistory: !changingAtlasState, ...(preferredLeaf ? { preferredLeaf } : {}) },
+      { ...(preferredLeaf ? { preferredLeaf } : {}), pushHistory: (current) => current.name !== 'atlas' },
     );
   }
 
@@ -270,10 +267,7 @@ export class AppNavigator {
    * return from, so it pushes one.
    */
   openAbilities(target: AbilityTarget = {}, preferredLeaf?: WorkspaceLeaf) {
-    const current = this.router.currentRoute(preferredLeaf);
-    const inMap = current?.name === 'abilities';
     const detail = target.detail === true && Boolean(target.ability);
-    const enteringDetail = detail && !(inMap && current.detail === true);
     return this.router.navigate(
       {
         name: 'abilities',
@@ -282,7 +276,10 @@ export class AppNavigator {
         layout: asAbilityLayout(target.layout),
         detail,
       },
-      { pushHistory: !inMap || enteringDetail, ...(preferredLeaf ? { preferredLeaf } : {}) },
+      {
+        ...(preferredLeaf ? { preferredLeaf } : {}),
+        pushHistory: (current) => current.name !== 'abilities' || (detail && !current.detail),
+      },
     );
   }
 

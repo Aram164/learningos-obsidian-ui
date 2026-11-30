@@ -351,7 +351,7 @@ export class LibraryView extends ItemView {
       collection: 'sources',
       query: this.query,
       filters: { ...this.filters },
-    });
+    }, this.leaf);
   }
 
   async setSourceFilter(
@@ -437,7 +437,7 @@ export class LibraryView extends ItemView {
       groupId: this.groupId,
       query: this.query,
       facet: this.facet,
-    });
+    }, this.leaf);
   }
 
     renderRecordRow(
@@ -666,7 +666,7 @@ export class LibraryView extends ItemView {
       selected: this.folderSelection,
       layout: this.folderLayout,
       query: this.query,
-    });
+    }, this.leaf);
   }
 
     renderFinder(

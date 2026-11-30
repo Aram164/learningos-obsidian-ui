@@ -208,7 +208,8 @@ export function renderMaterialRow(
     cls: 'sd-mrow-expand is-clickable',
     attr: { type: 'button', ...disclosure, 'aria-label': `${isOpen ? 'Hide' : 'Show'} details: ${material.title}` },
   });
-  icon(expand, isOpen ? 'chevron-up' : 'chevron-down');
+  const chevron = expand.createSpan();
+  icon(chevron, isOpen ? 'chevron-up' : 'chevron-down');
   expand.addEventListener('click', toggle);
 
   syncDisclosure = () => {
@@ -231,7 +232,7 @@ export function renderMaterialRow(
       else control.removeAttribute('aria-controls');
     }
     expand.setAttribute('aria-label', `${openNow ? 'Hide' : 'Show'} details: ${material.title}`);
-    icon(expand, openNow ? 'chevron-up' : 'chevron-down');
+    icon(chevron, openNow ? 'chevron-up' : 'chevron-down');
   };
   disclosureSyncs.set(row, syncDisclosure);
 

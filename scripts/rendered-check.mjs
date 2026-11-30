@@ -606,63 +606,122 @@ const INVARIANTS = [
   },
   {
     id: 'INV-9', catching: 'F12', optional: false, onlyDesigns: DESIGNS,
-    title: 'Material disclosure toggles in place: the exact focused control survives expand and collapse',
+    title: 'Material disclosure preserves native keyboard activation, focus, scroll and region identity',
     async run(ctx) {
       const parts = [];
       let pass = true;
-      let measured = 0;
       for (const design of ctx.designs) {
-        const ready = "document.querySelector('#main .sd-page')";
-        const page = await ctx.load(design, 1000);
-        await ctx.surface(page, design, 1000, `unit-${RESUME_UNIT}`, openUnit(RESUME_UNIT), ready);
-        await page.evaluate(`(() => { const tab = [...document.querySelectorAll('#main .los-filter-tab')]
-          .find((node) => node.textContent.trim() === 'Materials'); tab?.click(); return Boolean(tab); })()`);
-        await page.poll("[...document.querySelectorAll('#main .sd-mrow-expand')].some((n) => n.getBoundingClientRect().width > 0)", 10_000, 'visible material rows');
-        // Identify the row by its data-material-key, never by DOM position.
-        // Tag the exact chevron element: focus survival means that same node
-        // is still the active element after the toggle, not a rebuilt twin.
-        const setup = await page.evaluate(`(() => { const el = [...document.querySelectorAll('#main .sd-mrow-expand')]
-          .find((node) => node.getBoundingClientRect().width > 0 && (typeof node.checkVisibility !== 'function' || node.checkVisibility())); if (!el) return null;
-          const row = el.closest('.sd-mrow'); el.setAttribute('data-inv9-mark', 'chevron'); el.scrollIntoView({ block: 'center' });
-          const r = el.getBoundingClientRect();
-          const key = row?.getAttribute('data-material-key');
-          const copies = key ? [...(row?.parentElement?.querySelectorAll('.sd-mrow') ?? [])].filter((n) => n.getAttribute('data-material-key') === key).length : 0;
-          return { x: r.x + r.width / 2, y: r.y + r.height / 2, key, copies }; })()`);
-        if (!setup) { parts.push(`${design}: no material row rendered for ${RESUME_UNIT} (.sd-mrow-expand absent)`); continue; }
-        measured += 1;
+        const page = ctx.page;
+        // Remove the link from one synthetic placement so its real primary
+        // button is a disclosure. The stock fixture gives each row an opener.
+        const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const realFetch = globalThis.fetch.bind(globalThis);
+            globalThis.fetch = async (input, init) => {
+              const response = await realFetch(input, init);
+              if (input !== 'manifest.json') return response;
+              const manifest = await response.json();
+              const material = manifest.study_maps.flatMap((map) => map.stages)
+                .flatMap((stage) => stage.resources ?? [])
+                .find((entry) => entry.id === 'resource-fixture-bayes-explainer');
+              delete material.url;
+              return Response.json(manifest);
+            };
+          })()`,
+        });
+        try {
+          await ctx.load(design, 1000, 1000, 520);
+        } finally {
+          await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+        }
+        await ctx.surface(page, design, 1000, `unit-${RESUME_UNIT}`, openUnit(RESUME_UNIT), "document.querySelector('#main .sd-page')");
+        await page.evaluate(`(() => {
+          const tab = [...document.querySelectorAll('#main .los-filter-tab')]
+            .find((node) => node.textContent.trim() === 'Materials');
+          tab?.click();
+        })()`);
+        await page.poll("[...document.querySelectorAll('#main .sd-mrow-open[aria-expanded]')].some((node) => node.getClientRects().length > 0)",
+          10_000, 'visible material row with a primary disclosure');
+        const setup = await page.evaluate(`(() => {
+          const primary = [...document.querySelectorAll('#main .sd-mrow-open[aria-expanded]')]
+            .find((node) => node.getClientRects().length > 0 && (node.checkVisibility?.() ?? true));
+          const row = primary.closest('.sd-mrow');
+          const chevron = row.querySelector('.sd-mrow-expand');
+          const leaf = row.closest('.view-content');
+          const key = row.getAttribute('data-material-key');
+          const scrollOwners = [];
+          for (let el = row.parentElement; el; el = el.parentElement) {
+            if (/(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY)) scrollOwners.push(el);
+          }
+          if (!scrollOwners.includes(document.scrollingElement)) scrollOwners.push(document.scrollingElement);
+          primary.id = 'inv9-primary';
+          chevron.id = 'inv9-chevron';
+          row.scrollIntoView({ block: 'center', behavior: 'instant' });
+          globalThis.__inv9 = { primary, chevron, row, leaf, key, scrollOwners };
+          return { key, scrollable: scrollOwners.some((el) => el.scrollHeight > el.clientHeight) };
+        })()`);
         await page.screenshot(ctx.file(design, 1000, `unit-${RESUME_UNIT}-materials`));
-        const state = () => page.evaluate(`(() => { const el = document.querySelector('[data-inv9-mark="chevron"]');
-          const row = el?.closest('.sd-mrow'); const details = row?.querySelector('.sd-mrow-details');
-          const key = row?.getAttribute('data-material-key');
-          const copies = key ? [...(row?.parentElement?.querySelectorAll('.sd-mrow') ?? [])].filter((n) => n.getAttribute('data-material-key') === key) : [];
-          return { sameControl: document.activeElement === el, cls: String(document.activeElement?.className ?? ''),
-            expanded: el?.getAttribute('aria-expanded'), controls: el?.getAttribute('aria-controls'),
-            detailsId: details?.getAttribute('id') ?? null, scrollY: window.scrollY,
-            copiesExpanded: copies.map((n) => n.querySelector('.sd-mrow-expand')?.getAttribute('aria-expanded')) }; })()`);
-        await sleep(150);
-        await page.evaluate("document.querySelector('[data-inv9-mark=\"chevron\"]').focus(); true");
-        const before = await state();
-        await page.press(' ');
-        await sleep(150);
-        const opened = await state();
-        const clickPoint = await page.evaluate(`(() => { const el = document.querySelector('[data-inv9-mark="chevron"]');
-          el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect();
-          return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-        await sleep(100);
-        await page.clickAt(clickPoint.x, clickPoint.y);
-        await sleep(150);
-        const closed = await state();
-        const ok = before.expanded === 'false' && opened.sameControl && opened.cls.includes('sd-mrow-expand')
-          && opened.expanded === 'true' && opened.detailsId !== null && opened.controls === opened.detailsId
-          && opened.copiesExpanded.every((value) => value === 'true')
-          && closed.sameControl && closed.expanded === 'false' && closed.detailsId === null && closed.controls === null
-          && closed.copiesExpanded.every((value) => value === 'false')
-          && Math.abs(closed.scrollY - before.scrollY) <= TOLERANCE;
-        if (!ok) pass = false;
-        parts.push(`${design}: key=${setup.key} copies=${setup.copies} Space opened=${opened.expanded} sameControl=${opened.sameControl} `
-          + `click closed=${closed.expanded} sameControl=${closed.sameControl} scroll ${before.scrollY}->${closed.scrollY}`);
+
+        const exposed = async (control) => {
+          const { root: dom } = await page.send('DOM.getDocument', { depth: 0 });
+          const { nodeId } = await page.send('DOM.querySelector', { nodeId: dom.nodeId, selector: `#inv9-${control}` });
+          if (!nodeId) return false;
+          const { nodes } = await page.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+          return nodes.some((node) => !node.ignored && node.role?.value === 'button' && Boolean(node.name?.value));
+        };
+        const accessible = await exposed('primary') && await exposed('chevron');
+        const state = (control) => page.evaluate(`(() => {
+          const { row, leaf, key, scrollOwners, ${control}: selected } = globalThis.__inv9;
+          const copies = [...leaf.querySelectorAll('.sd-mrow')].filter((node) => node.getAttribute('data-material-key') === key);
+          const region = row.querySelector('.sd-mrow-details');
+          return { focused: document.activeElement === selected, connected: selected.isConnected,
+            scroll: scrollOwners.map((el) => el.scrollTop),
+            expanded: selected.getAttribute('aria-expanded'),
+            region: region?.id ?? null, copies: copies.length,
+            validControls: copies.every((copy) => {
+              const detail = copy.querySelector('.sd-mrow-details');
+              const chevron = copy.querySelector('.sd-mrow-expand');
+              const primary = copy.querySelector('.sd-mrow-open[aria-expanded]');
+              return [chevron, ...(primary ? [primary] : [])].every((button) =>
+                button.getAttribute('aria-expanded') === String(Boolean(detail)) &&
+                button.getAttribute('aria-controls') === (detail?.id ?? null)) &&
+                (!detail || (detail.getAttribute('role') === 'region' && Boolean(detail.getAttribute('aria-label')) &&
+                  document.querySelectorAll('[id="' + detail.id + '"]').length === 1));
+            }),
+            synchronized: copies.every((copy) => copy.querySelector('.sd-mrow-expand')
+              .getAttribute('aria-expanded') === selected.getAttribute('aria-expanded')),
+          };
+        })()`);
+
+        const actions = [
+          ['chevron', ' ', true], ['chevron', 'Enter', false],
+          ['chevron', 'click', true], ['chevron', 'click', false],
+          ['primary', 'Enter', true], ['primary', ' ', false],
+        ];
+        const failures = [];
+        for (const [control, input, open] of actions) {
+          const point = await page.evaluate(`(() => {
+            const el = globalThis.__inv9.${control};
+            el.focus({ preventScroll: true });
+            const box = el.getBoundingClientRect();
+            return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+          })()`);
+          const before = await state(control);
+          if (input === 'click') await page.clickAt(point.x, point.y);
+          else await page.press(input);
+          await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+          const after = await state(control);
+          if (before.expanded !== String(!open) || after.expanded !== String(open) ||
+            !after.focused || !after.connected || Boolean(after.region) !== open ||
+            !after.validControls || !after.synchronized || after.copies < 1 ||
+            !after.scroll.every((top, index) => Math.abs(top - before.scroll[index]) <= TOLERANCE)) {
+            failures.push(`${control}/${input === ' ' ? 'Space' : input}: ${JSON.stringify({ before, after })}`);
+          }
+        }
+        if (!accessible || !setup.scrollable || failures.length) pass = false;
+        parts.push(`${design}: key=${JSON.stringify(setup.key)}, AX buttons=${accessible}, scroll owner=${setup.scrollable}, `
+          + (failures.length ? failures.join(' | ') : 'Space, Enter and click kept focus, scroll and valid region targets'));
       }
-      if (measured === 0) return { status: 'SKIP', fact: `no material rows render in the preview for ${RESUME_UNIT} — ${parts.join('; ')}` };
       return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
     },
   },
@@ -778,7 +837,11 @@ async function main() {
     const ctx = {
       designs,
       file,
-      load: async (design, width, viewport = width) => { await page.load(`${preview.base}/?nav=0&width=${width}&design=${design}`, viewport); return page; },
+      page,
+      load: async (design, width, viewport = width, height = 900) => {
+        await page.load(`${preview.base}/?nav=0&width=${width}&design=${design}`, viewport, height);
+        return page;
+      },
       measure: async (target, specs) => JSON.parse(await target.evaluate(measureExpression(specs))),
       surface: async (target, design, width, name, navExpression, ready, scrollTo) => {
         await target.evaluate(`(async () => { ${navExpression} return true; })()`);

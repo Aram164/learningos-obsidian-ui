@@ -79,6 +79,7 @@ export interface ModuleLogisticsHost {
 
 /** Host surface for module list navigation. */
 export interface ModuleNavigationHost {
+  readonly leaf: WorkspaceLeaf;
   readonly plugin: ModulePlugin;
   readonly groupId: string | null;
   query: string;

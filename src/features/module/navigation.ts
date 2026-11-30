@@ -189,7 +189,7 @@ export function renderGroupList(
           name: 'module-list',
           groupId: group.id,
           query: view.query,
-        });
+        }, view.leaf);
 
         view.render();
       },
@@ -247,7 +247,7 @@ export function renderGroupList(
             name: 'module-list',
             groupId: group.id,
             query: '',
-          });
+          }, view.leaf);
 
           view.render();
         },
