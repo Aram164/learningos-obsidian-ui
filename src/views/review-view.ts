@@ -273,6 +273,7 @@ export class DiagnosticsView extends ItemView {
   private operationsLoading = false;
   private operationsError = '';
   private operationsFilter: OperationsFilter = 'all';
+  private viewClosed = false;
   private selectedRequest: string | null = null;
   private operationDetail: OperationDetailV1 | null = null;
   private operationDetailGeneration = 0;
@@ -290,8 +291,18 @@ export class DiagnosticsView extends ItemView {
   getDisplayText() { return 'LearningOS · Diagnostics'; }
   getIcon() { return 'activity'; }
   async onOpen(): Promise<void> {
+    this.viewClosed = false;
     this.render();
     void this.loadHealth();
+  }
+
+  async onClose(): Promise<void> {
+    // Presentation continuations (detail, health, legacy and list loaders)
+    // settle into a closed view no longer: renders are suppressed and the
+    // detail generation is retired. No gateway write is owned here, so
+    // nothing durable is abandoned by closing this view.
+    this.viewClosed = true;
+    this.operationDetailGeneration += 1;
   }
 
   private async loadHealth(): Promise<void> {
@@ -594,6 +605,7 @@ export class DiagnosticsView extends ItemView {
   }
 
   render(): void {
+    if (this.viewClosed) return;
     withRenderFocus(this.contentEl, () => this.renderContent());
   }
 

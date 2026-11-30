@@ -22,6 +22,7 @@ const SUITE_NAMES = [
   'gateway-recovery',
   'runtime-integrity',
   'diagnostics-operations',
+  'router-failure',
   'session-end-flow',
   'interface-designs',
   'study-desk-materials',

@@ -213,6 +213,19 @@ module.exports = async function run() {
       text().includes('Operations unavailable') && text().includes('refresh failed in fixture'));
     plugin.onunload();
   }
+  {
+    const { plugin, view, request, select, text } = await openOperations();
+    select('fixture.alpha');
+    const before = text();
+    await view.leaf.setViewState({ type: 'markdown', state: {} });
+    request(A).resolve(detail(A, 'fixture.alpha'));
+    await tick(); await tick();
+    check('a detail answering after the Diagnostics view closed does not render into it',
+      view.contentEl.allText() === before,
+      view.contentEl.allText().slice(0, 120));
+    plugin.onunload();
+    void view;
+  }
   for (const staleOutcome of ['success while loading', 'success after loading', 'error while loading']) {
     const { plugin, request, select, text } = await openOperations();
     select('fixture.alpha');

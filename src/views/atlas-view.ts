@@ -200,8 +200,12 @@ export class AtlasView extends ItemView implements AtlasHost {
   }
 
   editRelation(edge: AtlasEdge): void {
+    const epoch = this.asyncEpoch;
     void (async () => {
       const lookup = await this.exactRow(edge);
+      // A lookup answering for a context the learner has left (another
+      // concept, or a closed view) opens nothing and says nothing.
+      if (this.viewClosed || epoch !== this.asyncEpoch) return;
       if (!lookup.ok) {
         new Notice(`The exact stored connection could not be read (${lookup.error}), so it was not opened for editing.`);
         return;
@@ -217,7 +221,12 @@ export class AtlasView extends ItemView implements AtlasHost {
   }
 
   async togglePin(edge: AtlasEdge): Promise<void> {
+    const epoch = this.asyncEpoch;
     const lookup = await this.exactRow(edge);
+    // The mutation has not been dispatched yet; a stale context dispatches
+    // nothing. A mutation already dispatched settles through the gateway
+    // regardless of this view (see write()).
+    if (this.viewClosed || epoch !== this.asyncEpoch) return;
     if (!lookup.ok) {
       new Notice(`The exact stored connection could not be read (${lookup.error}), so nothing was pinned or unpinned.`);
       return;
@@ -272,7 +281,9 @@ export class AtlasView extends ItemView implements AtlasHost {
       this.render();
       return;
     }
+    const epoch = this.asyncEpoch;
     const lookup = await this.exactRow(projected);
+    if (this.viewClosed || epoch !== this.asyncEpoch || this.relationAction !== action) return;
     if (!lookup.ok) {
       this.relationAction = { ...action, error: lookup.error };
       this.render();
@@ -325,6 +336,9 @@ export class AtlasView extends ItemView implements AtlasHost {
     }
   }
   private mutationPending = false;
+  /** Bumped whenever the presented context changes or the view closes. */
+  private asyncEpoch = 0;
+  private viewClosed = false;
   private renderCleanups: Array<() => void> = [];
   private conceptAttention = new Map<string | null, ConceptAttention>();
   private pendingConceptBrowse = false;
@@ -349,6 +363,8 @@ export class AtlasView extends ItemView implements AtlasHost {
   }
 
   async onClose(): Promise<void> {
+    this.viewClosed = true;
+    this.asyncEpoch += 1;
     this.clearRenderEffects();
   }
 
@@ -460,6 +476,7 @@ export class AtlasView extends ItemView implements AtlasHost {
           this.conceptFuture.length = 0;
         }
       }
+      this.asyncEpoch += 1;
       this.conceptAttention.set(previous, attention);
       const restored = this.conceptAttention.get(this.concept);
       // Attention belongs to the inspected record (or the entry browser), so
@@ -523,6 +540,7 @@ export class AtlasView extends ItemView implements AtlasHost {
   }
 
   async onOpen(): Promise<void> {
+    this.viewClosed = false;
     this.adopt(this.leaf.getViewState().state ?? {});
     this.render();
   }
@@ -614,6 +632,7 @@ export class AtlasView extends ItemView implements AtlasHost {
   }
 
   render(): void {
+    if (this.viewClosed) return;
     const doc = this.contentEl.ownerDocument ?? globalThis.document;
     const focused = doc?.activeElement as HTMLElement | null;
     const historyKey = focused && this.contentEl.contains(focused)

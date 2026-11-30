@@ -268,6 +268,29 @@ async function runSafetyAndFocusRegressions() {
     check('exactRow non-array relations shows Notice and aborts opening Edit draft',
       Notice.log.slice(noticesBeforeNonArray).some((msg) => msg.includes('Malformed atlas context response'))
       && view().editor === null && calls.envelopes.length === beforeEnvelopes);
+
+    // A relation lookup that returns after the learner moved to another
+    // concept must not open the old concept's editor in the new context.
+    atlasContextMode = 'ok';
+    let releaseLookup = null;
+    const atlasContext = plugin.gateway.atlasContext.bind(plugin.gateway);
+    plugin.gateway.atlasContext = (concept, options) => new Promise((resolve) => {
+      releaseLookup = () => resolve({ relations: [storedRow] });
+      void concept; void options; void atlasContext;
+    });
+    view().editRelation({
+      id: rowId, from: 'concept-bayes', type: 'requires',
+      to: 'concept-bedingte-wahrscheinlichkeit', status: 'active', pinned: false,
+      evidence: [], evidenceDisputed: false, statusReason: null, origin: 'core', context: '', source: '',
+    });
+    await plugin.nav.openAtlas({ concept: 'concept-logistic-regression', lens: 'prerequisites' });
+    await waitFor(() => view().state.concept === 'concept-logistic-regression');
+    releaseLookup();
+    await tick(); await tick();
+    check('a relation lookup answering after a concept switch does not open the stale editor',
+      view().editor === null && root().find('los-atlas-editor').length === 0,
+      view().editor ? `editor for ${view().editor.from}` : 'no editor');
+    plugin.gateway.atlasContext = atlasContext;
   } finally {
     plugin.onunload();
   }

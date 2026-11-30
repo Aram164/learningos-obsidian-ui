@@ -49639,8 +49639,10 @@ var AtlasView = class extends import_obsidian11.ItemView {
     }
   }
   editRelation(edge) {
+    const epoch = this.asyncEpoch;
     void (async () => {
       const lookup = await this.exactRow(edge);
+      if (this.viewClosed || epoch !== this.asyncEpoch) return;
       if (!lookup.ok) {
         new import_obsidian11.Notice(`The exact stored connection could not be read (${lookup.error}), so it was not opened for editing.`);
         return;
@@ -49655,7 +49657,9 @@ var AtlasView = class extends import_obsidian11.ItemView {
     })();
   }
   async togglePin(edge) {
+    const epoch = this.asyncEpoch;
     const lookup = await this.exactRow(edge);
+    if (this.viewClosed || epoch !== this.asyncEpoch) return;
     if (!lookup.ok) {
       new import_obsidian11.Notice(`The exact stored connection could not be read (${lookup.error}), so nothing was pinned or unpinned.`);
       return;
@@ -49713,7 +49717,9 @@ var AtlasView = class extends import_obsidian11.ItemView {
       this.render();
       return;
     }
+    const epoch = this.asyncEpoch;
     const lookup = await this.exactRow(projected);
+    if (this.viewClosed || epoch !== this.asyncEpoch || this.relationAction !== action) return;
     if (!lookup.ok) {
       this.relationAction = { ...action, error: lookup.error };
       this.render();
@@ -49766,6 +49772,9 @@ var AtlasView = class extends import_obsidian11.ItemView {
     }
   }
   mutationPending = false;
+  /** Bumped whenever the presented context changes or the view closes. */
+  asyncEpoch = 0;
+  viewClosed = false;
   renderCleanups = [];
   conceptAttention = /* @__PURE__ */ new Map();
   pendingConceptBrowse = false;
@@ -49786,6 +49795,8 @@ var AtlasView = class extends import_obsidian11.ItemView {
     for (const cleanup of this.renderCleanups.splice(0)) cleanup();
   }
   async onClose() {
+    this.viewClosed = true;
+    this.asyncEpoch += 1;
     this.clearRenderEffects();
   }
   constructor(leaf, plugin) {
@@ -49892,6 +49903,7 @@ var AtlasView = class extends import_obsidian11.ItemView {
           this.conceptFuture.length = 0;
         }
       }
+      this.asyncEpoch += 1;
       this.conceptAttention.set(previous, attention);
       const restored = this.conceptAttention.get(this.concept);
       this.query = restored?.query ?? "";
@@ -49947,6 +49959,7 @@ var AtlasView = class extends import_obsidian11.ItemView {
     };
   }
   async onOpen() {
+    this.viewClosed = false;
     this.adopt(this.leaf.getViewState().state ?? {});
     this.render();
   }
@@ -50019,6 +50032,7 @@ var AtlasView = class extends import_obsidian11.ItemView {
     }
   }
   render() {
+    if (this.viewClosed) return;
     const doc = this.contentEl.ownerDocument ?? globalThis.document;
     const focused = doc?.activeElement;
     const historyKey = focused && this.contentEl.contains(focused) ? focused.getAttribute("data-los-tab") : null;
@@ -56746,7 +56760,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:7db5769a1feb22bc428dca19e7e4f6c532da4e7d7a6f9d936d80d60aa4020d32" : "unavailable";
+  return true ? "sha256:9c4e3618893561100cecad281ed4bc4ac87dd9128a183ea6484d4a0e1917f951" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -58520,6 +58534,7 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
   operationsLoading = false;
   operationsError = "";
   operationsFilter = "all";
+  viewClosed = false;
   selectedRequest = null;
   operationDetail = null;
   operationDetailGeneration = 0;
@@ -58539,8 +58554,13 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
     return "activity";
   }
   async onOpen() {
+    this.viewClosed = false;
     this.render();
     void this.loadHealth();
+  }
+  async onClose() {
+    this.viewClosed = true;
+    this.operationDetailGeneration += 1;
   }
   async loadHealth() {
     if (this.healthLoading) return;
@@ -58801,6 +58821,7 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
     return ["?", "Health not checked", "Refresh health to check the current system state."];
   }
   render() {
+    if (this.viewClosed) return;
     withRenderFocus(this.contentEl, () => this.renderContent());
   }
   renderContent() {
@@ -60283,6 +60304,13 @@ function normalizeFolderRoute(route2) {
   return route2.name === "library-folder" ? { ...route2, path: asLibraryFolderPath(route2.path) } : route2;
 }
 var ApplicationRouter = class {
+  navigationLane = Promise.resolve();
+  /** Serialize whole navigation transactions, history commits included. */
+  enqueueNavigation(task) {
+    const run = this.navigationLane.then(task, task);
+    this.navigationLane = run.then(() => void 0, () => void 0);
+    return run;
+  }
   plugin;
   paneHistories = /* @__PURE__ */ new WeakMap();
   studyDeskAttention = null;
@@ -60596,7 +60624,18 @@ var ApplicationRouter = class {
     }
   }
   sameRoute(left, right) {
-    return JSON.stringify(left) === JSON.stringify(right);
+    const canonical3 = (value) => JSON.stringify(
+      (function strip(input) {
+        if (Array.isArray(input)) return input.map(strip);
+        if (input && typeof input === "object") {
+          return Object.fromEntries(
+            Object.entries(input).filter(([, entry]) => entry !== null && entry !== void 0).sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => [key, strip(entry)])
+          );
+        }
+        return input;
+      })(value)
+    );
+    return canonical3(left) === canonical3(right);
   }
   get usesPaneDesign() {
     return this.plugin.settings.uiDesign !== BASE_VIEWS_DESIGN_ID;
@@ -60635,18 +60674,34 @@ var ApplicationRouter = class {
     return Boolean(this.paneHistories.get(leaf)?.[direction].length);
   }
   async movePaneHistory(leaf, direction) {
+    return this.enqueueNavigation(() => this.movePaneHistoryNow(leaf, direction));
+  }
+  async movePaneHistoryNow(leaf, direction) {
     const history = this.paneHistories.get(leaf);
     const current = this.paneEntry(leaf);
     if (!history || !current) return;
-    const entry = history[direction].pop();
+    const entry = history[direction].at(-1);
     if (!entry) return;
+    const snapshot = { back: [...history.back], forward: [...history.forward] };
+    history[direction].pop();
     history[direction === "back" ? "forward" : "back"].push(current);
-    await this.navigate(entry.route, {
-      preferredLeaf: leaf,
-      pushHistory: false,
-      restoreScrollTop: entry.scrollTop,
-      restoreSelectedElementId: entry.selectedElementId
-    });
+    let hostMoved = false;
+    try {
+      await this.navigateNow(entry.route, {
+        preferredLeaf: leaf,
+        pushHistory: false,
+        restoreScrollTop: entry.scrollTop,
+        restoreSelectedElementId: entry.selectedElementId
+      }, () => {
+        hostMoved = true;
+      });
+    } catch (error) {
+      if (!hostMoved) {
+        history.back = snapshot.back;
+        history.forward = snapshot.forward;
+      }
+      throw error;
+    }
   }
   async openLeaf(type, state = {}, side = "main", preferredLeaf) {
     const leaves = this.plugin.app.workspace.getLeavesOfType(type);
@@ -60687,6 +60742,9 @@ var ApplicationRouter = class {
     return route2;
   }
   async navigate(route2, options = {}) {
+    return this.enqueueNavigation(() => this.navigateNow(route2, options));
+  }
+  async navigateNow(route2, options = {}, onHostMoved) {
     route2 = this.normalizeRoute(normalizeFolderRoute(route2));
     if (!options.preserveOverlay) this.clearOverlay();
     const descriptor = this.descriptor(route2);
@@ -60706,6 +60764,9 @@ var ApplicationRouter = class {
         pane = workspace.getLeaf(true);
       }
     }
+    const existingPaneHistory = studyDesk && pane ? this.paneHistories.get(pane) : void 0;
+    const priorPaneHistory = existingPaneHistory ? { back: [...existingPaneHistory.back], forward: [...existingPaneHistory.forward] } : void 0;
+    const priorGlobalHistory = this.navigation.history;
     if (studyDesk && pane && remember && pushHistory) {
       const previous = this.paneEntry(pane);
       if (previous && !this.sameRoute(previous.route, route2)) {
@@ -60719,16 +60780,31 @@ var ApplicationRouter = class {
       const activeView = this.plugin.app.workspace.active?.view;
       const currentScroll = Number(options.scrollTop ?? activeView?.contentEl?.scrollTop ?? 0);
       const selectedElementId = options.selectedElementId || activeView?.selectedElementId || void 0;
-      this.navigation.history.push({ route: prior, scrollTop: currentScroll, selectedElementId });
-      this.navigation.history = this.navigation.history.slice(-50);
+      this.navigation.history = [...this.navigation.history, { route: prior, scrollTop: currentScroll, selectedElementId }].slice(-50);
     }
-    if (remember) {
-      this.navigation.current = route2;
-      await this.persist();
-    }
+    if (remember) this.navigation.current = route2;
     this.plugin.setActiveNav(descriptor.nav);
     if (pane) options.preparePane?.(pane);
-    const leaf = studyDesk && pane ? await this.showPane(pane, descriptor) : await this.openLeaf(descriptor.type, descriptor.state, "main", options.preferredLeaf);
+    let leaf;
+    try {
+      leaf = studyDesk && pane ? await this.showPane(pane, descriptor) : await this.openLeaf(descriptor.type, descriptor.state, "main", options.preferredLeaf);
+    } catch (error) {
+      if (studyDesk && pane) {
+        if (priorPaneHistory && existingPaneHistory) {
+          existingPaneHistory.back = priorPaneHistory.back;
+          existingPaneHistory.forward = priorPaneHistory.forward;
+          this.paneHistories.set(pane, existingPaneHistory);
+        } else if (priorPaneHistory) this.paneHistories.set(pane, priorPaneHistory);
+        else this.paneHistories.delete(pane);
+      }
+      this.navigation.history = priorGlobalHistory;
+      if (remember) {
+        this.navigation.current = prior;
+        this.plugin.setActiveNav(this.descriptor(prior).nav);
+      }
+      throw error;
+    }
+    onHostMoved?.();
     if (Number.isFinite(options.restoreScrollTop) && leaf?.view?.contentEl) {
       leaf.view.contentEl.scrollTop = Number(options.restoreScrollTop);
     }
@@ -60736,6 +60812,7 @@ var ApplicationRouter = class {
       leaf.view.selectedElementId = options.restoreSelectedElementId;
     }
     if (descriptor.pin && this.plugin.settings.pinHome && !(studyDesk && options.preferredLeaf)) leaf.setPinned?.(true);
+    if (remember) await this.persist();
     return leaf;
   }
   async showPane(leaf, descriptor) {
@@ -60760,36 +60837,56 @@ var ApplicationRouter = class {
     return this.plugin.app.workspace.getLeavesOfType(type).find((leaf) => this.leafRoute(leaf) === wanted) ?? null;
   }
   async restore() {
-    this.clearOverlay();
-    const route2 = this.navigation.current || { name: "home" };
-    if (route2.name !== "home" && this.plugin.settings.pinHome) {
-      const home = await this.navigate({ name: "home" }, { remember: false, pushHistory: false });
-      home.setPinned?.(true);
-    }
-    const shown = route2.name === "home" ? null : this.leafShowing(route2);
-    return this.navigate(route2, {
-      remember: true,
-      pushHistory: false,
-      ...shown ? { preferredLeaf: shown } : {}
+    return this.enqueueNavigation(async () => {
+      this.clearOverlay();
+      const route2 = this.navigation.current || { name: "home" };
+      if (route2.name !== "home" && this.plugin.settings.pinHome) {
+        const home = await this.navigateNow({ name: "home" }, { remember: false, pushHistory: false });
+        home.setPinned?.(true);
+      }
+      const shown = route2.name === "home" ? null : this.leafShowing(route2);
+      return this.navigateNow(route2, {
+        remember: true,
+        pushHistory: false,
+        ...shown ? { preferredLeaf: shown } : {}
+      });
     });
   }
   async back() {
+    return this.enqueueNavigation(() => this.backNow());
+  }
+  async backNow() {
     const pane = this.usesPaneDesign ? this.studyDeskPane() : null;
     if (pane) {
-      if (this.paneHistoryAvailable(pane, "back")) return this.movePaneHistory(pane, "back");
-      return this.navigate({ name: "home" }, { pushHistory: false });
+      if (this.paneHistoryAvailable(pane, "back")) return this.movePaneHistoryNow(pane, "back");
+      return this.navigateNow({ name: "home" }, { pushHistory: false });
     }
-    const entry = this.navigation.history.pop();
-    if (!entry) return this.navigate({ name: "home" }, { pushHistory: false });
+    const entry = this.navigation.history.at(-1);
+    if (!entry) return this.navigateNow({ name: "home" }, { pushHistory: false });
+    const priorHistory = this.navigation.history;
+    const priorCurrent = this.navigation.current;
     const route2 = normalizeFolderRoute(entry.route);
+    this.navigation.history = this.navigation.history.slice(0, -1);
     this.navigation.current = route2;
-    await this.persist();
-    return this.navigate(route2, {
-      remember: false,
-      pushHistory: false,
-      restoreScrollTop: entry.scrollTop || 0,
-      restoreSelectedElementId: entry.selectedElementId
-    });
+    let hostMoved = false;
+    try {
+      const leaf = await this.navigateNow(route2, {
+        remember: false,
+        pushHistory: false,
+        restoreScrollTop: entry.scrollTop || 0,
+        restoreSelectedElementId: entry.selectedElementId
+      }, () => {
+        hostMoved = true;
+      });
+      if (hostMoved) await this.persist();
+      return leaf;
+    } catch (error) {
+      if (!hostMoved) {
+        this.navigation.history = priorHistory;
+        this.navigation.current = priorCurrent;
+      }
+      throw error;
+    }
   }
   snapshot() {
     return JSON.parse(JSON.stringify({ ...this.navigation, overlay: this.overlay }));
