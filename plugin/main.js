@@ -33503,7 +33503,7 @@ var require_responses_validator = __commonJS({
     validate119.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
     exports2.validateUnitMapImportCheckV1 = validate120;
     var schema101 = { "additionalProperties": false, "properties": { "canonical_files_written": { "const": 0 }, "diff": { "$ref": "#/$defs/UnitMapImportCheckDiffWire" }, "expected_revisions": { "additionalProperties": { "minimum": 0, "type": "integer" }, "type": "object" }, "file_sha256": { "pattern": "^sha256:[a-f0-9]{64}$", "type": "string" }, "files_checked": { "minimum": 0, "type": "integer" }, "mode": { "const": "check" }, "ok": { "const": true }, "snapshot_id": { "pattern": "^sha256:[a-f0-9]{64}$", "type": "string" }, "study_map_id": { "type": ["string", "null"] }, "unit_id": { "pattern": "\\S", "type": "string" } }, "required": ["ok", "mode", "unit_id", "study_map_id", "files_checked", "canonical_files_written", "file_sha256", "snapshot_id", "expected_revisions", "diff"], "type": "object" };
-    var schema102 = { "additionalProperties": false, "properties": { "content_changes": { "items": { "additionalProperties": false, "properties": { "after": {}, "before": {}, "field": { "type": "string" }, "stage_id": { "type": "string" } }, "required": ["stage_id", "field", "before", "after"], "type": "object" }, "type": "array" }, "intentional_reorder_reason": { "type": ["string", "null"] }, "map_changes": { "items": { "additionalProperties": false, "properties": { "after": {}, "before": {}, "field": { "type": "string" } }, "required": ["field", "before", "after"], "type": "object" }, "type": "array" }, "map_state_fields_preserved": { "items": { "type": "string" }, "type": "array" }, "preserved_stage_state": { "items": { "type": "string" }, "type": "array" }, "relative_order_changed": { "type": "boolean" }, "replacement": { "type": "boolean" }, "resource_changes": { "items": { "additionalProperties": false, "properties": { "added": { "items": { "type": "object" }, "type": "array" }, "after_count": { "minimum": 0, "type": "integer" }, "before_count": { "minimum": 0, "type": "integer" }, "removed": { "items": { "type": "object" }, "type": "array" }, "reordered": { "type": "boolean" }, "stage_id": { "type": "string" } }, "required": ["stage_id", "before_count", "after_count", "added", "removed", "reordered"], "type": "object" }, "type": "array" }, "resume_stage": { "type": ["string", "null"] }, "retire_reason": { "type": ["string", "null"] }, "retired_stage_evidence": { "items": { "additionalProperties": false, "properties": { "attachments": { "minimum": 0, "type": "integer" }, "completed": { "type": ["string", "null"] }, "note_characters": { "type": "integer" }, "source_feedback": { "minimum": 0, "type": "integer" }, "stage_id": { "type": ["string", "null"] }, "status": { "type": ["string", "null"] } }, "required": ["stage_id", "status", "note_characters", "attachments", "source_feedback", "completed"], "type": "object" }, "type": "array" }, "stages_added": { "items": { "type": "string" }, "type": "array" }, "stages_after": { "items": { "type": "string" }, "type": "array" }, "stages_before": { "items": { "type": "string" }, "type": "array" }, "stages_retired": { "items": { "type": "string" }, "type": "array" }, "state_reset_reason": { "type": ["string", "null"] }, "structural_reason": { "pattern": "\\S", "type": "string" }, "unit_status": { "pattern": "\\S", "type": "string" } }, "required": ["replacement", "unit_status", "stages_after", "content_changes", "map_changes"], "type": "object" };
+    var schema102 = { "additionalProperties": false, "properties": { "content_changes": { "items": { "additionalProperties": false, "properties": { "after": {}, "before": {}, "field": { "type": "string" }, "stage_id": { "type": "string" } }, "required": ["stage_id", "field", "before", "after"], "type": "object" }, "type": "array" }, "intentional_reorder_reason": { "type": ["string", "null"] }, "map_changes": { "items": { "additionalProperties": false, "properties": { "after": {}, "before": {}, "field": { "type": "string" } }, "required": ["field", "before", "after"], "type": "object" }, "type": "array" }, "map_state_fields_preserved": { "items": { "type": "string" }, "type": "array" }, "preserved_stage_state": { "items": { "type": "string" }, "type": "array" }, "relative_order_changed": { "type": "boolean" }, "replacement": { "type": "boolean" }, "resource_changes": { "items": { "additionalProperties": false, "properties": { "added": { "items": { "type": "object" }, "type": "array" }, "after_count": { "minimum": 0, "type": "integer" }, "before_count": { "minimum": 0, "type": "integer" }, "removed": { "items": { "type": "object" }, "type": "array" }, "reordered": { "type": "boolean" }, "stage_id": { "type": "string" } }, "required": ["stage_id", "before_count", "after_count", "added", "removed", "reordered"], "type": "object" }, "type": "array" }, "resume_stage": { "type": ["string", "null"] }, "retire_reason": { "type": ["string", "null"] }, "retired_stage_evidence": { "items": { "additionalProperties": false, "properties": { "attachments": { "minimum": 0, "type": "integer" }, "completed": { "type": ["string", "null"] }, "detour_id": { "type": ["string", "null"] }, "note_characters": { "type": "integer" }, "progress": { "type": ["object", "null"] }, "source_feedback": { "minimum": 0, "type": "integer" }, "stage_id": { "type": ["string", "null"] }, "status": { "type": ["string", "null"] }, "working_note": { "type": ["string", "null"] } }, "required": ["stage_id", "status", "note_characters", "attachments", "source_feedback", "completed"], "type": "object" }, "type": "array" }, "stages_added": { "items": { "type": "string" }, "type": "array" }, "stages_after": { "items": { "type": "string" }, "type": "array" }, "stages_before": { "items": { "type": "string" }, "type": "array" }, "stages_retired": { "items": { "type": "string" }, "type": "array" }, "state_reset_reason": { "type": ["string", "null"] }, "structural_reason": { "pattern": "\\S", "type": "string" }, "unit_status": { "pattern": "\\S", "type": "string" } }, "required": ["replacement", "unit_status", "stages_after", "content_changes", "map_changes"], "type": "object" };
     function validate120(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
       let vErrors = null;
       let errors = 0;
@@ -33990,7 +33990,7 @@ var require_responses_validator = __commonJS({
                                                           } else {
                                                             const _errs66 = errors;
                                                             for (const key5 in data29) {
-                                                              if (!(key5 === "attachments" || key5 === "completed" || key5 === "note_characters" || key5 === "source_feedback" || key5 === "stage_id" || key5 === "status")) {
+                                                              if (!func13.call(schema102.properties.retired_stage_evidence.items.properties, key5)) {
                                                                 validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7, schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" }];
                                                                 return false;
                                                                 break;
@@ -34029,11 +34029,11 @@ var require_responses_validator = __commonJS({
                                                                   var valid14 = true;
                                                                 }
                                                                 if (valid14) {
-                                                                  if (data29.note_characters !== void 0) {
-                                                                    let data32 = data29.note_characters;
+                                                                  if (data29.detour_id !== void 0) {
+                                                                    let data32 = data29.detour_id;
                                                                     const _errs71 = errors;
-                                                                    if (!(typeof data32 == "number" && (!(data32 % 1) && !isNaN(data32)) && isFinite(data32))) {
-                                                                      validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/note_characters", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/note_characters/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+                                                                    if (typeof data32 !== "string" && data32 !== null) {
+                                                                      validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/detour_id", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/detour_id/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.detour_id.type }, message: "must be string,null" }];
                                                                       return false;
                                                                     }
                                                                     var valid14 = _errs71 === errors;
@@ -34041,31 +34041,23 @@ var require_responses_validator = __commonJS({
                                                                     var valid14 = true;
                                                                   }
                                                                   if (valid14) {
-                                                                    if (data29.source_feedback !== void 0) {
-                                                                      let data33 = data29.source_feedback;
+                                                                    if (data29.note_characters !== void 0) {
+                                                                      let data33 = data29.note_characters;
                                                                       const _errs73 = errors;
                                                                       if (!(typeof data33 == "number" && (!(data33 % 1) && !isNaN(data33)) && isFinite(data33))) {
-                                                                        validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/source_feedback", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/source_feedback/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+                                                                        validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/note_characters", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/note_characters/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                                                                         return false;
-                                                                      }
-                                                                      if (errors === _errs73) {
-                                                                        if (typeof data33 == "number" && isFinite(data33)) {
-                                                                          if (data33 < 0 || isNaN(data33)) {
-                                                                            validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/source_feedback", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/source_feedback/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
-                                                                            return false;
-                                                                          }
-                                                                        }
                                                                       }
                                                                       var valid14 = _errs73 === errors;
                                                                     } else {
                                                                       var valid14 = true;
                                                                     }
                                                                     if (valid14) {
-                                                                      if (data29.stage_id !== void 0) {
-                                                                        let data34 = data29.stage_id;
+                                                                      if (data29.progress !== void 0) {
+                                                                        let data34 = data29.progress;
                                                                         const _errs75 = errors;
-                                                                        if (typeof data34 !== "string" && data34 !== null) {
-                                                                          validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/stage_id", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/stage_id/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.stage_id.type }, message: "must be string,null" }];
+                                                                        if (!(data34 && typeof data34 == "object" && !Array.isArray(data34)) && data34 !== null) {
+                                                                          validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/progress", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/progress/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.progress.type }, message: "must be object,null" }];
                                                                           return false;
                                                                         }
                                                                         var valid14 = _errs75 === errors;
@@ -34073,16 +34065,63 @@ var require_responses_validator = __commonJS({
                                                                         var valid14 = true;
                                                                       }
                                                                       if (valid14) {
-                                                                        if (data29.status !== void 0) {
-                                                                          let data35 = data29.status;
+                                                                        if (data29.source_feedback !== void 0) {
+                                                                          let data35 = data29.source_feedback;
                                                                           const _errs77 = errors;
-                                                                          if (typeof data35 !== "string" && data35 !== null) {
-                                                                            validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/status", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/status/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.status.type }, message: "must be string,null" }];
+                                                                          if (!(typeof data35 == "number" && (!(data35 % 1) && !isNaN(data35)) && isFinite(data35))) {
+                                                                            validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/source_feedback", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/source_feedback/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                                                                             return false;
+                                                                          }
+                                                                          if (errors === _errs77) {
+                                                                            if (typeof data35 == "number" && isFinite(data35)) {
+                                                                              if (data35 < 0 || isNaN(data35)) {
+                                                                                validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/source_feedback", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/source_feedback/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                                                                return false;
+                                                                              }
+                                                                            }
                                                                           }
                                                                           var valid14 = _errs77 === errors;
                                                                         } else {
                                                                           var valid14 = true;
+                                                                        }
+                                                                        if (valid14) {
+                                                                          if (data29.stage_id !== void 0) {
+                                                                            let data36 = data29.stage_id;
+                                                                            const _errs79 = errors;
+                                                                            if (typeof data36 !== "string" && data36 !== null) {
+                                                                              validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/stage_id", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/stage_id/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.stage_id.type }, message: "must be string,null" }];
+                                                                              return false;
+                                                                            }
+                                                                            var valid14 = _errs79 === errors;
+                                                                          } else {
+                                                                            var valid14 = true;
+                                                                          }
+                                                                          if (valid14) {
+                                                                            if (data29.status !== void 0) {
+                                                                              let data37 = data29.status;
+                                                                              const _errs81 = errors;
+                                                                              if (typeof data37 !== "string" && data37 !== null) {
+                                                                                validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/status", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/status/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.status.type }, message: "must be string,null" }];
+                                                                                return false;
+                                                                              }
+                                                                              var valid14 = _errs81 === errors;
+                                                                            } else {
+                                                                              var valid14 = true;
+                                                                            }
+                                                                            if (valid14) {
+                                                                              if (data29.working_note !== void 0) {
+                                                                                let data38 = data29.working_note;
+                                                                                const _errs83 = errors;
+                                                                                if (typeof data38 !== "string" && data38 !== null) {
+                                                                                  validate120.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/working_note", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/working_note/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.working_note.type }, message: "must be string,null" }];
+                                                                                  return false;
+                                                                                }
+                                                                                var valid14 = _errs83 === errors;
+                                                                              } else {
+                                                                                var valid14 = true;
+                                                                              }
+                                                                            }
+                                                                          }
                                                                         }
                                                                       }
                                                                     }
@@ -34112,19 +34151,19 @@ var require_responses_validator = __commonJS({
                                               }
                                               if (valid2) {
                                                 if (data1.stages_added !== void 0) {
-                                                  let data36 = data1.stages_added;
-                                                  const _errs79 = errors;
-                                                  if (errors === _errs79) {
-                                                    if (Array.isArray(data36)) {
+                                                  let data39 = data1.stages_added;
+                                                  const _errs85 = errors;
+                                                  if (errors === _errs85) {
+                                                    if (Array.isArray(data39)) {
                                                       var valid15 = true;
-                                                      const len8 = data36.length;
+                                                      const len8 = data39.length;
                                                       for (let i8 = 0; i8 < len8; i8++) {
-                                                        const _errs81 = errors;
-                                                        if (typeof data36[i8] !== "string") {
+                                                        const _errs87 = errors;
+                                                        if (typeof data39[i8] !== "string") {
                                                           validate120.errors = [{ instancePath: instancePath + "/diff/stages_added/" + i8, schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/stages_added/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                           return false;
                                                         }
-                                                        var valid15 = _errs81 === errors;
+                                                        var valid15 = _errs87 === errors;
                                                         if (!valid15) {
                                                           break;
                                                         }
@@ -34134,25 +34173,25 @@ var require_responses_validator = __commonJS({
                                                       return false;
                                                     }
                                                   }
-                                                  var valid2 = _errs79 === errors;
+                                                  var valid2 = _errs85 === errors;
                                                 } else {
                                                   var valid2 = true;
                                                 }
                                                 if (valid2) {
                                                   if (data1.stages_after !== void 0) {
-                                                    let data38 = data1.stages_after;
-                                                    const _errs83 = errors;
-                                                    if (errors === _errs83) {
-                                                      if (Array.isArray(data38)) {
+                                                    let data41 = data1.stages_after;
+                                                    const _errs89 = errors;
+                                                    if (errors === _errs89) {
+                                                      if (Array.isArray(data41)) {
                                                         var valid16 = true;
-                                                        const len9 = data38.length;
+                                                        const len9 = data41.length;
                                                         for (let i9 = 0; i9 < len9; i9++) {
-                                                          const _errs85 = errors;
-                                                          if (typeof data38[i9] !== "string") {
+                                                          const _errs91 = errors;
+                                                          if (typeof data41[i9] !== "string") {
                                                             validate120.errors = [{ instancePath: instancePath + "/diff/stages_after/" + i9, schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/stages_after/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                             return false;
                                                           }
-                                                          var valid16 = _errs85 === errors;
+                                                          var valid16 = _errs91 === errors;
                                                           if (!valid16) {
                                                             break;
                                                           }
@@ -34162,25 +34201,25 @@ var require_responses_validator = __commonJS({
                                                         return false;
                                                       }
                                                     }
-                                                    var valid2 = _errs83 === errors;
+                                                    var valid2 = _errs89 === errors;
                                                   } else {
                                                     var valid2 = true;
                                                   }
                                                   if (valid2) {
                                                     if (data1.stages_before !== void 0) {
-                                                      let data40 = data1.stages_before;
-                                                      const _errs87 = errors;
-                                                      if (errors === _errs87) {
-                                                        if (Array.isArray(data40)) {
+                                                      let data43 = data1.stages_before;
+                                                      const _errs93 = errors;
+                                                      if (errors === _errs93) {
+                                                        if (Array.isArray(data43)) {
                                                           var valid17 = true;
-                                                          const len10 = data40.length;
+                                                          const len10 = data43.length;
                                                           for (let i10 = 0; i10 < len10; i10++) {
-                                                            const _errs89 = errors;
-                                                            if (typeof data40[i10] !== "string") {
+                                                            const _errs95 = errors;
+                                                            if (typeof data43[i10] !== "string") {
                                                               validate120.errors = [{ instancePath: instancePath + "/diff/stages_before/" + i10, schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/stages_before/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                               return false;
                                                             }
-                                                            var valid17 = _errs89 === errors;
+                                                            var valid17 = _errs95 === errors;
                                                             if (!valid17) {
                                                               break;
                                                             }
@@ -34190,25 +34229,25 @@ var require_responses_validator = __commonJS({
                                                           return false;
                                                         }
                                                       }
-                                                      var valid2 = _errs87 === errors;
+                                                      var valid2 = _errs93 === errors;
                                                     } else {
                                                       var valid2 = true;
                                                     }
                                                     if (valid2) {
                                                       if (data1.stages_retired !== void 0) {
-                                                        let data42 = data1.stages_retired;
-                                                        const _errs91 = errors;
-                                                        if (errors === _errs91) {
-                                                          if (Array.isArray(data42)) {
+                                                        let data45 = data1.stages_retired;
+                                                        const _errs97 = errors;
+                                                        if (errors === _errs97) {
+                                                          if (Array.isArray(data45)) {
                                                             var valid18 = true;
-                                                            const len11 = data42.length;
+                                                            const len11 = data45.length;
                                                             for (let i11 = 0; i11 < len11; i11++) {
-                                                              const _errs93 = errors;
-                                                              if (typeof data42[i11] !== "string") {
+                                                              const _errs99 = errors;
+                                                              if (typeof data45[i11] !== "string") {
                                                                 validate120.errors = [{ instancePath: instancePath + "/diff/stages_retired/" + i11, schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/stages_retired/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                                 return false;
                                                               }
-                                                              var valid18 = _errs93 === errors;
+                                                              var valid18 = _errs99 === errors;
                                                               if (!valid18) {
                                                                 break;
                                                               }
@@ -34218,29 +34257,29 @@ var require_responses_validator = __commonJS({
                                                             return false;
                                                           }
                                                         }
-                                                        var valid2 = _errs91 === errors;
+                                                        var valid2 = _errs97 === errors;
                                                       } else {
                                                         var valid2 = true;
                                                       }
                                                       if (valid2) {
                                                         if (data1.state_reset_reason !== void 0) {
-                                                          let data44 = data1.state_reset_reason;
-                                                          const _errs95 = errors;
-                                                          if (typeof data44 !== "string" && data44 !== null) {
+                                                          let data47 = data1.state_reset_reason;
+                                                          const _errs101 = errors;
+                                                          if (typeof data47 !== "string" && data47 !== null) {
                                                             validate120.errors = [{ instancePath: instancePath + "/diff/state_reset_reason", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/state_reset_reason/type", keyword: "type", params: { type: schema102.properties.state_reset_reason.type }, message: "must be string,null" }];
                                                             return false;
                                                           }
-                                                          var valid2 = _errs95 === errors;
+                                                          var valid2 = _errs101 === errors;
                                                         } else {
                                                           var valid2 = true;
                                                         }
                                                         if (valid2) {
                                                           if (data1.structural_reason !== void 0) {
-                                                            let data45 = data1.structural_reason;
-                                                            const _errs97 = errors;
-                                                            if (errors === _errs97) {
-                                                              if (typeof data45 === "string") {
-                                                                if (!pattern4.test(data45)) {
+                                                            let data48 = data1.structural_reason;
+                                                            const _errs103 = errors;
+                                                            if (errors === _errs103) {
+                                                              if (typeof data48 === "string") {
+                                                                if (!pattern4.test(data48)) {
                                                                   validate120.errors = [{ instancePath: instancePath + "/diff/structural_reason", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/structural_reason/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' }];
                                                                   return false;
                                                                 }
@@ -34249,17 +34288,17 @@ var require_responses_validator = __commonJS({
                                                                 return false;
                                                               }
                                                             }
-                                                            var valid2 = _errs97 === errors;
+                                                            var valid2 = _errs103 === errors;
                                                           } else {
                                                             var valid2 = true;
                                                           }
                                                           if (valid2) {
                                                             if (data1.unit_status !== void 0) {
-                                                              let data46 = data1.unit_status;
-                                                              const _errs99 = errors;
-                                                              if (errors === _errs99) {
-                                                                if (typeof data46 === "string") {
-                                                                  if (!pattern4.test(data46)) {
+                                                              let data49 = data1.unit_status;
+                                                              const _errs105 = errors;
+                                                              if (errors === _errs105) {
+                                                                if (typeof data49 === "string") {
+                                                                  if (!pattern4.test(data49)) {
                                                                     validate120.errors = [{ instancePath: instancePath + "/diff/unit_status", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/unit_status/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' }];
                                                                     return false;
                                                                   }
@@ -34268,7 +34307,7 @@ var require_responses_validator = __commonJS({
                                                                   return false;
                                                                 }
                                                               }
-                                                              var valid2 = _errs99 === errors;
+                                                              var valid2 = _errs105 === errors;
                                                             } else {
                                                               var valid2 = true;
                                                             }
@@ -34302,26 +34341,26 @@ var require_responses_validator = __commonJS({
                 }
                 if (valid0) {
                   if (data.expected_revisions !== void 0) {
-                    let data47 = data.expected_revisions;
-                    const _errs101 = errors;
-                    if (errors === _errs101) {
-                      if (data47 && typeof data47 == "object" && !Array.isArray(data47)) {
-                        for (const key6 in data47) {
-                          let data48 = data47[key6];
-                          const _errs104 = errors;
-                          if (!(typeof data48 == "number" && (!(data48 % 1) && !isNaN(data48)) && isFinite(data48))) {
+                    let data50 = data.expected_revisions;
+                    const _errs107 = errors;
+                    if (errors === _errs107) {
+                      if (data50 && typeof data50 == "object" && !Array.isArray(data50)) {
+                        for (const key6 in data50) {
+                          let data51 = data50[key6];
+                          const _errs110 = errors;
+                          if (!(typeof data51 == "number" && (!(data51 % 1) && !isNaN(data51)) && isFinite(data51))) {
                             validate120.errors = [{ instancePath: instancePath + "/expected_revisions/" + key6.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/expected_revisions/additionalProperties/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                             return false;
                           }
-                          if (errors === _errs104) {
-                            if (typeof data48 == "number" && isFinite(data48)) {
-                              if (data48 < 0 || isNaN(data48)) {
+                          if (errors === _errs110) {
+                            if (typeof data51 == "number" && isFinite(data51)) {
+                              if (data51 < 0 || isNaN(data51)) {
                                 validate120.errors = [{ instancePath: instancePath + "/expected_revisions/" + key6.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/expected_revisions/additionalProperties/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
                                 return false;
                               }
                             }
                           }
-                          var valid19 = _errs104 === errors;
+                          var valid19 = _errs110 === errors;
                           if (!valid19) {
                             break;
                           }
@@ -34331,17 +34370,17 @@ var require_responses_validator = __commonJS({
                         return false;
                       }
                     }
-                    var valid0 = _errs101 === errors;
+                    var valid0 = _errs107 === errors;
                   } else {
                     var valid0 = true;
                   }
                   if (valid0) {
                     if (data.file_sha256 !== void 0) {
-                      let data49 = data.file_sha256;
-                      const _errs106 = errors;
-                      if (errors === _errs106) {
-                        if (typeof data49 === "string") {
-                          if (!pattern10.test(data49)) {
+                      let data52 = data.file_sha256;
+                      const _errs112 = errors;
+                      if (errors === _errs112) {
+                        if (typeof data52 === "string") {
+                          if (!pattern10.test(data52)) {
                             validate120.errors = [{ instancePath: instancePath + "/file_sha256", schemaPath: "#/properties/file_sha256/pattern", keyword: "pattern", params: { pattern: "^sha256:[a-f0-9]{64}$" }, message: 'must match pattern "^sha256:[a-f0-9]{64}$"' }];
                             return false;
                           }
@@ -34350,59 +34389,59 @@ var require_responses_validator = __commonJS({
                           return false;
                         }
                       }
-                      var valid0 = _errs106 === errors;
+                      var valid0 = _errs112 === errors;
                     } else {
                       var valid0 = true;
                     }
                     if (valid0) {
                       if (data.files_checked !== void 0) {
-                        let data50 = data.files_checked;
-                        const _errs108 = errors;
-                        if (!(typeof data50 == "number" && (!(data50 % 1) && !isNaN(data50)) && isFinite(data50))) {
+                        let data53 = data.files_checked;
+                        const _errs114 = errors;
+                        if (!(typeof data53 == "number" && (!(data53 % 1) && !isNaN(data53)) && isFinite(data53))) {
                           validate120.errors = [{ instancePath: instancePath + "/files_checked", schemaPath: "#/properties/files_checked/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                           return false;
                         }
-                        if (errors === _errs108) {
-                          if (typeof data50 == "number" && isFinite(data50)) {
-                            if (data50 < 0 || isNaN(data50)) {
+                        if (errors === _errs114) {
+                          if (typeof data53 == "number" && isFinite(data53)) {
+                            if (data53 < 0 || isNaN(data53)) {
                               validate120.errors = [{ instancePath: instancePath + "/files_checked", schemaPath: "#/properties/files_checked/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
                               return false;
                             }
                           }
                         }
-                        var valid0 = _errs108 === errors;
+                        var valid0 = _errs114 === errors;
                       } else {
                         var valid0 = true;
                       }
                       if (valid0) {
                         if (data.mode !== void 0) {
-                          const _errs110 = errors;
+                          const _errs116 = errors;
                           if ("check" !== data.mode) {
                             validate120.errors = [{ instancePath: instancePath + "/mode", schemaPath: "#/properties/mode/const", keyword: "const", params: { allowedValue: "check" }, message: "must be equal to constant" }];
                             return false;
                           }
-                          var valid0 = _errs110 === errors;
+                          var valid0 = _errs116 === errors;
                         } else {
                           var valid0 = true;
                         }
                         if (valid0) {
                           if (data.ok !== void 0) {
-                            const _errs111 = errors;
+                            const _errs117 = errors;
                             if (true !== data.ok) {
                               validate120.errors = [{ instancePath: instancePath + "/ok", schemaPath: "#/properties/ok/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
                               return false;
                             }
-                            var valid0 = _errs111 === errors;
+                            var valid0 = _errs117 === errors;
                           } else {
                             var valid0 = true;
                           }
                           if (valid0) {
                             if (data.snapshot_id !== void 0) {
-                              let data53 = data.snapshot_id;
-                              const _errs112 = errors;
-                              if (errors === _errs112) {
-                                if (typeof data53 === "string") {
-                                  if (!pattern10.test(data53)) {
+                              let data56 = data.snapshot_id;
+                              const _errs118 = errors;
+                              if (errors === _errs118) {
+                                if (typeof data56 === "string") {
+                                  if (!pattern10.test(data56)) {
                                     validate120.errors = [{ instancePath: instancePath + "/snapshot_id", schemaPath: "#/properties/snapshot_id/pattern", keyword: "pattern", params: { pattern: "^sha256:[a-f0-9]{64}$" }, message: 'must match pattern "^sha256:[a-f0-9]{64}$"' }];
                                     return false;
                                   }
@@ -34411,29 +34450,29 @@ var require_responses_validator = __commonJS({
                                   return false;
                                 }
                               }
-                              var valid0 = _errs112 === errors;
+                              var valid0 = _errs118 === errors;
                             } else {
                               var valid0 = true;
                             }
                             if (valid0) {
                               if (data.study_map_id !== void 0) {
-                                let data54 = data.study_map_id;
-                                const _errs114 = errors;
-                                if (typeof data54 !== "string" && data54 !== null) {
+                                let data57 = data.study_map_id;
+                                const _errs120 = errors;
+                                if (typeof data57 !== "string" && data57 !== null) {
                                   validate120.errors = [{ instancePath: instancePath + "/study_map_id", schemaPath: "#/properties/study_map_id/type", keyword: "type", params: { type: schema101.properties.study_map_id.type }, message: "must be string,null" }];
                                   return false;
                                 }
-                                var valid0 = _errs114 === errors;
+                                var valid0 = _errs120 === errors;
                               } else {
                                 var valid0 = true;
                               }
                               if (valid0) {
                                 if (data.unit_id !== void 0) {
-                                  let data55 = data.unit_id;
-                                  const _errs116 = errors;
-                                  if (errors === _errs116) {
-                                    if (typeof data55 === "string") {
-                                      if (!pattern4.test(data55)) {
+                                  let data58 = data.unit_id;
+                                  const _errs122 = errors;
+                                  if (errors === _errs122) {
+                                    if (typeof data58 === "string") {
+                                      if (!pattern4.test(data58)) {
                                         validate120.errors = [{ instancePath: instancePath + "/unit_id", schemaPath: "#/properties/unit_id/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' }];
                                         return false;
                                       }
@@ -34442,7 +34481,7 @@ var require_responses_validator = __commonJS({
                                       return false;
                                     }
                                   }
-                                  var valid0 = _errs116 === errors;
+                                  var valid0 = _errs122 === errors;
                                 } else {
                                   var valid0 = true;
                                 }
@@ -34965,7 +35004,7 @@ var require_responses_validator = __commonJS({
                                                             } else {
                                                               const _errs68 = errors;
                                                               for (const key5 in data30) {
-                                                                if (!(key5 === "attachments" || key5 === "completed" || key5 === "note_characters" || key5 === "source_feedback" || key5 === "stage_id" || key5 === "status")) {
+                                                                if (!func13.call(schema102.properties.retired_stage_evidence.items.properties, key5)) {
                                                                   validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7, schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" }];
                                                                   return false;
                                                                   break;
@@ -35004,11 +35043,11 @@ var require_responses_validator = __commonJS({
                                                                     var valid14 = true;
                                                                   }
                                                                   if (valid14) {
-                                                                    if (data30.note_characters !== void 0) {
-                                                                      let data33 = data30.note_characters;
+                                                                    if (data30.detour_id !== void 0) {
+                                                                      let data33 = data30.detour_id;
                                                                       const _errs73 = errors;
-                                                                      if (!(typeof data33 == "number" && (!(data33 % 1) && !isNaN(data33)) && isFinite(data33))) {
-                                                                        validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/note_characters", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/note_characters/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+                                                                      if (typeof data33 !== "string" && data33 !== null) {
+                                                                        validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/detour_id", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/detour_id/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.detour_id.type }, message: "must be string,null" }];
                                                                         return false;
                                                                       }
                                                                       var valid14 = _errs73 === errors;
@@ -35016,31 +35055,23 @@ var require_responses_validator = __commonJS({
                                                                       var valid14 = true;
                                                                     }
                                                                     if (valid14) {
-                                                                      if (data30.source_feedback !== void 0) {
-                                                                        let data34 = data30.source_feedback;
+                                                                      if (data30.note_characters !== void 0) {
+                                                                        let data34 = data30.note_characters;
                                                                         const _errs75 = errors;
                                                                         if (!(typeof data34 == "number" && (!(data34 % 1) && !isNaN(data34)) && isFinite(data34))) {
-                                                                          validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/source_feedback", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/source_feedback/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+                                                                          validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/note_characters", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/note_characters/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                                                                           return false;
-                                                                        }
-                                                                        if (errors === _errs75) {
-                                                                          if (typeof data34 == "number" && isFinite(data34)) {
-                                                                            if (data34 < 0 || isNaN(data34)) {
-                                                                              validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/source_feedback", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/source_feedback/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
-                                                                              return false;
-                                                                            }
-                                                                          }
                                                                         }
                                                                         var valid14 = _errs75 === errors;
                                                                       } else {
                                                                         var valid14 = true;
                                                                       }
                                                                       if (valid14) {
-                                                                        if (data30.stage_id !== void 0) {
-                                                                          let data35 = data30.stage_id;
+                                                                        if (data30.progress !== void 0) {
+                                                                          let data35 = data30.progress;
                                                                           const _errs77 = errors;
-                                                                          if (typeof data35 !== "string" && data35 !== null) {
-                                                                            validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/stage_id", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/stage_id/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.stage_id.type }, message: "must be string,null" }];
+                                                                          if (!(data35 && typeof data35 == "object" && !Array.isArray(data35)) && data35 !== null) {
+                                                                            validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/progress", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/progress/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.progress.type }, message: "must be object,null" }];
                                                                             return false;
                                                                           }
                                                                           var valid14 = _errs77 === errors;
@@ -35048,16 +35079,63 @@ var require_responses_validator = __commonJS({
                                                                           var valid14 = true;
                                                                         }
                                                                         if (valid14) {
-                                                                          if (data30.status !== void 0) {
-                                                                            let data36 = data30.status;
+                                                                          if (data30.source_feedback !== void 0) {
+                                                                            let data36 = data30.source_feedback;
                                                                             const _errs79 = errors;
-                                                                            if (typeof data36 !== "string" && data36 !== null) {
-                                                                              validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/status", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/status/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.status.type }, message: "must be string,null" }];
+                                                                            if (!(typeof data36 == "number" && (!(data36 % 1) && !isNaN(data36)) && isFinite(data36))) {
+                                                                              validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/source_feedback", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/source_feedback/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                                                                               return false;
+                                                                            }
+                                                                            if (errors === _errs79) {
+                                                                              if (typeof data36 == "number" && isFinite(data36)) {
+                                                                                if (data36 < 0 || isNaN(data36)) {
+                                                                                  validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/source_feedback", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/source_feedback/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                                                                  return false;
+                                                                                }
+                                                                              }
                                                                             }
                                                                             var valid14 = _errs79 === errors;
                                                                           } else {
                                                                             var valid14 = true;
+                                                                          }
+                                                                          if (valid14) {
+                                                                            if (data30.stage_id !== void 0) {
+                                                                              let data37 = data30.stage_id;
+                                                                              const _errs81 = errors;
+                                                                              if (typeof data37 !== "string" && data37 !== null) {
+                                                                                validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/stage_id", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/stage_id/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.stage_id.type }, message: "must be string,null" }];
+                                                                                return false;
+                                                                              }
+                                                                              var valid14 = _errs81 === errors;
+                                                                            } else {
+                                                                              var valid14 = true;
+                                                                            }
+                                                                            if (valid14) {
+                                                                              if (data30.status !== void 0) {
+                                                                                let data38 = data30.status;
+                                                                                const _errs83 = errors;
+                                                                                if (typeof data38 !== "string" && data38 !== null) {
+                                                                                  validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/status", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/status/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.status.type }, message: "must be string,null" }];
+                                                                                  return false;
+                                                                                }
+                                                                                var valid14 = _errs83 === errors;
+                                                                              } else {
+                                                                                var valid14 = true;
+                                                                              }
+                                                                              if (valid14) {
+                                                                                if (data30.working_note !== void 0) {
+                                                                                  let data39 = data30.working_note;
+                                                                                  const _errs85 = errors;
+                                                                                  if (typeof data39 !== "string" && data39 !== null) {
+                                                                                    validate121.errors = [{ instancePath: instancePath + "/diff/retired_stage_evidence/" + i7 + "/working_note", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/retired_stage_evidence/items/properties/working_note/type", keyword: "type", params: { type: schema102.properties.retired_stage_evidence.items.properties.working_note.type }, message: "must be string,null" }];
+                                                                                    return false;
+                                                                                  }
+                                                                                  var valid14 = _errs85 === errors;
+                                                                                } else {
+                                                                                  var valid14 = true;
+                                                                                }
+                                                                              }
+                                                                            }
                                                                           }
                                                                         }
                                                                       }
@@ -35087,19 +35165,19 @@ var require_responses_validator = __commonJS({
                                                 }
                                                 if (valid2) {
                                                   if (data2.stages_added !== void 0) {
-                                                    let data37 = data2.stages_added;
-                                                    const _errs81 = errors;
-                                                    if (errors === _errs81) {
-                                                      if (Array.isArray(data37)) {
+                                                    let data40 = data2.stages_added;
+                                                    const _errs87 = errors;
+                                                    if (errors === _errs87) {
+                                                      if (Array.isArray(data40)) {
                                                         var valid15 = true;
-                                                        const len8 = data37.length;
+                                                        const len8 = data40.length;
                                                         for (let i8 = 0; i8 < len8; i8++) {
-                                                          const _errs83 = errors;
-                                                          if (typeof data37[i8] !== "string") {
+                                                          const _errs89 = errors;
+                                                          if (typeof data40[i8] !== "string") {
                                                             validate121.errors = [{ instancePath: instancePath + "/diff/stages_added/" + i8, schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/stages_added/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                             return false;
                                                           }
-                                                          var valid15 = _errs83 === errors;
+                                                          var valid15 = _errs89 === errors;
                                                           if (!valid15) {
                                                             break;
                                                           }
@@ -35109,25 +35187,25 @@ var require_responses_validator = __commonJS({
                                                         return false;
                                                       }
                                                     }
-                                                    var valid2 = _errs81 === errors;
+                                                    var valid2 = _errs87 === errors;
                                                   } else {
                                                     var valid2 = true;
                                                   }
                                                   if (valid2) {
                                                     if (data2.stages_after !== void 0) {
-                                                      let data39 = data2.stages_after;
-                                                      const _errs85 = errors;
-                                                      if (errors === _errs85) {
-                                                        if (Array.isArray(data39)) {
+                                                      let data42 = data2.stages_after;
+                                                      const _errs91 = errors;
+                                                      if (errors === _errs91) {
+                                                        if (Array.isArray(data42)) {
                                                           var valid16 = true;
-                                                          const len9 = data39.length;
+                                                          const len9 = data42.length;
                                                           for (let i9 = 0; i9 < len9; i9++) {
-                                                            const _errs87 = errors;
-                                                            if (typeof data39[i9] !== "string") {
+                                                            const _errs93 = errors;
+                                                            if (typeof data42[i9] !== "string") {
                                                               validate121.errors = [{ instancePath: instancePath + "/diff/stages_after/" + i9, schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/stages_after/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                               return false;
                                                             }
-                                                            var valid16 = _errs87 === errors;
+                                                            var valid16 = _errs93 === errors;
                                                             if (!valid16) {
                                                               break;
                                                             }
@@ -35137,25 +35215,25 @@ var require_responses_validator = __commonJS({
                                                           return false;
                                                         }
                                                       }
-                                                      var valid2 = _errs85 === errors;
+                                                      var valid2 = _errs91 === errors;
                                                     } else {
                                                       var valid2 = true;
                                                     }
                                                     if (valid2) {
                                                       if (data2.stages_before !== void 0) {
-                                                        let data41 = data2.stages_before;
-                                                        const _errs89 = errors;
-                                                        if (errors === _errs89) {
-                                                          if (Array.isArray(data41)) {
+                                                        let data44 = data2.stages_before;
+                                                        const _errs95 = errors;
+                                                        if (errors === _errs95) {
+                                                          if (Array.isArray(data44)) {
                                                             var valid17 = true;
-                                                            const len10 = data41.length;
+                                                            const len10 = data44.length;
                                                             for (let i10 = 0; i10 < len10; i10++) {
-                                                              const _errs91 = errors;
-                                                              if (typeof data41[i10] !== "string") {
+                                                              const _errs97 = errors;
+                                                              if (typeof data44[i10] !== "string") {
                                                                 validate121.errors = [{ instancePath: instancePath + "/diff/stages_before/" + i10, schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/stages_before/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                                 return false;
                                                               }
-                                                              var valid17 = _errs91 === errors;
+                                                              var valid17 = _errs97 === errors;
                                                               if (!valid17) {
                                                                 break;
                                                               }
@@ -35165,25 +35243,25 @@ var require_responses_validator = __commonJS({
                                                             return false;
                                                           }
                                                         }
-                                                        var valid2 = _errs89 === errors;
+                                                        var valid2 = _errs95 === errors;
                                                       } else {
                                                         var valid2 = true;
                                                       }
                                                       if (valid2) {
                                                         if (data2.stages_retired !== void 0) {
-                                                          let data43 = data2.stages_retired;
-                                                          const _errs93 = errors;
-                                                          if (errors === _errs93) {
-                                                            if (Array.isArray(data43)) {
+                                                          let data46 = data2.stages_retired;
+                                                          const _errs99 = errors;
+                                                          if (errors === _errs99) {
+                                                            if (Array.isArray(data46)) {
                                                               var valid18 = true;
-                                                              const len11 = data43.length;
+                                                              const len11 = data46.length;
                                                               for (let i11 = 0; i11 < len11; i11++) {
-                                                                const _errs95 = errors;
-                                                                if (typeof data43[i11] !== "string") {
+                                                                const _errs101 = errors;
+                                                                if (typeof data46[i11] !== "string") {
                                                                   validate121.errors = [{ instancePath: instancePath + "/diff/stages_retired/" + i11, schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/stages_retired/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                                   return false;
                                                                 }
-                                                                var valid18 = _errs95 === errors;
+                                                                var valid18 = _errs101 === errors;
                                                                 if (!valid18) {
                                                                   break;
                                                                 }
@@ -35193,29 +35271,29 @@ var require_responses_validator = __commonJS({
                                                               return false;
                                                             }
                                                           }
-                                                          var valid2 = _errs93 === errors;
+                                                          var valid2 = _errs99 === errors;
                                                         } else {
                                                           var valid2 = true;
                                                         }
                                                         if (valid2) {
                                                           if (data2.state_reset_reason !== void 0) {
-                                                            let data45 = data2.state_reset_reason;
-                                                            const _errs97 = errors;
-                                                            if (typeof data45 !== "string" && data45 !== null) {
+                                                            let data48 = data2.state_reset_reason;
+                                                            const _errs103 = errors;
+                                                            if (typeof data48 !== "string" && data48 !== null) {
                                                               validate121.errors = [{ instancePath: instancePath + "/diff/state_reset_reason", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/state_reset_reason/type", keyword: "type", params: { type: schema102.properties.state_reset_reason.type }, message: "must be string,null" }];
                                                               return false;
                                                             }
-                                                            var valid2 = _errs97 === errors;
+                                                            var valid2 = _errs103 === errors;
                                                           } else {
                                                             var valid2 = true;
                                                           }
                                                           if (valid2) {
                                                             if (data2.structural_reason !== void 0) {
-                                                              let data46 = data2.structural_reason;
-                                                              const _errs99 = errors;
-                                                              if (errors === _errs99) {
-                                                                if (typeof data46 === "string") {
-                                                                  if (!pattern4.test(data46)) {
+                                                              let data49 = data2.structural_reason;
+                                                              const _errs105 = errors;
+                                                              if (errors === _errs105) {
+                                                                if (typeof data49 === "string") {
+                                                                  if (!pattern4.test(data49)) {
                                                                     validate121.errors = [{ instancePath: instancePath + "/diff/structural_reason", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/structural_reason/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' }];
                                                                     return false;
                                                                   }
@@ -35224,17 +35302,17 @@ var require_responses_validator = __commonJS({
                                                                   return false;
                                                                 }
                                                               }
-                                                              var valid2 = _errs99 === errors;
+                                                              var valid2 = _errs105 === errors;
                                                             } else {
                                                               var valid2 = true;
                                                             }
                                                             if (valid2) {
                                                               if (data2.unit_status !== void 0) {
-                                                                let data47 = data2.unit_status;
-                                                                const _errs101 = errors;
-                                                                if (errors === _errs101) {
-                                                                  if (typeof data47 === "string") {
-                                                                    if (!pattern4.test(data47)) {
+                                                                let data50 = data2.unit_status;
+                                                                const _errs107 = errors;
+                                                                if (errors === _errs107) {
+                                                                  if (typeof data50 === "string") {
+                                                                    if (!pattern4.test(data50)) {
                                                                       validate121.errors = [{ instancePath: instancePath + "/diff/unit_status", schemaPath: "#/$defs/UnitMapImportCheckDiffWire/properties/unit_status/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' }];
                                                                       return false;
                                                                     }
@@ -35243,7 +35321,7 @@ var require_responses_validator = __commonJS({
                                                                     return false;
                                                                   }
                                                                 }
-                                                                var valid2 = _errs101 === errors;
+                                                                var valid2 = _errs107 === errors;
                                                               } else {
                                                                 var valid2 = true;
                                                               }
@@ -35277,26 +35355,26 @@ var require_responses_validator = __commonJS({
                   }
                   if (valid0) {
                     if (data.expected_revisions !== void 0) {
-                      let data48 = data.expected_revisions;
-                      const _errs103 = errors;
-                      if (errors === _errs103) {
-                        if (data48 && typeof data48 == "object" && !Array.isArray(data48)) {
-                          for (const key6 in data48) {
-                            let data49 = data48[key6];
-                            const _errs106 = errors;
-                            if (!(typeof data49 == "number" && (!(data49 % 1) && !isNaN(data49)) && isFinite(data49))) {
+                      let data51 = data.expected_revisions;
+                      const _errs109 = errors;
+                      if (errors === _errs109) {
+                        if (data51 && typeof data51 == "object" && !Array.isArray(data51)) {
+                          for (const key6 in data51) {
+                            let data52 = data51[key6];
+                            const _errs112 = errors;
+                            if (!(typeof data52 == "number" && (!(data52 % 1) && !isNaN(data52)) && isFinite(data52))) {
                               validate121.errors = [{ instancePath: instancePath + "/expected_revisions/" + key6.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/expected_revisions/additionalProperties/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                               return false;
                             }
-                            if (errors === _errs106) {
-                              if (typeof data49 == "number" && isFinite(data49)) {
-                                if (data49 < 0 || isNaN(data49)) {
+                            if (errors === _errs112) {
+                              if (typeof data52 == "number" && isFinite(data52)) {
+                                if (data52 < 0 || isNaN(data52)) {
                                   validate121.errors = [{ instancePath: instancePath + "/expected_revisions/" + key6.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/expected_revisions/additionalProperties/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
                                   return false;
                                 }
                               }
                             }
-                            var valid19 = _errs106 === errors;
+                            var valid19 = _errs112 === errors;
                             if (!valid19) {
                               break;
                             }
@@ -35306,17 +35384,17 @@ var require_responses_validator = __commonJS({
                           return false;
                         }
                       }
-                      var valid0 = _errs103 === errors;
+                      var valid0 = _errs109 === errors;
                     } else {
                       var valid0 = true;
                     }
                     if (valid0) {
                       if (data.file_sha256 !== void 0) {
-                        let data50 = data.file_sha256;
-                        const _errs108 = errors;
-                        if (errors === _errs108) {
-                          if (typeof data50 === "string") {
-                            if (!pattern10.test(data50)) {
+                        let data53 = data.file_sha256;
+                        const _errs114 = errors;
+                        if (errors === _errs114) {
+                          if (typeof data53 === "string") {
+                            if (!pattern10.test(data53)) {
                               validate121.errors = [{ instancePath: instancePath + "/file_sha256", schemaPath: "#/properties/file_sha256/pattern", keyword: "pattern", params: { pattern: "^sha256:[a-f0-9]{64}$" }, message: 'must match pattern "^sha256:[a-f0-9]{64}$"' }];
                               return false;
                             }
@@ -35325,67 +35403,67 @@ var require_responses_validator = __commonJS({
                             return false;
                           }
                         }
-                        var valid0 = _errs108 === errors;
+                        var valid0 = _errs114 === errors;
                       } else {
                         var valid0 = true;
                       }
                       if (valid0) {
                         if (data.files_checked !== void 0) {
-                          let data51 = data.files_checked;
-                          const _errs110 = errors;
-                          if (!(typeof data51 == "number" && (!(data51 % 1) && !isNaN(data51)) && isFinite(data51))) {
+                          let data54 = data.files_checked;
+                          const _errs116 = errors;
+                          if (!(typeof data54 == "number" && (!(data54 % 1) && !isNaN(data54)) && isFinite(data54))) {
                             validate121.errors = [{ instancePath: instancePath + "/files_checked", schemaPath: "#/properties/files_checked/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                             return false;
                           }
-                          if (errors === _errs110) {
-                            if (typeof data51 == "number" && isFinite(data51)) {
-                              if (data51 < 0 || isNaN(data51)) {
+                          if (errors === _errs116) {
+                            if (typeof data54 == "number" && isFinite(data54)) {
+                              if (data54 < 0 || isNaN(data54)) {
                                 validate121.errors = [{ instancePath: instancePath + "/files_checked", schemaPath: "#/properties/files_checked/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
                                 return false;
                               }
                             }
                           }
-                          var valid0 = _errs110 === errors;
+                          var valid0 = _errs116 === errors;
                         } else {
                           var valid0 = true;
                         }
                         if (valid0) {
                           if (data.mode !== void 0) {
-                            const _errs112 = errors;
+                            const _errs118 = errors;
                             if ("preview" !== data.mode) {
                               validate121.errors = [{ instancePath: instancePath + "/mode", schemaPath: "#/properties/mode/const", keyword: "const", params: { allowedValue: "preview" }, message: "must be equal to constant" }];
                               return false;
                             }
-                            var valid0 = _errs112 === errors;
+                            var valid0 = _errs118 === errors;
                           } else {
                             var valid0 = true;
                           }
                           if (valid0) {
                             if (data.ok !== void 0) {
-                              const _errs113 = errors;
+                              const _errs119 = errors;
                               if (true !== data.ok) {
                                 validate121.errors = [{ instancePath: instancePath + "/ok", schemaPath: "#/properties/ok/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" }];
                                 return false;
                               }
-                              var valid0 = _errs113 === errors;
+                              var valid0 = _errs119 === errors;
                             } else {
                               var valid0 = true;
                             }
                             if (valid0) {
                               if (data.problems !== void 0) {
-                                let data54 = data.problems;
-                                const _errs114 = errors;
-                                if (errors === _errs114) {
-                                  if (Array.isArray(data54)) {
+                                let data57 = data.problems;
+                                const _errs120 = errors;
+                                if (errors === _errs120) {
+                                  if (Array.isArray(data57)) {
                                     var valid20 = true;
-                                    const len12 = data54.length;
+                                    const len12 = data57.length;
                                     for (let i12 = 0; i12 < len12; i12++) {
-                                      const _errs116 = errors;
-                                      if (typeof data54[i12] !== "string") {
+                                      const _errs122 = errors;
+                                      if (typeof data57[i12] !== "string") {
                                         validate121.errors = [{ instancePath: instancePath + "/problems/" + i12, schemaPath: "#/properties/problems/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                         return false;
                                       }
-                                      var valid20 = _errs116 === errors;
+                                      var valid20 = _errs122 === errors;
                                       if (!valid20) {
                                         break;
                                       }
@@ -35395,44 +35473,44 @@ var require_responses_validator = __commonJS({
                                     return false;
                                   }
                                 }
-                                var valid0 = _errs114 === errors;
+                                var valid0 = _errs120 === errors;
                               } else {
                                 var valid0 = true;
                               }
                               if (valid0) {
                                 if (data.required_decisions !== void 0) {
-                                  let data56 = data.required_decisions;
-                                  const _errs118 = errors;
-                                  if (errors === _errs118) {
-                                    if (data56 && typeof data56 == "object" && !Array.isArray(data56)) {
+                                  let data59 = data.required_decisions;
+                                  const _errs124 = errors;
+                                  if (errors === _errs124) {
+                                    if (data59 && typeof data59 == "object" && !Array.isArray(data59)) {
                                       let missing6;
-                                      if (data56.reorder_required === void 0 && (missing6 = "reorder_required") || data56.state_reset_required === void 0 && (missing6 = "state_reset_required") || data56.state_reset_optional === void 0 && (missing6 = "state_reset_optional") || data56.missing_retire_stages === void 0 && (missing6 = "missing_retire_stages") || data56.retire_reason_required === void 0 && (missing6 = "retire_reason_required")) {
+                                      if (data59.reorder_required === void 0 && (missing6 = "reorder_required") || data59.state_reset_required === void 0 && (missing6 = "state_reset_required") || data59.state_reset_optional === void 0 && (missing6 = "state_reset_optional") || data59.missing_retire_stages === void 0 && (missing6 = "missing_retire_stages") || data59.retire_reason_required === void 0 && (missing6 = "retire_reason_required")) {
                                         validate121.errors = [{ instancePath: instancePath + "/required_decisions", schemaPath: "#/properties/required_decisions/required", keyword: "required", params: { missingProperty: missing6 }, message: "must have required property '" + missing6 + "'" }];
                                         return false;
                                       } else {
-                                        const _errs120 = errors;
-                                        for (const key7 in data56) {
+                                        const _errs126 = errors;
+                                        for (const key7 in data59) {
                                           if (!(key7 === "missing_retire_stages" || key7 === "reorder_required" || key7 === "retire_reason_required" || key7 === "state_reset_optional" || key7 === "state_reset_required")) {
                                             validate121.errors = [{ instancePath: instancePath + "/required_decisions", schemaPath: "#/properties/required_decisions/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key7 }, message: "must NOT have additional properties" }];
                                             return false;
                                             break;
                                           }
                                         }
-                                        if (_errs120 === errors) {
-                                          if (data56.missing_retire_stages !== void 0) {
-                                            let data57 = data56.missing_retire_stages;
-                                            const _errs121 = errors;
-                                            if (errors === _errs121) {
-                                              if (Array.isArray(data57)) {
+                                        if (_errs126 === errors) {
+                                          if (data59.missing_retire_stages !== void 0) {
+                                            let data60 = data59.missing_retire_stages;
+                                            const _errs127 = errors;
+                                            if (errors === _errs127) {
+                                              if (Array.isArray(data60)) {
                                                 var valid22 = true;
-                                                const len13 = data57.length;
+                                                const len13 = data60.length;
                                                 for (let i13 = 0; i13 < len13; i13++) {
-                                                  const _errs123 = errors;
-                                                  if (typeof data57[i13] !== "string") {
+                                                  const _errs129 = errors;
+                                                  if (typeof data60[i13] !== "string") {
                                                     validate121.errors = [{ instancePath: instancePath + "/required_decisions/missing_retire_stages/" + i13, schemaPath: "#/properties/required_decisions/properties/missing_retire_stages/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                     return false;
                                                   }
-                                                  var valid22 = _errs123 === errors;
+                                                  var valid22 = _errs129 === errors;
                                                   if (!valid22) {
                                                     break;
                                                   }
@@ -35442,51 +35520,51 @@ var require_responses_validator = __commonJS({
                                                 return false;
                                               }
                                             }
-                                            var valid21 = _errs121 === errors;
+                                            var valid21 = _errs127 === errors;
                                           } else {
                                             var valid21 = true;
                                           }
                                           if (valid21) {
-                                            if (data56.reorder_required !== void 0) {
-                                              const _errs125 = errors;
-                                              if (typeof data56.reorder_required !== "boolean") {
+                                            if (data59.reorder_required !== void 0) {
+                                              const _errs131 = errors;
+                                              if (typeof data59.reorder_required !== "boolean") {
                                                 validate121.errors = [{ instancePath: instancePath + "/required_decisions/reorder_required", schemaPath: "#/properties/required_decisions/properties/reorder_required/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
                                                 return false;
                                               }
-                                              var valid21 = _errs125 === errors;
+                                              var valid21 = _errs131 === errors;
                                             } else {
                                               var valid21 = true;
                                             }
                                             if (valid21) {
-                                              if (data56.retire_reason_required !== void 0) {
-                                                const _errs127 = errors;
-                                                if (typeof data56.retire_reason_required !== "boolean") {
+                                              if (data59.retire_reason_required !== void 0) {
+                                                const _errs133 = errors;
+                                                if (typeof data59.retire_reason_required !== "boolean") {
                                                   validate121.errors = [{ instancePath: instancePath + "/required_decisions/retire_reason_required", schemaPath: "#/properties/required_decisions/properties/retire_reason_required/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
                                                   return false;
                                                 }
-                                                var valid21 = _errs127 === errors;
+                                                var valid21 = _errs133 === errors;
                                               } else {
                                                 var valid21 = true;
                                               }
                                               if (valid21) {
-                                                if (data56.state_reset_optional !== void 0) {
-                                                  const _errs129 = errors;
-                                                  if (typeof data56.state_reset_optional !== "boolean") {
+                                                if (data59.state_reset_optional !== void 0) {
+                                                  const _errs135 = errors;
+                                                  if (typeof data59.state_reset_optional !== "boolean") {
                                                     validate121.errors = [{ instancePath: instancePath + "/required_decisions/state_reset_optional", schemaPath: "#/properties/required_decisions/properties/state_reset_optional/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
                                                     return false;
                                                   }
-                                                  var valid21 = _errs129 === errors;
+                                                  var valid21 = _errs135 === errors;
                                                 } else {
                                                   var valid21 = true;
                                                 }
                                                 if (valid21) {
-                                                  if (data56.state_reset_required !== void 0) {
-                                                    const _errs131 = errors;
-                                                    if (typeof data56.state_reset_required !== "boolean") {
+                                                  if (data59.state_reset_required !== void 0) {
+                                                    const _errs137 = errors;
+                                                    if (typeof data59.state_reset_required !== "boolean") {
                                                       validate121.errors = [{ instancePath: instancePath + "/required_decisions/state_reset_required", schemaPath: "#/properties/required_decisions/properties/state_reset_required/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
                                                       return false;
                                                     }
-                                                    var valid21 = _errs131 === errors;
+                                                    var valid21 = _errs137 === errors;
                                                   } else {
                                                     var valid21 = true;
                                                   }
@@ -35501,17 +35579,17 @@ var require_responses_validator = __commonJS({
                                       return false;
                                     }
                                   }
-                                  var valid0 = _errs118 === errors;
+                                  var valid0 = _errs124 === errors;
                                 } else {
                                   var valid0 = true;
                                 }
                                 if (valid0) {
                                   if (data.snapshot_id !== void 0) {
-                                    let data63 = data.snapshot_id;
-                                    const _errs133 = errors;
-                                    if (errors === _errs133) {
-                                      if (typeof data63 === "string") {
-                                        if (!pattern10.test(data63)) {
+                                    let data66 = data.snapshot_id;
+                                    const _errs139 = errors;
+                                    if (errors === _errs139) {
+                                      if (typeof data66 === "string") {
+                                        if (!pattern10.test(data66)) {
                                           validate121.errors = [{ instancePath: instancePath + "/snapshot_id", schemaPath: "#/properties/snapshot_id/pattern", keyword: "pattern", params: { pattern: "^sha256:[a-f0-9]{64}$" }, message: 'must match pattern "^sha256:[a-f0-9]{64}$"' }];
                                           return false;
                                         }
@@ -35520,29 +35598,29 @@ var require_responses_validator = __commonJS({
                                         return false;
                                       }
                                     }
-                                    var valid0 = _errs133 === errors;
+                                    var valid0 = _errs139 === errors;
                                   } else {
                                     var valid0 = true;
                                   }
                                   if (valid0) {
                                     if (data.study_map_id !== void 0) {
-                                      let data64 = data.study_map_id;
-                                      const _errs135 = errors;
-                                      if (typeof data64 !== "string" && data64 !== null) {
+                                      let data67 = data.study_map_id;
+                                      const _errs141 = errors;
+                                      if (typeof data67 !== "string" && data67 !== null) {
                                         validate121.errors = [{ instancePath: instancePath + "/study_map_id", schemaPath: "#/properties/study_map_id/type", keyword: "type", params: { type: schema103.properties.study_map_id.type }, message: "must be string,null" }];
                                         return false;
                                       }
-                                      var valid0 = _errs135 === errors;
+                                      var valid0 = _errs141 === errors;
                                     } else {
                                       var valid0 = true;
                                     }
                                     if (valid0) {
                                       if (data.unit_id !== void 0) {
-                                        let data65 = data.unit_id;
-                                        const _errs137 = errors;
-                                        if (errors === _errs137) {
-                                          if (typeof data65 === "string") {
-                                            if (!pattern4.test(data65)) {
+                                        let data68 = data.unit_id;
+                                        const _errs143 = errors;
+                                        if (errors === _errs143) {
+                                          if (typeof data68 === "string") {
+                                            if (!pattern4.test(data68)) {
                                               validate121.errors = [{ instancePath: instancePath + "/unit_id", schemaPath: "#/properties/unit_id/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' }];
                                               return false;
                                             }
@@ -35551,7 +35629,7 @@ var require_responses_validator = __commonJS({
                                             return false;
                                           }
                                         }
-                                        var valid0 = _errs137 === errors;
+                                        var valid0 = _errs143 === errors;
                                       } else {
                                         var valid0 = true;
                                       }
@@ -56896,7 +56974,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:4b253533a0c7cbafc0691827f88cdabdd9d560629ae3e801de249db07afe9ac2" : "unavailable";
+  return true ? "sha256:9d270e34b3a7efa37439f885e46180223ab2fa9044d71dc67c22b3c670eaa572" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;

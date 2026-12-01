@@ -822,10 +822,13 @@ export type UiResponses_UnitMapImportCheckDiffWire = {
   readonly retired_stage_evidence?: readonly {
       readonly attachments: number;
       readonly completed: string | null;
+      readonly detour_id?: string | null;
       readonly note_characters: number;
+      readonly progress?: { readonly [key: string]: unknown } | null;
       readonly source_feedback: number;
       readonly stage_id: string | null;
       readonly status: string | null;
+      readonly working_note?: string | null;
     }[];
   readonly stages_added?: readonly string[];
   readonly stages_after: readonly string[];

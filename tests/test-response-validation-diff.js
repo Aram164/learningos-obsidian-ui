@@ -258,4 +258,65 @@ for (const [name, sample] of Object.entries(SEVEN_ENDPOINTS)) {
   assert.equal(Boolean(fn(sample.valid)), true, `Expected valid ${name}: ${JSON.stringify(fn.errors)}`);
   assert.equal(Boolean(fn(sample.invalid)), false, `Expected invalid ${name} to fail`);
 }
+// Regression witness: UnitMapImportPreviewV1 retired_stage_evidence carries optional working_note, progress, detour_id.
+const unitMapPreviewWithEvidence = {
+  ok: true,
+  mode: 'preview',
+  can_apply: false,
+  unit_id: 'unit-demo-l01',
+  study_map_id: 'study-map-demo-l01',
+  files_checked: 2,
+  canonical_files_written: 0,
+  file_sha256: DIGEST,
+  snapshot_id: SNAPSHOT,
+  expected_revisions: { 'unit-demo-l01': 3, 'study-map-demo-l01': 0 },
+  problems: ['missing --retire-stage'],
+  required_decisions: {
+    reorder_required: false,
+    state_reset_required: false,
+    state_reset_optional: true,
+    missing_retire_stages: ['stage-demo-pending'],
+    retire_reason_required: true,
+  },
+  diff: {
+    replacement: true,
+    stages_before: ['stage-demo', 'stage-demo-pending'],
+    stages_after: ['stage-demo'],
+    stages_added: [],
+    stages_retired: ['stage-demo-pending'],
+    relative_order_changed: false,
+    intentional_reorder_reason: null,
+    state_reset_reason: null,
+    retire_reason: null,
+    preserved_stage_state: ['stage-demo'],
+    map_state_fields_preserved: [],
+    resume_stage: 'stage-demo',
+    retired_stage_evidence: [
+      {
+        stage_id: 'stage-demo-pending',
+        status: 'pending',
+        note_characters: 0,
+        working_note: 'curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo-pending/notes.md',
+        progress: { summary: 'paused', next: 'finish example' },
+        detour_id: null,
+        attachments: 0,
+        source_feedback: 0,
+        completed: null,
+      },
+    ],
+    unit_status: 'active',
+    resource_changes: [],
+    content_changes: [],
+    map_changes: [],
+  },
+};
+assert.equal(Boolean(validators.validateUnitMapImportPreviewV1(unitMapPreviewWithEvidence)), true, 'UnitMapImportPreviewV1 accepts working_note/progress/detour_id');
+assert.equal(Boolean(validators.validateUnitMapImportPreviewV1({
+  ...unitMapPreviewWithEvidence,
+  diff: {
+    ...unitMapPreviewWithEvidence.diff,
+    retired_stage_evidence: [{ ...unitMapPreviewWithEvidence.diff.retired_stage_evidence[0], unexpected_extra: true }],
+  },
+})), false, 'UnitMapImportPreviewV1 still rejects unknown retired_stage_evidence keys');
+
 console.log(`Response differential OK: ${golden.cases.length} cases, 13 endpoints (+9 generated response validators verified); ${golden.stricter_malformed_rejections} malformed values rejected by producer shape`);
