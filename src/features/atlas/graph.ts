@@ -9,6 +9,7 @@ import {
   asLabel as projectedLabel,
   asString as projectedString,
 } from '../../projection/readers';
+import { unifiedShortModuleLabel } from '../../labels/module-short';
 
 /**
  * The focused concept graph, as a read model (ADR-016).
@@ -209,13 +210,7 @@ function compareModules(left: AtlasModule, right: AtlasModule): number {
 }
 
 function shortModuleLabel(record: ProjectionRecord, label: string): string {
-  const code = projectedString(record.code);
-  if (code) return code;
-
-  const words = label.split(/\s+/).filter(Boolean);
-  return words.length > 2
-    ? words.map((word: string) => word.charAt(0)).join('').toUpperCase()
-    : label;
+  return unifiedShortModuleLabel(label, projectedString(record.code)) ?? label;
 }
 
 function edgeIdentity(relation: RelationRecord): string {
@@ -927,7 +922,7 @@ export function strictPath(graph: AtlasGraph, focusId: string): AtlasPath {
   for (const layer of layers) layer.sort(compareConcepts);
 
   const edges = graph.edges.filter((edge) =>
-    edge.layer === 'strict' && scope.has(edge.from) && scope.has(edge.to));
+    edge.layer === 'strict' && edge.status === 'active' && scope.has(edge.from) && scope.has(edge.to));
 
   return { ok: true, layers, edges, total: scope.size };
 }

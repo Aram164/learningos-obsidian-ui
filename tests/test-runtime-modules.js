@@ -2615,13 +2615,23 @@ function routerPlugin(settings = {}) {
     const review = await gateway.checkStructuralEdit('unit-demo', edit);
     assert.deepEqual(JSON.parse(fs.readFileSync(checkedFile, 'utf8')), { unit_id: 'unit-demo', structural_edit: edit });
     assert.equal(calls.length, 1, 'checking sends no canonical write');
+    const digestBefore = fileDigest(checkedFile);
+    const structuralDir = path.dirname(checkedFile);
     await gateway.importUnitMap(review);
     const envelope = JSON.parse(calls.at(-1).stdin);
-    assert.equal(envelope.payload.file_sha256, fileDigest(checkedFile));
+    assert.equal(envelope.payload.file_sha256, digestBefore);
     assert.equal(envelope.expected_snapshot, SNAPSHOT);
     assert.deepEqual(envelope.expected_revisions, { 'unit-demo': 4, 'map-demo': 7 });
     assert.equal(envelope.channel, 'ui');
-    fs.rmSync(path.dirname(checkedFile), { recursive: true });
+    // 7.1 lifecycle: a settled import removes its structural temp dir.
+    assert.equal(fs.existsSync(structuralDir), false, 'settled structural intent leaves no temp dir');
+  });
+
+  await test('structural discard never touches user-selected files', async () => {
+    const gateway = new GatewayClient({ runLos(args, callback) { callback(null, '{}', ''); }, store: { snapshotId: SNAPSHOT } });
+    assert.ok(fs.existsSync(FIXTURE_MANIFEST), 'fixture file exists for the safety probe');
+    await gateway.discardStructuralReview({ file: FIXTURE_MANIFEST });
+    assert.ok(fs.existsSync(FIXTURE_MANIFEST), 'discard leaves non-structural files alone');
   });
 
   await test('temporary sequence memory expires on snapshot, day, stale projection and Unit changes', async () => {
@@ -4181,6 +4191,184 @@ function routerPlugin(settings = {}) {
     } finally {
       fs.rmSync(tmpVault, { recursive: true, force: true });
     }
+  });
+
+  await test('structural edits use durable state dir with ownership marker and clean up safely (PW-04, F1-02)', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'los-pw04-state-'));
+    const fakeTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'learningos-structural-fake-'));
+    const outsideTargetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'los-pw04-target-'));
+    const prevXdg = process.env.XDG_STATE_HOME;
+    const prevOverride = process.env.LOS_UI_STRUCTURAL_INTENTS_DIR;
+    process.env.XDG_STATE_HOME = tmpRoot;
+    delete process.env.LOS_UI_STRUCTURAL_INTENTS_DIR;
+    try {
+      const shaOf = (p) => `sha256:${crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')}`;
+      const makeCheckReply = (intentPath) => JSON.stringify({
+        ok: true,
+        mode: 'check',
+        canonical_files_written: 0,
+        unit_id: 'unit-demo',
+        study_map_id: 'study-map-demo',
+        file_sha256: shaOf(intentPath),
+        snapshot_id: SNAPSHOT,
+        expected_revisions: { 'unit-demo': 1, 'study-map-demo': 2 },
+        diff: { stages_after: [], content_changes: [] },
+      });
+
+      const gwNormal = new GatewayClient({
+        runLos: (args, callback, stdin) => {
+          if (args[0] === 'unit-map-import') {
+            const intentPath = args.find((a) => a.endsWith('intent.json'));
+            return callback(null, makeCheckReply(intentPath), '');
+          }
+          if (args[0] === 'ui-capability') {
+            return callback(null, gatewayConfirmation(stdin), '');
+          }
+          return callback(null, '{}', '');
+        },
+        store: { snapshotId: SNAPSHOT },
+      });
+
+      const review = await gwNormal.checkStructuralEdit('unit-demo', { operation: 'rename_stage', stage_id: 's1', title: 'New' });
+      const expectedParent = path.join(tmpRoot, 'learningos', 'ui-structural-intents');
+      assert.ok(
+        review.file.startsWith(expectedParent + path.sep),
+        `expected durable intent path under XDG_STATE_HOME (${expectedParent}), got ${review.file}`,
+      );
+      const intentDir = path.dirname(review.file);
+      assert.equal(path.basename(review.file), 'intent.json');
+      const markerPath = path.join(intentDir, '.learningos-structural-intent.json');
+      assert.equal(fs.existsSync(markerPath), true, 'ownership marker must exist beside intent.json');
+      const marker = JSON.parse(fs.readFileSync(markerPath, 'utf8'));
+      assert.equal(marker.owner, 'learningos-ui-structural-intent');
+      assert.equal(marker.schema_version, 1);
+      assert.equal(marker.unit_id, 'unit-demo');
+      assert.equal(marker.file, 'intent.json');
+      assert.equal(marker.file_sha256, shaOf(review.file));
+      if (process.platform !== 'win32') {
+        assert.equal(fs.statSync(intentDir).mode & 0o777, 0o700);
+        assert.equal(fs.statSync(review.file).mode & 0o777, 0o600);
+        assert.equal(fs.statSync(markerPath).mode & 0o777, 0o600);
+      }
+      await gwNormal.discardStructuralReview(review);
+      assert.equal(fs.existsSync(intentDir), false, 'owned intent dir is deleted on discard');
+      await gwNormal.discardStructuralReview(review); // idempotent
+
+      // F1-02 safety: tmpdir/learningos-structural-* without ownership marker must NEVER be deleted.
+      const fakeIntent = path.join(fakeTmpDir, 'intent.json');
+      const userDoc = path.join(fakeTmpDir, 'user.txt');
+      fs.writeFileSync(fakeIntent, '{}', 'utf8');
+      fs.writeFileSync(userDoc, 'keep', 'utf8');
+      await gwNormal.discardStructuralReview({ file: fakeIntent });
+      assert.equal(fs.existsSync(fakeIntent), true, 'must not delete unowned fake tmpdir intent');
+      assert.equal(fs.existsSync(userDoc), true, 'must not delete sibling user file in tmpdir');
+
+      // Symlinked dir / file inside expectedParent must never delete target.
+      fs.mkdirSync(expectedParent, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(outsideTargetDir, 'intent.json'), '{}', 'utf8');
+      fs.writeFileSync(path.join(outsideTargetDir, '.learningos-structural-intent.json'), JSON.stringify({
+        owner: 'learningos-ui-structural-intent', schema_version: 1, unit_id: 'u', file: 'intent.json',
+        file_sha256: shaOf(path.join(outsideTargetDir, 'intent.json')),
+      }), 'utf8');
+      const symlinkDir = path.join(expectedParent, 'intent-symlinked');
+      fs.symlinkSync(outsideTargetDir, symlinkDir);
+      await gwNormal.discardStructuralReview({ file: path.join(symlinkDir, 'intent.json') });
+      assert.equal(fs.existsSync(path.join(outsideTargetDir, 'intent.json')), true, 'must not delete through symlink');
+      fs.unlinkSync(symlinkDir);
+
+      // Failed preflight cleanup in checkStructuralEdit.
+      const beforeDirs = fs.readdirSync(expectedParent);
+      const gwFailCheck = new GatewayClient({
+        runLos: (args, callback) => callback(Object.assign(new Error('bad edit'), { code: 2 }), '', 'bad edit'),
+        store: { snapshotId: SNAPSHOT },
+      });
+      await assert.rejects(() => gwFailCheck.checkStructuralEdit('unit-demo', { bad: true }));
+      assert.deepEqual(fs.readdirSync(expectedParent), beforeDirs, 'failed preflight cleans up intent dir');
+
+      // importUnitMap retention vs cleanup under recovery states.
+      // 1) First-attempt definitive refusal cleans up intent dir.
+      let attemptMode = 'stale';
+      const gwRefusal = new GatewayClient({
+        recovery: new MemoryGatewayRecoveryStore(true),
+        store: { snapshotId: SNAPSHOT },
+        runLos: (args, callback, stdin) => {
+          if (args[0] === 'unit-map-import') {
+            return callback(null, makeCheckReply(args.find((a) => a.endsWith('intent.json'))), '');
+          }
+          const req = JSON.parse(stdin);
+          if (attemptMode === 'stale') {
+            return callback(Object.assign(new Error('refused'), { code: 2 }), JSON.stringify({
+              schema_version: 2, request_id: req.request_id, idempotency_key: req.idempotency_key,
+              capability: req.capability, ok: false, replayed: false, transaction_id: null,
+              receipt_path: null, snapshot_after: null, result: {},
+              error: { code: 'STALE_SNAPSHOT', message: 'stale', retryable: true, details: {} },
+            }), '');
+          }
+          if (attemptMode === 'interrupt-then-stale' || attemptMode === 'interrupt-then-projection') {
+            if (attemptMode === 'interrupt-then-stale') attemptMode = 'replay-stale';
+            else attemptMode = 'replay-projection';
+            return callback(Object.assign(new Error('killed'), { code: null }), '', '');
+          }
+          const code = attemptMode === 'replay-projection' ? 'PROJECTION_FAILED' : 'STALE_SNAPSHOT';
+          return callback(Object.assign(new Error('refused'), { code: 2 }), JSON.stringify({
+            schema_version: 2, request_id: req.request_id, idempotency_key: req.idempotency_key,
+            capability: req.capability, ok: false, replayed: false, transaction_id: null,
+            receipt_path: null, snapshot_after: null, result: {},
+            error: { code, message: code, retryable: false, details: {} },
+          }), '');
+        },
+      });
+      const r1 = await gwRefusal.checkStructuralEdit('unit-demo', { op: 1 });
+      await assert.rejects(() => gwRefusal.importUnitMap(r1), /stale/);
+      assert.equal(fs.existsSync(r1.file), false, 'first-attempt definitive refusal cleans up intent file');
+
+      attemptMode = 'interrupt-then-stale';
+      const r2 = await gwRefusal.checkStructuralEdit('unit-demo', { op: 2 });
+      await assert.rejects(() => gwRefusal.importUnitMap(r2), (e) => e.gatewayCode === 'RECOVERY_BLOCKED');
+      assert.equal(fs.existsSync(r2.file), true, 'blocked replay refusal retains intent file');
+      await gwRefusal.recovery.discardRefused(gwRefusal.recovery.replayable());
+      await gwRefusal.discardStructuralReview(r2);
+
+      attemptMode = 'interrupt-then-projection';
+      const r3 = await gwRefusal.checkStructuralEdit('unit-demo', { op: 3 });
+      await assert.rejects(() => gwRefusal.importUnitMap(r3), (e) => e.gatewayCode === 'RECOVERY_BLOCKED');
+      assert.equal(fs.existsSync(r3.file), true, 'blocked PROJECTION_FAILED replay retains intent file');
+      await gwRefusal.recovery.discardRefused(gwRefusal.recovery.replayable());
+      await gwRefusal.discardStructuralReview(r3);
+    } finally {
+      if (prevXdg === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = prevXdg;
+      if (prevOverride === undefined) delete process.env.LOS_UI_STRUCTURAL_INTENTS_DIR; else process.env.LOS_UI_STRUCTURAL_INTENTS_DIR = prevOverride;
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+      fs.rmSync(fakeTmpDir, { recursive: true, force: true });
+      fs.rmSync(outsideTargetDir, { recursive: true, force: true });
+    }
+  });
+
+  await test('sendCapability transitions markRecovering exactly once per recovery (PW-06)', async () => {
+    const recovery = new MemoryGatewayRecoveryStore(true);
+    const markCalls = [];
+    const origMarkRecovering = recovery.markRecovering.bind(recovery);
+    recovery.markRecovering = async (error, expected) => {
+      markCalls.push({ error, expected });
+      return origMarkRecovering(error, expected);
+    };
+    let attempt = 0;
+    const gateway = new GatewayClient({
+      recovery,
+      store: { snapshotId: SNAPSHOT },
+      runLos: (_args, callback, stdin) => {
+        attempt += 1;
+        if (attempt === 1) {
+          return callback(Object.assign(new Error('interrupted'), { code: null }), '', '');
+        }
+        return callback(null, gatewayConfirmation(stdin, SNAPSHOT, { replayed: true }), '');
+      },
+    });
+    const confirmation = await gateway.captureText('single transition');
+    assert.equal(confirmation.replayed, true);
+    assert.equal(markCalls.length, 1, 'markRecovering must execute once, not twice');
+    assert.ok(markCalls[0].error?.code, 'markRecovering keeps interrupting error code');
+    assert.ok(markCalls[0].expected, 'markRecovering passes active recovery owner');
   });
 
   if (failures) {

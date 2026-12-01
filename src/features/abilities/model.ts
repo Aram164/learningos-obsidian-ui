@@ -7,6 +7,7 @@ import type {
   AbilityStateV1,
 } from '../../contracts/ability-context';
 import { compareStrings } from '../../sorting';
+import { unifiedShortModuleLabel } from '../../labels/module-short';
 
 /**
  * The Ability map's read model: separate groups, and inside each group a
@@ -724,11 +725,5 @@ export function sentence(reason: string): string {
 
 /** The short module label used on the map: a trailing "(AML)", a code, or initials. */
 export function shortModuleLabel(title: string | null, code: string | null, fallback: string): string {
-  const bracket = title?.match(/\(([A-Za-z][A-Za-z0-9&]{1,7})\)\s*$/)?.[1];
-  if (bracket && bracket === bracket.toUpperCase()) return bracket;
-  if (code) return code;
-  if (bracket) return bracket;
-  const words = (title ?? '').split(/\s+/).filter((word) => /^[A-Za-z]/.test(word));
-  if (words.length > 2) return words.map((word) => word.charAt(0)).join('').toUpperCase();
-  return title || fallback;
+  return unifiedShortModuleLabel(title ?? '', code) ?? (title?.trim() ? title : fallback);
 }

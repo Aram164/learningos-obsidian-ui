@@ -835,4 +835,34 @@ module.exports = async function run() {
       !plugin.listAbilityDrafts().some((d) => d.id === draft.id));
     plugin.onunload();
   }
+
+  heading('connection draft modal excludes retired candidate abilities (I-5)');
+  {
+    const { app, plugin } = await boot({
+      patchBrief: (brief) => {
+        brief.abilities.push({
+          ...brief.abilities[0],
+          id: 'ability-fixture-retired-target',
+          title: 'Retired target ability',
+          lifecycle: 'retired',
+          state: 'unmapped',
+        });
+      },
+    });
+    try {
+      await plugin.nav.openAbilities({ ability: 'ability-fixture-conditional', detail: true });
+      const root = () => leafOf(app, VIEW.abilities).contentEl;
+      await waitFor(() => Boolean(root().findText('los-btn', 'Note a possible connection')));
+      root().findText('los-btn', 'Note a possible connection').fire('click');
+      await frame();
+      const targetSelect = stub.Modal.last?.contentEl.find('los-ability-form-select')[0];
+      const optionValues = (targetSelect?.children ?? []).map((opt) => opt.getAttribute('value'));
+      check('retired abilities are omitted from connection draft candidates',
+        Boolean(targetSelect)
+        && optionValues.length > 0
+        && !optionValues.includes('ability-fixture-retired-target'));
+    } finally {
+      plugin.onunload();
+    }
+  }
 };

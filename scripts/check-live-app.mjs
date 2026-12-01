@@ -525,7 +525,16 @@ async function main() {
   console.log(JSON.stringify(verdict));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+const isEntrypoint = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(path.resolve(process.argv[1]));
+  } catch {
+    return false;
+  }
+})();
+
+if (isEntrypoint) {
   main().catch((error) => {
     const index = process.argv.indexOf('--evidence-dir');
     const evidenceDir = index >= 0 ? process.argv[index + 1] : null;

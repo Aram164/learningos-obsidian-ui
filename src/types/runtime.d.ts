@@ -486,11 +486,22 @@ declare module 'node:fs' {
 }
 
 declare module 'node:fs/promises' {
+  export interface Stats {
+    readonly size: number;
+    isDirectory(): boolean;
+    isFile(): boolean;
+    isSymbolicLink(): boolean;
+  }
+
+  export function lstat(path: string): Promise<Stats>;
+  export function mkdir(path: string, options?: { recursive?: boolean; mode?: number }): Promise<string | undefined>;
   export function mkdtemp(prefix: string): Promise<string>;
+  export function realpath(path: string): Promise<string>;
   export function writeFile(path: string, data: string, options?: { mode?: number }): Promise<void>;
   export function readFile(
     path: string,
   ): Promise<Uint8Array>;
+  export function rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
 }
 
 declare module 'node:crypto' {
@@ -523,6 +534,10 @@ declare module 'node:path' {
   ): string;
 
   export function dirname(
+    path: string,
+  ): string;
+
+  export function basename(
     path: string,
   ): string;
 

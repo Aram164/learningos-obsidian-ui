@@ -66,7 +66,7 @@ export function renderBridges(
   panel.createDiv({
     cls: 'los-atlas-lens-lead',
     text: moduleFilter
-      ? `${plural(rows.length, 'concept')} taught in ${conceptLabel(graph, moduleFilter) === moduleFilter ? 'the selected module' : moduleFilter} and at least one other, of ${plural(all.length, 'bridge')} in the registry.`
+      ? `${plural(rows.length, 'concept')} taught in ${graph.modules.find((mod) => mod.id === moduleFilter)?.label ?? 'the selected module'} and at least one other, of ${plural(all.length, 'bridge')} in the registry.`
       : `${plural(all.length, 'concept')} carry evidence from more than one module, out of ${plural(summary.concepts, 'concept')} in the registry.`,
   });
   panel.createDiv({

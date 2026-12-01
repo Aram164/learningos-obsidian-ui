@@ -121,6 +121,7 @@ export class SessionEndModal extends Modal {
     app: App,
     plugin: SessionEndPlugin,
     review: SessionReview,
+    private readonly onCommitted: () => void = () => {},
   ) {
     super(app);
     this.plugin = plugin;
@@ -164,6 +165,7 @@ export class SessionEndModal extends Modal {
           ),
         ));
         new Notice(result.pushed ? 'Learning session committed and pushed.' : 'Learning session committed.');
+        try { this.onCommitted(); } catch { /* sitting cleanup is best-effort */ }
         this.close();
       } catch (error: unknown) {
         committing = false;

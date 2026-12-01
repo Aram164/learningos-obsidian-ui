@@ -214,6 +214,23 @@ test('CLI asset checks still refuse a changed installed file with current proven
   });
 });
 
+test('CLI main executes when invoked via symlink inside a path containing spaces (K-1)', () => {
+  const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+  const spaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'los space install-'));
+  try {
+    const scriptLink = path.join(spaceDir, 'check-install-current.mjs');
+    fs.symlinkSync(path.join(ROOT, 'scripts', 'check-install-current.mjs'), scriptLink);
+    const result = spawnSync(
+      process.execPath,
+      [scriptLink, '--vault', path.join(spaceDir, 'missing-vault')],
+      { encoding: 'utf8' },
+    );
+    assert.notEqual(result.status, 0, 'entrypoint must execute and fail rather than silently exit 0');
+  } finally {
+    fs.rmSync(spaceDir, { recursive: true, force: true });
+  }
+});
+
 if (failures) {
   console.error(`\n${failures} install-current test failure(s)`);
   process.exit(1);

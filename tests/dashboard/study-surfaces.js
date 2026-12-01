@@ -24,6 +24,13 @@ const {
 } = require('./support');
 const { browserDom } = require('./browser-dom');
 
+/** Single fixture-day source mirroring prod `src/time/berlin-day.ts`; one copy only. */
+function berlinTodayForFixture(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+  const part = key => parts.find(p => p.type === key).value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
 module.exports = async function run() {
   heading('module and component ownership');
   {
@@ -1166,9 +1173,7 @@ module.exports = async function run() {
     const map = plugin.store.mapForUnit(view.unitId);
     const stages = map.stages;
     const { Modal } = require('../harness').stub;
-    const todayParts = new Intl.DateTimeFormat('en', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
-    const part = type => todayParts.find(p => p.type === type).value;
-    const today = `${part('year')}-${part('month')}-${part('day')}`;
+    const today = berlinTodayForFixture();
     let reads = 0;
     plugin.gateway.studySequence = async (unitId, ids, snapshot) => {
       reads += 1;
@@ -1208,6 +1213,14 @@ module.exports = async function run() {
     const packet = { snapshot_id: plugin.store.snapshotId, valid_on_date: today, unit_id: view.unitId, study_map_id: map.id, durable_stage_ids: stages.map(s => s.id), stages: [stages[0]], omitted_stage_ids: stages.slice(1).map(s => s.id), prerequisite_edges: [], limitations: [] };
     view.temporarySequence.use(packet, plugin.store.snapshotId, false);
     await plugin.reviewSessionEnd();
+    check('session review preserves the temporary sequence (7.3)', view.temporarySequence.active);
+    {
+      const sessionModal = Modal.last;
+      sessionModal.contentEl.find('los-search')[0].value = 'Evening session';
+      sessionModal.contentEl.find('los-search')[0].fire('input');
+      sessionModal.contentEl.findText('los-btn', 'Commit session-owned files').fire('click'); await frame();
+      await waitFor(() => !plugin.gateway.isBusy);
+    }
     check('End session discards the temporary sequence', !view.temporarySequence.active);
     view.temporarySequence.use(packet, plugin.store.snapshotId, false);
     await view.onClose();
@@ -1222,17 +1235,52 @@ module.exports = async function run() {
     const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
     const map = plugin.store.mapForUnit(view.unitId);
     const { Modal } = require('../harness').stub;
-    const parts = new Intl.DateTimeFormat('en', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
-    const part = key => parts.find(p => p.type === key).value;
-    const today = `${part('year')}-${part('month')}-${part('day')}`;
+    const today = berlinTodayForFixture();
     plugin.gateway.studySequence = async (unitId, ids, snapshot) => ({ contract: 'study-sequence-v1', canonical_files_written: 0, lifetime: 'unit-view-and-snapshot', timezone: 'Europe/Berlin', valid_on_date: today, unit_id: unitId, study_map_id: map.id, snapshot_id: snapshot, durable_stage_ids: map.stages.map(s => s.id), stages: ids.map(id => map.stages.find(s => s.id === id)), omitted_stage_ids: map.stages.filter(s => !ids.includes(s.id)).map(s => s.id), prerequisite_edges: [], limitations: [] });
     view.contentEl.findText('los-btn', 'Sequence for this sitting').fire('click');
     const modal = Modal.last;
     modal.contentEl.findText('los-btn', 'Check sequence').fire('click'); await frame();
     const use = modal.contentEl.findText('los-btn', 'Use for this sitting');
+    // 7.3 boundary: review entry preserves sitting state; only a successful
+    // session commit ends the sitting.
     await plugin.reviewSessionEnd();
+    check('review entry preserves the sitting sequence', !view.temporarySequence.active);
+    const sessionModal = Modal.last;
+    sessionModal.contentEl.find('los-search')[0].value = 'Evening session';
+    sessionModal.contentEl.find('los-search')[0].fire('input');
+    sessionModal.contentEl.findText('los-btn', 'Commit session-owned files').fire('click'); await frame();
+    await waitFor(() => !plugin.gateway.isBusy);
     use.fire('click'); await frame();
     check('an earlier checked modal cannot reactivate after End session', !view.temporarySequence.active);
+    modal.close(); await view.onClose(); plugin.onunload();
+  }
+
+  heading('active sitting survives review and dismiss, ends on commit (7.3)');
+  {
+    const { app, plugin } = await boot();
+    await plugin.nav.openUnit('unit-fixture-sad-l04', 'stage-fixture-conditioning');
+    const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
+    const map = plugin.store.mapForUnit(view.unitId);
+    const { Modal } = require('../harness').stub;
+    const today = berlinTodayForFixture();
+    plugin.gateway.studySequence = async (unitId, ids, snapshot) => ({ contract: 'study-sequence-v1', canonical_files_written: 0, lifetime: 'unit-view-and-snapshot', timezone: 'Europe/Berlin', valid_on_date: today, unit_id: unitId, study_map_id: map.id, snapshot_id: snapshot, durable_stage_ids: map.stages.map(s => s.id), stages: ids.map(id => map.stages.find(s => s.id === id)), omitted_stage_ids: map.stages.filter(s => !ids.includes(s.id)).map(s => s.id), prerequisite_edges: [], limitations: [] });
+    view.contentEl.findText('los-btn', 'Sequence for this sitting').fire('click');
+    const modal = Modal.last;
+    modal.contentEl.findText('los-btn', 'Check sequence').fire('click'); await frame();
+    modal.contentEl.findText('los-btn', 'Use for this sitting').fire('click'); await frame();
+    check('sitting sequence activates', view.temporarySequence.active);
+    await plugin.reviewSessionEnd();
+    check('review entry preserves the active sitting sequence', view.temporarySequence.active);
+    const sessionModal = Modal.last;
+    sessionModal.contentEl.findText('los-btn', 'Close without committing').fire('click'); await frame();
+    check('closing without committing preserves the sitting sequence', view.temporarySequence.active);
+    await plugin.reviewSessionEnd();
+    const commitModal = Modal.last;
+    commitModal.contentEl.find('los-search')[0].value = 'Evening session';
+    commitModal.contentEl.find('los-search')[0].fire('input');
+    commitModal.contentEl.findText('los-btn', 'Commit session-owned files').fire('click'); await frame();
+    await waitFor(() => !plugin.gateway.isBusy);
+    check('a successful session commit ends the sitting sequence', !view.temporarySequence.active);
     modal.close(); await view.onClose(); plugin.onunload();
   }
 
@@ -1244,9 +1292,7 @@ module.exports = async function run() {
       const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
       const map = plugin.store.mapForUnit(view.unitId);
       const { Modal } = require('../harness').stub;
-      const parts = new Intl.DateTimeFormat('en', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
-      const part = key => parts.find(p => p.type === key).value;
-      const today = `${part('year')}-${part('month')}-${part('day')}`;
+      const today = berlinTodayForFixture();
       let finish;
       let calls = 0;
       plugin.gateway.studySequence = (unitId, ids, snapshot) => {
@@ -1259,7 +1305,14 @@ module.exports = async function run() {
       const use = modal.contentEl.findText('los-btn', 'Use for this sitting');
       modal.contentEl.findText('los-btn', 'Check sequence').fire('click'); await frame();
       if (pending === 'activation') { use.fire('click'); await frame(); }
-      if (boundary === 'end') await plugin.reviewSessionEnd();
+      if (boundary === 'end') {
+        await plugin.reviewSessionEnd();
+        const sessionModal = Modal.last;
+        sessionModal.contentEl.find('los-search')[0].value = 'Evening session';
+        sessionModal.contentEl.find('los-search')[0].fire('input');
+        sessionModal.contentEl.findText('los-btn', 'Commit session-owned files').fire('click'); await frame();
+        await waitFor(() => !plugin.gateway.isBusy);
+      }
       if (boundary === 'close') await view.onClose();
       if (boundary === 'reset') view.clearTemporarySequence();
       if (boundary === 'switch-back') {

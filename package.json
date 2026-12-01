@@ -27,7 +27,7 @@
     "test:manifest-store-indexes": "node tests/test-manifest-store-indexes.js",
     "test:atlas-graph": "node tests/test-atlas-graph.js",
     "test:live-app-check": "node tests/test-live-app-check.mjs",
-    "test:ci-policy": "node tests/test-ci-policy.mjs && node tests/test-sorting.js",
+    "test:ci-policy": "node tests/test-ci-policy.mjs && node tests/test-sorting.js && node tests/test-stage-contract-types.mjs",
     "check:live": "node scripts/check-live-app.mjs",
     "test:library-finder": "node tests/test-library-finder.js",
     "test:trace-context": "node tests/test-trace-context.js",

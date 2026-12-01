@@ -272,13 +272,13 @@ function renderEndpoint(
   const paint = () => {
     results.empty();
     const query = draft.search.trim();
-    const matches = (query
+    const eligible = (query
       ? host.plugin.store.search(query, ['concept'])
         .map((record) => projectedString(record.id))
         .filter((id): id is string => Boolean(id))
       : graph.concepts.map((concept) => concept.id))
-      .filter((id) => id !== draft[end === 'from' ? 'to' : 'from'])
-      .slice(0, 12);
+      .filter((id) => id !== draft[end === 'from' ? 'to' : 'from']);
+    const matches = eligible.slice(0, 12);
 
     if (!matches.length) {
       results.createDiv({
@@ -300,6 +300,12 @@ function renderEndpoint(
         draft.picking = null;
         draft.error = null;
         host.render();
+      });
+    }
+    if (eligible.length > matches.length) {
+      results.createDiv({
+        cls: 'los-atlas-absence los-micro',
+        text: `Showing first 12 of ${eligible.length} matches — refine search to narrow.`,
       });
     }
   };

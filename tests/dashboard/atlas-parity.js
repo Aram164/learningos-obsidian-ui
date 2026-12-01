@@ -432,10 +432,31 @@ async function runSafetyAndFocusRegressions() {
   }
 }
 
+async function runBridgesModuleLabelRegression() {
+  const { app, plugin } = await boot();
+  try {
+    const mod = plugin.store.modules().find((item) => item.id === 'module-fixture-m2');
+    const modTitle = mod?.title;
+    check('fixture has titled module-fixture-m2 for bridges filter check', Boolean(modTitle));
+    await plugin.nav.openAtlas({ concept: null, module: 'module-fixture-m2', lens: 'bridges' });
+    const root = () => browserDom(app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl);
+    await waitFor(() => root().find('los-atlas-lens-lead').length === 1);
+    const lead = root().find('los-atlas-lens-lead')[0].allText();
+    check('bridges lens summary names the selected module by label (I-2)',
+      Boolean(modTitle)
+      && lead.includes(modTitle)
+      && !lead.includes('the selected module')
+      && !lead.includes('module-fixture-m2'), lead);
+  } finally {
+    plugin.onunload();
+  }
+}
+
 module.exports = async function run() {
   heading('Atlas parity: one task list under every design');
   for (const design of ['__base_views__', 'study-desk']) {
     await runDesign(design);
   }
   await runSafetyAndFocusRegressions();
+  await runBridgesModuleLabelRegression();
 };

@@ -36753,14 +36753,16 @@ var LearningOSSettingsTab = class extends import_obsidian2.PluginSettingTab {
   }
 };
 var SessionEndModal = class extends import_obsidian2.Modal {
-  plugin;
-  review;
-  restoreAccessibility = null;
-  constructor(app, plugin, review2) {
+  constructor(app, plugin, review2, onCommitted = () => {
+  }) {
     super(app);
+    this.onCommitted = onCommitted;
     this.plugin = plugin;
     this.review = review2;
   }
+  plugin;
+  review;
+  restoreAccessibility = null;
   onOpen() {
     const root = this.contentEl;
     root.empty();
@@ -36809,6 +36811,10 @@ var SessionEndModal = class extends import_obsidian2.Modal {
           )
         ));
         new import_obsidian2.Notice(result.pushed ? "Learning session committed and pushed." : "Learning session committed.");
+        try {
+          this.onCommitted();
+        } catch {
+        }
         this.close();
       } catch (error) {
         committing = false;
@@ -36852,6 +36858,18 @@ function foldCase(value) {
 }
 function upperCase(value) {
   return value.toLocaleUpperCase("en");
+}
+
+// src/labels/module-short.ts
+function unifiedShortModuleLabel(title2, code) {
+  const upper = /\(([A-Za-z][A-Za-z0-9&]{1,7})\)\s*$/.exec(title2)?.[1];
+  if (upper && upper === upper.toUpperCase()) return upper;
+  if (code) return code;
+  const anyBracket = /\(([^)]{2,10})\)\s*$/.exec(title2)?.[1];
+  if (anyBracket) return anyBracket;
+  const initials = title2.split(/\s+/).filter((word) => /^[A-ZÄÖÜ]/.test(word)).map((word) => word[0]).join("").slice(0, 4);
+  if (initials) return initials;
+  return null;
 }
 
 // src/features/atlas/graph.ts
@@ -36898,10 +36916,7 @@ function compareModules(left, right) {
   return compareStrings(left.sortKey, right.sortKey) || compareStrings(left.id, right.id);
 }
 function shortModuleLabel(record7, label) {
-  const code = asString(record7.code);
-  if (code) return code;
-  const words2 = label.split(/\s+/).filter(Boolean);
-  return words2.length > 2 ? words2.map((word) => word.charAt(0)).join("").toUpperCase() : label;
+  return unifiedShortModuleLabel(label, asString(record7.code)) ?? label;
 }
 function edgeIdentity(relation) {
   return `${relation.from}--${relation.type}--${relation.to}`;
@@ -37303,7 +37318,7 @@ function strictPath(graph, focusId) {
     layers[index]?.push(conceptOf(graph, id));
   }
   for (const layer of layers) layer.sort(compareConcepts);
-  const edges = graph.edges.filter((edge) => edge.layer === "strict" && scope.has(edge.from) && scope.has(edge.to));
+  const edges = graph.edges.filter((edge) => edge.layer === "strict" && edge.status === "active" && scope.has(edge.from) && scope.has(edge.to));
   return { ok: true, layers, edges, total: scope.size };
 }
 function bridges(graph) {
@@ -38844,13 +38859,7 @@ function sentence(reason) {
   return trimmed ? trimmed.charAt(0).toUpperCase() + trimmed.slice(1) : trimmed;
 }
 function shortModuleLabel2(title2, code, fallback) {
-  const bracket = title2?.match(/\(([A-Za-z][A-Za-z0-9&]{1,7})\)\s*$/)?.[1];
-  if (bracket && bracket === bracket.toUpperCase()) return bracket;
-  if (code) return code;
-  if (bracket) return bracket;
-  const words2 = (title2 ?? "").split(/\s+/).filter((word) => /^[A-Za-z]/.test(word));
-  if (words2.length > 2) return words2.map((word) => word.charAt(0)).join("").toUpperCase();
-  return title2 || fallback;
+  return unifiedShortModuleLabel(title2 ?? "", code) ?? (title2?.trim() ? title2 : fallback);
 }
 
 // src/features/abilities/labels.ts
@@ -39307,7 +39316,7 @@ var AbilityConnectionDraftModal = class extends import_obsidian3.Modal {
       text: "A tentative connection carries no evidence and changes no state. It waits for an operator review before it could become a bridge."
     });
     const form = root.createDiv({ cls: "los-ability-form" });
-    const others = candidates.filter((row2) => row2.id !== from.id);
+    const others = candidates.filter((row2) => row2.id !== from.id && row2.lifecycle !== "retired");
     const target = select(
       form,
       "Connects to",
@@ -41285,7 +41294,8 @@ function renderEndpoint(parent, host, graph, draft, end) {
   const paint = () => {
     results.empty();
     const query = draft.search.trim();
-    const matches3 = (query ? host.plugin.store.search(query, ["concept"]).map((record7) => asString(record7.id)).filter((id) => Boolean(id)) : graph.concepts.map((concept) => concept.id)).filter((id) => id !== draft[end === "from" ? "to" : "from"]).slice(0, 12);
+    const eligible = (query ? host.plugin.store.search(query, ["concept"]).map((record7) => asString(record7.id)).filter((id) => Boolean(id)) : graph.concepts.map((concept) => concept.id)).filter((id) => id !== draft[end === "from" ? "to" : "from"]);
+    const matches3 = eligible.slice(0, 12);
     if (!matches3.length) {
       results.createDiv({
         cls: "los-atlas-absence los-micro",
@@ -41306,6 +41316,12 @@ function renderEndpoint(parent, host, graph, draft, end) {
         draft.picking = null;
         draft.error = null;
         host.render();
+      });
+    }
+    if (eligible.length > matches3.length) {
+      results.createDiv({
+        cls: "los-atlas-absence los-micro",
+        text: `Showing first 12 of ${eligible.length} matches \u2014 refine search to narrow.`
       });
     }
   };
@@ -42437,7 +42453,7 @@ function renderBridges(parent, host, graph) {
   const summary = summarize(graph);
   panel.createDiv({
     cls: "los-atlas-lens-lead",
-    text: moduleFilter ? `${plural2(rows2.length, "concept")} taught in ${conceptLabel(graph, moduleFilter) === moduleFilter ? "the selected module" : moduleFilter} and at least one other, of ${plural2(all.length, "bridge")} in the registry.` : `${plural2(all.length, "concept")} carry evidence from more than one module, out of ${plural2(summary.concepts, "concept")} in the registry.`
+    text: moduleFilter ? `${plural2(rows2.length, "concept")} taught in ${graph.modules.find((mod) => mod.id === moduleFilter)?.label ?? "the selected module"} and at least one other, of ${plural2(all.length, "bridge")} in the registry.` : `${plural2(all.length, "concept")} carry evidence from more than one module, out of ${plural2(summary.concepts, "concept")} in the registry.`
   });
   panel.createDiv({
     cls: "los-micro",
@@ -44243,11 +44259,8 @@ function coverOf(module2) {
 }
 function moduleShort(module2) {
   const title2 = asLabel(module2);
-  const bracket = /\(([^)]{2,10})\)\s*$/.exec(title2)?.[1];
-  if (bracket) return bracket;
   const code = asString(module2?.code);
-  if (code) return code;
-  return title2.split(/\s+/).filter((word) => /^[A-ZÄÖÜ]/.test(word)).map((word) => word[0]).join("").slice(0, 4) || title2.slice(0, 3);
+  return unifiedShortModuleLabel(title2, code) ?? title2.slice(0, 3);
 }
 function moduleName(module2) {
   const authored = /\(([^)]{2,10})\)\s*$/.test(asLabel(module2)) || Boolean(asString(module2?.code));
@@ -46638,6 +46651,7 @@ var StructuralEditModal = class extends import_obsidian7.Modal {
     this.options = options;
   }
   restoreAccessibility = null;
+  checkedReview = null;
   onOpen() {
     const root = this.contentEl;
     root.empty();
@@ -46681,11 +46695,19 @@ var StructuralEditModal = class extends import_obsidian7.Modal {
     const preview = root.createDiv();
     const actions = root.createDiv({ cls: "los-actions" });
     let generation = 0;
-    let checked = null;
+    const dropChecked = () => {
+      if (this.checkedReview) {
+        try {
+          this.options.discard?.(this.checkedReview);
+        } catch {
+        }
+      }
+      this.checkedReview = null;
+    };
     const apply = button(actions, "Apply reviewed change", async () => {
-      if (!checked) return;
-      const approved = checked;
-      checked = null;
+      if (!this.checkedReview) return;
+      const approved = this.checkedReview;
+      this.checkedReview = null;
       apply.disabled = true;
       try {
         await this.options.submit(approved);
@@ -46697,7 +46719,7 @@ var StructuralEditModal = class extends import_obsidian7.Modal {
     apply.disabled = true;
     const invalidate = () => {
       generation += 1;
-      checked = null;
+      dropChecked();
       apply.disabled = true;
       preview.empty();
       status.setText("Check this change before applying.");
@@ -46749,10 +46771,22 @@ var StructuralEditModal = class extends import_obsidian7.Modal {
       status.setText("Checking \u2014 nothing is written\u2026");
       try {
         const review2 = await this.options.check({ reason: reason.value, [action.value]: op });
-        if (ticket !== generation) return;
+        if (ticket !== generation) {
+          try {
+            this.options.discard?.(review2);
+          } catch {
+          }
+          return;
+        }
         const titles = new Map(this.options.studyMap.stages.map((s) => [s.id, s.title]));
-        if (!renderImportDiff(preview, review2.result, titles)) throw new Error("The complete review could not be read.");
-        checked = review2;
+        if (!renderImportDiff(preview, review2.result, titles)) {
+          try {
+            this.options.discard?.(review2);
+          } catch {
+          }
+          throw new Error("The complete review could not be read.");
+        }
+        this.checkedReview = review2;
         apply.disabled = false;
         status.setText("Review the exact result below before applying.");
       } catch (error) {
@@ -46763,6 +46797,13 @@ var StructuralEditModal = class extends import_obsidian7.Modal {
     populate();
   }
   onClose() {
+    if (this.checkedReview) {
+      try {
+        this.options.discard?.(this.checkedReview);
+      } catch {
+      }
+      this.checkedReview = null;
+    }
     this.restoreAccessibility?.();
     this.restoreAccessibility = null;
     this.contentEl.empty();
@@ -46799,11 +46840,15 @@ function asPlanTemplate(result) {
 
 // src/features/unit/sequence.ts
 var import_obsidian8 = require("obsidian");
-function berlinStudyDay() {
-  const parts = new Intl.DateTimeFormat("en", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(/* @__PURE__ */ new Date());
+
+// src/time/berlin-day.ts
+function berlinStudyDay(now2 = /* @__PURE__ */ new Date()) {
+  const parts = new Intl.DateTimeFormat("en", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now2);
   const part2 = (type) => parts.find((p) => p.type === type)?.value ?? "";
   return `${part2("year")}-${part2("month")}-${part2("day")}`;
 }
+
+// src/features/unit/sequence.ts
 var strings = (value) => Array.isArray(value) && value.every((v) => typeof v === "string" && v.length > 0);
 function readStudySequence(value, unitId, mapId, snapshot, ids, durableIds) {
   if (!isRecord(value) || value.contract !== "study-sequence-v1" || value.canonical_files_written !== 0 || value.timezone !== "Europe/Berlin" || value.lifetime !== "unit-view-and-snapshot" || value.unit_id !== unitId || value.study_map_id !== mapId || value.snapshot_id !== snapshot || value.valid_on_date !== berlinStudyDay() || !strings(value.durable_stage_ids) || JSON.stringify(value.durable_stage_ids) !== JSON.stringify(durableIds) || !strings(value.omitted_stage_ids) || !strings(value.limitations) || !Array.isArray(value.stages) || value.stages.length !== ids.length || !value.stages.every((s, i) => isRecord(s) && s.id === ids[i] && typeof s.title === "string" && typeof s.status === "string") || !Array.isArray(value.prerequisite_edges) || !value.prerequisite_edges.every((e) => isRecord(e) && typeof e.prerequisite_stage_id === "string" && typeof e.dependent_stage_id === "string") || JSON.stringify(value.omitted_stage_ids) !== JSON.stringify(durableIds.filter((id) => !ids.includes(id)))) {
@@ -47237,7 +47282,11 @@ function renderPlanControls(view, parent, unit, durableStudyMap, studyMap, tempo
     studyMap: durableStudyMap,
     materials: materialOptions,
     check: (edit) => view.plugin.gateway.checkStructuralEdit(unit.id, edit),
-    submit: (review2) => view.plugin.mutate(() => view.plugin.gateway.importUnitMap(review2))
+    submit: (review2) => view.plugin.mutate(() => view.plugin.gateway.importUnitMap(review2)),
+    discard: (review2) => {
+      void view.plugin.gateway.discardStructuralReview(review2).catch(() => {
+      });
+    }
   }).open(), "quiet");
 }
 function sittingStudyMap(view, unitId, durable) {
@@ -55746,6 +55795,7 @@ var import_node_crypto3 = require("node:crypto");
 var import_promises = require("node:fs/promises");
 var import_node_os = require("node:os");
 var import_node_path = require("node:path");
+var import_node_process2 = __toESM(require("node:process"));
 
 // src/contracts/gateway-v2.ts
 var import_responses_validator3 = __toESM(require_responses_validator());
@@ -56846,7 +56896,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:2ef9834f54e017035b72f91b9e5cf41270ff81e32cbde197e0694769f3ff1649" : "unavailable";
+  return true ? "sha256:4b253533a0c7cbafc0691827f88cdabdd9d560629ae3e801de249db07afe9ac2" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -56975,6 +57025,8 @@ var LosRuntime = class {
 };
 
 // src/gateway-client.ts
+var STRUCTURAL_INTENT_MARKER = ".learningos-structural-intent.json";
+var STRUCTURAL_INTENT_OWNER = "learningos-ui-structural-intent";
 var GATEWAY_RECOVERY_NOTICE = "The Gateway response was interrupted. Replaying the same approved request; no new write will be created.";
 var GATEWAY_RECOVERY_BLOCKED = "LearningOS could not confirm whether the previous write landed, so it will not send another. Your draft was kept. Open Diagnostics \u2192 Gateway recovery to retry the same request.";
 function record5(value) {
@@ -57422,7 +57474,7 @@ var GatewayClient = class {
    * there is only one code path that can send a retry, and it can only send the
    * stored string.
    */
-  async recoverPreparedEnvelope(trace) {
+  async recoverPreparedEnvelope(trace, interruptingError) {
     this.assertLifecycleActive();
     const entry = this.recovery.replayable();
     if (!entry) {
@@ -57432,7 +57484,7 @@ var GatewayClient = class {
         error: { code: "RECOVERY_REQUIRED", message: "There is no replayable Gateway request." }
       };
     }
-    await this.recovery.markRecovering(entry.record.last_error, entry);
+    await this.recovery.markRecovering(interruptingError ?? entry.record.last_error, entry);
     const result = await this.dispatchPreparedEnvelope(
       entry.record.envelope_json,
       trace === void 0 ? {} : { trace }
@@ -57520,8 +57572,7 @@ var GatewayClient = class {
     if (result.outcome === "ambiguous") {
       this.announce(GATEWAY_RECOVERY_NOTICE);
       this.assertRecoveryOwner(result.recoveryOwner);
-      await this.recovery.markRecovering(result.error, result.recoveryOwner ?? void 0);
-      result = await this.recoverPreparedEnvelope(operation);
+      result = await this.recoverPreparedEnvelope(operation, result.error);
     }
     return this.settle(result, operation);
   }
@@ -57831,25 +57882,91 @@ Last response: ${result.error.message}`,
    */
   async importUnitMap(review2) {
     if (!isSha256(review2.fileSha256) || !isSha256(review2.expectedSnapshot)) {
+      await this.discardStructuralReview(review2).catch(() => {
+      });
       throw new Error("Check this map again before importing; its review has no valid binding.");
     }
-    if (await fileSha256(review2.file) !== review2.fileSha256) {
+    let current;
+    try {
+      current = await fileSha256(review2.file);
+    } catch {
+      await this.discardStructuralReview(review2).catch(() => {
+      });
+      throw new Error("The map file changed after review. Check it again before importing.");
+    }
+    if (current !== review2.fileSha256) {
+      await this.discardStructuralReview(review2).catch(() => {
+      });
       throw new Error("The map file changed after review. Check it again before importing.");
     }
     const intentionalReorder = review2.overrides?.intentionalReorder?.trim();
     const intentionalStateReset = review2.overrides?.intentionalStateReset?.trim();
     const retireStages = (review2.overrides?.retireStages ?? []).map((id) => id.trim()).filter((id) => id.length > 0);
     const retireReason = review2.overrides?.retireReason?.trim();
-    return this.capability("unit.map.import", {
-      unit_id: review2.unitId,
-      file: review2.file,
-      file_sha256: review2.fileSha256,
-      ...review2.replace ? { replace: true } : {},
-      ...intentionalReorder ? { intentional_reorder: intentionalReorder } : {},
-      ...intentionalStateReset ? { intentional_state_reset: intentionalStateReset } : {},
-      ...retireStages.length > 0 ? { retire_stage: retireStages } : {},
-      ...retireReason ? { retire_reason: retireReason } : {}
-    }, { expectedRevisions: review2.expectedRevisions, expectedSnapshot: review2.expectedSnapshot });
+    try {
+      const result = await this.capability("unit.map.import", {
+        unit_id: review2.unitId,
+        file: review2.file,
+        file_sha256: review2.fileSha256,
+        ...review2.replace ? { replace: true } : {},
+        ...intentionalReorder ? { intentional_reorder: intentionalReorder } : {},
+        ...intentionalStateReset ? { intentional_state_reset: intentionalStateReset } : {},
+        ...retireStages.length > 0 ? { retire_stage: retireStages } : {},
+        ...retireReason ? { retire_reason: retireReason } : {}
+      }, { expectedRevisions: review2.expectedRevisions, expectedSnapshot: review2.expectedSnapshot });
+      if (!this.recovery.unresolved && !this.plugin.recoveryBlocked) {
+        await this.discardStructuralReview(review2).catch(() => {
+        });
+      }
+      return result;
+    } catch (error) {
+      if (!this.recovery.unresolved && !this.plugin.recoveryBlocked) {
+        await this.discardStructuralReview(review2).catch(() => {
+        });
+      }
+      throw error;
+    }
+  }
+  structuralIntentsRoot() {
+    const configured = this.plugin.structuralIntentRoot?.trim() || import_node_process2.default.env.LOS_UI_STRUCTURAL_INTENTS_DIR?.trim();
+    if (configured) return configured;
+    const xdgState = import_node_process2.default.env.XDG_STATE_HOME?.trim();
+    return (0, import_node_path.join)(xdgState || (0, import_node_path.join)((0, import_node_os.homedir)(), ".local", "state"), "learningos", "ui-structural-intents");
+  }
+  /**
+   * Best-effort removal of a UI-owned structural-intent directory.
+   * Refuses symlinks, directories outside the structural-intents root, and
+   * directories without a matching ownership marker so user files or shared
+   * temp dirs are never deleted.
+   */
+  async discardStructuralReview(review2) {
+    if ((0, import_node_path.basename)(review2.file) !== "intent.json") return;
+    const dir = (0, import_node_path.dirname)(review2.file);
+    const dirStat = await (0, import_promises.lstat)(dir).catch(() => null);
+    if (!dirStat || !dirStat.isDirectory() || dirStat.isSymbolicLink()) return;
+    const fileStat = await (0, import_promises.lstat)(review2.file).catch(() => null);
+    if (fileStat?.isSymbolicLink()) return;
+    const markerPath = (0, import_node_path.join)(dir, STRUCTURAL_INTENT_MARKER);
+    const markerStat = await (0, import_promises.lstat)(markerPath).catch(() => null);
+    if (!markerStat || !markerStat.isFile() || markerStat.isSymbolicLink()) return;
+    let marker;
+    try {
+      marker = JSON.parse(new TextDecoder().decode(await (0, import_promises.readFile)(markerPath)));
+    } catch {
+      return;
+    }
+    if (marker.owner !== STRUCTURAL_INTENT_OWNER || marker.schema_version !== 1 || marker.file !== "intent.json" || typeof marker.file_sha256 !== "string") {
+      return;
+    }
+    if (fileStat) {
+      if (!fileStat.isFile()) return;
+      const actualSha = await fileSha256(review2.file).catch(() => null);
+      if (actualSha !== marker.file_sha256) return;
+    }
+    const realRoot = await (0, import_promises.realpath)(this.structuralIntentsRoot()).catch(() => null);
+    const realDir = await (0, import_promises.realpath)(dir).catch(() => null);
+    if (!realRoot || !realDir || (0, import_node_path.dirname)(realDir) !== realRoot) return;
+    await (0, import_promises.rm)(realDir, { recursive: true, force: true });
   }
   /**
    * Read-only study-map replacement discovery (`unit-map-import-preview`).
@@ -57939,10 +58056,34 @@ Last response: ${result.error.message}`,
    * Keep the file for the recovery envelope if a response is interrupted.
    * It contains no copied learner notes or unchanged plan records. */
   async checkStructuralEdit(unitId, edit) {
-    const directory = await (0, import_promises.mkdtemp)((0, import_node_path.join)((0, import_node_os.tmpdir)(), "learningos-structural-"));
+    const root = this.structuralIntentsRoot();
+    await (0, import_promises.mkdir)(root, { recursive: true, mode: 448 });
+    const directory = await (0, import_promises.mkdtemp)((0, import_node_path.join)(root, "intent-"));
     const file = (0, import_node_path.join)(directory, "intent.json");
-    await (0, import_promises.writeFile)(file, JSON.stringify({ unit_id: unitId, structural_edit: edit }), { mode: 384 });
-    return this.checkUnitMapImport(unitId, file, true);
+    const markerPath = (0, import_node_path.join)(directory, STRUCTURAL_INTENT_MARKER);
+    try {
+      const payloadText = JSON.stringify({ unit_id: unitId, structural_edit: edit });
+      const digest = `sha256:${(0, import_node_crypto3.createHash)("sha256").update(new TextEncoder().encode(payloadText)).digest("hex")}`;
+      await (0, import_promises.writeFile)(file, payloadText, { mode: 384 });
+      await (0, import_promises.writeFile)(
+        markerPath,
+        JSON.stringify({
+          owner: STRUCTURAL_INTENT_OWNER,
+          schema_version: 1,
+          unit_id: unitId,
+          file: "intent.json",
+          file_sha256: digest
+        }),
+        { mode: 384 }
+      );
+      return await this.checkUnitMapImport(unitId, file, true);
+    } catch (error) {
+      await this.discardStructuralReview({ file }).catch(() => {
+      });
+      await (0, import_promises.rm)(directory, { recursive: true, force: true }).catch(() => {
+      });
+      throw error;
+    }
   }
   /**
    * The declared read-only `plan.template` query. Core generates and validates
@@ -63190,6 +63331,13 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     }
     await this.recovery.settleConfirmed(owner);
     this.recoveryBlocked = this.recovery.unresolved;
+    if (owner.envelope.capability === "unit.map.import" && !this.recovery.unresolved && !this.recoveryBlocked) {
+      const file = owner.envelope.payload.file;
+      if (typeof file === "string" && file) {
+        await this.gateway.discardStructuralReview({ file }).catch(() => {
+        });
+      }
+    }
     if (owner.envelope.capability === "learner.ability-observation.append" || owner.envelope.capability === "ability.candidate.append") {
       this.redrawAbilitySurfaces();
     }
@@ -63278,14 +63426,15 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     }
   }
   async reviewSessionEnd() {
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_UNIT)) {
-      leaf.view.clearTemporarySequence();
-    }
     try {
       const review2 = asSessionReview(await this.mutate(
         () => this.gateway.endSession()
       ));
-      new SessionEndModal(this.app, this, review2).open();
+      new SessionEndModal(this.app, this, review2, () => {
+        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_UNIT)) {
+          leaf.view.clearTemporarySequence();
+        }
+      }).open();
       return review2;
     } catch (error) {
       new import_obsidian28.Notice(errorMessage4(error));

@@ -5,6 +5,7 @@
 import type { ProjectionRecord } from '../../contracts/manifest';
 import type { ManifestStore } from '../../manifest-store';
 import { asLabel, asString } from '../../projection/readers';
+import { unifiedShortModuleLabel } from '../../labels/module-short';
 import { semesterLabel } from './logistics';
 
 export type Cover = 'wine' | 'teal' | 'ochre' | 'moss' | 'slate' | 'plum' | 'stone';
@@ -32,11 +33,8 @@ export function coverOf(module: ProjectionRecord | null | undefined): Cover {
 /** "AML" from "Angewandtes Maschinelles Lernen (AML)", else the code, else initials. */
 export function moduleShort(module: ProjectionRecord | null | undefined): string {
   const title = asLabel(module);
-  const bracket = /\(([^)]{2,10})\)\s*$/.exec(title)?.[1];
-  if (bracket) return bracket;
   const code = asString(module?.code);
-  if (code) return code;
-  return title.split(/\s+/).filter((word) => /^[A-ZÄÖÜ]/.test(word)).map((word) => word[0]).join('').slice(0, 4) || title.slice(0, 3);
+  return unifiedShortModuleLabel(title, code) ?? title.slice(0, 3);
 }
 
 /** "AML", or the whole title when the module has no short name of its own. */

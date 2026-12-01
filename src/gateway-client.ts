@@ -11,9 +11,10 @@ import type {
   UnitMapImportPreviewV1,
 } from './contracts/generated/responses.types';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, dirname, join, sep } from 'node:path';
+import process from 'node:process';
 import type { PlanProfile } from './contracts/plan-template';
 import type {
   AbilityCandidatePayloadV1,
@@ -89,7 +90,12 @@ interface GatewayHost {
   readonly recoveryBlocked?: boolean;
   /** False once this plugin instance has yielded ownership during unload. */
   isLifecycleActive?(): boolean;
+  /** Optional root directory for durable structural-edit intent staging (tests). */
+  readonly structuralIntentRoot?: string;
 }
+
+const STRUCTURAL_INTENT_MARKER = '.learningos-structural-intent.json';
+const STRUCTURAL_INTENT_OWNER = 'learningos-ui-structural-intent';
 
 /** Explicit learner-supplied override decisions for a study-map replacement. */
 export interface UnitMapImportOverrides {
@@ -701,7 +707,10 @@ export class GatewayClient {
    * there is only one code path that can send a retry, and it can only send the
    * stored string.
    */
-  async recoverPreparedEnvelope(trace?: TraceContext): Promise<GatewayDispatchOutcome> {
+  async recoverPreparedEnvelope(
+    trace?: TraceContext,
+    interruptingError?: GatewayRecoveryErrorV1,
+  ): Promise<GatewayDispatchOutcome> {
     this.assertLifecycleActive();
     const entry = this.recovery.replayable();
     if (!entry) {
@@ -711,7 +720,7 @@ export class GatewayClient {
         error: { code: 'RECOVERY_REQUIRED', message: 'There is no replayable Gateway request.' },
       };
     }
-    await this.recovery.markRecovering(entry.record.last_error, entry);
+    await this.recovery.markRecovering(interruptingError ?? entry.record.last_error, entry);
     const result = await this.dispatchPreparedEnvelope(
       entry.record.envelope_json, trace === undefined ? {} : { trace });
     if (result.outcome !== 'refused') return result;
@@ -811,8 +820,7 @@ export class GatewayClient {
     if (result.outcome === 'ambiguous') {
       this.announce(GATEWAY_RECOVERY_NOTICE);
       this.assertRecoveryOwner(result.recoveryOwner);
-      await this.recovery.markRecovering(result.error, result.recoveryOwner ?? undefined);
-      result = await this.recoverPreparedEnvelope(operation);
+      result = await this.recoverPreparedEnvelope(operation, result.error);
     }
     return this.settle(result, operation);
   }
@@ -1202,9 +1210,18 @@ export class GatewayClient {
    */
   async importUnitMap(review: UnitMapImportReview) {
     if (!isSha256(review.fileSha256) || !isSha256(review.expectedSnapshot)) {
+      await this.discardStructuralReview(review).catch(() => {});
       throw new Error('Check this map again before importing; its review has no valid binding.');
     }
-    if (await fileSha256(review.file) !== review.fileSha256) {
+    let current: string;
+    try {
+      current = await fileSha256(review.file);
+    } catch {
+      await this.discardStructuralReview(review).catch(() => {});
+      throw new Error('The map file changed after review. Check it again before importing.');
+    }
+    if (current !== review.fileSha256) {
+      await this.discardStructuralReview(review).catch(() => {});
       throw new Error('The map file changed after review. Check it again before importing.');
     }
     const intentionalReorder = review.overrides?.intentionalReorder?.trim();
@@ -1213,16 +1230,80 @@ export class GatewayClient {
       .map((id) => id.trim())
       .filter((id) => id.length > 0);
     const retireReason = review.overrides?.retireReason?.trim();
-    return this.capability('unit.map.import', {
-      unit_id: review.unitId,
-      file: review.file,
-      file_sha256: review.fileSha256,
-      ...(review.replace ? { replace: true } : {}),
-      ...(intentionalReorder ? { intentional_reorder: intentionalReorder } : {}),
-      ...(intentionalStateReset ? { intentional_state_reset: intentionalStateReset } : {}),
-      ...(retireStages.length > 0 ? { retire_stage: retireStages } : {}),
-      ...(retireReason ? { retire_reason: retireReason } : {}),
-    }, { expectedRevisions: review.expectedRevisions, expectedSnapshot: review.expectedSnapshot });
+    try {
+      const result = await this.capability('unit.map.import', {
+        unit_id: review.unitId,
+        file: review.file,
+        file_sha256: review.fileSha256,
+        ...(review.replace ? { replace: true } : {}),
+        ...(intentionalReorder ? { intentional_reorder: intentionalReorder } : {}),
+        ...(intentionalStateReset ? { intentional_state_reset: intentionalStateReset } : {}),
+        ...(retireStages.length > 0 ? { retire_stage: retireStages } : {}),
+        ...(retireReason ? { retire_reason: retireReason } : {}),
+      }, { expectedRevisions: review.expectedRevisions, expectedSnapshot: review.expectedSnapshot });
+      // The temp intent file must survive an interrupted response (recovery
+      // replays the same envelope), so it is removed only once no unresolved
+      // recovery record remains. User-selected files never match the structural
+      // prefix and are never removed here.
+      if (!this.recovery.unresolved && !this.plugin.recoveryBlocked) {
+        await this.discardStructuralReview(review).catch(() => {});
+      }
+      return result;
+    } catch (error) {
+      if (!this.recovery.unresolved && !this.plugin.recoveryBlocked) {
+        await this.discardStructuralReview(review).catch(() => {});
+      }
+      throw error;
+    }
+  }
+
+  private structuralIntentsRoot(): string {
+    const configured = this.plugin.structuralIntentRoot?.trim()
+      || process.env.LOS_UI_STRUCTURAL_INTENTS_DIR?.trim();
+    if (configured) return configured;
+    const xdgState = process.env.XDG_STATE_HOME?.trim();
+    return join(xdgState || join(homedir(), '.local', 'state'), 'learningos', 'ui-structural-intents');
+  }
+
+  /**
+   * Best-effort removal of a UI-owned structural-intent directory.
+   * Refuses symlinks, directories outside the structural-intents root, and
+   * directories without a matching ownership marker so user files or shared
+   * temp dirs are never deleted.
+   */
+  async discardStructuralReview(review: Pick<UnitMapImportReview, 'file'>): Promise<void> {
+    if (basename(review.file) !== 'intent.json') return;
+    const dir = dirname(review.file);
+    const dirStat = await lstat(dir).catch(() => null);
+    if (!dirStat || !dirStat.isDirectory() || dirStat.isSymbolicLink()) return;
+    const fileStat = await lstat(review.file).catch(() => null);
+    if (fileStat?.isSymbolicLink()) return;
+    const markerPath = join(dir, STRUCTURAL_INTENT_MARKER);
+    const markerStat = await lstat(markerPath).catch(() => null);
+    if (!markerStat || !markerStat.isFile() || markerStat.isSymbolicLink()) return;
+    let marker: Record<string, unknown>;
+    try {
+      marker = JSON.parse(new TextDecoder().decode(await readFile(markerPath))) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    if (
+      marker.owner !== STRUCTURAL_INTENT_OWNER
+      || marker.schema_version !== 1
+      || marker.file !== 'intent.json'
+      || typeof marker.file_sha256 !== 'string'
+    ) {
+      return;
+    }
+    if (fileStat) {
+      if (!fileStat.isFile()) return;
+      const actualSha = await fileSha256(review.file).catch(() => null);
+      if (actualSha !== marker.file_sha256) return;
+    }
+    const realRoot = await realpath(this.structuralIntentsRoot()).catch(() => null);
+    const realDir = await realpath(dir).catch(() => null);
+    if (!realRoot || !realDir || dirname(realDir) !== realRoot) return;
+    await rm(realDir, { recursive: true, force: true });
   }
 
   /**
@@ -1329,10 +1410,32 @@ export class GatewayClient {
    * Keep the file for the recovery envelope if a response is interrupted.
    * It contains no copied learner notes or unchanged plan records. */
   async checkStructuralEdit(unitId: string, edit: Record<string, unknown>): Promise<UnitMapImportReview> {
-    const directory = await mkdtemp(join(tmpdir(), 'learningos-structural-'));
+    const root = this.structuralIntentsRoot();
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    const directory = await mkdtemp(join(root, 'intent-'));
     const file = join(directory, 'intent.json');
-    await writeFile(file, JSON.stringify({ unit_id: unitId, structural_edit: edit }), { mode: 0o600 });
-    return this.checkUnitMapImport(unitId, file, true);
+    const markerPath = join(directory, STRUCTURAL_INTENT_MARKER);
+    try {
+      const payloadText = JSON.stringify({ unit_id: unitId, structural_edit: edit });
+      const digest = `sha256:${createHash('sha256').update(new TextEncoder().encode(payloadText)).digest('hex')}`;
+      await writeFile(file, payloadText, { mode: 0o600 });
+      await writeFile(
+        markerPath,
+        JSON.stringify({
+          owner: STRUCTURAL_INTENT_OWNER,
+          schema_version: 1,
+          unit_id: unitId,
+          file: 'intent.json',
+          file_sha256: digest,
+        }),
+        { mode: 0o600 },
+      );
+      return await this.checkUnitMapImport(unitId, file, true);
+    } catch (error) {
+      await this.discardStructuralReview({ file }).catch(() => {});
+      await rm(directory, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
   }
 
   /**

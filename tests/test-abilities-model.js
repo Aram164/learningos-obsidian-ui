@@ -40,6 +40,7 @@ const {
   foldedVisibility,
   boundsOfNodes,
 } = load('src/features/abilities/model.ts');
+const { unifiedShortModuleLabel } = load('src/labels/module-short.ts');
 const { zoomAt, fitCamera, revealCamera, cameraTransform, mountAbilityViewport } = load('src/features/abilities/viewport.ts');
 const {
   candidatePayload,
@@ -212,6 +213,16 @@ test('sentences and search come straight from the routes', () => {
   assert.deepEqual(searchAbilities(plane, '   ', labels), []);
   assert.equal(shortModuleLabel('Advanced Machine Learning (AML)', null, 'x'), 'AML');
   assert.equal(shortModuleLabel('Statistics & Analysis', 'M2', 'x'), 'M2');
+  // I-2 unification: one rule for abilities map and module surfaces.
+  assert.equal(shortModuleLabel('einfache einfuehrung in test Verfahren', null, 'fallback'), 'V');
+  assert.equal(shortModuleLabel('Foo (abc)', 'M2', 'x'), 'M2');
+  assert.equal(unifiedShortModuleLabel('Advanced Machine Learning (AML)', null), 'AML');
+  assert.equal(unifiedShortModuleLabel('Foo (abc)', 'M2'), 'M2');
+  assert.equal(unifiedShortModuleLabel('Foo (abc)', null), 'abc');
+  assert.equal(unifiedShortModuleLabel('einfache einfuehrung in test Verfahren', null), 'V');
+  assert.equal(unifiedShortModuleLabel('', null), null);
+  assert.equal(shortModuleLabel('', null, 'fallback'), 'fallback');
+  assert.equal(shortModuleLabel('   ', null, 'fallback'), 'fallback');
 });
 
 /* --------------------------------------------------------- compact DAG */

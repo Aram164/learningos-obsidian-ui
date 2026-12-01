@@ -2,7 +2,10 @@ import { Modal, type App } from 'obsidian';
 import { makeModalAccessible } from '../../accessibility/modal';
 import { button } from '../../components';
 import { errorMessage, isRecord } from '../../projection/readers';
+import { berlinStudyDay } from '../../time/berlin-day';
 import type { StudyMapView } from './model';
+
+export { berlinStudyDay };
 
 export interface StudySequencePreview {
   readonly snapshot_id: string;
@@ -14,12 +17,6 @@ export interface StudySequencePreview {
   readonly omitted_stage_ids: readonly string[];
   readonly prerequisite_edges: readonly { readonly prerequisite_stage_id: string; readonly dependent_stage_id: string }[];
   readonly limitations: readonly string[];
-}
-
-export function berlinStudyDay(): string {
-  const parts = new Intl.DateTimeFormat('en', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
-  const part = (type: string) => parts.find(p => p.type === type)?.value ?? '';
-  return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(v => typeof v === 'string' && v.length > 0);

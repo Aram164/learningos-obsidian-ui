@@ -432,11 +432,13 @@ export class UnitMapImportModal extends Modal {
 /** Stable-ID controls author a small intent; Core supplies the exact result. */
 export class StructuralEditModal extends Modal {
   private restoreAccessibility: (() => void) | null = null;
+  private checkedReview: UnitMapImportReview | null = null;
   constructor(app: App, private readonly options: {
     studyMap: StudyMapView;
     materials: readonly MaterialOptionView[];
     check: (edit: Record<string, unknown>) => Promise<UnitMapImportReview>;
     submit: (review: UnitMapImportReview) => Promise<unknown>;
+    discard?: (review: UnitMapImportReview) => void;
   }) { super(app); }
 
   onOpen(): void {
@@ -482,18 +484,23 @@ export class StructuralEditModal extends Modal {
     const preview = root.createDiv();
     const actions = root.createDiv({ cls: 'los-actions' });
     let generation = 0;
-    let checked: UnitMapImportReview | null = null;
+    const dropChecked = () => {
+      if (this.checkedReview) {
+        try { this.options.discard?.(this.checkedReview); } catch { /* best-effort */ }
+      }
+      this.checkedReview = null;
+    };
     const apply = button(actions, 'Apply reviewed change', async () => {
-      if (!checked) return;
-      const approved = checked;
-      checked = null;
+      if (!this.checkedReview) return;
+      const approved = this.checkedReview;
+      this.checkedReview = null;
       apply.disabled = true;
       try { await this.options.submit(approved); this.close(); }
       catch (error) { status.setText(errorMessage(error)); }
     }, 'cta');
     apply.disabled = true;
     const invalidate = () => {
-      generation += 1; checked = null; apply.disabled = true; preview.empty();
+      generation += 1; dropChecked(); apply.disabled = true; preview.empty();
       status.setText('Check this change before applying.');
     };
     const populate = () => {
@@ -544,10 +551,13 @@ export class StructuralEditModal extends Modal {
       status.setText('Checking — nothing is written…');
       try {
         const review = await this.options.check({ reason: reason.value, [action.value]: op });
-        if (ticket !== generation) return;
+        if (ticket !== generation) { try { this.options.discard?.(review); } catch { /* best-effort */ } return; }
         const titles = new Map(this.options.studyMap.stages.map(s => [s.id, s.title] as const));
-        if (!renderImportDiff(preview, review.result, titles)) throw new Error('The complete review could not be read.');
-        checked = review; apply.disabled = false;
+        if (!renderImportDiff(preview, review.result, titles)) {
+          try { this.options.discard?.(review); } catch { /* best-effort */ }
+          throw new Error('The complete review could not be read.');
+        }
+        this.checkedReview = review; apply.disabled = false;
         status.setText('Review the exact result below before applying.');
       } catch (error) { if (ticket === generation) status.setText(errorMessage(error)); }
     });
@@ -555,5 +565,11 @@ export class StructuralEditModal extends Modal {
     populate();
   }
 
-  onClose(): void { this.restoreAccessibility?.(); this.restoreAccessibility = null; this.contentEl.empty(); }
+  onClose(): void {
+    if (this.checkedReview) {
+      try { this.options.discard?.(this.checkedReview); } catch { /* best-effort */ }
+      this.checkedReview = null;
+    }
+    this.restoreAccessibility?.(); this.restoreAccessibility = null; this.contentEl.empty();
+  }
 }

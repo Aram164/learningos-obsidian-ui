@@ -9,6 +9,7 @@
  * here — it can only be verified against the real CLI (Phase 15).
  */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -428,6 +429,25 @@ test('the dev:dom selector the driver sends names the Diagnostics view', () => {
   // The read-only allowlist is unchanged by the protocol repair.
   assert.throws(() => assertAllowedCommand(['plugin:reload']), LiveAppCheckError);
   assert.throws(() => assertAllowedCommand(['command', 'app:reload']), LiveAppCheckError);
+});
+
+test('CLI main executes when invoked via symlink inside a path containing spaces (K-1)', () => {
+  const spaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'los space live-'));
+  try {
+    const scriptLink = path.join(spaceDir, 'check-live-app.mjs');
+    fs.symlinkSync(
+      path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'scripts', 'check-live-app.mjs'),
+      scriptLink,
+    );
+    const result = spawnSync(
+      process.execPath,
+      [scriptLink, '--vault', path.join(spaceDir, 'missing-vault')],
+      { encoding: 'utf8' },
+    );
+    assert.notEqual(result.status, 0, 'entrypoint must execute and fail rather than silently exit 0');
+  } finally {
+    fs.rmSync(spaceDir, { recursive: true, force: true });
+  }
 });
 
 if (failures) {

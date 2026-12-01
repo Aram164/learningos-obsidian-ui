@@ -758,4 +758,37 @@ assert.equal(depDiag.count, 2);
     ['concept-b', 'concept-c'], 'a concept must touch a matching relation when filters are set');
 }
 
+{
+  // I-1 + F1-04 witnesses: strictPath traverses active strict edges only, and shortModuleLabel uses trailing brackets.
+  const strictLifecycle = buildAtlasGraph(storeOf({
+    records: [
+      concept('concept-start', 'Start'),
+      concept('concept-mid', 'Mid'),
+      concept('concept-target', 'Target'),
+    ],
+    relations: [
+      { from: 'concept-mid', type: 'requires', to: 'concept-start', context: null, source: null, status: 'active' },
+      { from: 'concept-target', type: 'requires', to: 'concept-mid', context: null, source: null, status: 'active' },
+      { from: 'concept-target', type: 'requires', to: 'concept-start', context: null, source: null, status: 'retracted' },
+      { from: 'concept-mid', type: 'builds-on', to: 'concept-start', context: null, source: null, status: 'vetoed' },
+    ],
+    modules: [
+      { id: 'module-aml-parens', type: 'module', title: 'Angewandtes Maschinelles Lernen (AML)', is_actionable: true },
+    ],
+  }));
+  const pathResult = strictPath(strictLifecycle, 'concept-target');
+  assert.equal(pathResult.ok, true);
+  assert.equal(
+    pathResult.edges.every((edge) => edge.status === 'active'),
+    true,
+    'strictPath excludes retracted and vetoed strict edges',
+  );
+  assert.equal(pathResult.edges.length, 2, 'strictPath keeps only the two active strict edges');
+  assert.equal(
+    strictLifecycle.modules.find((mod) => mod.id === 'module-aml-parens')?.shortLabel,
+    'AML',
+    'shortModuleLabel delegates to unifiedShortModuleLabel for trailing bracket codes',
+  );
+}
+
 console.log('Atlas graph OK: layers, direction, provenance, remainders, cycles, and determinism.');

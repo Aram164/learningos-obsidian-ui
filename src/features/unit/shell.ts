@@ -435,6 +435,7 @@ export function renderPlanControls(
       studyMap: durableStudyMap, materials: materialOptions,
       check: edit => view.plugin.gateway.checkStructuralEdit(unit.id, edit),
       submit: review => view.plugin.mutate(() => view.plugin.gateway.importUnitMap(review)),
+      discard: review => { void view.plugin.gateway.discardStructuralReview(review).catch(() => {}); },
     }).open(), 'quiet');
 
 }

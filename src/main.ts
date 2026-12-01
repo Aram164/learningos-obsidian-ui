@@ -726,6 +726,16 @@ export class LearningOSUI extends Plugin implements AppSurface {
     await this.recovery.settleConfirmed(owner);
     this.recoveryBlocked = this.recovery.unresolved;
     if (
+      owner.envelope.capability === 'unit.map.import'
+      && !this.recovery.unresolved
+      && !this.recoveryBlocked
+    ) {
+      const file = owner.envelope.payload.file;
+      if (typeof file === 'string' && file) {
+        await this.gateway.discardStructuralReview({ file }).catch(() => {});
+      }
+    }
+    if (
       owner.envelope.capability === 'learner.ability-observation.append'
       || owner.envelope.capability === 'ability.candidate.append'
     ) {
@@ -837,14 +847,18 @@ export class LearningOSUI extends Plugin implements AppSurface {
   }
 
   async reviewSessionEnd() {
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_UNIT)) {
-      (leaf.view as UnitView).clearTemporarySequence();
-    }
     try {
       const review = asSessionReview(await this.mutate(
         () => this.gateway.endSession(),
       ));
-      new SessionEndModal(this.app, this, review).open();
+      // Sitting state expires only when the sitting actually ends (a
+      // successful session commit), never on review entry, review failure,
+      // or closing without committing.
+      new SessionEndModal(this.app, this, review, () => {
+        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_UNIT)) {
+          (leaf.view as UnitView).clearTemporarySequence();
+        }
+      }).open();
       return review;
     } catch (error: unknown) {
       new Notice(errorMessage(error));

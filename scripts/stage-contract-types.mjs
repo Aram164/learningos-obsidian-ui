@@ -25,22 +25,34 @@ function argValue(argv, name, fallback = null) {
   return value;
 }
 
-function rewriteRefs(node, aliasToFile) {
-  if (Array.isArray(node)) return node.map((item) => rewriteRefs(item, aliasToFile));
+function resolveStagedRef(value, aliasToFile, currentFile) {
+  const hash = value.indexOf('#');
+  const base = hash === -1 ? value : value.slice(0, hash);
+  const fragment = hash === -1 ? '' : value.slice(hash);
+  const target = aliasToFile.get(base);
+  if (target === undefined) {
+    throw new Error(`staging cannot resolve $ref ${value}.`);
+  }
+  const targetFile = target === '<root>' ? 'root.json' : target.split(path.sep).join('/');
+  if (targetFile === currentFile) {
+    return fragment || '#';
+  }
+  let relative = path.posix.relative(path.posix.dirname(currentFile), targetFile);
+  if (!relative.startsWith('./') && !relative.startsWith('../')) {
+    relative = `./${relative}`;
+  }
+  return `${relative}${fragment}`;
+}
+
+function rewriteRefs(node, aliasToFile, currentFile) {
+  if (Array.isArray(node)) return node.map((item) => rewriteRefs(item, aliasToFile, currentFile));
   if (node && typeof node === 'object') {
     const rewritten = {};
     for (const [key, value] of Object.entries(node)) {
       if (key === '$ref' && typeof value === 'string' && !value.startsWith('#')) {
-        const hash = value.indexOf('#');
-        const base = hash === -1 ? value : value.slice(0, hash);
-        const fragment = hash === -1 ? '' : value.slice(hash);
-        const target = aliasToFile.get(base);
-        if (target === undefined) {
-          throw new Error(`staging cannot resolve $ref ${value}.`);
-        }
-        rewritten[key] = target === '<root>' ? `#${fragment}` : `./${target}${fragment}`;
+        rewritten[key] = resolveStagedRef(value, aliasToFile, currentFile);
       } else {
-        rewritten[key] = rewriteRefs(value, aliasToFile);
+        rewritten[key] = rewriteRefs(value, aliasToFile, currentFile);
       }
     }
     return rewritten;
@@ -70,11 +82,14 @@ const resolvedOut = path.resolve(root, outDir);
 fs.mkdirSync(resolvedOut, { recursive: true });
 for (const resource of bundle.resources || []) {
   const { $id: _id, $schema: _schema, ...rest } = resource.schema;
-  fs.writeFileSync(path.join(resolvedOut, resource.path), JSON.stringify(rewriteRefs(rest, aliasToFile)));
+  const resourceFile = resource.path.split(path.sep).join('/');
+  const destPath = path.join(resolvedOut, resource.path);
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  fs.writeFileSync(destPath, JSON.stringify(rewriteRefs(rest, aliasToFile, resourceFile)));
 }
 const { $id: _rootId, $schema: _rootSchema, ...rootRest } = bundle.root;
 fs.writeFileSync(path.join(resolvedOut, 'root.json'), JSON.stringify({
-  ...rewriteRefs(rootRest, aliasToFile),
+  ...rewriteRefs(rootRest, aliasToFile, 'root.json'),
   title: `ManifestV${meta.contract_version}`,
 }));
 console.log(`staged ${(bundle.resources || []).length + 1} files in ${resolvedOut}`);

@@ -300,7 +300,7 @@ export class AbilityConnectionDraftModal extends Modal {
       text: 'A tentative connection carries no evidence and changes no state. It waits for an operator review before it could become a bridge.',
     });
     const form = root.createDiv({ cls: 'los-ability-form' });
-    const others = candidates.filter((row) => row.id !== from.id);
+    const others = candidates.filter((row) => row.id !== from.id && row.lifecycle !== 'retired');
     const target = select(
       form,
       'Connects to',

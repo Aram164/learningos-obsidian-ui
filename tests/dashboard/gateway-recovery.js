@@ -15,6 +15,9 @@
 'use strict';
 
 const {
+  fs,
+  path,
+  fileDigest,
   Notice,
   VIEW,
   FIXTURE,
@@ -795,5 +798,128 @@ module.exports = async function run() {
       bare.record.last_error.message === enriched.record.last_error.message
       && bare.thrown.message === enriched.thrown.message
       && JSON.stringify(bare.notices) === JSON.stringify(enriched.notices));
+  }
+
+  heading('structural intent cleanup across confirmed settlement, restart recovery, and Diagnostics retry (F1-03)');
+  {
+    const os = require('os');
+    const intentsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'los-f103-intents-'));
+    const prevIntentsEnv = process.env.LOS_UI_STRUCTURAL_INTENTS_DIR;
+    process.env.LOS_UI_STRUCTURAL_INTENTS_DIR = intentsRoot;
+    const makeCheckResponse = (args) => {
+      const filePath = args.find((a) => a.endsWith('.json'));
+      return JSON.stringify({
+        ok: true,
+        mode: 'check',
+        canonical_files_written: 0,
+        unit_id: 'unit-demo',
+        study_map_id: 'study-map-demo',
+        file_sha256: fileDigest(filePath),
+        snapshot_id: FIXTURE_SNAPSHOT,
+        expected_revisions: { 'unit-demo': 1, 'study-map-demo': 2 },
+        diff: { stages_after: [], content_changes: [] },
+      });
+    };
+    try {
+      // 1) Normal confirmed unit.map.import cleans up after finishConfirmedWrite settles recovery.
+      let normalPlugin = null;
+      const normal = await build({
+        runLosOverride: (args, callback, stdin) => {
+          if (normalPlugin && answerProjectionObservation(normalPlugin, args, callback)) return;
+          if (args[0] === 'unit-map-import') return callback(null, makeCheckResponse(args), '');
+          if (stdin) return callback(null, JSON.stringify(gatewayConfirmation(JSON.parse(stdin))), '');
+          return callback(null, JSON.stringify({ ok: true }), '');
+        },
+      });
+      normalPlugin = normal.plugin;
+      try {
+        const rev1 = await normal.plugin.gateway.checkStructuralEdit('unit-demo', { op: 'normal' });
+        check('F1-03 normal check writes intent under LOS_UI_STRUCTURAL_INTENTS_DIR',
+          rev1.file.startsWith(intentsRoot + path.sep) && fs.existsSync(rev1.file));
+        await normal.plugin.mutate(() => normal.plugin.gateway.importUnitMap(rev1));
+        check('F1-03 normal finishConfirmedWrite removes structural intent dir',
+          fs.existsSync(path.dirname(rev1.file)) === false && normal.plugin.settings.gatewayRecovery === null);
+      } finally {
+        normal.plugin.onunload();
+      }
+
+      // 2) Interrupted write -> restart recovery -> finishConfirmedWrite removes intent dir only after settlement.
+      const crashed = await build({
+        runLosOverride: (args, callback, stdin) => {
+          if (args[0] === 'unit-map-import') return callback(null, makeCheckResponse(args), '');
+          if (stdin) return callback(Object.assign(new Error('interrupted'), { code: null }), '', '');
+          return callback(null, JSON.stringify({ ok: true }), '');
+        },
+      });
+      const rev2 = await crashed.plugin.gateway.checkStructuralEdit('unit-demo', { op: 'restart' });
+      await crashed.plugin.mutate(() => crashed.plugin.gateway.importUnitMap(rev2)).catch(() => {});
+      const persistedRestart = clone(crashed.plugin.settings);
+      persistedRestart.gatewayRecovery.phase = 'prepared';
+      crashed.plugin.onunload();
+      check('F1-03 interrupted intent survives unload before settlement',
+        fs.existsSync(rev2.file) === true);
+
+      let restartedPlugin = null;
+      const restarted = await build({
+        settings: persistedRestart,
+        runLosOverride: (args, callback, stdin) => {
+          if (restartedPlugin && answerProjectionObservation(restartedPlugin, args, callback)) return;
+          if (stdin) {
+            const conf = gatewayConfirmation(JSON.parse(stdin));
+            conf.replayed = true;
+            return callback(null, JSON.stringify(conf), '');
+          }
+          return callback(null, JSON.stringify({ ok: true }), '');
+        },
+      });
+      restartedPlugin = restarted.plugin;
+      try {
+        await waitFor(() => !restarted.plugin.gateway.isBusy && restarted.plugin.settings.gatewayRecovery === null);
+        check('F1-03 restart finishConfirmedWrite removes structural intent dir once settled',
+          fs.existsSync(path.dirname(rev2.file)) === false && restarted.plugin.settings.gatewayRecovery === null);
+      } finally {
+        restarted.plugin.onunload();
+      }
+
+      // 3) Blocked write -> Diagnostics Retry exact request -> settled removes intent dir.
+      let phaseDiag = 'fail';
+      let diagPlugin = null;
+      const diag = await build({
+        runLosOverride: (args, callback, stdin) => {
+          if (diagPlugin && answerProjectionObservation(diagPlugin, args, callback)) return;
+          if (args[0] === 'unit-map-import') return callback(null, makeCheckResponse(args), '');
+          if (stdin) {
+            if (phaseDiag === 'fail') {
+              return callback(Object.assign(new Error('interrupted'), { code: null }), '', '');
+            }
+            const conf = gatewayConfirmation(JSON.parse(stdin));
+            conf.replayed = true;
+            return callback(null, JSON.stringify(conf), '');
+          }
+          return callback(null, JSON.stringify({ ok: true }), '');
+        },
+      });
+      diagPlugin = diag.plugin;
+      try {
+        const rev3 = await diag.plugin.gateway.checkStructuralEdit('unit-demo', { op: 'diag-retry' });
+        await diag.plugin.mutate(() => diag.plugin.gateway.importUnitMap(rev3)).catch(() => {});
+        check('F1-03 blocked recovery retains structural intent before Diagnostics retry',
+          diag.plugin.settings.gatewayRecovery?.phase === 'blocked' && fs.existsSync(rev3.file) === true);
+        phaseDiag = 'ok';
+        await diag.app.workspace._ready();
+        await diag.plugin.nav.openDiagnostics();
+        const diagView = diag.app.workspace.getLeavesOfType(VIEW.diagnostics)[0].view;
+        diagView.contentEl.findText('los-btn', 'Retry exact request').fire('click');
+        await waitFor(() => diag.plugin.settings.gatewayRecovery === null && !diag.plugin.gateway.isBusy);
+        check('F1-03 Diagnostics Retry settlement removes structural intent dir',
+          fs.existsSync(path.dirname(rev3.file)) === false);
+      } finally {
+        diag.plugin.onunload();
+      }
+    } finally {
+      if (prevIntentsEnv === undefined) delete process.env.LOS_UI_STRUCTURAL_INTENTS_DIR;
+      else process.env.LOS_UI_STRUCTURAL_INTENTS_DIR = prevIntentsEnv;
+      fs.rmSync(intentsRoot, { recursive: true, force: true });
+    }
   }
 };
