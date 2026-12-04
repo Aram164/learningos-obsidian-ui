@@ -17,6 +17,15 @@ export interface ResourceOpenPorts {
   openVaultPath(path: string, destination?: PageDestination | null): unknown;
 }
 
+/**
+ * Obsidian's PDF view positions itself from a `#page=N` subpath; it ignores
+ * a bare `page` (observed in Obsidian 1.15.1, E10 remediation 2026-12-04).
+ * `page` stays for any viewer that reads it.
+ */
+export function pageState(destination: PageDestination): { page: number; subpath: string } {
+  return { page: destination.page, subpath: `#page=${destination.page}` };
+}
+
 const CODE_EXTENSIONS = new Set([
   '.c', '.cc', '.cpp', '.cs', '.css', '.go', '.h', '.hpp', '.ini', '.ipynb',
   '.java', '.js', '.jsx', '.json', '.jsonl', '.kt', '.less', '.lua', '.md',
@@ -115,7 +124,7 @@ export class ResourceOpener {
     // Obsidian's own viewer can be positioned, so here the destination is
     // honoured rather than described. `eState` is ignored by views that do
     // not understand it, which is the right failure: the file still opens.
-    await leaf.openFile(file, destination ? { eState: { page: destination.page } } : undefined);
+    await leaf.openFile(file, destination ? { eState: pageState(destination) } : undefined);
     if (destination) this.announceDestination(leaf, destination);
     return leaf;
   }
@@ -137,7 +146,7 @@ export class ResourceOpener {
     const view = leaf.view as { setEphemeralState?: (state: unknown) => void } | undefined;
     if (typeof view?.setEphemeralState === 'function') {
       try {
-        view.setEphemeralState({ page: destination.page });
+        view.setEphemeralState(pageState(destination));
       } catch (_) {
         new Notice(`Go to ${destination.label}.`);
         return;
@@ -146,7 +155,7 @@ export class ResourceOpener {
       return;
     }
     try {
-      await leaf.openFile(file, { eState: { page: destination.page } });
+      await leaf.openFile(file, { eState: pageState(destination) });
     } catch (_) {
       new Notice(`Go to ${destination.label}.`);
       return;

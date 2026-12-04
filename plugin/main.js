@@ -41424,6 +41424,23 @@ function renderRelationEditor(parent, host, graph, draft) {
   }, "quiet").addClass("los-atlas-editor-cancel");
 }
 
+// src/designs/study-desk/unit-mode.ts
+var modesByHost = /* @__PURE__ */ new WeakMap();
+function modesFor(host) {
+  let modes = modesByHost.get(host);
+  if (!modes) {
+    modes = /* @__PURE__ */ new Map();
+    modesByHost.set(host, modes);
+  }
+  return modes;
+}
+function unitMode(host, unitId) {
+  return modesByHost.get(host)?.get(unitId) ?? "plan";
+}
+function setUnitMode(host, unitId, mode) {
+  modesFor(host).set(unitId, mode);
+}
+
 // src/features/atlas/inspector.ts
 function aliasesOf(record7) {
   return Array.isArray(record7?.aliases) ? record7.aliases.map((value) => asString(value)).filter((value) => Boolean(value)) : [];
@@ -41475,13 +41492,21 @@ function renderRelationGroup(parent, host, graph, conceptId, edges, emptyText) {
 function renderEvidenceItem(parent, host, evidence2) {
   const unit = host.plugin.store.get(evidence2.unit_id);
   const unitLabel2 = unit ? asLabel(unit) : evidence2.unit_id;
+  const focusId = evidence2.kind === "stage-concept" ? `atlas-evidence:stage:${evidence2.unit_id}:${evidence2.stage_id}` : `atlas-evidence:node:${evidence2.unit_id}:${evidence2.node_id}`;
   const item = parent.createEl("button", {
     cls: "los-item is-clickable",
-    attr: { type: "button" }
+    attr: { type: "button", "data-los-focus-id": focusId }
+  });
+  item.addEventListener("click", () => {
+    host.selectedElementId = focusId;
   });
   item.addEventListener(
     "click",
-    evidence2.kind === "stage-concept" ? () => host.plugin.nav.openUnit(evidence2.unit_id, evidence2.stage_id) : () => host.plugin.nav.openUnit(evidence2.unit_id)
+    evidence2.kind === "stage-concept" ? () => host.plugin.nav.openUnit(
+      evidence2.unit_id,
+      evidence2.stage_id,
+      (leaf) => setUnitMode(leaf, evidence2.unit_id, "session")
+    ) : () => host.plugin.nav.openUnit(evidence2.unit_id)
   );
   const copy = item.createDiv({ cls: "los-item-copy" });
   copy.createDiv({ cls: "los-item-title", text: unitLabel2 });
@@ -43821,23 +43846,6 @@ function renderMaterialCautions(parent, record7) {
   }
 }
 
-// src/designs/study-desk/unit-mode.ts
-var modesByHost = /* @__PURE__ */ new WeakMap();
-function modesFor(host) {
-  let modes = modesByHost.get(host);
-  if (!modes) {
-    modes = /* @__PURE__ */ new Map();
-    modesByHost.set(host, modes);
-  }
-  return modes;
-}
-function unitMode(host, unitId) {
-  return modesByHost.get(host)?.get(unitId) ?? "plan";
-}
-function setUnitMode(host, unitId, mode) {
-  modesFor(host).set(unitId, mode);
-}
-
 // src/features/module/model.ts
 var MODULE_TABS = [
   ["overview", "Overview"],
@@ -45227,6 +45235,7 @@ function renderDeskModuleDetail(view) {
   else {
     const layout = root.createDiv({ cls: "sd-plan-layout sd-modules-layout" });
     const main = layout.createDiv({ cls: "sd-plan-main" });
+    renderExamPreparation(main, view, record7, module2);
     renderUnitSheet(main, view, record7, module2);
     const workspace = plugin.store.workspacesForModule(module2.id).find((row2) => row2.is_open === true && asText(row2.next_action));
     if (workspace) {
@@ -45237,6 +45246,38 @@ function renderDeskModuleDetail(view) {
     }
   }
   return true;
+}
+function renderExamPreparation(root, view, record7, module2) {
+  const { plugin } = view;
+  const exams = orderModuleUnits(module2, plugin.store.unitsFor(module2.id, null).filter((row2) => row2.kind === "exam-block").map((row2) => normalizeUnitRecord(row2)).filter(nonNull));
+  if (!exams.length) return;
+  const section4 = root.createDiv({ cls: "sd-exam-preparation" });
+  section4.createDiv({ cls: "sd-eyebrow", text: "Exam preparation" });
+  for (const unit of exams) {
+    const work = unitWork(plugin.store, unit.id);
+    const stages = work?.map.stages ?? [];
+    const done = work?.done ?? 0;
+    const label = unitLabel(plugin.store.get(unit.id), record7);
+    const next = work?.next ?? null;
+    const row2 = deskRow(
+      section4,
+      "sd-unit-row sd-exam-row",
+      next ? `Continue ${unit.title}: ${next.title}` : `Open unit: ${unit.title}`,
+      () => {
+        view.selectedElementId = unit.id;
+        return next ? plugin.nav.openUnit(unit.id, next.id, (leaf) => setUnitMode(leaf, unit.id, "session")) : plugin.nav.openUnit(unit.id);
+      }
+    );
+    const copy = row2.createSpan({ cls: "sd-row-copy" });
+    copy.createSpan({ cls: "sd-unit-title", text: label.title });
+    if (stages.length) copy.createSpan({ cls: "sd-row-facts", text: `${done} of ${stages.length} stages done` });
+    if (stages.length) stageBars(row2, stages.length, done);
+    row2.createSpan({
+      cls: `sd-row-next${done === stages.length && stages.length ? " is-done" : ""}`,
+      text: !work ? unit.record.needs_study_map === true ? "Needs a study map" : "No study plan yet" : done === stages.length && stages.length ? "Done" : next ? `Next \xB7 ${next.title}` : "No open stage"
+    });
+    chevron(row2);
+  }
 }
 function renderUnitSheet(root, view, record7, module2) {
   const { plugin } = view;
@@ -46460,6 +46501,15 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
     retireReason.placeholder = "What happened to the work on retired stages";
     const retireCheckboxes = /* @__PURE__ */ new Map();
     const status = root.createDiv({ cls: "los-draft-status", attr: { "aria-live": "polite" } });
+    const diagnosticsSlot = root.createDiv({ cls: "los-map-import-diagnostics-slot" });
+    const showStatus = (message2, raw = null) => {
+      status.setText(message2);
+      diagnosticsSlot.empty();
+      if (!raw) return;
+      const diagnostics2 = diagnosticsSlot.createEl("details", { cls: "los-map-import-diagnostics" });
+      diagnostics2.createEl("summary", { text: "Technical details" });
+      diagnostics2.createEl("pre", { cls: "los-map-import-diagnostics-text", text: raw });
+    };
     const preview = root.createDiv({
       cls: "los-map-import-preview",
       attr: { "aria-live": "polite" }
@@ -46483,7 +46533,10 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
         submitting = false;
         this.checked = null;
         submit.disabled = true;
-        status.setText(errorMessage(error));
+        showStatus(
+          "Study map import did not complete. Check the file again before retrying.",
+          errorMessage(error)
+        );
       }
     }, "cta");
     submit.disabled = true;
@@ -46492,7 +46545,7 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
       this.checked = null;
       submit.disabled = true;
       preview.empty();
-      status.setText(message2);
+      showStatus(message2);
     };
     const readOverrides = () => {
       const retireStages = [...retireCheckboxes.entries()].filter(([, input]) => input.checked).map(([stageId]) => stageId);
@@ -46564,7 +46617,7 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
       this.checked = null;
       submit.disabled = true;
       check.disabled = true;
-      status.setText("Checking \u2014 nothing is written\u2026");
+      showStatus("Checking \u2014 nothing is written\u2026");
       const overrides = readOverrides();
       try {
         if (this.options.preview) {
@@ -46575,8 +46628,9 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
             throw new Error("This preview could not be read completely. Check again before importing.");
           }
           if (!previewAnswer.can_apply) {
-            status.setText(
-              previewAnswer.problems.join(" ") || "Supply the required replacement reasons above and click Check again."
+            showStatus(
+              previewAnswer.problems.length ? "This study map cannot be imported yet. No changes were made." : "Supply the required replacement reasons above and click Check again.",
+              previewAnswer.problems.join("\n") || null
             );
             return;
           }
@@ -46588,13 +46642,13 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
         }
         this.checked = { ...answer, overrides: answer.overrides ?? overrides };
         submit.disabled = false;
-        status.setText("Checked. Review the change below, then import.");
+        showStatus("Study map check passed. Nothing was written. Review the change below, then import.");
       } catch (error) {
         if (generation !== this.reviewGeneration) return;
         this.checked = null;
         submit.disabled = true;
         preview.empty();
-        status.setText(errorMessage(error));
+        showStatus("Study map check failed. No changes were made.", errorMessage(error));
       } finally {
         check.disabled = false;
       }
@@ -49658,6 +49712,38 @@ var AtlasView = class extends import_obsidian11.ItemView {
   inspectorOrigin = null;
   focusInspector = false;
   restoreFocus = false;
+  selectedControl = null;
+  /** A restored identity whose control has not been drawn yet. */
+  pendingSelectedFocus = false;
+  /**
+   * The router records this identity when the pane navigates away and
+   * assigns it back after Back or Forward redraws the pane. Assignment
+   * returns keyboard focus to the redrawn control with the same identity.
+   */
+  get selectedElementId() {
+    return this.selectedControl;
+  }
+  set selectedElementId(id) {
+    this.selectedControl = id;
+    this.pendingSelectedFocus = Boolean(id);
+    this.focusSelectedControl(true);
+    if (id) globalThis.setTimeout?.(() => this.focusSelectedControl(false), 0);
+  }
+  focusSelectedControl(restoring) {
+    const id = this.selectedControl;
+    if (!id || this.viewClosed) return;
+    const target = Array.from(this.contentEl.querySelectorAll("[data-los-focus-id]")).find((node) => node.getAttribute("data-los-focus-id") === id);
+    if (!target) return;
+    const doc = this.contentEl.ownerDocument ?? globalThis.document;
+    const now2 = doc?.activeElement;
+    if (now2 === target) return;
+    const fromPane = !now2 || now2 === doc.body || !now2.isConnected || now2.contains(this.contentEl);
+    if (!restoring && !fromPane) return;
+    const top = this.contentEl.scrollTop;
+    target.focus({ preventScroll: true });
+    this.contentEl.scrollTop = top;
+    this.pendingSelectedFocus = false;
+  }
   openEvidence(relationId, ordinal) {
     openEvidenceBinding({
       store: this.plugin.store,
@@ -50123,7 +50209,23 @@ var AtlasView = class extends import_obsidian11.ItemView {
     const focused = doc?.activeElement;
     const historyKey = focused && this.contentEl.contains(focused) ? focused.getAttribute("data-los-tab") : null;
     const filterKey = focused && this.contentEl.contains(focused) ? focused.getAttribute("data-atlas-filter") : null;
+    const identity = focused && this.contentEl.contains(focused) ? focused.getAttribute("data-los-focus-id") : null;
     withRenderFocus(this.contentEl, () => this.renderContent());
+    const wanted = identity ?? (this.pendingSelectedFocus ? this.selectedControl : null);
+    if (wanted) {
+      const now2 = doc.activeElement;
+      const learnerMoved = now2 && now2 !== focused && this.contentEl.contains(now2);
+      const lost = !now2 || now2 === doc.body || !now2.isConnected || now2 === focused || now2.contains(this.contentEl);
+      if (identity ? lost : !learnerMoved) {
+        const replacement = Array.from(this.contentEl.querySelectorAll("[data-los-focus-id]")).find((node) => node.getAttribute("data-los-focus-id") === wanted);
+        if (replacement) {
+          const top = this.contentEl.scrollTop;
+          replacement.focus({ preventScroll: true });
+          this.contentEl.scrollTop = top;
+          if (wanted === this.selectedControl) this.pendingSelectedFocus = false;
+        }
+      }
+    }
     if (filterKey) {
       const now2 = doc.activeElement;
       if (!now2 || now2 === doc.body || !now2.isConnected) {
@@ -56846,7 +56948,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:2ef9834f54e017035b72f91b9e5cf41270ff81e32cbde197e0694769f3ff1649" : "unavailable";
+  return true ? "sha256:4d470dd310b085d0cf8420706819b8ba53970139b1dabeb9778c47319fec1803" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -61830,6 +61932,9 @@ var import_electron2 = require("electron");
 var fs4 = __toESM(require("node:fs"));
 var nodePath4 = __toESM(require("node:path"));
 var import_obsidian27 = require("obsidian");
+function pageState(destination) {
+  return { page: destination.page, subpath: `#page=${destination.page}` };
+}
 var CODE_EXTENSIONS = /* @__PURE__ */ new Set([
   ".c",
   ".cc",
@@ -61948,7 +62053,7 @@ var ResourceOpener = class {
       return existing;
     }
     const leaf = this.app.workspace.getLeaf(true);
-    await leaf.openFile(file, destination ? { eState: { page: destination.page } } : void 0);
+    await leaf.openFile(file, destination ? { eState: pageState(destination) } : void 0);
     if (destination) this.announceDestination(leaf, destination);
     return leaf;
   }
@@ -61965,7 +62070,7 @@ var ResourceOpener = class {
     const view = leaf.view;
     if (typeof view?.setEphemeralState === "function") {
       try {
-        view.setEphemeralState({ page: destination.page });
+        view.setEphemeralState(pageState(destination));
       } catch (_) {
         new import_obsidian27.Notice(`Go to ${destination.label}.`);
         return;
@@ -61974,7 +62079,7 @@ var ResourceOpener = class {
       return;
     }
     try {
-      await leaf.openFile(file, { eState: { page: destination.page } });
+      await leaf.openFile(file, { eState: pageState(destination) });
     } catch (_) {
       new import_obsidian27.Notice(`Go to ${destination.label}.`);
       return;

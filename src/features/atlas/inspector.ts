@@ -43,6 +43,7 @@ import {
   provenanceSentence,
 } from './narrative';
 import type { AtlasHost } from './ports';
+import { setUnitMode } from '../../designs/study-desk/unit-mode';
 
 /**
  * The concept and relation inspectors (P4 step 26).
@@ -138,14 +139,22 @@ function renderEvidenceItem(
   const unit = host.plugin.store.get(evidence.unit_id);
   const unitLabel = unit ? projectedLabel(unit) : evidence.unit_id;
 
+  const focusId = evidence.kind === 'stage-concept'
+    ? `atlas-evidence:stage:${evidence.unit_id}:${evidence.stage_id}`
+    : `atlas-evidence:node:${evidence.unit_id}:${evidence.node_id}`;
   const item = parent.createEl('button', {
     cls: 'los-item is-clickable',
-    attr: { type: 'button' },
+    attr: { type: 'button', 'data-los-focus-id': focusId },
   });
+  item.addEventListener('click', () => { host.selectedElementId = focusId; });
   item.addEventListener(
     'click',
     evidence.kind === 'stage-concept'
-      ? () => host.plugin.nav.openUnit(evidence.unit_id, evidence.stage_id)
+      ? () => host.plugin.nav.openUnit(
+        evidence.unit_id,
+        evidence.stage_id,
+        (leaf) => setUnitMode(leaf, evidence.unit_id, 'session'),
+      )
       : () => host.plugin.nav.openUnit(evidence.unit_id),
   );
 

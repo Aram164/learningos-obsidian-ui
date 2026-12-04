@@ -7,6 +7,70 @@ const { createSourceModuleLoader } = require('../source-module-loader');
 const body = () => global.document.body;
 
 module.exports = async function run() {
+  heading('E10: stage links, exam preparation and review feedback');
+  {
+    const { browserDom } = require('./browser-dom');
+    const { app, plugin } = await boot({ settings: { uiDesign: undefined }, patchManifest(manifest) {
+      const exam = manifest.units.find((row) => row.id === 'unit-fixture-aml-l04');
+      exam.kind = 'exam-block';
+      exam.title = 'AML exam preparation';
+    } });
+    const originalAtlas = plugin.views[VIEW.atlas];
+    plugin.views[VIEW.atlas] = (leaf) => {
+      const view = originalAtlas(leaf);
+      browserDom(view.contentEl);
+      return view;
+    };
+    await plugin.nav.openModule('module-fixture-aml');
+    const moduleRoot = app.workspace.getLeavesOfType(VIEW.module)[0].view.contentEl;
+    const primary = moduleRoot.find('sd-exam-preparation')[0];
+    check('exam preparation and its next action appear before the lecture sheet',
+      primary?.allText().includes('AML exam preparation')
+      && primary.allText().includes('Classification scope')
+      && moduleRoot.find('sd-page')[0]?.allText().indexOf('Exam preparation')
+        < moduleRoot.find('sd-page')[0]?.allText().indexOf('Linear regression'));
+
+    await plugin.nav.openAtlas({ concept: 'concept-bayes', lens: 'prerequisites' });
+    const leaf = app.workspace.getLeavesOfType(VIEW.atlas)[0];
+    const stageLink = () => leaf.view.contentEl.findText('los-item', 'Stage tag · Bayes decision rule');
+    await waitFor(stageLink);
+    const origin = stageLink();
+    leaf.view.contentEl.scrollTop = 137;
+    origin.focus();
+    origin.fire('click', { detail: 0 });
+    await waitFor(() => leaf.getViewState().type === VIEW.unit);
+    check('a stage tag visibly opens the exact Study Desk session',
+      leaf.view.contentEl.find('sd-book-spread').length === 1
+      && leaf.view.contentEl.find('sd-title')[0]?.allText().includes('Bayes decision rule'));
+    await plugin.router.movePaneHistory(leaf, 'back');
+    check('Back restores the Atlas scroll and the exact initiating button',
+      leaf.view.contentEl.scrollTop === 137 && stageLink() !== origin
+      && global.document.activeElement === stageLink());
+    plugin.onunload();
+  }
+  {
+    const { makeApp, stub } = require('./support');
+    const load = createSourceModuleLoader(ROOT, { obsidian: stub });
+    const { UnitMapImportModal } = load('src/features/unit/map-import.ts');
+    const raw = 'TRANSACTION-IDEMPOTENCY: detailed refusal fixture';
+    const modal = new UnitMapImportModal(makeApp(FIXTURE), {
+      unitId: 'unit-fixture-example', unitTitle: 'Example', replacing: false,
+      check: async () => { throw new Error(raw); },
+      submit: async () => { throw new Error('refused map must never submit'); },
+    });
+    modal.open();
+    const root = modal.contentEl;
+    root.find('los-map-import-field')[0].children.find((node) => node.tag === 'input').value = '/fixture/map.yaml';
+    root.find('los-actions')[0].children.find((node) => node.allText() === 'Check').fire('click');
+    await tick();
+    const status = root.find('los-draft-status')[0];
+    const details = root.find('los-map-import-diagnostics')[0];
+    check('map refusal leads with the outcome and preserves raw details on demand',
+      status.allText() === 'Study map check failed. No changes were made.'
+      && details?.tag === 'details' && !details.open && details.allText().includes(raw));
+    modal.close();
+  }
+
   heading('interface designs: the single design');
   {
     /* Study Desk is the only design (Aram, 2026-11-29). There is no switch:
