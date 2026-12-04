@@ -222,6 +222,17 @@ export class UnitMapImportModal extends Modal {
     const retireCheckboxes = new Map<string, HTMLInputElement>();
 
     const status = root.createDiv({ cls: 'los-draft-status', attr: { 'aria-live': 'polite' } });
+    // The outcome leads in one plain sentence; Core's exact refusal stays one
+    // click away, collapsed, so the rule that failed is never lost.
+    const diagnosticsSlot = root.createDiv({ cls: 'los-map-import-diagnostics-slot' });
+    const showStatus = (message: string, raw: string | null = null) => {
+      status.setText(message);
+      diagnosticsSlot.empty();
+      if (!raw) return;
+      const diagnostics = diagnosticsSlot.createEl('details', { cls: 'los-map-import-diagnostics' });
+      diagnostics.createEl('summary', { text: 'Technical details' });
+      diagnostics.createEl('pre', { cls: 'los-map-import-diagnostics-text', text: raw });
+    };
     const preview = root.createDiv({
       cls: 'los-map-import-preview', attr: { 'aria-live': 'polite' },
     });
@@ -245,10 +256,11 @@ export class UnitMapImportModal extends Modal {
         submitting = false;
         this.checked = null;
         submit.disabled = true;
-        // Core's refusal names which rule failed. Showing it verbatim is the
+        // Core's refusal names which rule failed. Keeping it verbatim is the
         // point: a rejected import is the gate working, and the learner needs
         // to know whether to fix the file or the audit.
-        status.setText(errorMessage(error));
+        showStatus('Study map import did not complete. Check the file again before retrying.',
+          errorMessage(error));
       }
     }, 'cta');
     submit.disabled = true;
@@ -258,7 +270,7 @@ export class UnitMapImportModal extends Modal {
       this.checked = null;
       submit.disabled = true;
       preview.empty();
-      status.setText(message);
+      showStatus(message);
     };
 
     const readOverrides = (): UnitMapImportOverrides => {
@@ -347,7 +359,7 @@ export class UnitMapImportModal extends Modal {
       this.checked = null;
       submit.disabled = true;
       check.disabled = true;
-      status.setText('Checking — nothing is written…');
+      showStatus('Checking — nothing is written…');
       const overrides = readOverrides();
       try {
         if (this.options.preview) {
@@ -358,10 +370,10 @@ export class UnitMapImportModal extends Modal {
             throw new Error('This preview could not be read completely. Check again before importing.');
           }
           if (!previewAnswer.can_apply) {
-            status.setText(
-              previewAnswer.problems.join(' ')
-              || 'Supply the required replacement reasons above and click Check again.',
-            );
+            showStatus(previewAnswer.problems.length
+              ? 'This study map cannot be imported yet. No changes were made.'
+              : 'Supply the required replacement reasons above and click Check again.',
+            previewAnswer.problems.join('\n') || null);
             return;
           }
         }
@@ -373,13 +385,13 @@ export class UnitMapImportModal extends Modal {
         }
         this.checked = { ...answer, overrides: answer.overrides ?? overrides };
         submit.disabled = false;
-        status.setText('Checked. Review the change below, then import.');
+        showStatus('Study map check passed. Nothing was written. Review the change below, then import.');
       } catch (error: unknown) {
         if (generation !== this.reviewGeneration) return;
         this.checked = null;
         submit.disabled = true;
         preview.empty();
-        status.setText(errorMessage(error));
+        showStatus('Study map check failed. No changes were made.', errorMessage(error));
       } finally {
         check.disabled = false;
       }

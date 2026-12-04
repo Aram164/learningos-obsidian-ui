@@ -165,6 +165,8 @@ export interface AtlasHost {
   /** Whether the depth remainder has been expanded into a named list. */
   remainderOpen: boolean;
   edgeId: string | null;
+  /** Stable identity of the control that left this pane; the router restores it on Back. */
+  selectedElementId: string | null;
   inspectEdge(id: string): void;
   addRenderCleanup(cleanup: () => void): void;
   /** Navigate, merging the given fields over the current route. */

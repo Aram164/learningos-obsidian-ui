@@ -176,6 +176,7 @@ const { GlobalSearchModal } = loadWithHost('src/app/global-search.ts');
 const { AppNavigator } = loadWithHost('src/app/navigator.ts');
 const {
   ResourceOpener,
+  pageState,
   visualStudioCodeUrl,
 } = loadWithHost('src/infrastructure/resource-opener.ts');
 const {
@@ -2095,6 +2096,15 @@ function routerPlugin(settings = {}) {
       material_path: 'materials/sad/notes.md', locator: 'PDF pp. 20-22',
     }), null);
     assert.equal(pageDestination({ ...pdf, locator: 'PDF p. 0' }), null);
+    // E10: the approved AML stage locator names the physical PDF page, and
+    // the slide number in parentheses never becomes the page.
+    const aml = pageDestination({
+      material_path: 'materials/source-aml-ss26-lectures/lecture-slides/VL 09-neural-networks.pdf',
+      locator: 'lecture-slides/VL 09-neural-networks.pdf, PDF p. 39 (slide 41)',
+    });
+    assert.equal(aml?.page, 39);
+    assert.equal(aml?.label, 'physical page 39');
+    assert.deepEqual(pageState(aml), { page: 39, subpath: '#page=39' });
     // A malformed span still names a usable opening page; inventing the span
     // would be the guess, not reading the first number.
     assert.deepEqual(pageDestination({ ...pdf, locator: 'PDF pp. 22-20' }),

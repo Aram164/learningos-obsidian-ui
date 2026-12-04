@@ -9,6 +9,7 @@ import { compareStrings, foldCase } from '../../sorting';
 import type { LearnScreenHost, ModuleDetailScreenHost, ModuleListScreenHost } from '../screens';
 import { chevron, coverOf, deskHead, deskPage, deskRow, moduleLongTitle, moduleName, moduleRow, moduleShort, sideGroup, stageBars, textLink, unitLabel } from './parts';
 import { currentSemesterKey, unitWork } from './study-work';
+import { setUnitMode } from './unit-mode';
 
 const AREAS = [
   ['all', 'All'], ['program-bachelors', 'Bachelor’s'], ['program-skills', 'Skills'],
@@ -184,6 +185,7 @@ export function renderDeskModuleDetail(view: ModuleDetailScreenHost): boolean {
   else {
     const layout = root.createDiv({ cls: 'sd-plan-layout sd-modules-layout' });
     const main = layout.createDiv({ cls: 'sd-plan-main' });
+    renderExamPreparation(main, view, record, module);
     renderUnitSheet(main, view, record, module);
     const workspace = plugin.store.workspacesForModule(module.id).find((row) => row.is_open === true && asText(row.next_action));
     if (workspace) {
@@ -194,6 +196,51 @@ export function renderDeskModuleDetail(view: ModuleDetailScreenHost): boolean {
     }
   }
   return true;
+}
+
+/**
+ * Exam preparation leads the module page. The projected unit kind says which
+ * units prepare the exam; the study map's declared current stage says what to
+ * do next. Lectures follow in their authored order, unchanged.
+ */
+function renderExamPreparation(
+  root: HTMLElement,
+  view: ModuleDetailScreenHost,
+  record: ProjectionRecord,
+  module: NonNullable<ReturnType<typeof readModuleRecord>>,
+): void {
+  const { plugin } = view;
+  const exams = orderModuleUnits(module, plugin.store.unitsFor(module.id, null)
+    .filter((row) => row.kind === 'exam-block')
+    .map((row) => normalizeUnitRecord(row)).filter(nonNull));
+  if (!exams.length) return;
+  const section = root.createDiv({ cls: 'sd-exam-preparation' });
+  section.createDiv({ cls: 'sd-eyebrow', text: 'Exam preparation' });
+  for (const unit of exams) {
+    const work = unitWork(plugin.store, unit.id);
+    const stages = work?.map.stages ?? [];
+    const done = work?.done ?? 0;
+    const label = unitLabel(plugin.store.get(unit.id), record);
+    const next = work?.next ?? null;
+    const row = deskRow(section, 'sd-unit-row sd-exam-row',
+      next ? `Continue ${unit.title}: ${next.title}` : `Open unit: ${unit.title}`, () => {
+        view.selectedElementId = unit.id;
+        return next
+          ? plugin.nav.openUnit(unit.id, next.id, (leaf) => setUnitMode(leaf, unit.id, 'session'))
+          : plugin.nav.openUnit(unit.id);
+      });
+    const copy = row.createSpan({ cls: 'sd-row-copy' });
+    copy.createSpan({ cls: 'sd-unit-title', text: label.title });
+    if (stages.length) copy.createSpan({ cls: 'sd-row-facts', text: `${done} of ${stages.length} stages done` });
+    if (stages.length) stageBars(row, stages.length, done);
+    row.createSpan({
+      cls: `sd-row-next${done === stages.length && stages.length ? ' is-done' : ''}`,
+      text: !work ? (unit.record.needs_study_map === true ? 'Needs a study map' : 'No study plan yet')
+        : done === stages.length && stages.length ? 'Done'
+          : next ? `Next · ${next.title}` : 'No open stage',
+    });
+    chevron(row);
+  }
 }
 
 function renderUnitSheet(

@@ -171,6 +171,46 @@ export class AtlasView extends ItemView implements AtlasHost {
   inspectorOrigin: string | null = null;
   focusInspector = false;
   restoreFocus = false;
+  private selectedControl: string | null = null;
+  /** A restored identity whose control has not been drawn yet. */
+  private pendingSelectedFocus = false;
+
+  /**
+   * The router records this identity when the pane navigates away and
+   * assigns it back after Back or Forward redraws the pane. Assignment
+   * returns keyboard focus to the redrawn control with the same identity.
+   */
+  get selectedElementId(): string | null {
+    return this.selectedControl;
+  }
+
+  set selectedElementId(id: string | null) {
+    this.selectedControl = id;
+    this.pendingSelectedFocus = Boolean(id);
+    // The router assigns the identity only when Back or Forward redraws this
+    // pane, and then activates the pane with focus: the control takes it.
+    this.focusSelectedControl(true);
+    // Re-assert once if the host's activation left focus on the pane itself.
+    if (id) globalThis.setTimeout?.(() => this.focusSelectedControl(false), 0);
+  }
+
+  private focusSelectedControl(restoring: boolean): void {
+    const id = this.selectedControl;
+    if (!id || this.viewClosed) return;
+    const target = Array.from(this.contentEl.querySelectorAll<HTMLElement>('[data-los-focus-id]'))
+      .find((node) => node.getAttribute('data-los-focus-id') === id);
+    if (!target) return;
+    const doc = this.contentEl.ownerDocument ?? globalThis.document;
+    const now = doc?.activeElement as HTMLElement | null;
+    if (now === target) return;
+    // Later attempts never take focus from a control the learner reached.
+    const fromPane = !now || now === doc.body || !now.isConnected || now.contains(this.contentEl);
+    if (!restoring && !fromPane) return;
+    const top = this.contentEl.scrollTop;
+    target.focus({ preventScroll: true });
+    this.contentEl.scrollTop = top;
+    this.pendingSelectedFocus = false;
+  }
 
   openEvidence(relationId: string, ordinal: number): void {
     openEvidenceBinding({
@@ -689,7 +729,28 @@ export class AtlasView extends ItemView implements AtlasHost {
       ? focused.getAttribute('data-los-tab') : null;
     const filterKey = focused && this.contentEl.contains(focused)
       ? focused.getAttribute('data-atlas-filter') : null;
+    const identity = focused && this.contentEl.contains(focused)
+      ? focused.getAttribute('data-los-focus-id') : null;
     withRenderFocus(this.contentEl, () => this.renderContent());
+    // A control with a stable identity keeps focus across the redraw, and a
+    // control restored by Back receives it once it has been drawn.
+    const wanted = identity ?? (this.pendingSelectedFocus ? this.selectedControl : null);
+    if (wanted) {
+      const now = doc.activeElement as HTMLElement | null;
+      const learnerMoved = now && now !== focused && this.contentEl.contains(now);
+      const lost = !now || now === doc.body || !now.isConnected || now === focused
+        || now.contains(this.contentEl);
+      if (identity ? lost : !learnerMoved) {
+        const replacement = Array.from(this.contentEl.querySelectorAll<HTMLElement>('[data-los-focus-id]'))
+          .find((node) => node.getAttribute('data-los-focus-id') === wanted);
+        if (replacement) {
+          const top = this.contentEl.scrollTop;
+          replacement.focus({ preventScroll: true });
+          this.contentEl.scrollTop = top;
+          if (wanted === this.selectedControl) this.pendingSelectedFocus = false;
+        }
+      }
+    }
     // Filter selects are native controls outside the search/button-group
     // focus machinery: keep the learner on the filter they just changed.
     if (filterKey) {
