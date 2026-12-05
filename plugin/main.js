@@ -57948,7 +57948,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:f2de3e02c8a2b9f281b363271c3f8e99ac1dea26e9c4b8443f1c3417f8be8f97" : "unavailable";
+  return true ? "sha256:f38f9abe897a3c0bf085e16c1962d6517c546b60475cdca3b2521705fc3833ca" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -63143,13 +63143,20 @@ function isInside(root, path) {
   const relative4 = nodePath4.relative(root, path);
   return relative4 !== "" && !relative4.startsWith("..") && !nodePath4.isAbsolute(relative4);
 }
+function isTemporary(path) {
+  try {
+    return temporaryRoots().some((root) => isInside(root, path));
+  } catch (_) {
+    return false;
+  }
+}
 function vaultIdentity(basePath, setting) {
   const path = realOrSame(String(basePath || ""));
   const parts = path.split(/[\\/]/).filter(Boolean);
   const shortPath = parts.slice(-2).join("/");
   const label = typeof setting === "string" ? setting.trim() : "";
   if (label) return { label, kind: "labelled", shortPath, path };
-  if (path && temporaryRoots().some((root) => isInside(root, path))) {
+  if (path && isTemporary(path)) {
     return { label: "Test vault", kind: "temporary", shortPath, path };
   }
   return { label: null, kind: "ordinary", shortPath, path };

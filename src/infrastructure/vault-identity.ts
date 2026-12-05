@@ -33,13 +33,25 @@ function isInside(root: string, path: string): boolean {
   return relative !== '' && !relative.startsWith('..') && !nodePath.isAbsolute(relative);
 }
 
+/**
+ * The badge is advisory: a host that cannot answer (the browser design preview
+ * stubs every Node module) shows no badge rather than failing plugin boot.
+ */
+function isTemporary(path: string): boolean {
+  try {
+    return temporaryRoots().some((root) => isInside(root, path));
+  } catch (_) {
+    return false;
+  }
+}
+
 export function vaultIdentity(basePath: string, setting: unknown): VaultIdentity {
   const path = realOrSame(String(basePath || ''));
   const parts = path.split(/[\\/]/).filter(Boolean);
   const shortPath = parts.slice(-2).join('/');
   const label = typeof setting === 'string' ? setting.trim() : '';
   if (label) return { label, kind: 'labelled', shortPath, path };
-  if (path && temporaryRoots().some((root) => isInside(root, path))) {
+  if (path && isTemporary(path)) {
     return { label: 'Test vault', kind: 'temporary', shortPath, path };
   }
   return { label: null, kind: 'ordinary', shortPath, path };

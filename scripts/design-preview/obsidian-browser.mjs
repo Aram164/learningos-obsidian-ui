@@ -123,6 +123,8 @@ export class Plugin extends Component {
   constructor(app, manifest) { super(); this.app = app; this.manifest = manifest; }
   registerView(type, factory) { this.app.workspace.factories.set(type, factory); }
   addRibbonIcon() { return document.createElement('div'); }
+  // Host chrome is absent here, so the status bar item stays detached like the ribbon icon.
+  addStatusBarItem() { const item = document.createElement('div'); item.classList.add('status-bar-item'); return item; }
   addCommand(command) { this.app.commands.set(command.id, command); return command; }
   addSettingTab(tab) { this.app.settingTab = tab; }
   async loadData() { return this.app.savedSettings ?? null; }
@@ -165,7 +167,7 @@ export function makeApp(navEl, mainEl, manifestText) {
       iterateAllLeaves(fn) { fn(this.navLeaf); fn(this.mainLeaf); },
       detachLeavesOfType(type) { for (const leaf of this.getLeavesOfType(type)) leaf.detach(); },
       onLayoutReady(fn) { queueMicrotask(fn); },
-      leftSplit: { setSize() {}, collapsed: false, expand() {} },
+      leftSplit: { setSize() {}, collapsed: false, expand() {}, collapse() {} },
       rightSplit: { collapse() {} },
       containerEl: document.body,
       layoutReady: true,
