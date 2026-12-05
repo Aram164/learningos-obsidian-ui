@@ -54,6 +54,27 @@ export function renderDeskHome(view: HomeScreenHost): void {
     if (material) action.createDiv({ cls: 'sd-hero-note', text: `Starts with ${material.label}` });
   }
 
+  // Plans are shown for themselves, verbatim, under their own label — never
+  // promoted into a suggestion or used to order anything. Without a resume
+  // target they are the only next action anyone authored, so they come before
+  // the roster instead of under it (UI audit HOME-01). Moving a section ranks
+  // nothing; the UI still picks no study choice of its own.
+  const renderPlans = (heading: string) => {
+    const shown = plans.slice(0, 3);
+    if (!shown.length) return;
+    main.createEl('h2', { cls: 'sd-heading', text: heading });
+    const sheet = main.createDiv({ cls: 'sd-sheet sd-home-list sd-home-plans' });
+    for (const { action, record, module } of shown) {
+      const row = deskRow(sheet, 'sd-today-row sd-plan-row', `${action} (${asLabel(record)}, ${moduleName(module)})`,
+        () => nav.openModule(asString(module.id) ?? ''));
+      row.setAttr('title', action);
+      const copy = row.createDiv({ cls: 'sd-row-copy' });
+      copy.createEl('strong', { cls: 'sd-plan-action', text: action });
+      copy.createDiv({ cls: 'sd-row-facts', text: `${asLabel(record)} · ${moduleName(module)} · the full plan is on the module page` });
+    }
+  };
+  if (!resumed) renderPlans('Your plans say next');
+
   // The module list is the same neutral list on both paths: the candidate pool
   // under the pinned ordering. With a session to continue it reads as the
   // places around the resume target; without one it is the browse entry.
@@ -69,19 +90,7 @@ export function renderDeskHome(view: HomeScreenHost): void {
     textLink(list, 'Browse modules', () => nav.openModules());
   }
 
-  // Plans are shown for themselves, verbatim, under their own label — never
-  // promoted into a suggestion or used to order anything above.
-  const others = plans.slice(0, 3);
-  if (others.length) {
-    main.createEl('h2', { cls: 'sd-heading', text: 'Plans suggest' });
-    const sheet = main.createDiv({ cls: 'sd-sheet sd-home-list' });
-    for (const { action, record, module } of others) {
-      const row = deskRow(sheet, 'sd-today-row', action, () => nav.openModule(asString(module.id) ?? ''));
-      const copy = row.createDiv({ cls: 'sd-row-copy' });
-      copy.createEl('strong', { text: action });
-      copy.createDiv({ cls: 'sd-row-facts', text: asLabel(record) });
-    }
-  }
+  if (resumed) renderPlans('Plans suggest');
 
   // A unit the producer says still owes a study map is browsing material, not
   // an eligible study choice. It gets its own category so it never masquerades

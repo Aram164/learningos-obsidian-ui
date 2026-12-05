@@ -1,5 +1,5 @@
 'use strict';
-const { boot, VIEW, tick, check, heading } = require('./support');
+const { boot, VIEW, tick, check, heading, waitFor } = require('./support');
 const { browserDom } = require('./browser-dom');
 
 module.exports = async function run() {
@@ -81,7 +81,8 @@ module.exports = async function run() {
   check('the same concept is reachable through another explicit note folder', seedIds().includes('concept-bayes'));
   domain('ungrouped').fire('click');
   check('concepts without note links stay reachable, without a guessed classification', seedIds().includes('concept-unassigned') && !seedIds().includes('concept-bayes'));
-  root().findText('los-btn', 'Explore').fire('click'); await tick();
+  root().find('los-atlas-breadcrumb')[0].findText('los-btn', 'All domains').fire('click'); await tick();
+  root().find('los-atlas-browse-all')[0].fire('click'); await tick();
   check('explicit full browsing clears folder scope and exposes every projected identity', view().concepts.domain === null
     && new Set(seedIds()).size === plugin.store.of('concept').length);
   browserDom(root());
@@ -99,8 +100,10 @@ module.exports = async function run() {
   const emptyQuery = root().find('los-atlas-search-input')[0]; emptyQuery.value = 'absolutely no recorded concept'; emptyQuery.fire('input');
   check('empty results name the active query while keeping the full inventory visible',
     seedIds().length === 0 && root().allText().includes('concepts remain in the full Atlas'));
-  root().findText('los-btn', 'Clear filters and search').fire('click'); await tick();
-  check('explicit reset recovers the full Atlas inventory from an empty result',
+  check('the empty result has no second reset: the search field is the one way to clear the search (ATL-02)',
+    !root().findText('los-btn', 'Clear filters and search') && !root().findText('los-btn', 'Reset browsing'));
+  const emptied = root().find('los-atlas-search-input')[0]; emptied.value = ''; emptied.fire('input'); await tick();
+  check('clearing the search field recovers the full Atlas inventory from an empty result',
     root().find('los-atlas-search-input')[0].value === '' && new Set(seedIds()).size === plugin.store.of('concept').length);
   const furtherAction = () => root().find('los-atlas-focused-scope')[0]?.find('los-btn')
     .find((control) => control.allText().startsWith('Show further'));
@@ -176,4 +179,57 @@ module.exports = async function run() {
     && recent().getAttribute('aria-pressed') === 'true');
   check('all preview, browse, map and return actions are read only', calls.envelopes.length === 0);
   plugin.onunload();
+
+  heading('Atlas audit: search reaches its result, the map leads, and Back is exact');
+  {
+    const audit = await boot();
+    await audit.plugin.nav.openAtlas();
+    const leaf = audit.app.workspace.getLeavesOfType(VIEW.atlas)[0];
+    const page = () => browserDom(leaf.view.contentEl);
+    const field = page().find('los-atlas-search-input')[0];
+    field.value = 'Bayes'; field.fire('input');
+    const refine = page().find('los-atlas-refine')[0];
+    check('filters are one labelled group after the results, not nine controls before them (ATL-01, ATL-03)',
+      refine?.tag === 'details' && refine.allText().includes('Reset filters')
+      && page().children.indexOf(page().find('los-atlas-search-results')[0]) < page().children.indexOf(refine)
+      && !page().find('los-atlas-controls')[0].find('los-atlas-filter-select').length
+      && !page().find('los-atlas-controls')[0].find('los-atlas-module-filter').length);
+    field.fire('keydown', { key: 'Enter' });
+    const first = page().find('los-atlas-search-results')[0].find('los-atlas-concept-select')[0];
+    check('Enter in the search moves to the first result in one key (ATL-03)',
+      Boolean(first) && global.document.activeElement === first);
+    const map = page().find('los-atlas-search-results')[0].find('los-atlas-concept-seed')
+      .find((row) => row.getAttribute('data-concept-id') === 'concept-bayes');
+    check('the map action is named for what it opens (ATL-02)',
+      map?.allText() === 'Open map' && map.getAttribute('aria-label') === 'Open concept map: Bayes theorem');
+    map.focus(); map.fire('click');
+    await waitFor(() => leaf.view.state.concept === 'concept-bayes');
+    check('opening a map focuses its heading and names the results Back returns to (ATL-04)',
+      global.document.activeElement === page().find('los-atlas-focus-title')[0]
+      && Boolean(page().findText('los-btn', 'Back to results for “Bayes”')));
+    check('the native tab names the concept, so two Atlas tabs differ (PRA-06)',
+      leaf.view.getDisplayText() === 'Bayes theorem · Atlas');
+    check('the concept heading carries jump links to definition, sources and practice (ATL-05)',
+      ['definition', 'sources', 'practice'].every((key) => page().find('los-atlas-quick-links')[0]
+        ?.find('los-btn').some((control) => control.getAttribute('data-atlas-jump') === key)));
+    check('a concept with no definition names its linked reference note as the next read, inventing none (ATL-06)',
+      Boolean(page().findText('los-btn', 'Read Fixture probability reference'))
+      && page().allText().includes('No definition is recorded yet'));
+    const units = page().find('los-atlas-evidence-unit');
+    const unitTitles = units.map((unit) => unit.find('los-atlas-evidence-unit-title')[0]?.allText());
+    check('sources name each unit once, the most specific first, with its stages beneath (ATL-07)',
+      units.length >= 1 && new Set(unitTitles).size === unitTitles.length
+      && units.every((unit, index) => index === 0
+        || unit.find('los-item').length + (unit.find('los-atlas-disclosure').length ? 2 : 0)
+          >= units[index - 1].find('los-item').length));
+    page().findText('los-btn', 'Back to results for “Bayes”').fire('click');
+    await waitFor(() => leaf.view.state.concept === null);
+    const reopened = page().find('los-atlas-search-results')[0]?.find('los-atlas-concept-seed')
+      .find((row) => row.getAttribute('data-concept-id') === 'concept-bayes');
+    check('Back restores the search and lands on the exact control that opened the map (ATL-04)',
+      page().find('los-atlas-search-input')[0].value === 'Bayes' && Boolean(reopened)
+      && global.document.activeElement === reopened && leaf.view.getDisplayText() === 'LearningOS · Atlas');
+    check('the audited Atlas paths write nothing', audit.calls.envelopes.length === 0);
+    audit.plugin.onunload();
+  }
 };

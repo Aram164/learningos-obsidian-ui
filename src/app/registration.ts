@@ -1,6 +1,7 @@
 import type { Plugin, WorkspaceLeaf } from 'obsidian';
 import {
   LEGACY_VIEW_TYPES,
+  NARROW_WINDOW_PX,
   VIEW_ABILITIES,
   VIEW_ATLAS,
   VIEW_BOUNDARY,
@@ -166,6 +167,19 @@ export function registerApplication(plugin: ApplicationPlugin): void {
     if (!plugin.isLifecycleActive()) return;
     plugin.app.workspace.leftSplit?.setSize?.(280);
     if (plugin.settings.collapseSidebars) plugin.app.workspace.rightSplit?.collapse();
+    // UI audit PRA-12: at half-screen width the navigator took 43% of the
+    // window. Collapse it on the change to narrow, never on every resize, so
+    // a learner who reopens it keeps it open.
+    let wasNarrow = false;
+    const collapseWhenNarrow = (): void => {
+      const width = (globalThis as { innerWidth?: unknown }).innerWidth;
+      if (typeof width !== 'number' || !plugin.settings.collapseNavigatorWhenNarrow) return;
+      const narrow = width < NARROW_WINDOW_PX;
+      if (narrow && !wasNarrow) plugin.app.workspace.leftSplit?.collapse();
+      wasNarrow = narrow;
+    };
+    collapseWhenNarrow();
+    plugin.registerEvent(plugin.app.workspace.on('resize', collapseWhenNarrow));
     if (plugin.settings.openHomeOnStartup) await plugin.router.restore();
   });
 }

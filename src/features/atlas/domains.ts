@@ -141,7 +141,7 @@ function renderNoteInspector(
     host.domains.selectedNote = null;
     redraw(noteId);
   });
-  panel.createDiv({ cls: 'los-domain-inspector-kicker', text: 'Selected note' });
+  panel.createDiv({ cls: 'los-domain-inspector-kicker', text: 'Details & practice' });
   panel.createEl('h3', { text: title(note) });
   panel.createDiv({ cls: 'los-domain-note-meta', text: [roleLabel(roleOf(note)), authorLabel(authorOf(note)), asText(note.state)].filter(Boolean).join(' · ') });
   const outsideNotice = panel.createDiv({
@@ -228,10 +228,16 @@ function renderNoteRows(
       'aria-pressed': String(note === selected),
       'data-los-tab': id,
       'data-row-key': `note:${id}`,
-      'aria-label': `Preview note: ${title(note)}`,
+      'aria-label': `Details and practice: ${title(note)}`,
     });
     choice.createSpan({ cls: 'los-domain-note-meta', text: `${roleLabel(roleOf(note))} · ${authorLabel(authorOf(note))}` });
-    button(row, 'Open', () => host.plugin.nav.openRecord(note), 'tertiary').addClass('los-domain-row-open');
+    // One open action per note on screen (UI audit NTS-02): the selected
+    // note's lives in its details panel, so its row does not repeat it.
+    if (note !== selected) {
+      const open = button(row, 'Open', () => host.plugin.nav.openRecord(note), 'tertiary');
+      open.addClass('los-domain-row-open');
+      open.setAttr('aria-label', `Open note: ${title(note)}`);
+    }
   }
   const footer = list.createDiv({ cls: 'los-domain-list-footer', text: `${Math.min(limit, notes.length)} of ${count(notes.length, 'note')} shown` });
   showMore(footer, state, key, notes.length, redraw, 'notes');
@@ -320,8 +326,11 @@ function renderResults(results: HTMLElement, host: AtlasHost, index: DomainIndex
       : state.collection === 'notes' ? visibleNotes(domain).length : visibleShelves(domain).length));
     const searchScope = searching ? ` · ${count(index.domains.reduce((n, domain) => n + visibleNotes(domain).length, 0), 'matching note')}`
       + ` · ${count(index.domains.reduce((n, domain) => n + visibleShelves(domain).length, 0), 'matching source shelf')}` : '';
+    const named = visible.slice(0, 3).map((domain) => domain.title).join(', ')
+      + (visible.length > 3 ? ` and ${visible.length - 3} more` : '');
+    const selectedTitle = index.domains.find((row) => row.id === state.selected)?.title;
     statusEl.setText(filtering
-      ? `${count(visible.length, 'domain')} match${searchScope}. Your selected domain stays open.`
+      ? `${count(visible.length, 'domain')} match${visible.length ? ` (${named})` : ''}${searchScope}.${selectedTitle ? ` Showing ${selectedTitle}, the domain you chose.` : ''}`
       : `${count(index.notes.length, 'note')} · ${count(index.domains.reduce((n, domain) => n + domain.shelves.length, 0), 'source shelf')}`);
 
     rail.empty();
@@ -369,6 +378,22 @@ function renderResults(results: HTMLElement, host: AtlasHost, index: DomainIndex
       if (other) button(controlsBar, `Show ${count(other, state.collection === 'notes' ? 'matching source shelf' : 'matching note')}`, () => {
         state.collection = state.collection === 'notes' ? 'shelves' : 'notes'; host.render();
       }, 'quiet').addClass('los-domain-other-matches');
+      // UI audit NTS-01: the matches are elsewhere, so say where and go there
+      // in one step. The chosen domain stays selected until the learner moves.
+      const elsewhere = index.domains
+        .filter((row) => row.id !== domain.id)
+        .map((row) => ({ row, hits: state.collection === 'notes' ? visibleNotes(row).length : visibleShelves(row).length }))
+        .filter(({ hits }) => hits > 0);
+      if (elsewhere.length) {
+        const callout = controlsBar.createDiv({ cls: 'los-callout los-domain-elsewhere', attr: { role: 'note' } });
+        callout.createEl('p', { text: `Nothing in ${domain.title} matches “${state.query.trim()}”. It matches in:` });
+        const actions = callout.createDiv({ cls: 'los-actions' });
+        for (const { row, hits } of elsewhere.slice(0, 4)) {
+          button(actions, `Show ${hits} in ${row.title}`, () => {
+            state.selected = row.id; state.selectedNote = null; state.selectedShelf = null; host.render();
+          }, 'quiet').setAttr('data-los-tab', `elsewhere:${row.id}`);
+        }
+      }
     }
 
     if (state.collection === 'notes') {

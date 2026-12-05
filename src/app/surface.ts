@@ -39,7 +39,8 @@ import type { GatewayClient } from '../gateway-client';
 import type { AIActionClient } from '../infrastructure/ai-action-client';
 import type { PythonResolution } from '../infrastructure/los-runtime';
 import type { BuildInfo } from '../infrastructure/build-info';
-import type { ResourceOpener } from '../infrastructure/resource-opener';
+import type { VaultIdentity } from '../infrastructure/vault-identity';
+import type { NoteView, ResourceOpener } from '../infrastructure/resource-opener';
 import type { ManifestStore } from '../manifest-store';
 import type { ShelvingChoiceStore } from '../features/shelving/selection';
 import type { LearningOSSettings } from './settings-contract';
@@ -107,6 +108,10 @@ export interface AppSurface {
   uiVersion(): string;
   /** Read installed `build-info.json` beside the bundle, with `'unavailable'` fallback. */
   readBuildInfo(): BuildInfo;
+  /** Which vault this is (UI audit SET-01/SET-02). */
+  vaultIdentity(): VaultIdentity;
+  /** Re-apply the status-bar vault label after its setting changes. */
+  refreshVaultBadge(): void;
   /** The fingerprint and contract version compiled into this running bundle. */
   runtimeBuildIdentity(): { fingerprint: string; contractVersion: number };
   resolvePython(): PythonResolution;
@@ -123,6 +128,16 @@ export interface AppSurface {
    */
   openVaultPath(path: string, destination?: PageDestination | null): unknown;
   openAuthoredPath(path: string): unknown;
+  /** Open a vault note at a Core-reported line (reading view by default) and
+   * return to the leaf holding `origin` when its tab closes. */
+  openNoteAt(
+    path: string,
+    view: NoteView,
+    origin?: HTMLElement | null,
+    returnLabel?: string | null,
+  ): Promise<unknown>;
+  /** Reveal the leaf that holds `element`; false when it has closed. */
+  revealContaining(element: HTMLElement): boolean;
   openMaterialPath(path: string, destination?: PageDestination | null): unknown;
   openMaterialReferencePath(path: string, destination: PageDestination): unknown;
   copyText(value: string): void;

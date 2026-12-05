@@ -1,3 +1,4 @@
+import { openLabelFor, renderPageHint } from './page-hint';
 import { button, chip, empty, icon, overflowMenu, section } from '../components';
 import type { ProjectionRecord } from '../contracts/manifest';
 import {
@@ -23,6 +24,8 @@ export interface StageResourceView {
 
 export interface StageResourceRenderer {
   readonly openResource?: (resource: StageResourceView) => unknown;
+  /** Copies text for the external-PDF page hint (UI audit MAT-01). */
+  readonly copyText?: (text: string) => void;
   readonly sourceRecord?: (sourceId: string) => ProjectionRecord | null;
   readonly routeRecord?: (routeId: string) => ProjectionRecord | null;
   readonly openSource?: (source: ProjectionRecord) => unknown;
@@ -341,7 +344,8 @@ export function renderResourceRow(
 
   const actions = row.createDiv({ cls: 'los-actions los-resource-actions' });
   if (resource.canOpen && renderer.openResource) {
-    button(actions, 'Open', () => renderer.openResource?.(resource), 'quiet');
+    button(actions, openLabelFor(resource.record), () => renderer.openResource?.(resource), 'quiet');
+    if (renderer.copyText) renderPageHint(copy, resource.record, renderer.copyText);
   } else if (
     source
     && hasDirectResourceTarget(source)

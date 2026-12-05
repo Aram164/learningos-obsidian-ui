@@ -19,6 +19,27 @@
 
 .los-finder-main {
   min-width: 0;
+  grid-column: 2;
+  grid-row: 1;
+}
+
+/* LIB-01: the sidebar follows the main region in the DOM; a wide pane still
+   shows it as the left column. */
+.los-finder > .los-finder-sidebar {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.los-finder-elsewhere {
+  justify-content: center;
+  margin-top: var(--los-2);
+}
+
+.los-finder-place-unavailable {
+  display: grid;
+  gap: var(--los-1);
+  cursor: default;
+  opacity: 0.85;
 }
 
 /* ── Sidebar: places ── */
@@ -434,6 +455,7 @@
 
 @container los-view (max-width: 740px) {
   .los-finder { grid-template-columns: minmax(0, 1fr); }
+  .los-finder-main, .los-finder > .los-finder-sidebar { grid-column: 1; grid-row: auto; }
   .los-finder-sidebar { position: static; }
   .los-finder-places-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--los-1); }
   .los-root .los-finder-place { width: 100%; }

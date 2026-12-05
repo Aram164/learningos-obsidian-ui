@@ -249,21 +249,23 @@ module.exports = async function run() {
     );
 
     check(
-      'one item is open at a time, with its decision, evidence, effect and action',
+      'one item is open at a time: its action first, then why, its target and its effect (UI audit REV-01)',
       review().find('los-review-detail').length === 1
         && detail().getAttribute('data-review-id') === 'review-inbox-fixture'
         && rows()[0].getAttribute('aria-pressed') === 'true'
         && rows().filter((row) => row.getAttribute('aria-pressed') === 'true').length === 1
-        && ['Decision', 'Evidence', 'Effect'].every((title) =>
+        && ['Why it is here', 'Target', 'Effect'].every((title) =>
           detail().find('los-review-part').some((part) => part.allText().startsWith(title)))
-        && detail().find('los-review-actions').length === 1,
+        && !detail().find('los-review-part').some((part) => part.allText().startsWith('Evidence'))
+        && detail().find('los-review-actions').length === 1
+        && detail().allText().indexOf('Route') < detail().allText().indexOf('Why it is here'),
     );
 
     const shown = {};
     for (const [id, action] of [
       ['review-inbox-fixture', 'Route'],
       ['review-shelving-fixture', 'Review proposal'],
-      ['review-planning-fixture', 'Open unit'],
+      ['review-planning-fixture', 'Plan this unit'],
     ]) {
       rows().find((row) => row.getAttribute('data-review-id') === id).fire('click');
       shown[id] = detail().allText();
@@ -277,7 +279,8 @@ module.exports = async function run() {
         && shown['review-planning-fixture'].includes(
           'This unit needs a study map before structured study can continue.')
         && !shown['review-inbox-fixture'].includes('A shelving proposal is ready')
-        && review().find('los-review-count')[0].allText().includes('3 items need your decision'),
+        && review().find('los-review-count')[0].allText().includes('3 items are waiting for you')
+        && shown['review-planning-fixture'].startsWith('Planning needed'),
     );
 
     check(
@@ -295,7 +298,7 @@ module.exports = async function run() {
 
     check(
       'Garden is not synthesized into the Review queue',
-      review().allText().includes('Garden stays quiet')
+      review().allText().includes('A Garden seed appears here only when it is due for review.')
         && rows().length === 3,
     );
 
@@ -1168,15 +1171,15 @@ module.exports = async function run() {
       root.find('los-item').find((row) => row.getAttribute('data-note-id') === 'note-fixture-probability')
         .allText().includes('Operator draft') && !root.find('los-item')[0].allText().includes('operator-drafted'));
     const historyLength = plugin.router.snapshot().history.length;
-    root.findText('los-btn', 'Explore').fire('click');
+    root.findText('los-btn', 'Browse all concepts').fire('click');
     await waitFor(() => atlas().state.concept === null && atlas().concepts.browseAll);
     root = browserDom(atlas().contentEl);
     const browsed = root.find('los-atlas-concept-seed').map((row) => row.getAttribute('data-concept-id'));
-    check('Explore explicitly opens full browsing despite remembered filtered entry attention',
+    check('Browse all concepts explicitly opens full browsing despite remembered filtered entry attention',
       atlas().state.concept === null && atlas().state.lens === 'prerequisites' && atlas().concepts.browseAll
       && root.find('los-atlas-search-input')[0].value === '' && root.allText().includes('Browse concepts')
       && root.find('los-atlas-browse-all').length === 0 && root.find('los-atlas-node').length === 0);
-    check('Explore retains the selected module and the complete projected module membership',
+    check('Browse all concepts retains the selected module and the complete projected module membership',
       atlas().state.module === 'module-fixture-m2'
       && JSON.stringify([...browsed].sort()) === JSON.stringify(['concept-bayes', 'concept-bedingte-wahrscheinlichkeit'].sort()));
     check('explicit exploration retains Atlas replacement history and performs no Core writes',

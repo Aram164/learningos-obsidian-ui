@@ -333,7 +333,11 @@ function renderConflict(parent: HTMLElement, host: ReviewHost, row: AbilityRowV1
   button(actions, 'Open the ability', () => host.plugin.nav.openAbilities({ ability: row.id, detail: true }), 'cta');
 }
 
-function coreAction(host: ReviewHost, target: Record<string, unknown> | null): [string, () => unknown] | null {
+function coreAction(
+  host: ReviewHost,
+  target: Record<string, unknown> | null,
+  category: string,
+): [string, () => unknown] | null {
   if (!target) return null;
   const kind = asString(target.kind) ?? '';
   const unitId = asString(target.unit_id);
@@ -341,47 +345,60 @@ function coreAction(host: ReviewHost, target: Record<string, unknown> | null): [
   const path = asString(target.path);
   if (kind === 'study-map' && unitId) return ['Review proposal', () => host.plugin.nav.openShelving(unitId)];
   if (kind === 'inbox-item' && path) return ['Route', () => host.plugin.openVaultPath(path)];
-  if (kind === 'unit' && id) return ['Open unit', () => host.plugin.nav.openUnit(id)];
+  if (kind === 'unit' && id) return [category === 'planning' ? 'Plan this unit' : 'Open unit', () => host.plugin.nav.openUnit(id)];
   if (kind === 'garden-note' || kind === 'garden-seed') return ['Review seed', () => host.plugin.nav.openGarden()];
   return null;
 }
 
 const CORE_EFFECT: Readonly<Record<string, string>> = {
-  planning: 'Opening the unit shows its material and the reviewed-map import. Nothing changes until a reviewed map is imported.',
+  planning: 'Opens the unit, where a study map is created with AI or a reviewed map is imported. Nothing changes until a reviewed map is imported.',
   inbox: 'Opens the capture so you can route it. Nothing is filed for you.',
   shelving: 'Opens the shelving review. Only the proposal items you select are applied.',
   garden: 'Opens the Garden. A seed changes only through its own reviewed actions.',
 };
 
+/*
+ * A Core review item, read in the order it is acted on (UI audit REV-01):
+ * what it is and its one action first, then why Core put it here, then where
+ * it points, then what acting does. A target link is a place, not evidence,
+ * so it is listed as the target; Evidence appears only when there is some.
+ * A missing study map is planning work, not a choice between options, and is
+ * named that way.
+ */
 function renderCore(parent: HTMLElement, host: ReviewHost, entry: Extract<ReviewEntry, { kind: 'core' }>): void {
-  parent.createDiv({ cls: 'los-review-eyebrow', text: `${categoryLabel(entry.category)} · Needs review` });
+  parent.createDiv({
+    cls: 'los-review-eyebrow',
+    text: entry.category === 'planning' ? 'Planning needed' : `${categoryLabel(entry.category)} · Needs review`,
+  });
   parent.createEl('h2', { text: entry.title });
   const context = asString(entry.item.context);
   if (context) parent.createEl('p', { cls: 'los-review-lede', text: context });
-  rule(parent);
-  const claim = part(parent, 'Decision');
-  claim.createDiv({ cls: 'los-review-claim', text: entry.reason || 'Core recorded no reason.' });
-  const evidence = part(parent, 'Evidence');
   const target = isRecord(entry.item.target) ? entry.item.target : null;
+  const actions = parent.createDiv({ cls: 'los-actions los-review-actions' });
+  const action = coreAction(host, target, entry.category);
+  if (action) button(actions, action[0], action[1], 'cta');
+  else actions.createSpan({ cls: 'los-micro', text: 'No supported action' });
+  rule(parent);
+  const claim = part(parent, 'Why it is here');
+  claim.createDiv({ cls: 'los-review-claim', text: entry.reason || 'Core recorded no reason.' });
   const targetId = asString(target?.unit_id) ?? asString(target?.id);
   const record = targetId ? host.plugin.store.get(targetId) : null;
-  if (record) {
-    chip(evidence, record, target => host.plugin.nav.openRecord(target));
-    renderPracticeReview(evidence, host.plugin, record);
-  }
   const path = asString(target?.path);
-  if (path) evidence.createDiv({ cls: 'los-review-pointer-text', text: path });
+  if (record || path) {
+    const where = part(parent, 'Target');
+    if (record) chip(where, record, (row) => host.plugin.nav.openRecord(row));
+    if (path) where.createDiv({ cls: 'los-review-pointer-text', text: path });
+  }
   const proposals = Array.isArray(target?.proposal_ids) ? target?.proposal_ids.length ?? 0 : 0;
-  if (proposals) evidence.createDiv({ cls: 'los-micro', text: `${proposals} proposed ${proposals === 1 ? 'item' : 'items'}` });
-  if (!record && !path) evidence.createEl('p', { cls: 'los-micro', text: 'The target is named in the decision above.' });
+  const practice = record !== null && (record.role === 'exercise-bank' || record.role === 'mock-exam');
+  if (practice || proposals) {
+    const evidence = part(parent, 'Evidence');
+    if (record && practice) renderPracticeReview(evidence, host.plugin, record);
+    if (proposals) evidence.createDiv({ cls: 'los-micro', text: `${proposals} proposed ${proposals === 1 ? 'item' : 'items'}` });
+  }
   rule(parent);
   const effect = part(parent, 'Effect');
   effect.createEl('p', { text: CORE_EFFECT[entry.category] ?? 'Opens the place where this decision is made.' });
-  rule(parent);
-  const actions = parent.createDiv({ cls: 'los-actions los-review-actions' });
-  const action = coreAction(host, target);
-  if (action) button(actions, action[0], action[1], 'cta');
-  else actions.createSpan({ cls: 'los-micro', text: 'No supported action' });
 }
 
 /** One selected item: its claim, evidence, effect and actions (Figma B2). */

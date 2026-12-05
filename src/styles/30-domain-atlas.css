@@ -128,6 +128,13 @@
 .los-domain-inspector { position: sticky; top: 0; padding: var(--los-4); max-height: min(66vh, 740px); overflow: auto; border: 1px solid var(--los-line); }
 .los-domain-inspector-host { min-width: 0; }
 .los-domain-inspector-host[hidden] { display: none; }
+/* UI audit PRA-12 + NTS-02: loaded practice is the work, not a side panel.
+   The selected note takes the wide column and scrolls with the page (one
+   scroll contour, no inner scrollbar), while the compact note list keeps its
+   place in the narrow one. */
+.los-domain-note-workspace.has-selection:has(.los-atlas-practice-list) { grid-template-columns: minmax(200px, .6fr) minmax(0, 1.6fr); }
+.los-domain-inspector:has(.los-atlas-practice-list),
+.los-atlas-concept-preview:has(.los-atlas-practice-list) { position: static; max-height: none; overflow: visible; }
 .los-domain-shelves { display: grid; grid-template-columns: minmax(180px, .7fr) minmax(0, 1.3fr); align-items: start; gap: var(--los-4); }
 .los-domain-shelves:not(:has(.los-domain-shelf-choices)) { grid-template-columns: minmax(0, 1fr); }
 .los-domain-shelf-choices { flex-direction: column; position: sticky; top: 0; max-height: min(66vh, 740px); overflow: auto; }
@@ -156,3 +163,14 @@
   .los-atlas-concept-history { order: 3; }
   .los-root .los-atlas-domain-filter, .los-root select.los-atlas-module-filter { max-width: 100%; flex: 1; }
 }
+/* UI audit ATL-01..07: search first, then results, then one labelled filter
+   group; the selected concept leads its map with jump links. */
+.los-atlas-refine-scope { display: flex; flex-wrap: wrap; gap: var(--los-2); margin-bottom: var(--los-2); }
+.los-atlas-focus-trail { display: flex; flex-wrap: wrap; align-items: center; gap: var(--los-2); }
+.los-atlas-focus-trail .los-atlas-breadcrumb { margin: 0; }
+.los-root .los-atlas-focus-trail .los-atlas-back { width: auto; }
+.los-atlas-quick-links { flex-wrap: wrap; gap: var(--los-1); margin-top: var(--los-1); }
+.los-atlas-evidence-unit { display: grid; gap: var(--los-1); padding: var(--los-2) 0; }
+.los-atlas-evidence-unit + .los-atlas-evidence-unit { border-top: 1px solid var(--los-line); }
+.los-atlas-evidence-unit-title { font-weight: 600; overflow-wrap: anywhere; }
+.los-atlas-boards .los-atlas-board-controls { margin-top: var(--los-2); }

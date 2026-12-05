@@ -1525,6 +1525,27 @@
   gap: 0.2rem;
 }
 
+/* PRA-12: a row reads title, then facts, then actions that wrap as a group. */
+.los-atlas-practice-item {
+  display: grid;
+  gap: var(--los-1);
+  padding: var(--los-2) var(--los-3);
+  border: 1px solid var(--los-line);
+  border-radius: var(--los-r-sm);
+}
+
+.los-atlas-practice-title {
+  overflow-wrap: anywhere;
+}
+
+.los-atlas-practice-actions {
+  flex-wrap: wrap;
+}
+
+.los-atlas-practice-id {
+  overflow-wrap: anywhere;
+}
+
 .los-atlas-practice-fields pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2575,6 +2596,18 @@
 @container los-view (max-width: 560px) {
   .los-home-row { grid-template-columns: minmax(0, 1fr); }
   .los-home-row > .los-btn { justify-self: start; }
+}
+
+/* UI audit SET-01: a test or labelled vault says so on every tab. The status
+   bar sits outside .los-root, so it uses Obsidian's own variables. */
+/* The badge carries .los-root for the palette tokens only: that block
+ * declares variables and nothing else (UI audit SET-01). */
+.status-bar-item.los-root.los-vault-badge {
+  padding: 0 var(--los-2);
+  border-radius: var(--los-r-sm);
+  background: var(--los-warning);
+  color: var(--los-on-accent);
+  font-weight: 600;
 }
 /* One grouped control grammar, adapted from Apple's macOS segmented control.
  * Native buttons retain their labels, pressed state and keyboard semantics. */
@@ -3785,6 +3818,25 @@
   .los-unit-view > .los-page-header > .los-actions { position: static; margin-top: var(--los-3); }
   .los-stage-rail { max-height: 320px; overflow-y: auto; }
 }
+
+/* UI audit MAT-01: an external PDF's page stays on screen beside its open. */
+.los-page-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--los-2);
+  margin-top: var(--los-1);
+  color: var(--los-ink-soft);
+  font-size: 13px;
+}
+
+/* UI audit REV-03/REV-04: choose, check, import; the hint sits under its field. */
+.los-map-import-field .los-map-import-chooser { display: none; }
+.los-map-import-field .los-map-import-choose { justify-self: start; }
+.los-map-import-hint { margin-bottom: var(--los-2); }
+.los-map-import-hint.is-error { color: var(--los-warning); font-weight: 600; }
+.los-map-import-help { margin-top: var(--los-3); }
+.los-map-import-help > summary { cursor: pointer; color: var(--los-ink-soft); font-size: 13px; }
 /* Projects are parallel work, rendered as workstreams and decisions rather
  * than a second module dashboard. */
 .los-project-view > .los-project-list,
@@ -3951,6 +4003,27 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
 
 .los-finder-main {
   min-width: 0;
+  grid-column: 2;
+  grid-row: 1;
+}
+
+/* LIB-01: the sidebar follows the main region in the DOM; a wide pane still
+   shows it as the left column. */
+.los-finder > .los-finder-sidebar {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.los-finder-elsewhere {
+  justify-content: center;
+  margin-top: var(--los-2);
+}
+
+.los-finder-place-unavailable {
+  display: grid;
+  gap: var(--los-1);
+  cursor: default;
+  opacity: 0.85;
 }
 
 /* ── Sidebar: places ── */
@@ -4366,6 +4439,7 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
 
 @container los-view (max-width: 740px) {
   .los-finder { grid-template-columns: minmax(0, 1fr); }
+  .los-finder-main, .los-finder > .los-finder-sidebar { grid-column: 1; grid-row: auto; }
   .los-finder-sidebar { position: static; }
   .los-finder-places-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--los-1); }
   .los-root .los-finder-place { width: 100%; }
@@ -6037,6 +6111,13 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
 .los-domain-inspector { position: sticky; top: 0; padding: var(--los-4); max-height: min(66vh, 740px); overflow: auto; border: 1px solid var(--los-line); }
 .los-domain-inspector-host { min-width: 0; }
 .los-domain-inspector-host[hidden] { display: none; }
+/* UI audit PRA-12 + NTS-02: loaded practice is the work, not a side panel.
+   The selected note takes the wide column and scrolls with the page (one
+   scroll contour, no inner scrollbar), while the compact note list keeps its
+   place in the narrow one. */
+.los-domain-note-workspace.has-selection:has(.los-atlas-practice-list) { grid-template-columns: minmax(200px, .6fr) minmax(0, 1.6fr); }
+.los-domain-inspector:has(.los-atlas-practice-list),
+.los-atlas-concept-preview:has(.los-atlas-practice-list) { position: static; max-height: none; overflow: visible; }
 .los-domain-shelves { display: grid; grid-template-columns: minmax(180px, .7fr) minmax(0, 1.3fr); align-items: start; gap: var(--los-4); }
 .los-domain-shelves:not(:has(.los-domain-shelf-choices)) { grid-template-columns: minmax(0, 1fr); }
 .los-domain-shelf-choices { flex-direction: column; position: sticky; top: 0; max-height: min(66vh, 740px); overflow: auto; }
@@ -6065,6 +6146,17 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
   .los-atlas-concept-history { order: 3; }
   .los-root .los-atlas-domain-filter, .los-root select.los-atlas-module-filter { max-width: 100%; flex: 1; }
 }
+/* UI audit ATL-01..07: search first, then results, then one labelled filter
+   group; the selected concept leads its map with jump links. */
+.los-atlas-refine-scope { display: flex; flex-wrap: wrap; gap: var(--los-2); margin-bottom: var(--los-2); }
+.los-atlas-focus-trail { display: flex; flex-wrap: wrap; align-items: center; gap: var(--los-2); }
+.los-atlas-focus-trail .los-atlas-breadcrumb { margin: 0; }
+.los-root .los-atlas-focus-trail .los-atlas-back { width: auto; }
+.los-atlas-quick-links { flex-wrap: wrap; gap: var(--los-1); margin-top: var(--los-1); }
+.los-atlas-evidence-unit { display: grid; gap: var(--los-1); padding: var(--los-2) 0; }
+.los-atlas-evidence-unit + .los-atlas-evidence-unit { border-top: 1px solid var(--los-line); }
+.los-atlas-evidence-unit-title { font-weight: 600; overflow-wrap: anywhere; }
+.los-atlas-boards .los-atlas-board-controls { margin-top: var(--los-2); }
 /* Study Desk (Figma OYWzCiANiWjVWwwu5GTYrz). Every rule sits inside this one
  * block, so turning the design off removes all of it; a test holds that line.
  * Measurements are the macOS 27 kit's as used in the file: 24 px controls at
@@ -7349,5 +7441,53 @@ body.los-ui-study-desk {
     .sd-mrow-tile svg { width: 14px; height: 14px; }
     .sd-spread-foot, .sd-foot-actions { flex-wrap: wrap; }
     .sd-strip-tab { min-width: 110px; }
+  }
+
+  /* ── UI audit 2026-12-05: Home plans, exam preparation (HOME-01, MOD-01..03) ── */
+  .sd-plan-action {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    font-weight: 600;
+  }
+  .sd-exam-preparation { display: flex; flex-direction: column; gap: 6px; }
+  .sd-exam-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+  .sd-exam-item > .sd-exam-row { align-self: stretch; align-items: center; }
+  .sd-exam-row .sd-row-copy { gap: 4px; }
+  .sd-exam-row .sd-unit-title { font-size: 18px; line-height: 24px; }
+  .sd-exam-row .sd-bars { margin-top: 2px; }
+  .sd-exam-row .sd-exam-action { max-width: none; color: var(--los-accent); font-weight: 600; text-align: right; }
+  .sd-exam-row .sd-exam-action.is-done { color: var(--los-ink-soft); }
+  .sd-exam-overview { margin-left: 8px; font-size: 13px; }
+  .sd-exam-archived { margin: 0; color: var(--los-ink-soft); font-size: 13px; }
+
+  /* ── UI audit 2026-12-05: session strip, toolbar, proof, named notes (STG-01..03) ── */
+  .sd-strip { overflow: hidden; }
+  .sd-strip .sd-strip-tab { min-width: 0; }
+  .sd-strip.is-long .sd-strip-tab:not(.is-near) { flex: 0 0 34px; }
+  .sd-strip.is-long .sd-strip-tab:not(.is-near) .sd-strip-title { display: none; }
+  .sd-toolbar { flex-wrap: wrap; row-gap: 6px; }
+  .sd-toolbar-actions { flex-wrap: nowrap; margin-left: auto; }
+  .sd-proof-preview {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--los-accent);
+    border-radius: 6px;
+    background: var(--los-paper-2);
+  }
+  .sd-proof-preview .sd-reading { margin: 0; }
+  .sd-mrow-named { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 0 12px 8px calc(12px + 32px); }
+  @container sd-page (max-width: 860px) {
+    .sd-strip .sd-strip-tab:not(.is-near) { flex: 0 0 34px; }
+    .sd-strip .sd-strip-tab:not(.is-near) .sd-strip-title { display: none; }
+  }
+  @container sd-page (max-width: 530px) {
+    .sd-strip .sd-strip-tab:not(.is-near) { display: none; }
+    .sd-toolbar-actions { flex-wrap: wrap; margin-left: 0; }
   }
 }

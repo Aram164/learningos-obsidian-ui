@@ -62,6 +62,9 @@ export interface AbilityTarget {
   readonly detail?: boolean;
 }
 
+/** Omnisearch's registered public command: the only full-text entry point. */
+const FULL_TEXT_COMMAND = 'omnisearch:show-modal';
+
 export class AppNavigator {
   constructor(
     private readonly app: App,
@@ -260,6 +263,22 @@ export class AppNavigator {
   }
 
   /**
+   * Open the concept Atlas with its search already holding `query` (UI audit
+   * LIB-02): the Library's folder filter and the Atlas search are different
+   * scopes, so an empty folder result hands the same words across instead of
+   * ending in a dead end. The query is working state, never route state.
+   */
+  async openAtlasSearch(query: string) {
+    const leaf = await this.openAtlas({ concept: null, lens: 'prerequisites' });
+    const view = (leaf as { view?: { query?: string; render?: () => void } } | null | undefined)?.view;
+    if (view && typeof view.render === 'function') {
+      view.query = query;
+      view.render();
+    }
+    return leaf;
+  }
+
+  /**
    * Open the Ability map — the Atlas destination.
    *
    * Moving the selection inside the map changes attention, not place, so it
@@ -339,8 +358,21 @@ export class AppNavigator {
    * small and explicit: Omnisearch opens without automatic query prefill.
    * LearningOS's own structural Library search is unaffected either way.
    */
+  /**
+   * Whether Omnisearch's command is registered, so the Library can say it is
+   * missing before a click rather than in a toast after one (UI audit
+   * LIB-03). A host that exposes no command registry is not claimed to lack
+   * it: only a registry that can be read, and lacks the command, says no.
+   */
+  fullTextAvailable(): boolean {
+    const commands = this.app.commands;
+    if (typeof commands?.findCommand === 'function') return Boolean(commands.findCommand(FULL_TEXT_COMMAND));
+    if (commands?.commands) return FULL_TEXT_COMMAND in commands.commands;
+    return true;
+  }
+
   openFullTextSearch(): void {
-    const ok = this.app.commands?.executeCommandById?.('omnisearch:show-modal');
+    const ok = this.app.commands?.executeCommandById?.(FULL_TEXT_COMMAND);
     if (!ok) new Notice('Omnisearch is unavailable; structural Library search still works.');
   }
 }

@@ -237,9 +237,15 @@ export function disclosure(
   parent: UiNode,
   summaryText: string,
   cls = '',
+  state: { readonly open: boolean; onToggle(open: boolean): void } | null = null,
 ): UiNode {
-  const details = parent.createEl('details', { cls: `los-disclosure ${cls}`.trim() });
+  const details = parent.createEl('details', { cls: `los-disclosure ${cls}`.trim() }) as HTMLDetailsElement;
   details.createEl('summary', { text: summaryText });
+  // A redraw must not close what the reader opened (UI audit DIA-02).
+  if (state) {
+    details.open = state.open;
+    details.addEventListener('toggle', () => state.onToggle(details.open));
+  }
   return details.createDiv({ cls: 'los-disclosure-body' });
 }
 

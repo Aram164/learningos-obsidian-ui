@@ -116,13 +116,26 @@ export function render(
     /* Figma 14:502 puts one Secondary action at the top right of the unit and
      * it is this one. It used to live only at the bottom of the overflow menu,
      * six items down, which is not where you reach for the thing you do at the
-     * end of every session. It is listed once, here. */
-    button(
-      headerActions,
-      'End session',
-      () => view.plugin.reviewSessionEnd(),
-      'info',
-    );
+     * end of every session. It is listed once, here.
+     *
+     * A unit with no ordered stages has nothing to study yet, so it offers no
+     * End session and says so instead (UI audit REV-02). Ending a session
+     * stays one command away for everything else. */
+    const studiable = readStudyMap(view.plugin.store.mapForUnit(unit.id) ?? {}).stages.length > 0;
+    if (studiable) {
+      button(
+        headerActions,
+        'End session',
+        () => view.plugin.reviewSessionEnd(),
+        'info',
+      );
+    } else {
+      headerActions.createSpan({
+        cls: 'los-micro los-unit-session-state',
+        text: 'Not studying here yet: this unit has no study map.',
+        attr: { role: 'status' },
+      });
+    }
 
     const sourceMap =
       view.plugin.store.sourceMap(
@@ -202,7 +215,7 @@ export function render(
         owed
           ? (hasMaterialOverview
             ? 'The material menu above says what may be used. A map says in what order and against what proof, and it is what makes progress trackable. AI may propose one; the core imports it only after review.'
-            : 'AI may propose a scoped map; the core imports it only after review.')
+            : 'No material is mapped to this unit yet, so there is nothing to order here. The module’s own sources are listed on its Resources tab. AI may propose a scoped map; the core imports it only after review.')
           : 'This unit is complete, archived, or belongs to a module you are no longer studying. Create a path only if you want progress tracking anyway.',
         owed ? 'Create map with AI' : 'Build optional path with AI',
         () => view.plugin.askAiScoped(
@@ -217,6 +230,14 @@ export function render(
           },
         ),
       );
+
+      // Planning a map starts from material; with none mapped here, the
+      // module's sources are the place to look (UI audit REV-02).
+      if (!hasMaterialOverview && !project) {
+        button(missing, 'Open module resources',
+          () => view.plugin.nav.openModuleDetail(unit.moduleId, null, 'resources'), 'quiet')
+          .addClass('los-unit-module-resources');
+      }
 
       /* The other half of "the core imports it only after review": the place
        * to apply a map that has already been through the audit. Authoring

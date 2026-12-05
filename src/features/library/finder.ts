@@ -110,12 +110,20 @@ function renderSidebar(
     active: false,
     onOpen: () => view.plugin.nav.openLibraryHome('sources'),
   });
-  renderPlace(favourites, {
-    label: 'Full text / OCR',
-    icon: 'search',
-    active: false,
-    onOpen: () => view.plugin.nav.openFullTextSearch(),
-  });
+  if (view.plugin.nav.fullTextAvailable()) {
+    renderPlace(favourites, {
+      label: 'Full text / OCR',
+      icon: 'search',
+      active: false,
+      onOpen: () => view.plugin.nav.openFullTextSearch(),
+    });
+  } else {
+    // Said before activation, not in a toast after it (UI audit LIB-03).
+    const missing = favourites.createDiv({ cls: 'los-finder-place los-finder-place-unavailable', attr: { role: 'note' } });
+    icon(missing.createSpan({ cls: 'los-finder-place-icon' }), 'search');
+    missing.createSpan({ cls: 'los-finder-place-label', text: 'Full text / OCR · unavailable' });
+    missing.createSpan({ cls: 'los-micro', text: 'Omnisearch is not installed. Search LearningOS and Atlas still work.' });
+  }
 
   const sections: ReadonlyArray<readonly [string, FinderEntry[]]> = [
     ['Domains', root.entries.filter((entry) => entry.kind === 'domain')],
@@ -192,8 +200,12 @@ function renderToolbar(
     cls: 'los-search los-finder-filter',
     attr: {
       type: 'search',
-      placeholder: `Filter ${folder.name}…`,
-      'aria-label': `Filter the contents of ${folder.name}`,
+      // Says what it filters: the visible folders and shelves, not the corpus
+      // (UI audit LIB-02).
+      placeholder: view.folderPath.length ? `Filter ${folder.name}…` : 'Filter these folders and shelves…',
+      'aria-label': view.folderPath.length
+        ? `Filter the contents of ${folder.name}`
+        : 'Filter these folders and shelves by name',
     },
   }) as HTMLInputElement;
   search.value = view.query;
@@ -615,8 +627,9 @@ export function renderFinder(
   const folder = trail[trail.length - 1] ?? folderAt(context, []);
 
   const shell = root.createDiv({ cls: 'los-finder' });
-  renderSidebar(view, shell, trail[0] ?? folder);
-
+  // UI audit LIB-01: the filter and current scope come first. The places
+  // sidebar follows the main region in reading order (and on a narrow pane,
+  // on screen); a wide pane still shows it on the left.
   const main = shell.createDiv({ cls: 'los-finder-main' });
   renderPathBar(view, main, trail);
 
@@ -660,13 +673,18 @@ export function renderFinder(
         + 'something gone missing.',
       );
     } else if (!entries.length) {
+      const query = view.query.trim();
       empty(
         body,
         'Nothing matches that filter',
-        `No item in ${folder.name} matches “${view.query.trim()}”.`,
+        `No folder or shelf name in ${folder.name} matches “${query}”. This filter only reads the names listed here; the same words may still find concepts, notes and sources.`,
         'Clear filter',
         () => handleClear(),
       );
+      // UI audit LIB-02: hand the same words to the scopes that search content.
+      const elsewhere = body.createDiv({ cls: 'los-actions los-finder-elsewhere' });
+      button(elsewhere, `Search Atlas for “${query}”`, () => void view.plugin.nav.openAtlasSearch(query), 'quiet');
+      button(elsewhere, `Search all of LearningOS for “${query}”`, () => view.plugin.nav.openGlobalSearch(query), 'quiet');
     } else {
       renderList(view, body, entries, focusSelection);
     }
@@ -741,6 +759,7 @@ export function renderFinder(
 
   noteWrap = main.createDiv({ cls: 'los-finder-note' });
   body = main.createDiv({ cls: 'los-finder-body' });
+  renderSidebar(view, shell, trail[0] ?? folder);
   // The full render consumes the pending row-focus, if any; later keystrokes
   // update in place and leave focus where the learner put it.
   updateResults(view.takeFolderFocus());

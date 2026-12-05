@@ -399,6 +399,7 @@ export function stageResourceRenderer(
         view.plugin.openResource(source),
       openResource: (resource: StageResourceView) =>
         view.plugin.openResource(resource.record),
+      copyText: (text: string) => view.plugin.copyText(text),
       // ADR-009: when an id exists, feedback lands on the exact resource;
       // otherwise it deliberately describes the whole source.
       rateResource: (

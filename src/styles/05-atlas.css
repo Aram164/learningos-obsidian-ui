@@ -879,6 +879,27 @@
   gap: 0.2rem;
 }
 
+/* PRA-12: a row reads title, then facts, then actions that wrap as a group. */
+.los-atlas-practice-item {
+  display: grid;
+  gap: var(--los-1);
+  padding: var(--los-2) var(--los-3);
+  border: 1px solid var(--los-line);
+  border-radius: var(--los-r-sm);
+}
+
+.los-atlas-practice-title {
+  overflow-wrap: anywhere;
+}
+
+.los-atlas-practice-actions {
+  flex-wrap: wrap;
+}
+
+.los-atlas-practice-id {
+  overflow-wrap: anywhere;
+}
+
 .los-atlas-practice-fields pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

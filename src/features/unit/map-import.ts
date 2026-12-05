@@ -1,6 +1,6 @@
 import { Modal, type App } from 'obsidian';
 import { makeModalAccessible } from '../../accessibility/modal';
-import { button } from '../../components';
+import { button, localFilePath } from '../../components';
 import type { PlanTemplate } from '../../contracts/plan-template';
 import type { UnitMapImportPreviewV1 } from '../../contracts/generated/responses.types';
 import type { UnitMapImportOverrides, UnitMapImportReview } from '../../gateway-client';
@@ -177,23 +177,47 @@ export class UnitMapImportModal extends Modal {
       text: replacing ? 'Replace study map' : 'Import study map',
     });
     heading.id = 'los-map-import-heading';
+    /* UI audit REV-03/REV-04: the dialog reads in the order it is used —
+     * choose the file, check it, import it. What the file must contain is
+     * help, kept one click away rather than leading the dialog. */
     root.createEl('p', {
       cls: 'los-muted',
       text: replacing
-        ? `${unitTitle} already has a current map. Review the changes and the recorded work carried forward before replacing it.`
-        : `Apply a reviewed study map to ${unitTitle}. The coverage audit stays where the SOP puts it; this applies its result.`,
+        ? `${unitTitle} already has a current map. Choose the reviewed replacement, check it, and review the changes and the recorded work carried forward before replacing it.`
+        : `Choose the reviewed study map for ${unitTitle}. Check shows exactly what would change and writes nothing; Import map applies that change.`,
     });
 
-    const standard = root.createDiv({
+    const field = root.createDiv({ cls: 'los-map-import-field' });
+    field.createEl('label', { text: 'Reviewed map file (.yaml)', attr: { for: 'los-map-import-file' } });
+    const file = field.createEl('input', {
+      attr: { type: 'text', id: 'los-map-import-file', 'aria-describedby': 'los-map-import-hint' },
+    });
+    file.placeholder = 'Choose the file, or paste its full path';
+    const chooser = field.createEl('input', {
+      cls: 'los-map-import-chooser',
+      attr: { type: 'file', accept: '.yaml,.yml', tabindex: '-1', 'aria-hidden': 'true' },
+    });
+    const choose = button(field, 'Choose reviewed YAML…', () => chooser.click(), 'quiet');
+    choose.addClass('los-map-import-choose');
+    const hint = field.createDiv({
+      cls: 'los-micro los-map-import-hint',
+      text: 'Choose a reviewed YAML file. Check runs only once a file is named.',
+      attr: { id: 'los-map-import-hint' },
+    });
+
+    const help = root.createEl('details', { cls: 'los-map-import-help' });
+    help.createEl('summary', { text: 'What the file must contain' });
+    const standard = help.createDiv({
       cls: 'los-muted los-plan-standard',
       attr: { 'aria-live': 'polite' },
     });
     standard.setText('Reading the plan template from LearningOS…');
-
-    const field = root.createDiv({ cls: 'los-map-import-field' });
-    field.createEl('label', { text: 'Reviewed map file' });
-    const file = field.createEl('input', { attr: { type: 'text' } });
-    file.placeholder = 'path to the audited study-map YAML';
+    if (!replacing) {
+      help.createEl('p', {
+        cls: 'los-muted',
+        text: 'The coverage audit stays where the SOP puts it; this applies its result.',
+      });
+    }
 
     this.restoreAccessibility = makeModalAccessible(root, {
       close: () => this.close(),
@@ -239,7 +263,8 @@ export class UnitMapImportModal extends Modal {
     const actions = root.createDiv({ cls: 'los-actions los-map-import-actions' });
 
     let submitting = false;
-    const submit = button(actions, replacing ? 'Replace map' : 'Import map', async () => {
+    let submit: HTMLButtonElement;
+    const runSubmit = async () => {
       if (submitting) return;
       const path = file.value.trim();
       if (!path || !this.checked || path !== this.checked.file) {
@@ -262,8 +287,7 @@ export class UnitMapImportModal extends Modal {
         showStatus('Study map import did not complete. Check the file again before retrying.',
           errorMessage(error));
       }
-    }, 'cta');
-    submit.disabled = true;
+    };
 
     const invalidateReview = (message: string) => {
       this.reviewGeneration += 1;
@@ -352,9 +376,14 @@ export class UnitMapImportModal extends Modal {
       });
     }
 
-    const check = button(actions, 'Check', async () => {
+    const check = button(actions, 'Check map', async () => {
       const path = file.value.trim();
-      if (!path) { status.setText('Name the reviewed file first.'); return; }
+      if (!path) {
+        hint.setText('Choose a reviewed YAML file first.');
+        hint.addClass('is-error');
+        file.focus();
+        return;
+      }
       const generation = ++this.reviewGeneration;
       this.checked = null;
       submit.disabled = true;
@@ -393,15 +422,38 @@ export class UnitMapImportModal extends Modal {
         preview.empty();
         showStatus('Study map check failed. No changes were made.', errorMessage(error));
       } finally {
-        check.disabled = false;
+        check.disabled = !file.value.trim();
       }
     });
+    check.disabled = true;
+    submit = button(actions, replacing ? 'Replace map' : 'Import map', () => { void runSubmit(); }, 'cta');
+    submit.disabled = true;
 
     // The approval is to the bytes that were shown, so changing the path
     // withdraws it rather than silently carrying it to a different file.
-    file.addEventListener('input', () => {
+    const pathChanged = () => {
       resetOverrideControls();
-      invalidateReview('File changed — check it again before importing.');
+      invalidateReview(file.value.trim() ? 'File changed — check it again before importing.' : '');
+      check.disabled = !file.value.trim();
+      hint.removeClass('is-error');
+      hint.setText(file.value.trim()
+        ? 'Check map reads this file and writes nothing.'
+        : 'Choose a reviewed YAML file. Check runs only once a file is named.');
+    };
+    file.addEventListener('input', pathChanged);
+    chooser.addEventListener('change', () => {
+      const chosen = chooser.files?.[0];
+      const path = chosen ? localFilePath(chosen) : '';
+      if (!chosen) return;
+      if (!path) {
+        hint.setText('This file has no readable local path. Paste its full path instead.');
+        hint.addClass('is-error');
+        file.focus();
+        return;
+      }
+      file.value = path;
+      pathChanged();
+      check.focus();
     });
 
     button(actions, 'Cancel', () => this.close(), 'quiet');

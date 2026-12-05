@@ -20,6 +20,7 @@ type ToggleSettingKey =
   | 'openHomeOnStartup'
   | 'pinHome'
   | 'collapseSidebars'
+  | 'collapseNavigatorWhenNarrow'
   | 'showAiRecommendation';
 
 type SettingsPlugin =
@@ -28,7 +29,9 @@ type SettingsPlugin =
   AppSurface,
   | 'generate'
   | 'persistSettings'
+  | 'refreshVaultBadge'
   | 'settings'
+  | 'vaultIdentity'
 > & {
   readonly nav: Pick<
     AppNavigator,
@@ -72,6 +75,7 @@ export class LearningOSSettingsTab extends PluginSettingTab {
       ['openHomeOnStartup', 'Open Home on startup', 'Open the module-first Home view when the vault becomes ready.'],
       ['pinHome', 'Pin Home', 'Keep the Home leaf available while opening units.'],
       ['collapseSidebars', 'Collapse the right sidebar', 'Keep the learning workspace visually focused.'],
+      ['collapseNavigatorWhenNarrow', 'Collapse the navigator in narrow windows', 'When the window becomes narrower than a half-screen, collapse the left sidebar so the work keeps its width. Reopening it by hand is respected.'],
       ['showAiRecommendation', 'Show scoped AI action', 'Display AI buttons that always include explicit curriculum context.'],
     ];
     for (const [key, name, description] of toggles) {
@@ -84,6 +88,17 @@ export class LearningOSSettingsTab extends PluginSettingTab {
         }),
       );
     }
+    const identity = this.plugin.vaultIdentity();
+    new Setting(root).setName('Vault label')
+      .setDesc(`Shown in the status bar on every tab and in Diagnostics, so a test vault is never mistaken for the live one. Leave blank: a vault inside a temporary folder is labelled "Test vault" automatically, any other shows none. This vault: ${identity.path || 'unknown'}${identity.label ? ` · currently "${identity.label}"` : ''}.`)
+      .addText((text: TextComponent) => text
+        .setPlaceholder(identity.kind === 'temporary' ? 'Test vault' : 'No label')
+        .setValue(this.plugin.settings.vaultLabel || '')
+        .onChange(async (value: string) => {
+          this.plugin.settings.vaultLabel = value.trim();
+          await this.plugin.persistSettings();
+          this.plugin.refreshVaultBadge();
+        }));
     new Setting(root).setName('Python interpreter')
       .setDesc('Leave blank to auto-detect: the project virtual environment, then the system Python.')
       .addText((text: TextComponent) => text

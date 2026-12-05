@@ -1,3 +1,4 @@
+import { compareStrings, foldCase } from '../../sorting';
 import { renderPracticeReview } from './practice';
 import { button, empty } from '../../components';
 import { enableButtonGroupKeyboardNavigation } from '../../accessibility/button-group';
@@ -66,8 +67,23 @@ function aliasesOf(record: ProjectionRecord | null): readonly string[] {
 
 function section(parent: HTMLElement, title: string): HTMLElement {
   const wrap = parent.createDiv({ cls: 'los-atlas-inspector-section' });
-  wrap.createEl('h3', { cls: 'los-atlas-section-title', text: title });
+  // A stable anchor for the heading's jump links (UI audit ATL-05).
+  wrap.setAttr('data-atlas-section', title.toLowerCase().replace(/\s+/g, '-'));
+  wrap.createEl('h3', { cls: 'los-atlas-section-title', text: title }).setAttr('tabindex', '-1');
   return wrap;
+}
+
+/**
+ * The linked reference note most likely to define a concept: one whose title
+ * names the concept first, then any reference note. It is offered as the next
+ * thing to read, never as a definition (UI audit ATL-06): definitions are
+ * authored content with evidence, and the interface does not write them.
+ */
+function bestReference(notes: readonly ProjectionRecord[], label: string): ProjectionRecord | null {
+  const references = notes.filter((note) => projectedString(note.role) === 'reference');
+  const wanted = foldCase(label);
+  return references.find((note) => foldCase(projectedLabel(note)).includes(wanted))
+    ?? references[0] ?? null;
 }
 
 function absence(parent: HTMLElement, text: string): void {
@@ -159,24 +175,20 @@ function renderEvidenceItem(
   );
 
   const copy = item.createDiv({ cls: 'los-item-copy' });
-  copy.createDiv({ cls: 'los-item-title', text: unitLabel });
 
+  let title: string;
   if (evidence.kind === 'stage-concept') {
     const stage = host.plugin.store.get(evidence.stage_id)
       ?? host.plugin.store.stage(evidence.stage_id);
-
-    copy.createDiv({
-      cls: 'los-micro',
-      text: stage
-        ? `Stage tag · ${projectedLabel(stage)}`
-        : `Stage tag · ${evidence.stage_id}`,
-    });
+    title = stage ? projectedLabel(stage) : evidence.stage_id;
+    copy.createDiv({ cls: 'los-item-title', text: title });
+    copy.createDiv({ cls: 'los-micro', text: 'Stage tag' });
   } else {
-    copy.createDiv({
-      cls: 'los-micro',
-      text: `Reviewed knowledge-map node · ${evidence.node_id}`,
-    });
+    title = evidence.node_id;
+    copy.createDiv({ cls: 'los-item-title', text: title });
+    copy.createDiv({ cls: 'los-micro', text: 'Reviewed knowledge-map node' });
   }
+  item.setAttr('aria-label', `${unitLabel}: ${evidence.kind === 'stage-concept' ? 'stage' : 'knowledge-map node'} ${title}`);
 }
 
 function renderModuleEvidence(
@@ -200,6 +212,12 @@ function renderModuleEvidence(
   for (const module of modules) {
     const group = parent.createDiv({ cls: 'los-atlas-evidence' });
     const head = group.createDiv({ cls: 'los-atlas-evidence-head' });
+    const units = new Map<string, ModuleConceptEvidence[]>();
+    for (const evidence of evidenceFor(graph, module.id, conceptId)) {
+      const rows = units.get(evidence.unit_id) ?? [];
+      rows.push(evidence);
+      units.set(evidence.unit_id, rows);
+    }
 
     const moduleButton = head.createEl('button', {
       cls: 'los-atlas-evidence-module is-clickable',
@@ -215,8 +233,23 @@ function renderModuleEvidence(
       head.createSpan({ cls: 'los-micro', text: 'current' });
     }
 
-    for (const evidence of evidenceFor(graph, module.id, conceptId)) {
-      renderEvidenceItem(group, host, evidence);
+    // The specific source first (UI audit ATL-07): a unit that tags this
+    // concept once is about it; a plan that tags it in seven stages mentions
+    // it. Each unit is named once, with its stages beneath it.
+    const ranked = [...units.entries()].sort(([leftId, left], [rightId, right]) =>
+      left.length - right.length || compareStrings(leftId, rightId));
+    for (const [unitId, rows] of ranked) {
+      const block = group.createDiv({ cls: 'los-atlas-evidence-unit' });
+      const unit = host.plugin.store.get(unitId);
+      block.createDiv({ cls: 'los-atlas-evidence-unit-title', text: unit ? projectedLabel(unit) : unitId });
+      const shown = rows.slice(0, 2);
+      for (const evidence of shown) renderEvidenceItem(block, host, evidence);
+      const rest = rows.slice(shown.length);
+      if (rest.length) {
+        const more = conceptDisclosure(block, host, `sources:${conceptId}:${unitId}`,
+          `${plural(rest.length, 'more stage')} in this plan`);
+        for (const evidence of rest) renderEvidenceItem(more, host, evidence);
+      }
     }
   }
 }
@@ -297,16 +330,14 @@ function renderRelationSources(
   }
 
   if (context.sources.length) {
-    parent.createDiv({
-      cls: 'los-micro los-atlas-group-head',
-      text: `Source evaluations · ${plural(context.sources.length, 'source')}`,
-    });
+    const evaluations = conceptDisclosure(parent, host, `sources:${conceptId}:evaluations`,
+      `Source evaluations · ${plural(context.sources.length, 'source')}`);
 
     for (const source of context.sources) {
       const sourceId = projectedString(source.id);
       if (!sourceId) continue;
 
-      const item = parent.createEl('button', {
+      const item = evaluations.createEl('button', {
         cls: 'los-item is-clickable',
         attr: { type: 'button' },
       });
@@ -706,14 +737,22 @@ export function renderInspector(
     absence(definition, `The projection carries no concept record for ${concept.id}. It is shown under its identifier because relations name it; nothing is invented to stand in for the record.`);
   } else {
     const description = projectedString(concept.record.description);
+    const reference = description ? null
+      : bestReference(buildConceptContext(host.plugin.store, concept.id).notes, concept.label);
     definition.createDiv({
-      text: description ?? 'No definition is recorded for this concept. Its label and linked notes are what exists.',
+      text: description ?? (reference
+        ? `No definition is recorded yet. Its linked reference note ${projectedLabel(reference)} is the place to read it.`
+        : 'No definition is recorded for this concept. Its label and linked notes are what exists.'),
     });
     const aliases = aliasesOf(concept.record);
     if (aliases.length) {
-      definition.createDiv({ cls: 'los-micro', text: `Also called ${aliases.join(' · ')}` });
+      definition.createDiv({ cls: 'los-micro', text: `Recorded aliases: ${aliases.join(' · ')}` });
     }
     const actions = definition.createDiv({ cls: 'los-actions' });
+    if (reference) {
+      button(actions, `Read ${projectedLabel(reference)}`, () => host.plugin.nav.openRecord(reference), 'cta')
+        .addClass('los-atlas-definition-reference');
+    }
     button(
       actions,
       'Open card',

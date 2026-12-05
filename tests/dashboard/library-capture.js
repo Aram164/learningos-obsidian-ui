@@ -900,6 +900,40 @@ module.exports = async function run() {
     plugin.onunload();
   }
 
+  heading('library audit: the filter first, honest scope, and a missing full-text engine said up front');
+  {
+    const { app, plugin } = await boot();
+    app.commands = { commands: {} };
+    await plugin.nav.openLibrary();
+    await tick();
+    await tick();
+    const view = app.workspace.getLeavesOfType(VIEW.library)[0].view;
+    const finder = view.contentEl.find('los-finder')[0];
+    const main = finder?.find('los-finder-main')[0];
+    const sidebar = finder?.find('los-finder-sidebar')[0];
+    check('the Library filter and current scope come before the places sidebar (LIB-01)',
+      Boolean(main && sidebar) && finder.children.indexOf(main) < finder.children.indexOf(sidebar));
+    const filter = view.contentEl.find('los-finder-filter')[0];
+    check('the root filter says it filters these folders and shelves (LIB-02)',
+      filter.getAttribute('placeholder') === 'Filter these folders and shelves…');
+    check('full text / OCR states it is unavailable before any click (LIB-03)',
+      view.contentEl.allText().includes('Full text / OCR · unavailable')
+      && view.contentEl.allText().includes('Omnisearch is not installed')
+      && !view.contentEl.find('los-finder-place').some((place) => place.tag === 'button' && place.allText() === 'Full text / OCR'));
+    filter.value = 'Backpropagation'; filter.fire('input');
+    await tick();
+    const elsewhere = view.contentEl.find('los-finder-elsewhere')[0];
+    check('an empty folder filter hands the same words to Atlas and to all of LearningOS (LIB-02)',
+      Boolean(elsewhere?.findText('los-btn', 'Search Atlas for “Backpropagation”'))
+      && Boolean(elsewhere?.findText('los-btn', 'Search all of LearningOS for “Backpropagation”')));
+    elsewhere.findText('los-btn', 'Search Atlas for').fire('click');
+    await tick(); await tick();
+    const atlas = app.workspace.getLeavesOfType(VIEW.atlas)[0]?.view;
+    check('Search Atlas opens the Atlas with the query in its search',
+      atlas?.query === 'Backpropagation' && atlas.contentEl.find('los-atlas-search-input')[0]?.value === 'Backpropagation');
+    plugin.onunload();
+  }
+
   heading('library folder filter');
   {
     const { app, plugin } = await boot();

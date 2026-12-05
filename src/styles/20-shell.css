@@ -159,3 +159,15 @@
   .los-home-row { grid-template-columns: minmax(0, 1fr); }
   .los-home-row > .los-btn { justify-self: start; }
 }
+
+/* UI audit SET-01: a test or labelled vault says so on every tab. The status
+   bar sits outside .los-root, so it uses Obsidian's own variables. */
+/* The badge carries .los-root for the palette tokens only: that block
+ * declares variables and nothing else (UI audit SET-01). */
+.status-bar-item.los-root.los-vault-badge {
+  padding: 0 var(--los-2);
+  border-radius: var(--los-r-sm);
+  background: var(--los-warning);
+  color: var(--los-on-accent);
+  font-weight: 600;
+}

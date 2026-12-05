@@ -3,6 +3,7 @@ import { resolveResumeTarget } from '../../features/home/model';
 import { todayItems } from '../../features/home/focus';
 import { MODULE_TABS, nonNull, normalizeUnitRecord, orderModuleUnits, readModuleRecord } from '../../features/module/model';
 import { renderModuleUnitGroups } from '../../features/module/detail';
+import { examSittings, localToday, sittingText, stageStateWords } from '../../features/module/sittings';
 import type { ProjectionRecord } from '../../contracts/manifest';
 import { asLabel, asString, asText } from '../../projection/readers';
 import { compareStrings, foldCase } from '../../sorting';
@@ -202,6 +203,12 @@ export function renderDeskModuleDetail(view: ModuleDetailScreenHost): boolean {
  * Exam preparation leads the module page. The projected unit kind says which
  * units prepare the exam; the study map's declared current stage says what to
  * do next. Lectures follow in their authored order, unchanged.
+ *
+ * UI audit 2026-12-05: the title gets the first line and the action is one
+ * word, Continue (MOD-01); the next stage carries Core's own status
+ * (HOME-02); the announced sittings say which are past, so an old plan's
+ * dates are not read as today's (MOD-03); and an exam-preparation unit lives
+ * here only, with its plan overview beside its resume (MOD-02).
  */
 function renderExamPreparation(
   root: HTMLElement,
@@ -216,13 +223,28 @@ function renderExamPreparation(
   if (!exams.length) return;
   const section = root.createDiv({ cls: 'sd-exam-preparation' });
   section.createDiv({ cls: 'sd-eyebrow', text: 'Exam preparation' });
+  const sittings = examSittings(plugin.store.rows('academic_deadlines'), module.id, localToday());
+  if (sittings.length) {
+    section.createDiv({ cls: 'sd-row-facts sd-exam-sittings', text: `Sittings: ${sittings.map(sittingText).join('; ')}` });
+    if (sittings.every((sitting) => sitting.past)) {
+      section.createEl('p', {
+        cls: 'sd-note sd-exam-archived',
+        text: 'Every announced sitting is past, so this plan is shown as it was written. Dates in its stage titles are the plan’s own.',
+      });
+    }
+  }
+  const target = resolveResumeTarget(plugin.store);
+  const pointerUnitId = target.unit ? target.pointer.unit_id : null;
   for (const unit of exams) {
     const work = unitWork(plugin.store, unit.id);
     const stages = work?.map.stages ?? [];
     const done = work?.done ?? 0;
     const label = unitLabel(plugin.store.get(unit.id), record);
     const next = work?.next ?? null;
-    const row = deskRow(section, 'sd-unit-row sd-exam-row',
+    const finished = stages.length > 0 && done === stages.length;
+    const item = section.createDiv({ cls: 'sd-exam-item' });
+    const here = pointerUnitId !== null && pointerUnitId === unit.id;
+    const row = deskRow(item, `sd-unit-row sd-exam-row${here ? ' is-here' : ''}`,
       next ? `Continue ${unit.title}: ${next.title}` : `Open unit: ${unit.title}`, () => {
         view.selectedElementId = unit.id;
         return next
@@ -231,15 +253,26 @@ function renderExamPreparation(
       });
     const copy = row.createSpan({ cls: 'sd-row-copy' });
     copy.createSpan({ cls: 'sd-unit-title', text: label.title });
-    if (stages.length) copy.createSpan({ cls: 'sd-row-facts', text: `${done} of ${stages.length} stages done` });
-    if (stages.length) stageBars(row, stages.length, done);
+    const facts = [
+      stages.length ? `${done} of ${stages.length} stages completed` : null,
+      next ? `Next: stage ${stages.indexOf(next) + 1}, ${next.title} · ${stageStateWords(next.status)}` : null,
+    ].filter(Boolean).join(' · ');
+    if (facts) copy.createSpan({ cls: 'sd-row-facts', text: facts });
+    if (stages.length) stageBars(copy, stages.length, done);
     row.createSpan({
-      cls: `sd-row-next${done === stages.length && stages.length ? ' is-done' : ''}`,
+      cls: `sd-row-next sd-exam-action${finished ? ' is-done' : ''}`,
       text: !work ? (unit.record.needs_study_map === true ? 'Needs a study map' : 'No study plan yet')
-        : done === stages.length && stages.length ? 'Done'
-          : next ? `Next · ${next.title}` : 'No open stage',
+        : finished ? 'Done' : next ? 'Continue' : 'Open plan',
     });
     chevron(row);
+    if (next) {
+      const overview = textLink(item, 'Plan overview', () => {
+        view.selectedElementId = unit.id;
+        return plugin.nav.openUnit(unit.id, null, (leaf) => setUnitMode(leaf, unit.id, 'plan'));
+      });
+      overview.addClass('sd-exam-overview');
+      overview.setAttr('aria-label', `Plan overview: ${unit.title}`);
+    }
   }
 }
 
@@ -254,9 +287,12 @@ function renderUnitSheet(
     const options: Array<readonly [string, string]> = [['', 'All components'], ...module.components.map((row) => [row.id, row.title] as const)];
     filterTabs(root, 'Module components', options, view.componentId ?? '', (id) => view.selectComponent(id || null));
   }
-  const units = orderModuleUnits(module, plugin.store.unitsFor(module.id, view.componentId)
+  const rows = plugin.store.unitsFor(module.id, view.componentId);
+  // An exam-preparation unit has its own section above (UI audit MOD-02).
+  const units = orderModuleUnits(module, rows.filter((row) => row.kind !== 'exam-block')
     .map((row) => normalizeUnitRecord(row)).filter(nonNull));
   if (!units.length) {
+    if (rows.some((row) => row.kind === 'exam-block')) return;
     root.createEl('p', { cls: 'sd-quiet', text: 'No units in this component. Choose All components.' });
     return;
   }
@@ -278,7 +314,7 @@ function renderUnitSheet(
     row.createSpan({ cls: 'sd-unit-number', text: label.number ?? '·' });
     const copy = row.createSpan({ cls: 'sd-row-copy' });
     copy.createSpan({ cls: 'sd-unit-title', text: label.title });
-    if (stages.length) copy.createSpan({ cls: 'sd-row-facts', text: `${done} of ${stages.length} stages done` });
+    if (stages.length) copy.createSpan({ cls: 'sd-row-facts', text: `${done} of ${stages.length} stages completed` });
     if (stages.length) stageBars(row, stages.length, done);
     row.createSpan({
       cls: `sd-row-next${done === stages.length && stages.length ? ' is-done' : ''}`,

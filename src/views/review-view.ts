@@ -60,7 +60,16 @@ type DiagnosticsPlugin = Pick<
   | 'runtimeBuildIdentity'
   | 'store'
   | 'uiVersion'
+  | 'vaultIdentity'
 >;
+
+/** How each health status reads to a learner (UI audit DIA-01). */
+const HEALTH_STATUS_LABEL: Readonly<Record<string, string>> = {
+  ok: 'ok',
+  error: 'blocking',
+  warning: 'advisory',
+  unknown: 'not checked',
+};
 
 /**
  * Review: one short selection list, and one item open at a time (Figma B2).
@@ -175,7 +184,7 @@ export class ReviewView extends ItemView implements ReviewHost {
     summary.createEl('strong', {
       cls: 'los-review-count',
       text: entries.length
-        ? `${entries.length} ${entries.length === 1 ? 'item needs' : 'items need'} your decision`
+        ? `${entries.length} ${entries.length === 1 ? 'item is' : 'items are'} waiting for you`
         : 'Nothing waiting',
     });
     summary.createSpan({
@@ -199,7 +208,7 @@ export class ReviewView extends ItemView implements ReviewHost {
         cls: 'los-micro los-review-queue-note',
         text:
           'Only items that require a decision appear here. '
-          + 'Garden stays quiet until Core marks a seed review-due.',
+          + 'A Garden seed appears here only when it is due for review.',
       });
       return;
     }
@@ -212,7 +221,7 @@ export class ReviewView extends ItemView implements ReviewHost {
     const listPane = split.createDiv({ cls: 'los-review-pane' });
     listPane.createEl('h2', {
       cls: 'los-review-list-head',
-      text: 'Needs your decision',
+      text: 'Waiting for you',
     });
     const list = listPane.createDiv({
       cls: 'los-review-items',
@@ -237,7 +246,7 @@ export class ReviewView extends ItemView implements ReviewHost {
       cls: 'los-micro los-review-queue-note',
       text:
         'Choose another item to inspect its details. '
-        + 'Garden stays quiet until Core marks a seed review-due.',
+        + 'A Garden seed appears here only when it is due for review.',
     });
 
     if (selected) renderReviewEntry(split, this, selected);
@@ -606,6 +615,19 @@ export class DiagnosticsView extends ItemView {
     }
   }
 
+  /** Disclosures the reader opened stay open across a fresh result (DIA-02). */
+  private readonly openDisclosures = new Set<string>();
+
+  private disclosureState(key: string): { open: boolean; onToggle(open: boolean): void } {
+    return {
+      open: this.openDisclosures.has(key),
+      onToggle: (open: boolean) => {
+        if (open) this.openDisclosures.add(key);
+        else this.openDisclosures.delete(key);
+      },
+    };
+  }
+
   private selectScreen(screen: 'health' | 'operations' | 'legacy'): void {
     this.screen = screen;
     this.render();
@@ -623,8 +645,22 @@ export class DiagnosticsView extends ItemView {
       return ['✓', 'Health checks passed', `All ${this.health.checks.length} checks passed. Checked ${this.health.generated_at}.`];
     }
     if (this.health?.status === 'attention-required') {
-      const count = this.health.checks.filter((check) => check.status !== 'ok').length;
-      return ['!', 'Attention required', `${count} check${count === 1 ? '' : 's'} need attention. Review the next action shown for each check below.`];
+      // Blocking and advisory are different instructions (UI audit DIA-01): a
+      // warning-only result has passed and must not read like a failure.
+      const count = (status: string): number => this.health?.checks.filter((check) => check.status === status).length ?? 0;
+      const blocking = count('error');
+      const advisory = count('warning');
+      const unchecked = count('unknown');
+      const parts = [`${blocking} blocking`, `${advisory} advisory`];
+      if (unchecked) parts.push(`${unchecked} not checked`);
+      const tally = parts.join(' · ');
+      if (blocking) {
+        return ['!', 'Blocking checks need fixing', `${tally}. Fix the blocking checks before a live canonical change; advisories stay visible and never block.`];
+      }
+      if (unchecked) {
+        return ['?', 'Some checks could not run', `${tally}. Nothing is blocking. Refresh health to try the unchecked ones again.`];
+      }
+      return ['✓', 'No blocking checks', `${tally}. Advisories stay visible and never block; open a check's details to read them.`];
     }
     if (this.healthError) return ['?', 'Health unavailable', 'The current checks could not be read. Refresh health to try again, or open Technical details to inspect the reported error.'];
     return ['?', 'Health not checked', 'Refresh health to check the current system state.'];
@@ -689,19 +725,38 @@ export class DiagnosticsView extends ItemView {
         const row = checks.createDiv({ cls: 'los-health-check' });
         const heading = row.createDiv({ cls: 'los-health-check-head' });
         heading.createEl('strong', { text: check.summary });
-        badge(heading, check.status, check.status === 'ok' ? 'status' : 'role');
+        badge(heading, HEALTH_STATUS_LABEL[check.status] ?? check.status, check.status === 'ok' ? 'status' : 'role');
         if (check.status !== 'ok') {
-          row.createEl('p', { cls: 'los-health-remedy', text: `Next action: ${check.remedy}` });
+          row.createEl('p', {
+            cls: 'los-health-remedy',
+            text: `${check.status === 'warning' ? 'Advisory' : 'Next action'}: ${check.remedy}`,
+          });
         }
-        factList(disclosure(row, 'Check details'), [
+        const detailBody = disclosure(row, 'Check details', '', this.disclosureState(`check:${check.id}`));
+        factList(detailBody, [
           ['Check', check.id],
           ['Owner', check.owner],
           ['Remedy', check.remedy],
         ]);
+        for (const [key, label] of [['errors', 'Errors'], ['warnings', 'Warnings']] as const) {
+          const lines = check.details?.[key];
+          if (!Array.isArray(lines) || !lines.length) continue;
+          detailBody.createEl('h4', { text: `${label} · first ${lines.length}` });
+          const list = detailBody.createEl('ul', { cls: 'los-health-lines' });
+          for (const line of lines) list.createEl('li', { text: String(line) });
+        }
       }
     }
 
-    const technical = disclosure(root, 'Technical details · versions, interpreter and report', 'los-diagnostic-technical');
+    const technical = disclosure(root, 'Technical details · versions, interpreter and report', 'los-diagnostic-technical',
+      this.disclosureState('technical'));
+    const vault = this.plugin.vaultIdentity();
+    if (build.source_dirty || generated.source_dirty) {
+      technical.createEl('p', {
+        cls: 'los-micro',
+        text: `${[build.source_dirty ? 'The UI' : '', generated.source_dirty ? 'Core' : ''].filter(Boolean).join(' and ')} ran from uncommitted sources: this build includes changes that are not in any commit, so the revision alone does not reproduce it. The source fingerprint identifies the exact files.`,
+      });
+    }
     if (this.healthError) {
       technical.createEl('pre', { cls: 'los-diagnostic-report', text: this.healthError });
     }
@@ -709,6 +764,7 @@ export class DiagnosticsView extends ItemView {
     const factRows: ReadonlyArray<
       readonly [string, unknown]
     > = [
+      ['Vault', vault.label ? `${vault.label} · ${vault.path}` : vault.path || 'unknown'],
       ['Manifest contract', generated.contract_version ?? 'unknown'],
       ['Manifest schema', generated.schema_sha256 ?? 'unknown'],
       ['UI expects contract', CONTRACT_VERSION],
@@ -732,7 +788,9 @@ export class DiagnosticsView extends ItemView {
       ['Generator', generated.generator || 'unknown'],
       ['Projection built', generated.generated_at || 'unknown'],
       ['Snapshot', generated.snapshot_id || 'unknown'],
-      ['Source revision', generated.source_revision || 'unknown'],
+      ['Core source revision', generated.source_dirty
+        ? `${generated.source_revision || 'unknown'} + uncommitted changes`
+        : generated.source_revision || 'unknown'],
       ['Python interpreter', this.plugin.resolvePython().path],
       ['Interpreter source', this.plugin.resolvePython().origin],
     ];
@@ -741,7 +799,19 @@ export class DiagnosticsView extends ItemView {
 
     const tools = technical.createDiv({ cls: 'los-actions' });
     button(tools, 'Test the interpreter', () => this.testInterpreter(), 'quiet');
-    button(tools, 'Copy build identity', () => this.plugin.copyText(JSON.stringify(build, null, 2)), 'quiet');
+    // One copyable identity for a bug report or a reproduction (UI audit
+    // SET-02): which vault, which Core, which UI, and whether either was dirty.
+    button(tools, 'Copy build identity', () => this.plugin.copyText(JSON.stringify({
+      vault: { label: vault.label, kind: vault.kind, path: vault.path },
+      core: {
+        source_revision: generated.source_revision ?? null,
+        source_dirty: generated.source_dirty ?? null,
+        snapshot_id: generated.snapshot_id ?? null,
+        generated_at: generated.generated_at ?? null,
+      },
+      ui: build,
+      running_fingerprint: runtime.fingerprint,
+    }, null, 2)), 'quiet');
     if (this.report) technical.createEl('pre', { cls: 'los-diagnostic-report', text: this.report });
 
     const policy = section(root, 'About LearningOS');

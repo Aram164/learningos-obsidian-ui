@@ -902,3 +902,22 @@
   .los-unit-view > .los-page-header > .los-actions { position: static; margin-top: var(--los-3); }
   .los-stage-rail { max-height: 320px; overflow-y: auto; }
 }
+
+/* UI audit MAT-01: an external PDF's page stays on screen beside its open. */
+.los-page-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--los-2);
+  margin-top: var(--los-1);
+  color: var(--los-ink-soft);
+  font-size: 13px;
+}
+
+/* UI audit REV-03/REV-04: choose, check, import; the hint sits under its field. */
+.los-map-import-field .los-map-import-chooser { display: none; }
+.los-map-import-field .los-map-import-choose { justify-self: start; }
+.los-map-import-hint { margin-bottom: var(--los-2); }
+.los-map-import-hint.is-error { color: var(--los-warning); font-weight: 600; }
+.los-map-import-help { margin-top: var(--los-3); }
+.los-map-import-help > summary { cursor: pointer; color: var(--los-ink-soft); font-size: 13px; }

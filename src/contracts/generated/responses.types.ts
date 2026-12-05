@@ -207,9 +207,17 @@ export type PracticeContext_Item = {
   readonly item_id: string;
   readonly kind: "flashcard" | "worked";
   readonly label: string;
+  readonly line?: number | null;
   readonly prompt: string;
   readonly status: "unverified" | "cross-checked" | "source-matched" | "confirmed" | "disputed";
   readonly stored_row: { readonly [key: string]: unknown } | null;
+};
+
+/** practice-context.schema.json#/$defs/skipped */
+export type PracticeContext_Skipped = {
+  readonly label: string | null;
+  readonly line: number | null;
+  readonly reason: string;
 };
 
 /** practice-context.schema.json#/ */
@@ -221,6 +229,7 @@ export type PracticeContextSchema = {
   readonly note_revision: number;
   readonly practice_index_revision: number;
   readonly schema_version: 1;
+  readonly skipped?: readonly PracticeContext_Skipped[];
   readonly snapshot_id: string;
 };
 

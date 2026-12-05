@@ -3,6 +3,7 @@
  * building a lecture's deduplicated material list, splitting one stage's
  * triage buckets, formatting readable locators/stages, and resolving open targets.
  */
+import { openLabelFor } from '../page-hint';
 import { plural } from '../../components';
 import { hasDirectResourceTarget } from '../../infrastructure/resource-target';
 import { asLabel, asRecords, asString } from '../../projection/readers';
@@ -145,8 +146,8 @@ export function materialOpener(
 ): { readonly label: string; readonly go: () => unknown } | null {
   const { resource, route } = material;
   const web = materialAvailability(plugin.store, material).kind === 'remote';
-  if (resource?.canOpen) return { label: web ? 'Open on the web' : 'Open', go: () => plugin.openResource(resource.record) };
-  if (route?.canOpen) return { label: web ? 'Open on the web' : 'Open', go: () => plugin.openResource(route.record) };
+  if (resource?.canOpen) return { label: web ? 'Open on the web' : openLabelFor(resource.record), go: () => plugin.openResource(resource.record) };
+  if (route?.canOpen) return { label: web ? 'Open on the web' : openLabelFor(route.record), go: () => plugin.openResource(route.record) };
   const source = material.sourceId ? plugin.store.get(material.sourceId) : null;
   if (source && hasDirectResourceTarget(source)) return { label: 'Open the source', go: () => plugin.openResource(source) };
   return null;

@@ -68,6 +68,8 @@ export function hasConflictingWork(row: AbilityRowV1): boolean {
 }
 
 export function categoryLabel(category: string): string {
+  // A missing map is work to do, not a choice to make (UI audit REV-01).
+  if (category === 'planning') return 'Planning needed';
   const words = category.replace(/-/g, ' ').trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Review';
 }

@@ -35,6 +35,19 @@ export const DEFAULT_SETTINGS = {
   openHomeOnStartup: true,
   pinHome: true,
   collapseSidebars: true,
+  /**
+   * Collapse the left sidebar (the navigator) when the window becomes narrower
+   * than `NARROW_WINDOW_PX`, so a half-screen window keeps its width for the
+   * work (UI audit PRA-12). Only the change to narrow collapses it; reopening
+   * the sidebar by hand is respected until the window widens and narrows again.
+   */
+  collapseNavigatorWhenNarrow: true,
+  /**
+   * A name for this vault, shown in the status bar and Diagnostics (UI audit
+   * SET-01). Blank: a vault inside a temporary folder is labelled "Test vault"
+   * automatically, and any other vault shows no label.
+   */
+  vaultLabel: '',
   showAiRecommendation: true,
   navMoreOpen: false,
   learnArea: 'program-bachelors',
@@ -71,6 +84,9 @@ export const DEFAULT_SETTINGS = {
 /** Protocols an interface layer may hand to a viewer. Everything else — and
  *  above all `javascript:`, `data:` and `file:` — is refused before it can
  *  reach Electron. */
+/** Below this window width (CSS px) the navigator is collapsed, if enabled. */
+export const NARROW_WINDOW_PX = 1100;
+
 export const SAFE_URL_PROTOCOLS = ['https:', 'http:'];
 
 export const ICONS = {

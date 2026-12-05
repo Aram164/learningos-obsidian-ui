@@ -228,20 +228,27 @@ export function renderSourceBrowser(
       },
     );
 
-    const fullTextSearch = button(
-      toolbar,
-      'Full text / OCR',
-      () => view.plugin.nav.openFullTextSearch(),
-      'quiet',
-    );
+    if (view.plugin.nav.fullTextAvailable()) {
+      const fullTextSearch = button(
+        toolbar,
+        'Full text / OCR',
+        () => view.plugin.nav.openFullTextSearch(),
+        'quiet',
+      );
 
-    fullTextSearch.addClass(
-      'los-library-ocr-action',
-    );
-    fullTextSearch.setAttribute(
-      'aria-label',
-      'Search full text and OCR content',
-    );
+      fullTextSearch.addClass(
+        'los-library-ocr-action',
+      );
+      fullTextSearch.setAttribute(
+        'aria-label',
+        'Search full text and OCR content',
+      );
+    } else {
+      toolbar.createSpan({
+        cls: 'los-micro los-library-ocr-unavailable',
+        text: 'Full text / OCR is unavailable: Omnisearch is not installed.',
+      });
+    }
 
     browser.createEl('h2', {
       cls: 'los-library-filter-heading',

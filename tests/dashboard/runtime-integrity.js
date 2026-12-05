@@ -181,6 +181,32 @@ module.exports = async function run() {
       && app.workspace.getLeavesOfType(VIEW.nav).length === 0);
   }
 
+  heading('A test vault is labelled on every tab, and a narrow window keeps its width');
+  {
+    const { app, plugin } = await boot();
+    const identity = plugin.vaultIdentity();
+    check('a vault inside a temporary folder is labelled Test vault in the status bar (SET-01)',
+      identity.kind === 'temporary' && plugin.vaultBadge?.text.startsWith('Test vault · ')
+      && plugin.vaultBadge.getAttribute('title') === identity.path);
+    plugin.settings.vaultLabel = 'E10 fixture';
+    plugin.refreshVaultBadge();
+    check('an explicit vault label wins over the automatic one',
+      plugin.vaultBadge.text.startsWith('E10 fixture · ') && plugin.vaultIdentity().kind === 'labelled');
+    const previousWidth = global.innerWidth;
+    global.innerWidth = 1600;
+    app.workspace.trigger('resize');
+    const wideKeptOpen = !app.workspace.leftSplit.collapsed;
+    global.innerWidth = 800;
+    app.workspace.trigger('resize');
+    const narrowCollapsed = app.workspace.leftSplit.collapsed;
+    app.workspace.leftSplit.collapsed = false;
+    app.workspace.trigger('resize');
+    check('the navigator collapses when the window turns narrow, and a reopened one stays open (PRA-12)',
+      wideKeptOpen && narrowCollapsed && !app.workspace.leftSplit.collapsed);
+    global.innerWidth = previousWidth;
+    plugin.onunload();
+  }
+
   heading('Diagnostics puts consequences before technical detail');
   {
     const { app, plugin, calls } = await boot();
@@ -200,8 +226,8 @@ module.exports = async function run() {
     const root = app.workspace.getLeavesOfType(VIEW.diagnostics)[0].view.contentEl;
     const technical = root.find('los-diagnostic-technical')[0];
     const actions = root.find('los-diagnostic-actions')[0];
-    check('Diagnostics leads with the actual next action and report timestamp',
-      root.allText().includes('Next action: Rebuild the fixture projection.')
+    check('Diagnostics leads with the advisory and report timestamp',
+      root.allText().includes('Advisory: Rebuild the fixture projection.')
       && root.allText().includes('2099-04-01T12:00:00Z')
       && root.children.indexOf(actions) < root.children.indexOf(technical));
     check('technical versions and interpreter remain reachable in a closed disclosure',
@@ -209,6 +235,27 @@ module.exports = async function run() {
       && technical.allText().includes('Python interpreter')
       && technical.allText().includes('Copy build identity')
       && Boolean(actions.findText('los-btn', 'Refresh health')));
+    const status = root.find('los-diagnostic-status')[0];
+    check('a warning-only report says nothing blocks and counts blocking and advisory apart (DIA-01)',
+      status?.allText().includes('No blocking checks')
+      && status?.allText().includes('0 blocking · 1 advisory')
+      && !status?.allText().includes('Attention required'));
+    check('the identity names the vault and copies vault, Core and UI together (SET-02)',
+      technical.allText().includes('Vault'));
+    const copied = [];
+    plugin.copyText = (value) => copied.push(value);
+    technical.findText('los-btn', 'Copy build identity').fire('click');
+    const identity = JSON.parse(copied[0] || '{}');
+    check('the copied identity carries the vault kind, Core revision and UI build',
+      typeof identity.vault?.kind === 'string' && 'source_revision' in (identity.core || {})
+      && typeof identity.ui?.source_fingerprint === 'string');
+    const details = root.find('los-diagnostic-technical')[0];
+    details.open = true;
+    details.fire('toggle');
+    const view = app.workspace.getLeavesOfType(VIEW.diagnostics)[0].view;
+    view.render();
+    check('a fresh health result keeps the technical details the reader opened (DIA-02)',
+      view.contentEl.find('los-diagnostic-technical')[0]?.open === true);
     check('reading Diagnostics never mutates learner records', calls.envelopes.length === 0);
     plugin.onunload();
   }

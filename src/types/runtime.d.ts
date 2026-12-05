@@ -75,6 +75,11 @@ declare module 'obsidian' {
       callback: (leaf: WorkspaceLeaf | null) => unknown,
     ): EventRef;
 
+    on(
+      name: 'resize' | 'layout-change',
+      callback: () => unknown,
+    ): EventRef;
+
     onLayoutReady(
       callback: () => unknown,
     ): void;
@@ -171,6 +176,8 @@ declare module 'obsidian' {
     executeCommandById?(
       commandId: string,
     ): boolean | void;
+    findCommand?(commandId: string): unknown;
+    readonly commands?: Readonly<Record<string, unknown>>;
   }
 
   export interface ChatAgent {
@@ -214,6 +221,7 @@ declare module 'obsidian' {
     ): void;
 
     registerEvent(event: EventRef): void;
+    addStatusBarItem(): HTMLElement;
     registerDomEvent(target: Window, name: 'focus', callback: (event: FocusEvent) => unknown): void;
 
     addSettingTab(
@@ -261,6 +269,7 @@ declare module 'obsidian' {
 
   export interface TextComponent {
     setValue(value: string): this;
+    setPlaceholder(placeholder: string): this;
     onChange(
       callback: (value: string) => unknown,
     ): this;

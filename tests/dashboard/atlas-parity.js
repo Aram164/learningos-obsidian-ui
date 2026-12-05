@@ -114,9 +114,11 @@ async function runDesign(design) {
   await tick();
 
   // Search composes with filters over labels and aliases.
-  const clear = root().findText('los-btn', 'Clear filters');
+  const clear = root().findText('los-btn', 'Reset filters');
   clear.fire('click');
   await tick();
+  check(`${design}: one filter reset clears the connection filters and leaves the search alone (ATL-02)`,
+    root().find('los-atlas-filter-select').every((select) => select.value === 'all'));
   const search = root().find('los-atlas-search-input')[0];
   search.value = 'bedingte';
   search.fire('input');

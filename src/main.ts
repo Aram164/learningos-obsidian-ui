@@ -45,6 +45,7 @@ import {
 } from './gateway-client';
 import { AIActionClient } from './infrastructure/ai-action-client';
 import { readBuildInfo, type BuildInfo } from './infrastructure/build-info';
+import { vaultIdentity, type VaultIdentity } from './infrastructure/vault-identity';
 import {
   storeEnvelope,
   type DiagnosticEvent,
@@ -54,7 +55,7 @@ import {
   type LosCallback,
   type PythonResolution,
 } from './infrastructure/los-runtime';
-import { ResourceOpener } from './infrastructure/resource-opener';
+import { ResourceOpener, type NoteView } from './infrastructure/resource-opener';
 import { MaterialTree } from './infrastructure/material-tree';
 import type { PageDestination } from './infrastructure/resource-target';
 import { ManifestStore } from './manifest-store';
@@ -246,6 +247,12 @@ export class LearningOSUI extends Plugin implements AppSurface {
     );
     await this.store.load();
     if (!this.isLifecycleActive()) return;
+    // UI audit SET-01: the status bar stays visible on every tab, native note
+    // handoffs included, so a test vault is never mistaken for the live one.
+    const vaultBadge = this.addStatusBarItem();
+    vaultBadge.addClass('los-root', 'los-vault-badge');
+    this.vaultBadge = vaultBadge;
+    this.refreshVaultBadge();
     registerApplication(this);
     await this.resumeInterruptedWrite(recoveryState);
   }
@@ -869,6 +876,29 @@ export class LearningOSUI extends Plugin implements AppSurface {
   async openVaultPath(path: string, destination: PageDestination | null = null) {
     return this.resources.openVaultPath(path, destination);
   }
+  /**
+   * Open a vault note at a Core-reported line, by default in reading view,
+   * and return to the leaf holding `origin` when that note's tab closes.
+   */
+  async openNoteAt(
+    path: string,
+    view: NoteView,
+    origin: HTMLElement | null = null,
+    returnLabel: string | null = null,
+  ) {
+    const leaf = await this.resources.openVaultPath(path, null, view);
+    if (leaf && origin) {
+      this.resources.returnWhenClosed(leaf, origin);
+      if (returnLabel) {
+        new Notice(`Opened ${view.mode === 'preview' ? 'read-only' : 'for editing'} — close this tab to return to ${returnLabel}.`);
+      }
+    }
+    return leaf;
+  }
+  /** Reveal the leaf that holds `element`; false when it has closed. */
+  revealContaining(element: HTMLElement): boolean {
+    return this.resources.revealContaining(element);
+  }
   async openExternalPath(
     path: string,
     successMessage = 'Opened in the default app.',
@@ -923,6 +953,27 @@ export class LearningOSUI extends Plugin implements AppSurface {
   openResource(resource: ProjectionRecord) {
     return this.resources.openResource(resource, this);
   }
+  private vaultBadge: HTMLElement | null = null;
+
+  /** Which vault this is: an explicit label, a temporary test vault, or neither. */
+  vaultIdentity(): VaultIdentity {
+    const adapter = this.app.vault.adapter as { getBasePath?: () => string };
+    return vaultIdentity(adapter.getBasePath?.() ?? '', this.settings.vaultLabel);
+  }
+
+  /** Show, update or hide the status-bar vault label after a settings change. */
+  refreshVaultBadge(): void {
+    const badge = this.vaultBadge;
+    if (!badge) return;
+    const identity = this.vaultIdentity();
+    badge.empty();
+    badge.style.display = identity.label ? '' : 'none';
+    if (!identity.label) return;
+    badge.setText(`${identity.label} · ${identity.shortPath}`);
+    badge.setAttr('aria-label', `LearningOS vault: ${identity.label} at ${identity.path}`);
+    badge.setAttr('title', identity.path);
+  }
+
   copyText(value: string): void {
     this.resources.copyText(value);
   }

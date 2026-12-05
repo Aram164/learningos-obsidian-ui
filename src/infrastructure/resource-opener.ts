@@ -26,6 +26,27 @@ export function pageState(destination: PageDestination): { page: number; subpath
   return { page: destination.page, subpath: `#page=${destination.page}` };
 }
 
+/** How a Markdown note is shown when it is opened at a place in it. */
+export interface NoteView {
+  /** 1-based line of the file, from Core; null opens at the top. */
+  readonly line: number | null;
+  /** `preview` is reading view: nothing can be typed into it by accident. */
+  readonly mode: 'preview' | 'source';
+}
+
+/** Obsidian's Markdown view scrolls to a 0-based `line` ephemeral state. */
+export function noteViewState(view: NoteView): {
+  active: true;
+  state: { mode: 'preview' | 'source' };
+  eState?: { line: number };
+} {
+  return {
+    active: true,
+    state: { mode: view.mode },
+    ...(view.line && view.line > 0 ? { eState: { line: view.line - 1 } } : {}),
+  };
+}
+
 const CODE_EXTENSIONS = new Set([
   '.c', '.cc', '.cpp', '.cs', '.css', '.go', '.h', '.hpp', '.ini', '.ipynb',
   '.java', '.js', '.jsx', '.json', '.jsonl', '.kt', '.less', '.lua', '.md',
@@ -76,6 +97,7 @@ export class ResourceOpener {
   async openVaultPath(
     path: string,
     destination: PageDestination | null = null,
+    noteView: NoteView | null = null,
   ): Promise<WorkspaceLeaf | undefined> {
     const target = normalizedVaultPath(path);
     if (!target || target.startsWith('/') || target.split('/').includes('..')) {
@@ -110,6 +132,10 @@ export class ResourceOpener {
     if (existing) {
       this.app.workspace.revealLeaf(existing);
       this.app.workspace.setActiveLeaf?.(existing, { focus: true });
+      if (noteView) {
+        await (existing as WorkspaceLeaf).openFile(file as never, noteViewState(noteView) as never);
+        return existing;
+      }
       // An already-open document is the case where the wrong page is most
       // likely: it is sitting wherever it was last left, which is very
       // probably a different stage's assigned location. Reposition it, and
@@ -121,6 +147,10 @@ export class ResourceOpener {
       return existing;
     }
     const leaf = this.app.workspace.getLeaf(true);
+    if (noteView) {
+      await leaf.openFile(file as never, noteViewState(noteView) as never);
+      return leaf;
+    }
     // Obsidian's own viewer can be positioned, so here the destination is
     // honoured rather than described. `eState` is ignored by views that do
     // not understand it, which is the right failure: the file still opens.
@@ -128,6 +158,63 @@ export class ResourceOpener {
     if (destination) this.announceDestination(leaf, destination);
     return leaf;
   }
+
+  /** The workspace leaf whose view contains `element`, if any. */
+  leafContaining(element: HTMLElement): WorkspaceLeaf | null {
+    let found: WorkspaceLeaf | null = null;
+    this.app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
+      const view = leaf.view as { containerEl?: HTMLElement; contentEl?: HTMLElement } | undefined;
+      const container = view?.containerEl ?? view?.contentEl;
+      if (!found && container?.contains?.(element)) found = leaf;
+    });
+    return found;
+  }
+
+  /** Reveal and focus the leaf that holds `element`; false when it is gone. */
+  revealContaining(element: HTMLElement): boolean {
+    const leaf = this.leafContaining(element);
+    if (!leaf) return false;
+    this.app.workspace.revealLeaf(leaf);
+    this.app.workspace.setActiveLeaf?.(leaf, { focus: true });
+    element.focus?.({ preventScroll: false });
+    return true;
+  }
+
+  /**
+   * When `opened` closes, return to the leaf that holds `origin` instead of
+   * whichever tab Obsidian picks next (UI audit PRA-06): with two Atlas tabs
+   * open, closing a note used to land on the other one. One pending return
+   * per opener; a newer handoff replaces it.
+   */
+  returnWhenClosed(opened: WorkspaceLeaf, origin: HTMLElement): void {
+    this.pendingReturn?.();
+    const workspace = this.app.workspace as unknown as {
+      on?: (name: string, callback: () => void) => unknown;
+      offref?: (ref: unknown) => void;
+    };
+    if (typeof workspace.on !== 'function') return;
+    let active = true;
+    const stillOpen = () => {
+      let open = false;
+      this.app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => { if (leaf === opened) open = true; });
+      return open;
+    };
+    const clear = () => {
+      if (!active) return;
+      active = false;
+      if (typeof workspace.offref === 'function') workspace.offref(ref);
+      else (ref as { off?: () => void } | null)?.off?.();
+      if (this.pendingReturn === clear) this.pendingReturn = null;
+    };
+    const ref = workspace.on('layout-change', () => {
+      if (!active || stillOpen()) return;
+      clear();
+      this.revealContaining(origin);
+    });
+    this.pendingReturn = clear;
+  }
+
+  private pendingReturn: (() => void) | null = null;
 
   /**
    * Move an open document to the assigned location, or say where to go.

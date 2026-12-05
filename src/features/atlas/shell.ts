@@ -77,6 +77,7 @@ function renderSearch(
   parent: HTMLElement,
   host: AtlasHost,
   update: () => void,
+  firstResult: () => HTMLElement | null = () => null,
 ): HTMLInputElement {
   const field = parent.createDiv({ cls: 'los-atlas-search' });
   const label = field.createEl('label', {
@@ -97,6 +98,15 @@ function renderSearch(
   input.addEventListener('input', () => {
     host.query = input.value;
     update();
+  });
+  // A known query reaches its first result in one key, not nine Tab stops
+  // through every filter (UI audit ATL-03).
+  input.addEventListener('keydown', (event: KeyboardEvent) => {
+    if (event.key !== 'Enter' && event.key !== 'ArrowDown') return;
+    const target = firstResult();
+    if (!target) return;
+    event.preventDefault?.();
+    target.focus({ preventScroll: false });
   });
 
   return input;
@@ -300,6 +310,7 @@ function renderBoardControls(root: HTMLElement, host: AtlasHost): void {
   const catalog = host.boardCatalog();
   if (!catalog.length) return;
   const row = root.createDiv({ cls: 'los-atlas-board-controls' });
+  row.createEl('span', { cls: 'los-micro', text: 'Board' });
   const select = row.createEl('select', {
     cls: 'los-atlas-board-scope',
     attr: { 'aria-label': 'Board scope' },
@@ -344,7 +355,7 @@ function renderBoardControls(root: HTMLElement, host: AtlasHost): void {
  * AND-composed over the graph read model; the count states concepts and
  * relations separately so a learner can tell which kind matched.
  */
-function renderFilters(parent: HTMLElement, host: AtlasHost): void {
+function renderFilters(parent: HTMLElement, host: AtlasHost, graph: AtlasGraph): void {
   const wrap = parent.createDiv({ cls: 'los-atlas-filters' });
   wrap.setAttrs({ role: 'group', 'aria-label': 'Filter concepts and connections' });
 
@@ -381,12 +392,62 @@ function renderFilters(parent: HTMLElement, host: AtlasHost): void {
     ['stale', 'Stale'], ['disputed', 'Disputed'],
   ]);
 
-  const clear = button(wrap, 'Clear filters', () => {
+  // The one filter reset (UI audit ATL-02). It leaves the search alone: the
+  // search field has its own clear, so neither control does two jobs.
+  const reset = button(wrap, 'Reset filters', () => {
     host.filters = { layer: 'all', type: 'all', evidence: 'all' };
-    host.query = '';
-    host.render();
+    Object.assign(host.concepts, { domain: null, subdomain: null, recentsOnly: false, visibleLimit: 30 });
+    if (host.state.module) host.go({ module: null });
+    else host.render();
   }, 'tertiary');
-  clear.disabled = !filtersActive(host.filters) && !host.query.trim();
+  reset.disabled = activeFilterCount(host) === 0;
+  void graph;
+}
+
+/** How many browse and list filters narrow what is shown. */
+function activeFilterCount(host: AtlasHost): number {
+  return [host.filters.layer, host.filters.type, host.filters.evidence].filter((value) => value !== 'all').length
+    + (host.state.module ? 1 : 0)
+    + (host.concepts.domain || host.concepts.recentsOnly ? 1 : 0);
+}
+
+/**
+ * Domain, module and connection filters, as one labelled group after the
+ * results (UI audit ATL-01/ATL-03): search, then what it found, then how to
+ * narrow it.
+ */
+function renderRefine(parent: HTMLElement, host: AtlasHost, graph: AtlasGraph): void {
+  const active = activeFilterCount(host);
+  const body = conceptDisclosure(parent, host, 'atlas-refine',
+    active ? `Filters · ${active} active` : 'Filters', 'los-atlas-refine');
+  const scope = body.createDiv({ cls: 'los-atlas-refine-scope' });
+  renderConceptDomainFilter(scope, host, graph);
+  renderModuleFilter(scope, host, graph);
+  renderFilters(body, host, graph);
+}
+
+/** Editable boards, in their own labelled section (UI audit ATL-01). */
+function renderBoards(parent: HTMLElement, host: AtlasHost): void {
+  if (!host.boardCatalog().length) return;
+  const body = conceptDisclosure(parent, host, 'atlas-boards', 'Boards · editable spatial maps', 'los-atlas-boards');
+  body.createDiv({ cls: 'los-micro', text: 'A board lays concepts out on a canvas you can edit. It is separate from search: choosing a board never filters concepts.' });
+  renderBoardControls(body, host);
+}
+
+/** Jump links from the concept heading to its inspector sections (ATL-05). */
+function renderQuickLinks(parent: HTMLElement, root: HTMLElement): void {
+  const links = parent.createDiv({ cls: 'los-actions los-atlas-quick-links', attr: { role: 'group', 'aria-label': 'Jump to' } });
+  for (const [key, label] of [['definition', 'Definition'], ['sources', 'Sources'], ['practice', 'Practice']] as const) {
+    button(links, label, () => {
+      const target = typeof root.querySelectorAll === 'function'
+        ? Array.from(root.querySelectorAll<HTMLElement>('[data-atlas-section]'))
+          .find((node) => node.getAttribute('data-atlas-section') === key)
+        : null;
+      const heading = target?.querySelector?.<HTMLElement>('h3') ?? target;
+      heading?.scrollIntoView?.({ block: 'start' });
+      heading?.focus?.({ preventScroll: true });
+    }, 'tertiary').setAttr('data-atlas-jump', key);
+  }
 }
 
 /** The filtered concept/relation results list (P4 steps 24–25). */
@@ -489,6 +550,16 @@ function applyFocus(root: HTMLElement, host: AtlasHost): void {
   const focusable = (el: HTMLElement | null | undefined) => {
     if (el && typeof el.focus === 'function') el.focus({ preventScroll: true });
   };
+  if (host.focusConceptHeading) {
+    host.focusConceptHeading = false;
+    if (!host.focusInspector && !host.restoreFocus) {
+      const heading = typeof root.querySelectorAll === 'function'
+        ? Array.from(root.querySelectorAll<HTMLElement>('h2'))
+          .find((node) => node.getAttribute('data-atlas-focus-heading') === 'true')
+        : null;
+      if (heading) { focusable(heading); return; }
+    }
+  }
   if (host.focusInspector) {
     host.focusInspector = false;
     host.restoreFocus = false;
@@ -547,7 +618,6 @@ function renderAtlasView(root: HTMLElement, host: AtlasHost): void {
   const about = conceptDisclosure(heading, host, 'atlas-about', 'About Atlas');
   about.createDiv({ text: 'Explore authored concepts, their linked notes and learning order. Modules show where teaching is mapped. Semantic connections explain related ideas; only prerequisites order learning.' });
   renderAtlasVariants(root, host.plugin.nav, 'concepts', (target) => host.go(target));
-  renderBoardControls(root, host);
 
   const controls = root.createDiv({ cls: 'los-atlas-controls' });
   const history = controls.createDiv({ cls: 'los-atlas-concept-history', attr: {
@@ -572,23 +642,22 @@ function renderAtlasView(root: HTMLElement, host: AtlasHost): void {
       if (!host.query.trim()) renderConceptBrowser(entryRegion, host, graph);
     }
   };
-  renderSearch(controls, host, updateSearch);
-  renderConceptDomainFilter(controls, host, graph);
-  renderModuleFilter(controls, host, graph);
-  renderFilters(controls, host);
-  button(controls, 'Explore', () => host.openConceptBrowser(), 'quiet');
-  if (host.query.trim() || host.state.module || host.concepts.domain) {
-    button(controls, 'Reset browsing', () => {
-      host.query = '';
-      Object.assign(host.concepts, { domain: null, subdomain: null, recentsOnly: false, browseAll: true });
-      host.go({ module: null });
-    }, 'tertiary');
-  }
+  const firstResult = (): HTMLElement | null => {
+    for (const region of [results, filterResults, entryRegion]) {
+      if (!region || typeof region.querySelectorAll !== 'function') continue;
+      const row = Array.from(region.querySelectorAll<HTMLElement>('.los-atlas-concept-select, .los-atlas-results button'))
+        .find((node) => !(node as HTMLButtonElement).disabled);
+      if (row) return row;
+    }
+    return null;
+  };
+  renderSearch(controls, host, updateSearch, firstResult);
   results = root.createDiv({ cls: 'los-atlas-search-results' });
   results.setAttrs({ 'aria-live': 'polite' });
   filterResults = root.createDiv({ cls: 'los-atlas-filter-results' });
   filterResults.setAttrs({ 'aria-live': 'polite' });
   updateSearch();
+  renderRefine(root, host, graph);
 
   if (graph.deprecatedConceptIds.length) {
     const warning = root.createDiv({
@@ -617,6 +686,7 @@ function renderAtlasView(root: HTMLElement, host: AtlasHost): void {
     button(root, 'Choose a concept', () => host.go({ concept: null, lens: 'prerequisites' }), 'quiet');
     if (host.state.lens === 'bridges') renderBridges(root, host, graph);
     else renderDiagnostics(root, host, graph);
+    renderBoards(root, host);
     renderAtlasTools(root, host, graph);
     return;
   }
@@ -635,6 +705,7 @@ function renderAtlasView(root: HTMLElement, host: AtlasHost): void {
         }));
       }
     }
+    renderBoards(root, host);
     renderAtlasTools(root, host, graph);
     return;
   }
@@ -642,12 +713,22 @@ function renderAtlasView(root: HTMLElement, host: AtlasHost): void {
   const workspace = root.createDiv({ cls: 'los-atlas-browser-layout los-atlas-map-workspace' });
   renderConceptRail(workspace, host, graph);
   const detail = workspace.createDiv({ cls: 'los-atlas-browser-content' });
-  renderConceptBreadcrumb(detail, host);
-  button(detail, 'Back to concepts', () => host.go({ concept: null, lens: 'prerequisites' }), 'quiet').addClass('los-atlas-back');
+  const trail = detail.createDiv({ cls: 'los-atlas-focus-trail' });
+  // The return names the results it goes back to (UI audit ATL-04): Back
+  // restores that search and lands on the control that opened this map.
+  const entryQuery = host.entryQuery.trim();
+  button(trail, entryQuery ? `Back to results for “${entryQuery}”` : 'Back to concepts',
+    () => host.go({ concept: null, lens: 'prerequisites' }), 'quiet').addClass('los-atlas-back');
+  // The one way from a map to the complete list, keeping the module filter.
+  button(trail, 'Browse all concepts', () => host.openConceptBrowser(), 'tertiary')
+    .addClass('los-atlas-browse-everything');
+  renderConceptBreadcrumb(trail, host);
   const focusHead = detail.createDiv({ cls: 'los-atlas-focus-heading' });
   const copy = focusHead.createDiv();
-  copy.createEl('h2', { text: view.focus.label });
+  copy.createEl('h2', { cls: 'los-atlas-focus-title', text: view.focus.label })
+    .setAttrs({ tabindex: '-1', 'data-atlas-focus-heading': 'true' });
   copy.createDiv({ cls: 'los-micro', text: `${moduleTrail(graph, view.focus.id)} · ${host.state.lens === 'prerequisites' ? 'Direct connections' : host.state.lens === 'semantic' ? 'Related ideas' : 'Learning path'}` });
+  renderQuickLinks(copy, root);
   renderConnectAction(focusHead, host, view.focus.id);
   const mapControls = detail.createDiv({ cls: 'los-atlas-map-controls' });
   renderLensBar(mapControls, host);
@@ -699,5 +780,6 @@ function renderAtlasView(root: HTMLElement, host: AtlasHost): void {
     }, 'tertiary');
   }
   renderInspector(inspectorRegion, host, graph, inspected);
+  renderBoards(root, host);
   renderAtlasTools(root, host, graph);
 }

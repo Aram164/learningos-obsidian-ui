@@ -35657,7 +35657,9 @@ var require_responses_validator = __commonJS({
     }
     validate121.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
     exports2.validatePracticeContextWire = validate122;
-    var schema106 = { "additionalProperties": false, "properties": { "checked": { "type": "boolean" }, "concept_ids": { "items": { "type": "string" }, "type": "array" }, "content_sha256": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "ineligibility": { "items": { "type": "string" }, "type": "array" }, "item_id": { "type": "string" }, "kind": { "enum": ["flashcard", "worked"], "type": "string" }, "label": { "type": "string" }, "prompt": { "type": "string" }, "status": { "enum": ["unverified", "cross-checked", "source-matched", "confirmed", "disputed"], "type": "string" }, "stored_row": { "description": "the exact sidecar row, for the verification gesture's expected-old guard", "type": ["object", "null"] } }, "required": ["item_id", "label", "kind", "prompt", "status", "checked", "content_sha256", "concept_ids", "ineligibility", "stored_row"], "type": "object" };
+    var schema105 = { "$defs": { "item": { "additionalProperties": false, "properties": { "checked": { "type": "boolean" }, "concept_ids": { "items": { "type": "string" }, "type": "array" }, "content_sha256": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "ineligibility": { "items": { "type": "string" }, "type": "array" }, "item_id": { "type": "string" }, "kind": { "enum": ["flashcard", "worked"], "type": "string" }, "label": { "type": "string" }, "line": { "description": "1-based line of the item's question in the note file, for opening the note at it; null when Core cannot place it", "minimum": 1, "type": ["integer", "null"] }, "prompt": { "type": "string" }, "status": { "enum": ["unverified", "cross-checked", "source-matched", "confirmed", "disputed"], "type": "string" }, "stored_row": { "description": "the exact sidecar row, for the verification gesture's expected-old guard", "type": ["object", "null"] } }, "required": ["item_id", "label", "kind", "prompt", "status", "checked", "content_sha256", "concept_ids", "ineligibility", "stored_row"], "type": "object" }, "skipped": { "additionalProperties": false, "properties": { "label": { "type": ["string", "null"] }, "line": { "minimum": 1, "type": ["integer", "null"] }, "reason": { "type": "string" } }, "required": ["label", "reason", "line"], "type": "object" } }, "$id": "https://learningos.local/schema/practice-context-v1", "$schema": "https://json-schema.org/draft/2020-12/schema", "additionalProperties": false, "properties": { "contract": { "const": "practice-context-v1" }, "diagnostics": { "items": { "type": "string" }, "type": "array" }, "items": { "items": { "$ref": "#/$defs/item" }, "type": "array" }, "note_id": { "type": "string" }, "note_revision": { "minimum": 0, "type": "integer" }, "practice_index_revision": { "minimum": 0, "type": "integer" }, "schema_version": { "const": 1 }, "skipped": { "description": "each diagnostic as its label (null for the whole note), reason and the 1-based note line to open (null when unknown)", "items": { "$ref": "#/$defs/skipped" }, "type": "array" }, "snapshot_id": { "pattern": "^sha256:[a-f0-9]{64}$", "type": "string" } }, "required": ["schema_version", "snapshot_id", "contract", "note_id", "note_revision", "practice_index_revision", "diagnostics", "items"], "title": "Practice context response", "type": "object", "x-governs": "artifact" };
+    var schema106 = { "additionalProperties": false, "properties": { "checked": { "type": "boolean" }, "concept_ids": { "items": { "type": "string" }, "type": "array" }, "content_sha256": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "ineligibility": { "items": { "type": "string" }, "type": "array" }, "item_id": { "type": "string" }, "kind": { "enum": ["flashcard", "worked"], "type": "string" }, "label": { "type": "string" }, "line": { "description": "1-based line of the item's question in the note file, for opening the note at it; null when Core cannot place it", "minimum": 1, "type": ["integer", "null"] }, "prompt": { "type": "string" }, "status": { "enum": ["unverified", "cross-checked", "source-matched", "confirmed", "disputed"], "type": "string" }, "stored_row": { "description": "the exact sidecar row, for the verification gesture's expected-old guard", "type": ["object", "null"] } }, "required": ["item_id", "label", "kind", "prompt", "status", "checked", "content_sha256", "concept_ids", "ineligibility", "stored_row"], "type": "object" };
+    var schema107 = { "additionalProperties": false, "properties": { "label": { "type": ["string", "null"] }, "line": { "minimum": 1, "type": ["integer", "null"] }, "reason": { "type": "string" } }, "required": ["label", "reason", "line"], "type": "object" };
     var pattern181 = new RegExp("^[0-9a-f]{64}$", "u");
     function validate122(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
       ;
@@ -35679,7 +35681,7 @@ var require_responses_validator = __commonJS({
           } else {
             const _errs1 = errors;
             for (const key0 in data) {
-              if (!(key0 === "contract" || key0 === "diagnostics" || key0 === "items" || key0 === "note_id" || key0 === "note_revision" || key0 === "practice_index_revision" || key0 === "schema_version" || key0 === "snapshot_id")) {
+              if (!func13.call(schema105.properties, key0)) {
                 validate122.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
                 return false;
                 break;
@@ -35876,26 +35878,30 @@ var require_responses_validator = __commonJS({
                                                 var valid4 = true;
                                               }
                                               if (valid4) {
-                                                if (data4.prompt !== void 0) {
+                                                if (data4.line !== void 0) {
+                                                  let data14 = data4.line;
                                                   const _errs31 = errors;
-                                                  if (typeof data4.prompt !== "string") {
-                                                    validate122.errors = [{ instancePath: instancePath + "/items/" + i1 + "/prompt", schemaPath: "#/$defs/item/properties/prompt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                  if (!(typeof data14 == "number" && (!(data14 % 1) && !isNaN(data14)) && isFinite(data14)) && data14 !== null) {
+                                                    validate122.errors = [{ instancePath: instancePath + "/items/" + i1 + "/line", schemaPath: "#/$defs/item/properties/line/type", keyword: "type", params: { type: schema106.properties.line.type }, message: "must be integer,null" }];
                                                     return false;
+                                                  }
+                                                  if (errors === _errs31) {
+                                                    if (typeof data14 == "number" && isFinite(data14)) {
+                                                      if (data14 < 1 || isNaN(data14)) {
+                                                        validate122.errors = [{ instancePath: instancePath + "/items/" + i1 + "/line", schemaPath: "#/$defs/item/properties/line/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" }];
+                                                        return false;
+                                                      }
+                                                    }
                                                   }
                                                   var valid4 = _errs31 === errors;
                                                 } else {
                                                   var valid4 = true;
                                                 }
                                                 if (valid4) {
-                                                  if (data4.status !== void 0) {
-                                                    let data15 = data4.status;
+                                                  if (data4.prompt !== void 0) {
                                                     const _errs33 = errors;
-                                                    if (typeof data15 !== "string") {
-                                                      validate122.errors = [{ instancePath: instancePath + "/items/" + i1 + "/status", schemaPath: "#/$defs/item/properties/status/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                                      return false;
-                                                    }
-                                                    if (!(data15 === "unverified" || data15 === "cross-checked" || data15 === "source-matched" || data15 === "confirmed" || data15 === "disputed")) {
-                                                      validate122.errors = [{ instancePath: instancePath + "/items/" + i1 + "/status", schemaPath: "#/$defs/item/properties/status/enum", keyword: "enum", params: { allowedValues: schema106.properties.status.enum }, message: "must be equal to one of the allowed values" }];
+                                                    if (typeof data4.prompt !== "string") {
+                                                      validate122.errors = [{ instancePath: instancePath + "/items/" + i1 + "/prompt", schemaPath: "#/$defs/item/properties/prompt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                       return false;
                                                     }
                                                     var valid4 = _errs33 === errors;
@@ -35903,16 +35909,33 @@ var require_responses_validator = __commonJS({
                                                     var valid4 = true;
                                                   }
                                                   if (valid4) {
-                                                    if (data4.stored_row !== void 0) {
-                                                      let data16 = data4.stored_row;
+                                                    if (data4.status !== void 0) {
+                                                      let data16 = data4.status;
                                                       const _errs35 = errors;
-                                                      if (!(data16 && typeof data16 == "object" && !Array.isArray(data16)) && data16 !== null) {
-                                                        validate122.errors = [{ instancePath: instancePath + "/items/" + i1 + "/stored_row", schemaPath: "#/$defs/item/properties/stored_row/type", keyword: "type", params: { type: schema106.properties.stored_row.type }, message: "must be object,null" }];
+                                                      if (typeof data16 !== "string") {
+                                                        validate122.errors = [{ instancePath: instancePath + "/items/" + i1 + "/status", schemaPath: "#/$defs/item/properties/status/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                        return false;
+                                                      }
+                                                      if (!(data16 === "unverified" || data16 === "cross-checked" || data16 === "source-matched" || data16 === "confirmed" || data16 === "disputed")) {
+                                                        validate122.errors = [{ instancePath: instancePath + "/items/" + i1 + "/status", schemaPath: "#/$defs/item/properties/status/enum", keyword: "enum", params: { allowedValues: schema106.properties.status.enum }, message: "must be equal to one of the allowed values" }];
                                                         return false;
                                                       }
                                                       var valid4 = _errs35 === errors;
                                                     } else {
                                                       var valid4 = true;
+                                                    }
+                                                    if (valid4) {
+                                                      if (data4.stored_row !== void 0) {
+                                                        let data17 = data4.stored_row;
+                                                        const _errs37 = errors;
+                                                        if (!(data17 && typeof data17 == "object" && !Array.isArray(data17)) && data17 !== null) {
+                                                          validate122.errors = [{ instancePath: instancePath + "/items/" + i1 + "/stored_row", schemaPath: "#/$defs/item/properties/stored_row/type", keyword: "type", params: { type: schema106.properties.stored_row.type }, message: "must be object,null" }];
+                                                          return false;
+                                                        }
+                                                        var valid4 = _errs37 === errors;
+                                                      } else {
+                                                        var valid4 = true;
+                                                      }
                                                     }
                                                   }
                                                 }
@@ -35946,84 +35969,178 @@ var require_responses_validator = __commonJS({
                   }
                   if (valid0) {
                     if (data.note_id !== void 0) {
-                      const _errs37 = errors;
+                      const _errs39 = errors;
                       if (typeof data.note_id !== "string") {
                         validate122.errors = [{ instancePath: instancePath + "/note_id", schemaPath: "#/properties/note_id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                         return false;
                       }
-                      var valid0 = _errs37 === errors;
+                      var valid0 = _errs39 === errors;
                     } else {
                       var valid0 = true;
                     }
                     if (valid0) {
                       if (data.note_revision !== void 0) {
-                        let data18 = data.note_revision;
-                        const _errs39 = errors;
-                        if (!(typeof data18 == "number" && (!(data18 % 1) && !isNaN(data18)) && isFinite(data18))) {
+                        let data19 = data.note_revision;
+                        const _errs41 = errors;
+                        if (!(typeof data19 == "number" && (!(data19 % 1) && !isNaN(data19)) && isFinite(data19))) {
                           validate122.errors = [{ instancePath: instancePath + "/note_revision", schemaPath: "#/properties/note_revision/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                           return false;
                         }
-                        if (errors === _errs39) {
-                          if (typeof data18 == "number" && isFinite(data18)) {
-                            if (data18 < 0 || isNaN(data18)) {
+                        if (errors === _errs41) {
+                          if (typeof data19 == "number" && isFinite(data19)) {
+                            if (data19 < 0 || isNaN(data19)) {
                               validate122.errors = [{ instancePath: instancePath + "/note_revision", schemaPath: "#/properties/note_revision/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
                               return false;
                             }
                           }
                         }
-                        var valid0 = _errs39 === errors;
+                        var valid0 = _errs41 === errors;
                       } else {
                         var valid0 = true;
                       }
                       if (valid0) {
                         if (data.practice_index_revision !== void 0) {
-                          let data19 = data.practice_index_revision;
-                          const _errs41 = errors;
-                          if (!(typeof data19 == "number" && (!(data19 % 1) && !isNaN(data19)) && isFinite(data19))) {
+                          let data20 = data.practice_index_revision;
+                          const _errs43 = errors;
+                          if (!(typeof data20 == "number" && (!(data20 % 1) && !isNaN(data20)) && isFinite(data20))) {
                             validate122.errors = [{ instancePath: instancePath + "/practice_index_revision", schemaPath: "#/properties/practice_index_revision/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                             return false;
                           }
-                          if (errors === _errs41) {
-                            if (typeof data19 == "number" && isFinite(data19)) {
-                              if (data19 < 0 || isNaN(data19)) {
+                          if (errors === _errs43) {
+                            if (typeof data20 == "number" && isFinite(data20)) {
+                              if (data20 < 0 || isNaN(data20)) {
                                 validate122.errors = [{ instancePath: instancePath + "/practice_index_revision", schemaPath: "#/properties/practice_index_revision/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
                                 return false;
                               }
                             }
                           }
-                          var valid0 = _errs41 === errors;
+                          var valid0 = _errs43 === errors;
                         } else {
                           var valid0 = true;
                         }
                         if (valid0) {
                           if (data.schema_version !== void 0) {
-                            const _errs43 = errors;
+                            const _errs45 = errors;
                             if (1 !== data.schema_version) {
                               validate122.errors = [{ instancePath: instancePath + "/schema_version", schemaPath: "#/properties/schema_version/const", keyword: "const", params: { allowedValue: 1 }, message: "must be equal to constant" }];
                               return false;
                             }
-                            var valid0 = _errs43 === errors;
+                            var valid0 = _errs45 === errors;
                           } else {
                             var valid0 = true;
                           }
                           if (valid0) {
-                            if (data.snapshot_id !== void 0) {
-                              let data21 = data.snapshot_id;
-                              const _errs44 = errors;
-                              if (errors === _errs44) {
-                                if (typeof data21 === "string") {
-                                  if (!pattern10.test(data21)) {
-                                    validate122.errors = [{ instancePath: instancePath + "/snapshot_id", schemaPath: "#/properties/snapshot_id/pattern", keyword: "pattern", params: { pattern: "^sha256:[a-f0-9]{64}$" }, message: 'must match pattern "^sha256:[a-f0-9]{64}$"' }];
-                                    return false;
+                            if (data.skipped !== void 0) {
+                              let data22 = data.skipped;
+                              const _errs46 = errors;
+                              if (errors === _errs46) {
+                                if (Array.isArray(data22)) {
+                                  var valid7 = true;
+                                  const len4 = data22.length;
+                                  for (let i4 = 0; i4 < len4; i4++) {
+                                    let data23 = data22[i4];
+                                    const _errs48 = errors;
+                                    const _errs49 = errors;
+                                    if (errors === _errs49) {
+                                      if (data23 && typeof data23 == "object" && !Array.isArray(data23)) {
+                                        let missing2;
+                                        if (data23.label === void 0 && (missing2 = "label") || data23.reason === void 0 && (missing2 = "reason") || data23.line === void 0 && (missing2 = "line")) {
+                                          validate122.errors = [{ instancePath: instancePath + "/skipped/" + i4, schemaPath: "#/$defs/skipped/required", keyword: "required", params: { missingProperty: missing2 }, message: "must have required property '" + missing2 + "'" }];
+                                          return false;
+                                        } else {
+                                          const _errs51 = errors;
+                                          for (const key2 in data23) {
+                                            if (!(key2 === "label" || key2 === "line" || key2 === "reason")) {
+                                              validate122.errors = [{ instancePath: instancePath + "/skipped/" + i4, schemaPath: "#/$defs/skipped/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" }];
+                                              return false;
+                                              break;
+                                            }
+                                          }
+                                          if (_errs51 === errors) {
+                                            if (data23.label !== void 0) {
+                                              let data24 = data23.label;
+                                              const _errs52 = errors;
+                                              if (typeof data24 !== "string" && data24 !== null) {
+                                                validate122.errors = [{ instancePath: instancePath + "/skipped/" + i4 + "/label", schemaPath: "#/$defs/skipped/properties/label/type", keyword: "type", params: { type: schema107.properties.label.type }, message: "must be string,null" }];
+                                                return false;
+                                              }
+                                              var valid9 = _errs52 === errors;
+                                            } else {
+                                              var valid9 = true;
+                                            }
+                                            if (valid9) {
+                                              if (data23.line !== void 0) {
+                                                let data25 = data23.line;
+                                                const _errs54 = errors;
+                                                if (!(typeof data25 == "number" && (!(data25 % 1) && !isNaN(data25)) && isFinite(data25)) && data25 !== null) {
+                                                  validate122.errors = [{ instancePath: instancePath + "/skipped/" + i4 + "/line", schemaPath: "#/$defs/skipped/properties/line/type", keyword: "type", params: { type: schema107.properties.line.type }, message: "must be integer,null" }];
+                                                  return false;
+                                                }
+                                                if (errors === _errs54) {
+                                                  if (typeof data25 == "number" && isFinite(data25)) {
+                                                    if (data25 < 1 || isNaN(data25)) {
+                                                      validate122.errors = [{ instancePath: instancePath + "/skipped/" + i4 + "/line", schemaPath: "#/$defs/skipped/properties/line/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" }];
+                                                      return false;
+                                                    }
+                                                  }
+                                                }
+                                                var valid9 = _errs54 === errors;
+                                              } else {
+                                                var valid9 = true;
+                                              }
+                                              if (valid9) {
+                                                if (data23.reason !== void 0) {
+                                                  const _errs56 = errors;
+                                                  if (typeof data23.reason !== "string") {
+                                                    validate122.errors = [{ instancePath: instancePath + "/skipped/" + i4 + "/reason", schemaPath: "#/$defs/skipped/properties/reason/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                    return false;
+                                                  }
+                                                  var valid9 = _errs56 === errors;
+                                                } else {
+                                                  var valid9 = true;
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      } else {
+                                        validate122.errors = [{ instancePath: instancePath + "/skipped/" + i4, schemaPath: "#/$defs/skipped/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                        return false;
+                                      }
+                                    }
+                                    var valid7 = _errs48 === errors;
+                                    if (!valid7) {
+                                      break;
+                                    }
                                   }
                                 } else {
-                                  validate122.errors = [{ instancePath: instancePath + "/snapshot_id", schemaPath: "#/properties/snapshot_id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                  validate122.errors = [{ instancePath: instancePath + "/skipped", schemaPath: "#/properties/skipped/type", keyword: "type", params: { type: "array" }, message: "must be array" }];
                                   return false;
                                 }
                               }
-                              var valid0 = _errs44 === errors;
+                              var valid0 = _errs46 === errors;
                             } else {
                               var valid0 = true;
+                            }
+                            if (valid0) {
+                              if (data.snapshot_id !== void 0) {
+                                let data27 = data.snapshot_id;
+                                const _errs58 = errors;
+                                if (errors === _errs58) {
+                                  if (typeof data27 === "string") {
+                                    if (!pattern10.test(data27)) {
+                                      validate122.errors = [{ instancePath: instancePath + "/snapshot_id", schemaPath: "#/properties/snapshot_id/pattern", keyword: "pattern", params: { pattern: "^sha256:[a-f0-9]{64}$" }, message: 'must match pattern "^sha256:[a-f0-9]{64}$"' }];
+                                      return false;
+                                    }
+                                  } else {
+                                    validate122.errors = [{ instancePath: instancePath + "/snapshot_id", schemaPath: "#/properties/snapshot_id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                    return false;
+                                  }
+                                }
+                                var valid0 = _errs58 === errors;
+                              } else {
+                                var valid0 = true;
+                              }
                             }
                           }
                         }
@@ -36054,8 +36171,8 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 var import_obsidian28 = require("obsidian");
-var fs5 = __toESM(require("node:fs"));
-var nodePath5 = __toESM(require("node:path"));
+var fs6 = __toESM(require("node:fs"));
+var nodePath6 = __toESM(require("node:path"));
 
 // src/contracts/generated/manifest.meta.ts
 var MANIFEST_CLOSURE_SHA256 = "sha256:c30fc2f18f391830a8a32107e4389d2dbabc25337aa09052952860f6dbde1543";
@@ -36138,6 +36255,19 @@ var DEFAULT_SETTINGS = {
   openHomeOnStartup: true,
   pinHome: true,
   collapseSidebars: true,
+  /**
+   * Collapse the left sidebar (the navigator) when the window becomes narrower
+   * than `NARROW_WINDOW_PX`, so a half-screen window keeps its width for the
+   * work (UI audit PRA-12). Only the change to narrow collapses it; reopening
+   * the sidebar by hand is respected until the window widens and narrows again.
+   */
+  collapseNavigatorWhenNarrow: true,
+  /**
+   * A name for this vault, shown in the status bar and Diagnostics (UI audit
+   * SET-01). Blank: a vault inside a temporary folder is labelled "Test vault"
+   * automatically, and any other vault shows no label.
+   */
+  vaultLabel: "",
   showAiRecommendation: true,
   navMoreOpen: false,
   learnArea: "program-bachelors",
@@ -36170,6 +36300,7 @@ var DEFAULT_SETTINGS = {
    */
   gatewayRecovery: null
 };
+var NARROW_WINDOW_PX = 1100;
 var SAFE_URL_PROTOCOLS = ["https:", "http:"];
 var ICONS = {
   program: "graduation-cap",
@@ -36348,6 +36479,16 @@ function asLabel(record7, fallback = "Untitled") {
   if (!record7) return fallback;
   return asString(record7.title) ?? asString(record7.label) ?? asString(record7.name) ?? asString(record7.id) ?? fallback;
 }
+function projectedString(record7, ...keys) {
+  for (const key of keys) {
+    const value = record7?.[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
+function projectedLabel(record7, fallback = "Untitled") {
+  return projectedString(record7, "title", "label", "name", "id") || fallback;
+}
 function stageProgress(stages) {
   let done = 0;
   for (const stage of stages) {
@@ -36496,9 +36637,13 @@ function filterTabs(parent, ariaLabel, tabs, active, choose, countOf = null) {
   }
   return row2;
 }
-function disclosure(parent, summaryText, cls = "") {
+function disclosure(parent, summaryText, cls = "", state = null) {
   const details = parent.createEl("details", { cls: `los-disclosure ${cls}`.trim() });
   details.createEl("summary", { text: summaryText });
+  if (state) {
+    details.open = state.open;
+    details.addEventListener("toggle", () => state.onToggle(details.open));
+  }
   return details.createDiv({ cls: "los-disclosure-body" });
 }
 function overflowMenu(parent, items, label = "More actions") {
@@ -36804,6 +36949,7 @@ var LearningOSSettingsTab = class extends import_obsidian2.PluginSettingTab {
       ["openHomeOnStartup", "Open Home on startup", "Open the module-first Home view when the vault becomes ready."],
       ["pinHome", "Pin Home", "Keep the Home leaf available while opening units."],
       ["collapseSidebars", "Collapse the right sidebar", "Keep the learning workspace visually focused."],
+      ["collapseNavigatorWhenNarrow", "Collapse the navigator in narrow windows", "When the window becomes narrower than a half-screen, collapse the left sidebar so the work keeps its width. Reopening it by hand is respected."],
       ["showAiRecommendation", "Show scoped AI action", "Display AI buttons that always include explicit curriculum context."]
     ];
     for (const [key, name, description] of toggles) {
@@ -36816,6 +36962,12 @@ var LearningOSSettingsTab = class extends import_obsidian2.PluginSettingTab {
         )
       );
     }
+    const identity = this.plugin.vaultIdentity();
+    new import_obsidian2.Setting(root).setName("Vault label").setDesc(`Shown in the status bar on every tab and in Diagnostics, so a test vault is never mistaken for the live one. Leave blank: a vault inside a temporary folder is labelled "Test vault" automatically, any other shows none. This vault: ${identity.path || "unknown"}${identity.label ? ` \xB7 currently "${identity.label}"` : ""}.`).addText((text4) => text4.setPlaceholder(identity.kind === "temporary" ? "Test vault" : "No label").setValue(this.plugin.settings.vaultLabel || "").onChange(async (value) => {
+      this.plugin.settings.vaultLabel = value.trim();
+      await this.plugin.persistSettings();
+      this.plugin.refreshVaultBadge();
+    }));
     new import_obsidian2.Setting(root).setName("Python interpreter").setDesc("Leave blank to auto-detect: the project virtual environment, then the system Python.").addText((text4) => text4.setValue(this.plugin.settings.pythonPath || "").onChange(async (value) => {
       this.plugin.settings.pythonPath = value.trim();
       await this.plugin.persistSettings();
@@ -36939,13 +37091,21 @@ function upperCase(value) {
 }
 
 // src/labels/module-short.ts
+var SHORT_LABEL = /^[\p{L}\p{N}][\p{L}\p{N}&.+\- ]{0,9}$/u;
+function readable(candidate2) {
+  const value = candidate2?.trim();
+  return value && SHORT_LABEL.test(value) ? value : null;
+}
 function unifiedShortModuleLabel(title2, code) {
-  const upper = /\(([A-Za-z][A-Za-z0-9&]{1,7})\)\s*$/.exec(title2)?.[1];
+  const balanced = (title2.match(/\(/g)?.length ?? 0) === (title2.match(/\)/g)?.length ?? 0);
+  const bracket = (pattern) => balanced ? readable(pattern.exec(title2)?.[1]) : null;
+  const upper = bracket(/\(([A-Za-z][A-Za-z0-9&]{1,7})\)\s*$/);
   if (upper && upper === upper.toUpperCase()) return upper;
-  if (code) return code;
-  const anyBracket = /\(([^)]{2,10})\)\s*$/.exec(title2)?.[1];
+  const authored = readable(code);
+  if (authored) return authored;
+  const anyBracket = bracket(/\(([^()]{2,10})\)\s*$/);
   if (anyBracket) return anyBracket;
-  const initials = title2.split(/\s+/).filter((word) => /^[A-ZÄÖÜ]/.test(word)).map((word) => word[0]).join("").slice(0, 4);
+  const initials = readable(title2.split(/\s+/).filter((word) => /^[A-ZÄÖÜ]/.test(word)).map((word) => word[0]).join("").slice(0, 4));
   if (initials) return initials;
   return null;
 }
@@ -37754,58 +37914,232 @@ var METHODS = [
   ["unverified", "explicit-review", "Mark the answer unverified"]
 ];
 var REVIEWER = "aram";
-function control(parent, name, tag2) {
-  const label = parent.createEl("label", { cls: "los-atlas-practice-field" });
-  label.createSpan({ text: name });
-  return label.createEl(tag2);
+var PICKER_DEPTH = 4;
+var PICKER_LIMIT = 400;
+var SKIP_REASONS = {
+  "labeled item has no details answer": "no answer block was found under this label",
+  "duplicate label": "the same label appears more than once",
+  "orphan answer with no question": "the key has an answer with no matching question",
+  "question with no keyed answer": "the question has no answer in the key",
+  "empty prompt or solution": "the question or its answer is empty",
+  "malformed question or key": "the question or its answer block is malformed",
+  "multiple details answers": "the question has more than one answer block",
+  "multiple key formats": "the note mixes two answer-key formats",
+  "incomplete optional exam sections": "the optional exam sections are incomplete",
+  "unsupported markup": "this note is not laid out as labelled exercises with answers"
+};
+var capitalized = (text4) => text4.charAt(0).toUpperCase() + text4.slice(1);
+function practiceTitle(prompt, label) {
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let text4 = prompt.replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
+  text4 = text4.replace(new RegExp(`^${escaped}\\b[.):]?\\s*(?:[\u2014\u2013-]\\s*)?`), "").trim();
+  if (text4.length > 96) text4 = `${text4.slice(0, 95).trimEnd()}\u2026`;
+  return text4 || label;
 }
-function renderVerification(parent, plugin, note, context, item, done) {
+var fieldSequence = 0;
+function control(parent, name, tag2, hint) {
+  const wrap = parent.createEl("label", { cls: "los-atlas-practice-field" });
+  wrap.createSpan({ text: name });
+  const input = wrap.createEl(tag2);
+  const id = `los-practice-field-${++fieldSequence}`;
+  const described = [];
+  if (hint) {
+    wrap.createEl("span", { cls: "los-micro los-atlas-practice-hint", text: hint, attr: { id: `${id}-hint` } });
+    described.push(`${id}-hint`);
+  }
+  const error = wrap.createEl("span", { cls: "los-atlas-practice-error", attr: { id: `${id}-error` } });
+  error.hidden = true;
+  described.push(`${id}-error`);
+  input.setAttribute("aria-describedby", described.join(" "));
+  return { wrap, input, error };
+}
+function setError(field2, message2) {
+  field2.error.setText(message2 ?? "");
+  field2.error.hidden = !message2;
+  if (message2) field2.input.setAttribute("aria-invalid", "true");
+  else field2.input.removeAttribute("aria-invalid");
+}
+function folderPdfs(plugin, folder2) {
+  const found = [];
+  const walk = (path, depth) => {
+    if (depth > PICKER_DEPTH || found.length >= PICKER_LIMIT) return;
+    for (const entry of plugin.listMaterialFolder(path)) {
+      if (found.length >= PICKER_LIMIT) return;
+      if (entry.isDirectory) walk(entry.path, depth + 1);
+      else if (/\.pdf$/i.test(entry.name)) found.push(entry.path.slice(folder2.length).replace(/^\/+/, ""));
+    }
+  };
+  walk(folder2, 0);
+  return found;
+}
+function registeredPath(material) {
+  return material?.startsWith("material://") ? material.slice("material://".length).split(/[?#]/, 1)[0] ?? "" : "";
+}
+function openAnswer(ctx, origin) {
+  const path = asString(ctx.note.path);
+  if (!path) {
+    void ctx.plugin.nav.openRecord(ctx.note);
+    return;
+  }
+  void ctx.plugin.openNoteAt(path, { line: ctx.item.line ?? null, mode: "preview" }, origin, ctx.item.label);
+}
+function renderVerification(parent, ctx) {
+  const { plugin, note, item, title: title2 } = ctx;
   const fields = parent.createDiv({ cls: "los-atlas-practice-fields" });
-  button(fields, "Open note to review answer", () => plugin.nav.openRecord(note), "quiet");
+  const answer = button(fields, `Open ${item.label}'s answer in the note`, () => {
+    openAnswer(ctx, answer);
+  }, "quiet");
+  answer.addClass("los-atlas-practice-open-answer");
+  fields.createEl("p", {
+    cls: "los-micro",
+    text: item.line ? `Opens the note read-only at ${item.label}. Closing that tab brings you back here.` : `Opens the note read-only; look for ${item.label}. Closing that tab brings you back here.`
+  });
   const method = control(fields, "Verification method", "select");
-  method.createEl("option", { text: "Choose a method", attr: { value: "" } });
-  for (const [status, , title2] of METHODS) {
-    method.createEl("option", { text: title2, attr: { value: status } });
+  method.input.createEl("option", { text: "Choose a method", attr: { value: "" } });
+  for (const [status, , label] of METHODS) {
+    method.input.createEl("option", { text: label, attr: { value: status } });
   }
   const official = fields.createDiv({ cls: "los-atlas-practice-fields" });
   official.hidden = true;
   const source = control(official, "Primary evidence source", "select");
-  source.createEl("option", { text: "Choose a linked source", attr: { value: "" } });
+  source.input.createEl("option", { text: "Choose a linked source", attr: { value: "" } });
   for (const id of asStrings(note.sources)) {
     const record7 = plugin.store.get(id);
     if (record7?.type !== "source") continue;
-    source.createEl("option", { text: asLabel(record7, id), attr: { value: id } });
+    source.input.createEl("option", { text: asLabel(record7, id), attr: { value: id } });
   }
-  const path = control(official, "PDF path relative to materials", "input");
-  const page = control(official, "Physical PDF page", "input");
-  page.setAttrs({ type: "number", min: "1", step: "1" });
-  const quote = control(official, "Evidence excerpt", "input");
-  quote.setAttribute("maxlength", "240");
-  method.addEventListener("change", () => {
-    official.hidden = method.value !== "source-matched";
+  const picker = control(
+    official,
+    "PDF in this source",
+    "select",
+    "Choosing a file fills in the path below."
+  );
+  picker.wrap.hidden = true;
+  const path = control(
+    official,
+    "PDF path relative to materials",
+    "input",
+    "Filled in from the source or the file you choose; type it only if the file is not listed."
+  );
+  const page = control(
+    official,
+    "Physical PDF page",
+    "input",
+    "The page number your PDF viewer shows, counting the first sheet as 1 \u2014 not the number printed on the slide."
+  );
+  page.input.setAttrs({ type: "number", min: "1", step: "1" });
+  const quote = control(
+    official,
+    "Evidence excerpt",
+    "input",
+    "Copy the official answer's words exactly; LearningOS looks for them on that page."
+  );
+  quote.input.setAttribute("maxlength", "240");
+  const draftBar = fields.createDiv({ cls: "los-actions los-atlas-practice-draft-bar" });
+  draftBar.hidden = true;
+  draftBar.createSpan({ cls: "los-micro", text: "Draft kept from your last visit." });
+  const feedback = parent.createEl("p", { cls: "los-micro los-atlas-practice-feedback", attr: { role: "status" } });
+  const review2 = parent.createDiv({ cls: "los-atlas-practice-review" });
+  review2.hidden = true;
+  let attempted = false;
+  const all = [method, source, picker, path, page, quote];
+  const hasDraft = () => Boolean(method.input.value || source.input.value || path.input.value || page.input.value || quote.input.value.trim());
+  const validate = () => {
+    const problems = [];
+    if (!METHODS.some(([status]) => status === method.input.value)) {
+      problems.push([method, "Choose a verification method."]);
+    } else if (method.input.value === "source-matched") {
+      const pageNumber = Number(page.input.value);
+      const excerpt = quote.input.value.trim();
+      if (!source.input.value) problems.push([source, "Choose the source that holds the official answer."]);
+      if (!path.input.value.trim()) problems.push([path, "Choose or enter the PDF that holds the answer."]);
+      if (!page.input.value || !Number.isSafeInteger(pageNumber) || pageNumber < 1) {
+        problems.push([page, "Enter the physical page number, 1 or more."]);
+      }
+      if (!excerpt) problems.push([quote, "Copy the official answer's words from that page."]);
+      else if (excerpt.length > 240) problems.push([quote, "Keep the excerpt to 240 characters."]);
+    }
+    for (const field2 of all) setError(field2, problems.find(([target]) => target === field2)?.[1] ?? null);
+    return problems.map(([field2]) => field2);
+  };
+  const changed = () => {
+    feedback.setText("");
+    if (attempted) validate();
+    draftBar.hidden = true;
+    ctx.onDraft(false);
+  };
+  for (const field2 of all) {
+    field2.input.addEventListener("change", changed);
+    field2.input.addEventListener("input", changed);
+  }
+  method.input.addEventListener("change", () => {
+    official.hidden = method.input.value !== "source-matched";
   });
-  source.addEventListener("change", () => {
-    const material = asString(plugin.store.get(source.value)?.material);
-    const registeredPath = material?.startsWith("material://") ? material.slice("material://".length).split(/[?#]/, 1)[0] ?? "" : "";
-    path.value = /\.pdf$/i.test(registeredPath) ? registeredPath : "";
-    page.value = "";
-    quote.value = "";
+  picker.input.addEventListener("change", () => {
+    if (!picker.input.value) return;
+    const base = registeredPath(asString(plugin.store.get(source.input.value)?.material));
+    path.input.value = `${base.replace(/\/+$/, "")}/${picker.input.value}`;
+    changed();
   });
-  const feedback = parent.createEl("p", { cls: "los-micro", attr: { role: "status" } });
-  const review2 = parent.createDiv({ cls: "los-atlas-practice-fields" });
-  const preview = button(fields, "Preview verification", () => {
-    const selection = METHODS.find(([status]) => status === method.value);
-    if (!selection) {
-      feedback.setText("Choose a verification method.");
+  source.input.addEventListener("change", () => {
+    const record7 = plugin.store.get(source.input.value);
+    const alias = registeredPath(asString(record7?.material));
+    const folder2 = asString(record7?.material_path);
+    picker.input.empty();
+    picker.wrap.hidden = true;
+    path.input.value = /\.pdf$/i.test(alias) ? alias : "";
+    if (!path.input.value && folder2 && plugin.isMaterialFolder(folder2)) {
+      const pdfs = folderPdfs(plugin, folder2);
+      if (pdfs.length) {
+        picker.input.createEl("option", { text: `Choose one of ${pdfs.length} PDFs`, attr: { value: "" } });
+        for (const pdf of pdfs) picker.input.createEl("option", { text: pdf, attr: { value: pdf } });
+        picker.wrap.hidden = false;
+      }
+    }
+    page.input.value = "";
+    quote.input.value = "";
+    changed();
+  });
+  const focusFirst = () => {
+    const firstInvalid = all.find((field2) => field2.input.getAttribute("aria-invalid") === "true");
+    (firstInvalid ?? method).input.focus?.();
+  };
+  const showEdit = (focus = true) => {
+    review2.empty();
+    review2.hidden = true;
+    fields.hidden = false;
+    if (focus) focusFirst();
+  };
+  button(draftBar, "Discard draft", () => {
+    for (const field2 of all) {
+      field2.input.value = "";
+      setError(field2, null);
+    }
+    official.hidden = true;
+    picker.wrap.hidden = true;
+    attempted = false;
+    draftBar.hidden = true;
+    feedback.setText("Draft discarded.");
+    ctx.onDraft(false);
+    method.input.focus?.();
+  }, "tertiary");
+  button(fields, "Preview verification", () => {
+    attempted = true;
+    const invalid = validate();
+    if (invalid.length) {
+      feedback.setText(invalid.length === 1 ? "Fix the marked field." : `Fix the ${invalid.length} marked fields.`);
+      invalid[0]?.input.focus?.();
       return;
     }
-    const [new_status, proofMethod] = selection;
-    const pageNumber = Number(page.value);
-    const excerpt = quote.value.trim();
-    if (new_status === "source-matched" && (!source.value || !path.value.trim() || !Number.isSafeInteger(pageNumber) || pageNumber < 1 || !excerpt || excerpt.length > 240)) {
-      feedback.setText("Select a source and enter the PDF path, physical page and excerpt.");
-      return;
-    }
+    const selection = METHODS.find(([status]) => status === method.input.value);
+    const [new_status, proofMethod, methodTitle] = selection;
+    const sourceMatched = new_status === "source-matched";
+    const binding = sourceMatched ? {
+      source_id: source.input.value,
+      material_relpath: path.input.value.trim(),
+      page: Number(page.input.value),
+      quote: quote.input.value.trim()
+    } : null;
     const record7 = {
       item_id: item.item_id,
       expected_old: item.stored_row,
@@ -37814,45 +38148,162 @@ function renderVerification(parent, plugin, note, context, item, done) {
       concept_ids: item.concept_ids,
       artifact_sha256: item.content_sha256,
       reviewer_id: REVIEWER,
-      ...new_status === "source-matched" ? {
-        source_binding: {
-          source_id: source.value,
-          material_relpath: path.value.trim(),
-          page: pageNumber,
-          quote: excerpt
-        }
-      } : {}
+      ...binding ? { source_binding: binding } : {}
     };
     feedback.setText("");
     fields.hidden = true;
     review2.empty();
-    const { expected_old: previous, ...proposed } = record7;
-    review2.createEl("p", {
-      text: `Record one verification for ${item.item_id} (${item.kind}). Stored status: ${previous?.status ?? "unverified"}.`
+    review2.hidden = false;
+    const heading = review2.createEl("h4", {
+      cls: "los-atlas-practice-review-heading",
+      text: `Review before recording ${item.label}`,
+      attr: { tabindex: "-1" }
     });
-    review2.createEl("pre", { text: JSON.stringify(proposed, null, 2) });
-    const edit = button(review2, "Edit verification", () => {
-      review2.empty();
-      fields.hidden = false;
-      preview.focus();
-    }, "quiet");
-    const confirm = button(review2, "Confirm and record", async () => {
+    const facts = review2.createEl("dl", { cls: "los-atlas-practice-summary-facts" });
+    const fact2 = (term, value) => {
+      facts.createEl("dt", { text: term });
+      facts.createEl("dd", { text: value });
+    };
+    fact2("Item", `${item.label} \xB7 ${title2}`);
+    fact2("Result", methodTitle);
+    const stored = item.stored_row;
+    fact2("Recorded now", capitalized(asString(stored?.status) ?? "unverified"));
+    if (binding) {
+      fact2("Source", asLabel(plugin.store.get(binding.source_id), binding.source_id));
+      fact2("PDF", binding.material_relpath);
+      fact2("Page", String(binding.page));
+      fact2("Excerpt", `\u201C${binding.quote}\u201D`);
+    }
+    review2.createEl("p", {
+      cls: "los-atlas-practice-check-note",
+      text: sourceMatched ? "Evidence not checked yet. Check and record asks LearningOS to find this PDF, open that page and look for your excerpt on it. If any of these fails, nothing is recorded and this draft stays." : "This records your own review of the answer, exactly as summarised above."
+    });
+    const technical = review2.createEl("details", { cls: "los-atlas-practice-technical" });
+    technical.createEl("summary", { text: "Technical details" });
+    const { expected_old: _previous, ...proposed } = record7;
+    technical.createEl("pre", { text: JSON.stringify(proposed, null, 2) });
+    const outcome = review2.createEl("p", { cls: "los-atlas-practice-outcome", attr: { role: "alert" } });
+    const actions = review2.createDiv({ cls: "los-actions" });
+    const edit = button(actions, "Edit", () => showEdit(), "quiet");
+    const confirm = button(actions, sourceMatched ? "Check and record" : "Confirm and record", async () => {
       if (confirm.disabled) return;
       confirm.disabled = true;
       edit.disabled = true;
-      feedback.setText("Recording verification\u2026");
+      outcome.setText(sourceMatched ? "Checking the evidence and recording\u2026" : "Recording verification\u2026");
       try {
-        await plugin.mutate(() => plugin.gateway.recordPracticeVerification(record7, context));
+        await plugin.mutate(() => plugin.gateway.recordPracticeVerification(record7, ctx.context));
       } catch (error) {
-        feedback.setText(errorMessage(error));
+        outcome.setText(`Not recorded: ${errorMessage(error)} Your draft is kept; choose Edit to change it.`);
         confirm.disabled = false;
         edit.disabled = false;
         return;
       }
-      await done();
+      await ctx.done();
     }, "cta");
-    confirm.focus();
+    heading.focus?.();
   }, "quiet");
+  return {
+    open() {
+      showEdit(false);
+      if (hasDraft()) draftBar.hidden = false;
+    },
+    escape() {
+      if (!review2.hidden) {
+        showEdit();
+        return false;
+      }
+      return true;
+    },
+    hasDraft,
+    focusFirst
+  };
+}
+function renderItem(list3, base, focusItemId) {
+  const { item, title: title2 } = base;
+  const row2 = list3.createDiv({ cls: "los-atlas-practice-item", attr: { "data-practice-item": item.item_id } });
+  const head = row2.createDiv({ cls: "los-atlas-practice-head" });
+  head.createEl("strong", { cls: "los-atlas-practice-title", text: `${item.label} \xB7 ${title2}` });
+  const meta = head.createDiv({ cls: "los-micro los-atlas-practice-meta" });
+  meta.createSpan({ text: `${capitalized(item.kind)} \xB7 ${capitalized(item.status)}` });
+  const draftMark = meta.createSpan({ cls: "los-atlas-practice-draft", text: " \xB7 Draft kept" });
+  draftMark.hidden = true;
+  meta.createSpan({ cls: "los-atlas-practice-id", text: ` \xB7 ${item.item_id}` });
+  for (const reason of item.ineligibility) row2.createEl("p", { cls: "los-micro", text: reason });
+  let verification = null;
+  const ctx = { ...base, onDraft: (kept) => {
+    draftMark.hidden = !kept;
+  } };
+  const actions = row2.createDiv({ cls: "los-actions los-atlas-practice-actions" });
+  const practise = button(actions, `Practise ${item.label}`, () => {
+    attempt.hidden = !attempt.hidden;
+    practise.setAttribute("aria-expanded", String(!attempt.hidden));
+    if (!attempt.hidden) prompt.focus?.();
+  }, "quiet");
+  practise.addClass("los-atlas-practice-attempt-toggle");
+  practise.setAttribute("aria-label", `Practise ${item.label}: ${title2}`);
+  practise.setAttribute("aria-expanded", "false");
+  const toggle = button(actions, `Verify ${item.label}`, () => {
+    form.hidden = !form.hidden;
+    toggle.setAttribute("aria-expanded", String(!form.hidden));
+    if (form.hidden) return;
+    verification ??= renderVerification(form, ctx);
+    verification.open();
+    verification.focusFirst();
+  }, "tertiary");
+  toggle.addClass("los-atlas-practice-toggle");
+  toggle.setAttribute("aria-label", `Verify ${item.label}: ${title2}`);
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("data-practice-toggle", item.item_id);
+  const attempt = row2.createDiv({ cls: "los-atlas-practice-attempt" });
+  attempt.hidden = true;
+  const prompt = attempt.createDiv({
+    cls: "los-atlas-practice-prompt",
+    text: item.prompt,
+    attr: { tabindex: "-1", "aria-label": `${item.label} question` }
+  });
+  const attemptActions = attempt.createDiv({ cls: "los-actions" });
+  const check = button(attemptActions, "Check your answer in the note", () => openAnswer(ctx, check), "quiet");
+  attempt.createEl("p", {
+    cls: "los-micro",
+    text: "Answer first, then open the note: it opens read-only at this question."
+  });
+  const form = row2.createDiv({ cls: "los-atlas-practice-form" });
+  form.hidden = true;
+  form.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation?.();
+    if (verification && !verification.escape()) return;
+    form.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+    draftMark.hidden = !verification?.hasDraft();
+    toggle.focus?.({ preventScroll: true });
+  });
+  return focusItemId && item.item_id === focusItemId ? toggle : null;
+}
+function renderSkipped(parent, plugin, note, context) {
+  const entries2 = context.skipped ?? context.diagnostics.map((text4) => {
+    const [label, ...rest] = text4.split(": ");
+    return rest.length ? { label: label ?? null, reason: rest.join(": "), line: null } : { label: null, reason: text4, line: null };
+  });
+  if (!entries2.length) return;
+  const details = parent.createEl("details", { cls: "los-atlas-practice-skipped" });
+  details.createEl("summary", {
+    text: entries2.length === 1 ? "1 entry could not be read as an exercise" : `${entries2.length} entries could not be read as exercises`
+  });
+  details.createEl("p", {
+    cls: "los-micro",
+    text: "The exercises listed below are unaffected. To include a skipped entry, fix its layout in the note."
+  });
+  const path = asString(note.path);
+  for (const entry of entries2) {
+    const row2 = details.createDiv({ cls: "los-atlas-practice-skipped-row" });
+    const reason = SKIP_REASONS[entry.reason] ?? entry.reason;
+    row2.createSpan({ text: entry.label ? `${entry.label}: ${reason}.` : `${capitalized(reason)}.` });
+    if (!path) continue;
+    const open = button(row2, entry.label ? `Open ${entry.label} in the note` : "Open the note", () => {
+      void plugin.openNoteAt(path, { line: entry.line ?? null, mode: "source" }, open, "practice");
+    }, "tertiary");
+  }
 }
 function renderPracticeReview(parent, plugin, note) {
   const noteId = asString(note.id);
@@ -37869,46 +38320,43 @@ function renderPracticeReview(parent, plugin, note) {
       if (plugin.store.snapshotId !== snapshot || plugin.store.stale) throw new Error("The LearningOS snapshot changed. Reload practice items.");
       result.empty();
       if (recorded) result.createEl("p", { cls: "los-micro", text: "Verification recorded." });
-      for (const diagnostic2 of context.diagnostics) result.createEl("p", { cls: "los-micro", text: diagnostic2 });
-      if (!context.items.length && !context.diagnostics.length) {
+      const skippedCount = context.skipped?.length ?? context.diagnostics.length;
+      const verified = context.items.filter((item) => item.checked).length;
+      const count4 = context.items.length;
+      const summary = [`${count4} ${count4 === 1 ? "exercise" : "exercises"} ready`, `${verified} verified`];
+      if (skippedCount) summary.push(`${skippedCount} skipped`);
+      result.createEl("p", { cls: "los-atlas-practice-summary", text: summary.join(" \xB7 ") });
+      if (count4) {
+        result.createEl("p", {
+          cls: "los-micro",
+          text: "Practise shows a question; its answer stays in the note until you open it. Verify records whether the stored answer is right. Spaced repetition happens in LearnKit: a flashcard verified against an official PDF can be exported there."
+        });
+      }
+      renderSkipped(result, plugin, note, context);
+      if (!count4 && !skippedCount) {
         result.createEl("p", { cls: "los-micro", text: "No supported practice items in this note." });
       }
+      const list3 = result.createDiv({ cls: "los-atlas-practice-list" });
       let restoreTarget = null;
       for (const item of context.items) {
-        const row2 = result.createDiv({ cls: "los-atlas-practice-item" });
-        row2.createEl("strong", { text: `${item.item_id} \xB7 ${item.kind} \xB7 ${item.status}` });
-        for (const reason of item.ineligibility) row2.createEl("p", { cls: "los-micro", text: reason });
-        let rendered = false;
-        let form;
-        const toggle = button(row2, "Record verification", () => {
-          form.hidden = !form.hidden;
-          toggle.setAttribute("aria-expanded", String(!form.hidden));
-          if (!form.hidden && !rendered) {
-            rendered = true;
-            renderVerification(form, plugin, note, context, item, () => load(true, item.item_id));
-            form.querySelectorAll?.("select")[0]?.focus?.();
-          } else if (!form.hidden) {
-            form.querySelectorAll?.("select")[0]?.focus?.();
-          }
-        }, "quiet");
-        toggle.addClass("los-atlas-practice-toggle");
-        toggle.setAttribute("aria-expanded", "false");
-        toggle.setAttribute("data-practice-toggle", item.item_id);
-        form = row2.createDiv({ cls: "los-atlas-practice-form" });
-        form.hidden = true;
-        form.addEventListener("keydown", (event) => {
-          if (event.key !== "Escape") return;
-          event.stopPropagation?.();
-          form.hidden = true;
-          toggle.setAttribute("aria-expanded", "false");
-          toggle.focus?.({ preventScroll: true });
-        });
-        if (focusItemId && item.item_id === focusItemId) restoreTarget = toggle;
+        const target = renderItem(list3, {
+          plugin,
+          note,
+          context,
+          item,
+          title: practiceTitle(item.prompt, item.label),
+          done: () => load(true, item.item_id)
+        }, focusItemId);
+        restoreTarget ??= target;
       }
       if (recorded) (restoreTarget ?? loadButton).focus?.({ preventScroll: true });
     } catch (error) {
       result.empty();
-      result.createEl("p", { text: `${recorded ? "Verification recorded. " : ""}${errorMessage(error)}` });
+      const failure = result.createDiv({ cls: "los-atlas-practice-failure", attr: { role: "alert" } });
+      failure.createEl("p", {
+        text: `${recorded ? "Verification recorded. " : ""}Practice items could not be loaded: ${errorMessage(error)}`
+      });
+      button(failure, "Try again", () => load(), "quiet");
     } finally {
       loadButton.disabled = false;
     }
@@ -38072,7 +38520,7 @@ function renderNoteInspector(parent, host, index, note, outsideFilter, redraw) {
     host.domains.selectedNote = null;
     redraw(noteId);
   });
-  panel.createDiv({ cls: "los-domain-inspector-kicker", text: "Selected note" });
+  panel.createDiv({ cls: "los-domain-inspector-kicker", text: "Details & practice" });
   panel.createEl("h3", { text: title(note) });
   panel.createDiv({ cls: "los-domain-note-meta", text: [roleLabel(roleOf(note)), authorLabel(authorOf(note)), asText(note.state)].filter(Boolean).join(" \xB7 ") });
   const outsideNotice = panel.createDiv({
@@ -38162,10 +38610,14 @@ function renderNoteRows(list3, host, domain, notes, selected, redraw) {
       "aria-pressed": String(note === selected),
       "data-los-tab": id,
       "data-row-key": `note:${id}`,
-      "aria-label": `Preview note: ${title(note)}`
+      "aria-label": `Details and practice: ${title(note)}`
     });
     choice.createSpan({ cls: "los-domain-note-meta", text: `${roleLabel(roleOf(note))} \xB7 ${authorLabel(authorOf(note))}` });
-    button(row2, "Open", () => host.plugin.nav.openRecord(note), "tertiary").addClass("los-domain-row-open");
+    if (note !== selected) {
+      const open = button(row2, "Open", () => host.plugin.nav.openRecord(note), "tertiary");
+      open.addClass("los-domain-row-open");
+      open.setAttr("aria-label", `Open note: ${title(note)}`);
+    }
   }
   const footer = list3.createDiv({ cls: "los-domain-list-footer", text: `${Math.min(limit, notes.length)} of ${count(notes.length, "note")} shown` });
   showMore(footer, state, key, notes.length, redraw, "notes");
@@ -38255,7 +38707,9 @@ function renderResults(results, host, index) {
     const searching = Boolean(state.query.trim());
     const visible = index.domains.filter((domain2) => !filtering || (searching ? domainMatches(domain2) || visibleNotes(domain2).length || visibleShelves(domain2).length : state.collection === "notes" ? visibleNotes(domain2).length : visibleShelves(domain2).length));
     const searchScope = searching ? ` \xB7 ${count(index.domains.reduce((n, domain2) => n + visibleNotes(domain2).length, 0), "matching note")} \xB7 ${count(index.domains.reduce((n, domain2) => n + visibleShelves(domain2).length, 0), "matching source shelf")}` : "";
-    statusEl.setText(filtering ? `${count(visible.length, "domain")} match${searchScope}. Your selected domain stays open.` : `${count(index.notes.length, "note")} \xB7 ${count(index.domains.reduce((n, domain2) => n + domain2.shelves.length, 0), "source shelf")}`);
+    const named = visible.slice(0, 3).map((domain2) => domain2.title).join(", ") + (visible.length > 3 ? ` and ${visible.length - 3} more` : "");
+    const selectedTitle = index.domains.find((row2) => row2.id === state.selected)?.title;
+    statusEl.setText(filtering ? `${count(visible.length, "domain")} match${visible.length ? ` (${named})` : ""}${searchScope}.${selectedTitle ? ` Showing ${selectedTitle}, the domain you chose.` : ""}` : `${count(index.notes.length, "note")} \xB7 ${count(index.domains.reduce((n, domain2) => n + domain2.shelves.length, 0), "source shelf")}`);
     rail.empty();
     rail.createDiv({ cls: "los-domain-rail-label", text: "Domains" });
     for (const domain2 of index.domains.filter((row2) => visible.includes(row2) || row2.id === state.selected)) {
@@ -38304,6 +38758,20 @@ function renderResults(results, host, index) {
         state.collection = state.collection === "notes" ? "shelves" : "notes";
         host.render();
       }, "quiet").addClass("los-domain-other-matches");
+      const elsewhere = index.domains.filter((row2) => row2.id !== domain.id).map((row2) => ({ row: row2, hits: state.collection === "notes" ? visibleNotes(row2).length : visibleShelves(row2).length })).filter(({ hits }) => hits > 0);
+      if (elsewhere.length) {
+        const callout = controlsBar.createDiv({ cls: "los-callout los-domain-elsewhere", attr: { role: "note" } });
+        callout.createEl("p", { text: `Nothing in ${domain.title} matches \u201C${state.query.trim()}\u201D. It matches in:` });
+        const actions = callout.createDiv({ cls: "los-actions" });
+        for (const { row: row2, hits } of elsewhere.slice(0, 4)) {
+          button(actions, `Show ${hits} in ${row2.title}`, () => {
+            state.selected = row2.id;
+            state.selectedNote = null;
+            state.selectedShelf = null;
+            host.render();
+          }, "quiet").setAttr("data-los-tab", `elsewhere:${row2.id}`);
+        }
+      }
     }
     if (state.collection === "notes") {
       const selected = domain.notes.find((note) => note.id === state.selectedNote);
@@ -39173,10 +39641,10 @@ var CONNECTION_KINDS = [
   ["extension", "Extension \u2014 one builds on the other"],
   ["equivalence", "Equivalent \u2014 the same ability in another course"]
 ];
-var fieldSequence = 0;
+var fieldSequence2 = 0;
 function field(parent, label, hint = "") {
-  fieldSequence += 1;
-  const id = `los-ability-field-${fieldSequence}`;
+  fieldSequence2 += 1;
+  const id = `los-ability-field-${fieldSequence2}`;
   const wrap = parent.createDiv({ cls: "los-ability-form-field" });
   wrap.createEl("label", { cls: "los-ability-form-label", text: label, attr: { for: id } });
   if (hint) wrap.createDiv({ cls: "los-micro los-ability-form-hint", text: hint });
@@ -41541,8 +42009,14 @@ function aliasesOf(record7) {
 }
 function section3(parent, title2) {
   const wrap = parent.createDiv({ cls: "los-atlas-inspector-section" });
-  wrap.createEl("h3", { cls: "los-atlas-section-title", text: title2 });
+  wrap.setAttr("data-atlas-section", title2.toLowerCase().replace(/\s+/g, "-"));
+  wrap.createEl("h3", { cls: "los-atlas-section-title", text: title2 }).setAttr("tabindex", "-1");
   return wrap;
+}
+function bestReference(notes, label) {
+  const references = notes.filter((note) => asString(note.role) === "reference");
+  const wanted = foldCase(label);
+  return references.find((note) => foldCase(asLabel(note)).includes(wanted)) ?? references[0] ?? null;
 }
 function absence(parent, text4) {
   parent.createDiv({ cls: "los-atlas-absence", text: text4 });
@@ -41603,19 +42077,18 @@ function renderEvidenceItem(parent, host, evidence2) {
     ) : () => host.plugin.nav.openUnit(evidence2.unit_id)
   );
   const copy = item.createDiv({ cls: "los-item-copy" });
-  copy.createDiv({ cls: "los-item-title", text: unitLabel2 });
+  let title2;
   if (evidence2.kind === "stage-concept") {
     const stage = host.plugin.store.get(evidence2.stage_id) ?? host.plugin.store.stage(evidence2.stage_id);
-    copy.createDiv({
-      cls: "los-micro",
-      text: stage ? `Stage tag \xB7 ${asLabel(stage)}` : `Stage tag \xB7 ${evidence2.stage_id}`
-    });
+    title2 = stage ? asLabel(stage) : evidence2.stage_id;
+    copy.createDiv({ cls: "los-item-title", text: title2 });
+    copy.createDiv({ cls: "los-micro", text: "Stage tag" });
   } else {
-    copy.createDiv({
-      cls: "los-micro",
-      text: `Reviewed knowledge-map node \xB7 ${evidence2.node_id}`
-    });
+    title2 = evidence2.node_id;
+    copy.createDiv({ cls: "los-item-title", text: title2 });
+    copy.createDiv({ cls: "los-micro", text: "Reviewed knowledge-map node" });
   }
+  item.setAttr("aria-label", `${unitLabel2}: ${evidence2.kind === "stage-concept" ? "stage" : "knowledge-map node"} ${title2}`);
 }
 function renderModuleEvidence(parent, host, graph, conceptId) {
   const modules = modulesFor(graph, conceptId);
@@ -41630,6 +42103,12 @@ function renderModuleEvidence(parent, host, graph, conceptId) {
   for (const module2 of modules) {
     const group = parent.createDiv({ cls: "los-atlas-evidence" });
     const head = group.createDiv({ cls: "los-atlas-evidence-head" });
+    const units = /* @__PURE__ */ new Map();
+    for (const evidence2 of evidenceFor(graph, module2.id, conceptId)) {
+      const rows2 = units.get(evidence2.unit_id) ?? [];
+      rows2.push(evidence2);
+      units.set(evidence2.unit_id, rows2);
+    }
     const moduleButton = head.createEl("button", {
       cls: "los-atlas-evidence-module is-clickable",
       attr: { type: "button" },
@@ -41642,8 +42121,23 @@ function renderModuleEvidence(parent, host, graph, conceptId) {
     if (module2.actionable) {
       head.createSpan({ cls: "los-micro", text: "current" });
     }
-    for (const evidence2 of evidenceFor(graph, module2.id, conceptId)) {
-      renderEvidenceItem(group, host, evidence2);
+    const ranked = [...units.entries()].sort(([leftId, left], [rightId, right]) => left.length - right.length || compareStrings(leftId, rightId));
+    for (const [unitId, rows2] of ranked) {
+      const block2 = group.createDiv({ cls: "los-atlas-evidence-unit" });
+      const unit = host.plugin.store.get(unitId);
+      block2.createDiv({ cls: "los-atlas-evidence-unit-title", text: unit ? asLabel(unit) : unitId });
+      const shown = rows2.slice(0, 2);
+      for (const evidence2 of shown) renderEvidenceItem(block2, host, evidence2);
+      const rest = rows2.slice(shown.length);
+      if (rest.length) {
+        const more = conceptDisclosure(
+          block2,
+          host,
+          `sources:${conceptId}:${unitId}`,
+          `${plural2(rest.length, "more stage")} in this plan`
+        );
+        for (const evidence2 of rest) renderEvidenceItem(more, host, evidence2);
+      }
     }
   }
 }
@@ -41710,14 +42204,16 @@ function renderRelationSources(parent, host, graph, conceptId) {
     }
   }
   if (context.sources.length) {
-    parent.createDiv({
-      cls: "los-micro los-atlas-group-head",
-      text: `Source evaluations \xB7 ${plural2(context.sources.length, "source")}`
-    });
+    const evaluations = conceptDisclosure(
+      parent,
+      host,
+      `sources:${conceptId}:evaluations`,
+      `Source evaluations \xB7 ${plural2(context.sources.length, "source")}`
+    );
     for (const source of context.sources) {
       const sourceId = asString(source.id);
       if (!sourceId) continue;
-      const item = parent.createEl("button", {
+      const item = evaluations.createEl("button", {
         cls: "los-item is-clickable",
         attr: { type: "button" }
       });
@@ -42071,14 +42567,18 @@ function renderInspector2(parent, host, graph, view) {
     absence(definition2, `The projection carries no concept record for ${concept.id}. It is shown under its identifier because relations name it; nothing is invented to stand in for the record.`);
   } else {
     const description = asString(concept.record.description);
+    const reference = description ? null : bestReference(buildConceptContext(host.plugin.store, concept.id).notes, concept.label);
     definition2.createDiv({
-      text: description ?? "No definition is recorded for this concept. Its label and linked notes are what exists."
+      text: description ?? (reference ? `No definition is recorded yet. Its linked reference note ${asLabel(reference)} is the place to read it.` : "No definition is recorded for this concept. Its label and linked notes are what exists.")
     });
     const aliases = aliasesOf(concept.record);
     if (aliases.length) {
-      definition2.createDiv({ cls: "los-micro", text: `Also called ${aliases.join(" \xB7 ")}` });
+      definition2.createDiv({ cls: "los-micro", text: `Recorded aliases: ${aliases.join(" \xB7 ")}` });
     }
     const actions = definition2.createDiv({ cls: "los-actions" });
+    if (reference) {
+      button(actions, `Read ${asLabel(reference)}`, () => host.plugin.nav.openRecord(reference), "cta").addClass("los-atlas-definition-reference");
+    }
     button(
       actions,
       "Open card",
@@ -42763,14 +43263,19 @@ function conceptRow2(parent, host, graph, id, update, recent = false) {
     }
   }, "quiet");
   preview.addClass("los-atlas-concept-select");
-  preview.setAttrs({ "data-preview-concept": id, "aria-pressed": String(host.concepts.selected === id), "data-los-tab": `preview:${id}` });
+  preview.setAttrs({ "data-preview-concept": id, "aria-pressed": String(host.concepts.selected === id), "data-los-tab": `preview:${id}`, "data-row-key": `preview:${id}` });
   preview.createSpan({ cls: "los-micro", text: plural2(notes.length, "linked note") });
-  const open = button(row2, "Map", () => host.go({
+  const open = button(row2, "Open map", () => host.go({
     concept: id,
     lens: host.state.lens === "bridges" || host.state.lens === "diagnostics" ? "prerequisites" : host.state.lens
   }), "tertiary");
   open.addClass("los-atlas-concept-seed");
-  open.setAttrs({ "data-concept-id": id, "data-linked-note-count": String(notes.length), "aria-label": `Open map: ${concept.label}` });
+  open.setAttrs({
+    "data-concept-id": id,
+    "data-linked-note-count": String(notes.length),
+    "aria-label": `Open concept map: ${concept.label}`,
+    "data-row-key": `map:${id}`
+  });
 }
 function previewConcept(parent, host, graph, id) {
   const view = neighbourhood(graph, id, { depth: 1, includeSemanticNeighbours: false });
@@ -42778,7 +43283,7 @@ function previewConcept(parent, host, graph, id) {
   panel.createDiv({ cls: "los-micro los-atlas-group-head", text: "Selected concept" });
   panel.createEl("h3", { text: view.focus.label });
   panel.createDiv({ cls: "los-micro", text: `${plural2(linkedConceptNotes(host.plugin.store, id).length, "linked note")} \xB7 ${moduleTrail(graph, id)}` });
-  button(panel, "Open concept map", () => host.go({ concept: id, lens: "prerequisites" }), "cta");
+  button(panel, "Open concept map", () => host.go({ concept: id, lens: "prerequisites" }), "cta").setAttr("data-row-key", `preview-map:${id}`);
   const prerequisites = graph.prerequisiteEdges.get(id) ?? [];
   const dependents = graph.dependentEdges.get(id) ?? [];
   for (const [title2, edges, endpoint] of [
@@ -42875,12 +43380,7 @@ function renderConceptBrowser(parent, host, graph) {
       module2?.label,
       host.concepts.recentsOnly ? "recently visited" : null,
       query ? `matching \u201C${query}\u201D` : null
-    ].filter(Boolean).join(" \xB7 ")}. ${graph.concepts.filter((concept) => concept.record).length} concepts remain in the full Atlas.` });
-    button(scope, "Clear filters and search", () => {
-      host.query = "";
-      Object.assign(host.concepts, { domain: null, subdomain: null, recentsOnly: false, browseAll: true, visibleLimit: 30 });
-      host.go({ module: null });
-    }, "tertiary");
+    ].filter(Boolean).join(" \xB7 ")}. ${graph.concepts.filter((concept) => concept.record).length} concepts remain in the full Atlas. Clear the search field or reset Filters to widen it.` });
   }
   const split = content.createDiv({ cls: "los-atlas-browser-split" });
   const list3 = split.createDiv({ cls: "los-atlas-browse-panel los-atlas-records", attr: {
@@ -42900,7 +43400,7 @@ function renderConceptBrowser(parent, host, graph) {
   else {
     const preview = split.createDiv({ cls: "los-atlas-concept-preview" });
     preview.createEl("h3", { text: "Choose a concept" });
-    preview.createDiv({ cls: "los-micro", text: "Select a title to preview its connections, or Map to explore it." });
+    preview.createDiv({ cls: "los-micro", text: "Select a title to preview its connections, or Open map to explore it." });
   }
   button(content, "Close browser", () => chooseDomain(host, null), "quiet");
 }
@@ -42918,7 +43418,7 @@ function isCorpusLens(lens) {
 function rememberConcept(recents, conceptId) {
   return [conceptId, ...recents.filter((id) => id !== conceptId)].slice(0, RECENT_LIMIT);
 }
-function renderSearch(parent, host, update) {
+function renderSearch(parent, host, update, firstResult = () => null) {
   const field2 = parent.createDiv({ cls: "los-atlas-search" });
   const label = field2.createEl("label", {
     cls: "los-atlas-search-label"
@@ -42935,6 +43435,13 @@ function renderSearch(parent, host, update) {
   input.addEventListener("input", () => {
     host.query = input.value;
     update();
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== "ArrowDown") return;
+    const target = firstResult();
+    if (!target) return;
+    event.preventDefault?.();
+    target.focus({ preventScroll: false });
   });
   return input;
 }
@@ -43060,6 +43567,7 @@ function renderBoardControls(root, host) {
   const catalog = host.boardCatalog();
   if (!catalog.length) return;
   const row2 = root.createDiv({ cls: "los-atlas-board-controls" });
+  row2.createEl("span", { cls: "los-micro", text: "Board" });
   const select2 = row2.createEl("select", {
     cls: "los-atlas-board-scope",
     attr: { "aria-label": "Board scope" }
@@ -43118,7 +43626,7 @@ function renderBoardControls(root, host) {
     );
   }
 }
-function renderFilters(parent, host) {
+function renderFilters(parent, host, graph) {
   const wrap = parent.createDiv({ cls: "los-atlas-filters" });
   wrap.setAttrs({ role: "group", "aria-label": "Filter concepts and connections" });
   const addSelect = (key, label, options) => {
@@ -43153,12 +43661,48 @@ function renderFilters(parent, host) {
     ["stale", "Stale"],
     ["disputed", "Disputed"]
   ]);
-  const clear = button(wrap, "Clear filters", () => {
+  const reset = button(wrap, "Reset filters", () => {
     host.filters = { layer: "all", type: "all", evidence: "all" };
-    host.query = "";
-    host.render();
+    Object.assign(host.concepts, { domain: null, subdomain: null, recentsOnly: false, visibleLimit: 30 });
+    if (host.state.module) host.go({ module: null });
+    else host.render();
   }, "tertiary");
-  clear.disabled = !filtersActive(host.filters) && !host.query.trim();
+  reset.disabled = activeFilterCount(host) === 0;
+  void graph;
+}
+function activeFilterCount(host) {
+  return [host.filters.layer, host.filters.type, host.filters.evidence].filter((value) => value !== "all").length + (host.state.module ? 1 : 0) + (host.concepts.domain || host.concepts.recentsOnly ? 1 : 0);
+}
+function renderRefine(parent, host, graph) {
+  const active = activeFilterCount(host);
+  const body = conceptDisclosure(
+    parent,
+    host,
+    "atlas-refine",
+    active ? `Filters \xB7 ${active} active` : "Filters",
+    "los-atlas-refine"
+  );
+  const scope = body.createDiv({ cls: "los-atlas-refine-scope" });
+  renderConceptDomainFilter(scope, host, graph);
+  renderModuleFilter(scope, host, graph);
+  renderFilters(body, host, graph);
+}
+function renderBoards(parent, host) {
+  if (!host.boardCatalog().length) return;
+  const body = conceptDisclosure(parent, host, "atlas-boards", "Boards \xB7 editable spatial maps", "los-atlas-boards");
+  body.createDiv({ cls: "los-micro", text: "A board lays concepts out on a canvas you can edit. It is separate from search: choosing a board never filters concepts." });
+  renderBoardControls(body, host);
+}
+function renderQuickLinks(parent, root) {
+  const links = parent.createDiv({ cls: "los-actions los-atlas-quick-links", attr: { role: "group", "aria-label": "Jump to" } });
+  for (const [key, label] of [["definition", "Definition"], ["sources", "Sources"], ["practice", "Practice"]]) {
+    button(links, label, () => {
+      const target = typeof root.querySelectorAll === "function" ? Array.from(root.querySelectorAll("[data-atlas-section]")).find((node) => node.getAttribute("data-atlas-section") === key) : null;
+      const heading = target?.querySelector?.("h3") ?? target;
+      heading?.scrollIntoView?.({ block: "start" });
+      heading?.focus?.({ preventScroll: true });
+    }, "tertiary").setAttr("data-atlas-jump", key);
+  }
 }
 function renderResultsInto(container, host, graph) {
   container.empty();
@@ -43239,6 +43783,16 @@ function applyFocus(root, host) {
   const focusable = (el) => {
     if (el && typeof el.focus === "function") el.focus({ preventScroll: true });
   };
+  if (host.focusConceptHeading) {
+    host.focusConceptHeading = false;
+    if (!host.focusInspector && !host.restoreFocus) {
+      const heading = typeof root.querySelectorAll === "function" ? Array.from(root.querySelectorAll("h2")).find((node) => node.getAttribute("data-atlas-focus-heading") === "true") : null;
+      if (heading) {
+        focusable(heading);
+        return;
+      }
+    }
+  }
   if (host.focusInspector) {
     host.focusInspector = false;
     host.restoreFocus = false;
@@ -43287,7 +43841,6 @@ function renderAtlasView(root, host) {
   const about = conceptDisclosure(heading, host, "atlas-about", "About Atlas");
   about.createDiv({ text: "Explore authored concepts, their linked notes and learning order. Modules show where teaching is mapped. Semantic connections explain related ideas; only prerequisites order learning." });
   renderAtlasVariants(root, host.plugin.nav, "concepts", (target) => host.go(target));
-  renderBoardControls(root, host);
   const controls = root.createDiv({ cls: "los-atlas-controls" });
   const history = controls.createDiv({ cls: "los-atlas-concept-history", attr: {
     role: "group",
@@ -43312,23 +43865,21 @@ function renderAtlasView(root, host) {
       if (!host.query.trim()) renderConceptBrowser(entryRegion, host, graph);
     }
   };
-  renderSearch(controls, host, updateSearch);
-  renderConceptDomainFilter(controls, host, graph);
-  renderModuleFilter(controls, host, graph);
-  renderFilters(controls, host);
-  button(controls, "Explore", () => host.openConceptBrowser(), "quiet");
-  if (host.query.trim() || host.state.module || host.concepts.domain) {
-    button(controls, "Reset browsing", () => {
-      host.query = "";
-      Object.assign(host.concepts, { domain: null, subdomain: null, recentsOnly: false, browseAll: true });
-      host.go({ module: null });
-    }, "tertiary");
-  }
+  const firstResult = () => {
+    for (const region of [results, filterResults, entryRegion]) {
+      if (!region || typeof region.querySelectorAll !== "function") continue;
+      const row2 = Array.from(region.querySelectorAll(".los-atlas-concept-select, .los-atlas-results button")).find((node) => !node.disabled);
+      if (row2) return row2;
+    }
+    return null;
+  };
+  renderSearch(controls, host, updateSearch, firstResult);
   results = root.createDiv({ cls: "los-atlas-search-results" });
   results.setAttrs({ "aria-live": "polite" });
   filterResults = root.createDiv({ cls: "los-atlas-filter-results" });
   filterResults.setAttrs({ "aria-live": "polite" });
   updateSearch();
+  renderRefine(root, host, graph);
   if (graph.deprecatedConceptIds.length) {
     const warning = root.createDiv({
       cls: "los-callout los-atlas-deprecated-warning",
@@ -43356,6 +43907,7 @@ function renderAtlasView(root, host) {
     button(root, "Choose a concept", () => host.go({ concept: null, lens: "prerequisites" }), "quiet");
     if (host.state.lens === "bridges") renderBridges(root, host, graph);
     else renderDiagnostics(root, host, graph);
+    renderBoards(root, host);
     renderAtlasTools(root, host, graph);
     return;
   }
@@ -43373,18 +43925,28 @@ function renderAtlasView(root, host) {
         }));
       }
     }
+    renderBoards(root, host);
     renderAtlasTools(root, host, graph);
     return;
   }
   const workspace = root.createDiv({ cls: "los-atlas-browser-layout los-atlas-map-workspace" });
   renderConceptRail(workspace, host, graph);
   const detail = workspace.createDiv({ cls: "los-atlas-browser-content" });
-  renderConceptBreadcrumb(detail, host);
-  button(detail, "Back to concepts", () => host.go({ concept: null, lens: "prerequisites" }), "quiet").addClass("los-atlas-back");
+  const trail = detail.createDiv({ cls: "los-atlas-focus-trail" });
+  const entryQuery = host.entryQuery.trim();
+  button(
+    trail,
+    entryQuery ? `Back to results for \u201C${entryQuery}\u201D` : "Back to concepts",
+    () => host.go({ concept: null, lens: "prerequisites" }),
+    "quiet"
+  ).addClass("los-atlas-back");
+  button(trail, "Browse all concepts", () => host.openConceptBrowser(), "tertiary").addClass("los-atlas-browse-everything");
+  renderConceptBreadcrumb(trail, host);
   const focusHead = detail.createDiv({ cls: "los-atlas-focus-heading" });
   const copy = focusHead.createDiv();
-  copy.createEl("h2", { text: view.focus.label });
+  copy.createEl("h2", { cls: "los-atlas-focus-title", text: view.focus.label }).setAttrs({ tabindex: "-1", "data-atlas-focus-heading": "true" });
   copy.createDiv({ cls: "los-micro", text: `${moduleTrail(graph, view.focus.id)} \xB7 ${host.state.lens === "prerequisites" ? "Direct connections" : host.state.lens === "semantic" ? "Related ideas" : "Learning path"}` });
+  renderQuickLinks(copy, root);
   renderConnectAction(focusHead, host, view.focus.id);
   const mapControls = detail.createDiv({ cls: "los-atlas-map-controls" });
   renderLensBar(mapControls, host);
@@ -43432,6 +43994,7 @@ function renderAtlasView(root, host) {
     }, "tertiary");
   }
   renderInspector2(inspectorRegion, host, graph, inspected);
+  renderBoards(root, host);
   renderAtlasTools(root, host, graph);
 }
 
@@ -43822,6 +44385,35 @@ function hasDirectResourceTarget(record7) {
   const vaultPath = typeof record7.vault_path === "string" ? record7.vault_path.trim() : "";
   if (vaultPath && !vaultPath.toLowerCase().startsWith("material://") && isFileShapedPath(vaultPath)) return true;
   return safeWebUrl(record7.url) !== null;
+}
+
+// src/features/page-hint.ts
+function externalPdfPage(record7) {
+  return record7 && isDirectMaterialFileTarget(record7) ? pageDestination(record7) : null;
+}
+function openLabelFor(record7, fallback = "Open") {
+  if (!record7) return fallback;
+  if (isDirectMaterialFileTarget(record7)) {
+    const path = typeof record7.material_path === "string" ? record7.material_path : "";
+    return /\.pdf$/i.test(path.trim()) ? "Open PDF in default app" : "Open in default app";
+  }
+  const vaultPath = typeof record7.vault_path === "string" ? record7.vault_path.trim() : "";
+  if (vaultPath && !vaultPath.toLowerCase().startsWith("material://") && isFileShapedPath(vaultPath)) {
+    if (/\.md$/i.test(vaultPath)) return "Open note";
+    if (/\.pdf$/i.test(vaultPath)) return "Open PDF";
+    return fallback;
+  }
+  if (typeof record7.url === "string" && record7.url.trim()) return "Open link";
+  return fallback;
+}
+function renderPageHint(parent, record7, copy) {
+  const destination = externalPdfPage(record7);
+  if (!destination) return null;
+  const hint = parent.createDiv({ cls: "los-page-hint", attr: { role: "note" } });
+  hint.createSpan({ cls: "los-page-hint-text", text: `In your PDF app, go to ${destination.label}.` });
+  const control2 = button(hint, `Copy page ${destination.page}`, () => copy(String(destination.page)), "tertiary");
+  control2.setAttr("aria-label", `Copy page number ${destination.page}`);
+  return hint;
 }
 
 // src/features/stage-resources.ts
@@ -44461,7 +45053,7 @@ function moduleRow(parent, store, module2, open, state = moduleState(store, modu
     const filled = progress.stages_complete === progress.stages_total ? bars : Math.min(bars - 1, Math.round(bars * progress.stages_complete / progress.stages_total));
     stageBars(progressCell, bars, filled);
   }
-  progressCell.createSpan({ cls: "sd-row-facts", text: progress.stages_total ? `${progress.stages_complete} of ${progress.stages_total} stages` : "No study plan yet" });
+  progressCell.createSpan({ cls: "sd-row-facts", text: progress.stages_total ? `${progress.stages_complete} of ${progress.stages_total} stages completed` : "No study plan yet" });
   const next = row2.createSpan({ cls: "sd-row-next sd-module-next" });
   next.createSpan({ text: state });
   chevron(row2);
@@ -44823,6 +45415,25 @@ function renderDeskHome(view) {
     const material = currentWorkResource(stage.resources);
     if (material) action.createDiv({ cls: "sd-hero-note", text: `Starts with ${material.label}` });
   }
+  const renderPlans = (heading) => {
+    const shown = plans.slice(0, 3);
+    if (!shown.length) return;
+    main.createEl("h2", { cls: "sd-heading", text: heading });
+    const sheet = main.createDiv({ cls: "sd-sheet sd-home-list sd-home-plans" });
+    for (const { action, record: record7, module: module2 } of shown) {
+      const row2 = deskRow(
+        sheet,
+        "sd-today-row sd-plan-row",
+        `${action} (${asLabel(record7)}, ${moduleName(module2)})`,
+        () => nav.openModule(asString(module2.id) ?? "")
+      );
+      row2.setAttr("title", action);
+      const copy = row2.createDiv({ cls: "sd-row-copy" });
+      copy.createEl("strong", { cls: "sd-plan-action", text: action });
+      copy.createDiv({ cls: "sd-row-facts", text: `${asLabel(record7)} \xB7 ${moduleName(module2)} \xB7 the full plan is on the module page` });
+    }
+  };
+  if (!resumed) renderPlans("Your plans say next");
   const pool = candidateModules(store);
   const courses = pool.filter((module2) => module2 !== focusModule);
   main.createEl("h2", { cls: "sd-heading", text: resumed ? "Continue elsewhere" : "Modules" });
@@ -44834,17 +45445,7 @@ function renderDeskHome(view) {
     list3.createEl("p", { cls: "sd-quiet", text: "No open module work." });
     textLink(list3, "Browse modules", () => nav.openModules());
   }
-  const others = plans.slice(0, 3);
-  if (others.length) {
-    main.createEl("h2", { cls: "sd-heading", text: "Plans suggest" });
-    const sheet = main.createDiv({ cls: "sd-sheet sd-home-list" });
-    for (const { action, record: record7, module: module2 } of others) {
-      const row2 = deskRow(sheet, "sd-today-row", action, () => nav.openModule(asString(module2.id) ?? ""));
-      const copy = row2.createDiv({ cls: "sd-row-copy" });
-      copy.createEl("strong", { text: action });
-      copy.createDiv({ cls: "sd-row-facts", text: asLabel(record7) });
-    }
-  }
+  if (resumed) renderPlans("Plans suggest");
   const needsMap = store.units().filter((unit) => unit.needs_study_map === true);
   if (needsMap.length) {
     const group = sideGroup(side, "Needs a study map");
@@ -45156,6 +45757,44 @@ function renderUnits(view, root, module2) {
   });
 }
 
+// src/features/module/sittings.ts
+function localToday(now2 = /* @__PURE__ */ new Date()) {
+  const pad2 = (value) => String(value).padStart(2, "0");
+  return `${now2.getFullYear()}-${pad2(now2.getMonth() + 1)}-${pad2(now2.getDate())}`;
+}
+function examSittings(rows2, moduleId, today) {
+  return rows2.filter((row2) => row2.kind === "exam" && asString(row2.module_id) === moduleId).flatMap((row2) => {
+    const date = asString(row2.end_date) ?? asString(row2.start_date);
+    if (!date) return [];
+    return [{
+      label: asString(row2.label) ?? "Exam",
+      date,
+      past: date < today,
+      withdrawn: row2.registration_state === "withdrawn"
+    }];
+  }).sort((left, right) => compareStrings(left.date, right.date));
+}
+function formatSittingDate(date) {
+  const parsed = /* @__PURE__ */ new Date(`${date}T12:00:00`);
+  return Number.isNaN(parsed.getTime()) ? date : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(parsed);
+}
+function sittingText(sitting) {
+  return [
+    sitting.label,
+    formatSittingDate(sitting.date),
+    sitting.past ? "past" : null,
+    sitting.withdrawn ? "withdrawn" : null
+  ].filter(Boolean).join(" \xB7 ");
+}
+var STAGE_STATE_WORDS = {
+  active: "in progress",
+  pending: "not started",
+  complete: "completed"
+};
+function stageStateWords(status) {
+  return STAGE_STATE_WORDS[status] ?? status.replace(/-/g, " ");
+}
+
 // src/designs/study-desk/modules.ts
 var AREAS = [
   ["all", "All"],
@@ -45344,15 +45983,30 @@ function renderExamPreparation(root, view, record7, module2) {
   if (!exams.length) return;
   const section4 = root.createDiv({ cls: "sd-exam-preparation" });
   section4.createDiv({ cls: "sd-eyebrow", text: "Exam preparation" });
+  const sittings = examSittings(plugin.store.rows("academic_deadlines"), module2.id, localToday());
+  if (sittings.length) {
+    section4.createDiv({ cls: "sd-row-facts sd-exam-sittings", text: `Sittings: ${sittings.map(sittingText).join("; ")}` });
+    if (sittings.every((sitting) => sitting.past)) {
+      section4.createEl("p", {
+        cls: "sd-note sd-exam-archived",
+        text: "Every announced sitting is past, so this plan is shown as it was written. Dates in its stage titles are the plan\u2019s own."
+      });
+    }
+  }
+  const target = resolveResumeTarget(plugin.store);
+  const pointerUnitId = target.unit ? target.pointer.unit_id : null;
   for (const unit of exams) {
     const work = unitWork(plugin.store, unit.id);
     const stages = work?.map.stages ?? [];
     const done = work?.done ?? 0;
     const label = unitLabel(plugin.store.get(unit.id), record7);
     const next = work?.next ?? null;
+    const finished = stages.length > 0 && done === stages.length;
+    const item = section4.createDiv({ cls: "sd-exam-item" });
+    const here = pointerUnitId !== null && pointerUnitId === unit.id;
     const row2 = deskRow(
-      section4,
-      "sd-unit-row sd-exam-row",
+      item,
+      `sd-unit-row sd-exam-row${here ? " is-here" : ""}`,
       next ? `Continue ${unit.title}: ${next.title}` : `Open unit: ${unit.title}`,
       () => {
         view.selectedElementId = unit.id;
@@ -45361,13 +46015,25 @@ function renderExamPreparation(root, view, record7, module2) {
     );
     const copy = row2.createSpan({ cls: "sd-row-copy" });
     copy.createSpan({ cls: "sd-unit-title", text: label.title });
-    if (stages.length) copy.createSpan({ cls: "sd-row-facts", text: `${done} of ${stages.length} stages done` });
-    if (stages.length) stageBars(row2, stages.length, done);
+    const facts = [
+      stages.length ? `${done} of ${stages.length} stages completed` : null,
+      next ? `Next: stage ${stages.indexOf(next) + 1}, ${next.title} \xB7 ${stageStateWords(next.status)}` : null
+    ].filter(Boolean).join(" \xB7 ");
+    if (facts) copy.createSpan({ cls: "sd-row-facts", text: facts });
+    if (stages.length) stageBars(copy, stages.length, done);
     row2.createSpan({
-      cls: `sd-row-next${done === stages.length && stages.length ? " is-done" : ""}`,
-      text: !work ? unit.record.needs_study_map === true ? "Needs a study map" : "No study plan yet" : done === stages.length && stages.length ? "Done" : next ? `Next \xB7 ${next.title}` : "No open stage"
+      cls: `sd-row-next sd-exam-action${finished ? " is-done" : ""}`,
+      text: !work ? unit.record.needs_study_map === true ? "Needs a study map" : "No study plan yet" : finished ? "Done" : next ? "Continue" : "Open plan"
     });
     chevron(row2);
+    if (next) {
+      const overview = textLink(item, "Plan overview", () => {
+        view.selectedElementId = unit.id;
+        return plugin.nav.openUnit(unit.id, null, (leaf) => setUnitMode(leaf, unit.id, "plan"));
+      });
+      overview.addClass("sd-exam-overview");
+      overview.setAttr("aria-label", `Plan overview: ${unit.title}`);
+    }
   }
 }
 function renderUnitSheet(root, view, record7, module2) {
@@ -45376,8 +46042,10 @@ function renderUnitSheet(root, view, record7, module2) {
     const options = [["", "All components"], ...module2.components.map((row2) => [row2.id, row2.title])];
     filterTabs(root, "Module components", options, view.componentId ?? "", (id) => view.selectComponent(id || null));
   }
-  const units = orderModuleUnits(module2, plugin.store.unitsFor(module2.id, view.componentId).map((row2) => normalizeUnitRecord(row2)).filter(nonNull));
+  const rows2 = plugin.store.unitsFor(module2.id, view.componentId);
+  const units = orderModuleUnits(module2, rows2.filter((row2) => row2.kind !== "exam-block").map((row2) => normalizeUnitRecord(row2)).filter(nonNull));
   if (!units.length) {
+    if (rows2.some((row2) => row2.kind === "exam-block")) return;
     root.createEl("p", { cls: "sd-quiet", text: "No units in this component. Choose All components." });
     return;
   }
@@ -45397,7 +46065,7 @@ function renderUnitSheet(root, view, record7, module2) {
     row2.createSpan({ cls: "sd-unit-number", text: label.number ?? "\xB7" });
     const copy = row2.createSpan({ cls: "sd-row-copy" });
     copy.createSpan({ cls: "sd-unit-title", text: label.title });
-    if (stages.length) copy.createSpan({ cls: "sd-row-facts", text: `${done} of ${stages.length} stages done` });
+    if (stages.length) copy.createSpan({ cls: "sd-row-facts", text: `${done} of ${stages.length} stages completed` });
     if (stages.length) stageBars(row2, stages.length, done);
     row2.createSpan({
       cls: `sd-row-next${done === stages.length && stages.length ? " is-done" : ""}`,
@@ -45415,6 +46083,7 @@ function hasConflictingWork(row2) {
   return row2.reason_codes.includes("conflicting-later-work");
 }
 function categoryLabel(category) {
+  if (category === "planning") return "Planning needed";
   const words2 = category.replace(/-/g, " ").trim();
   return words2 ? words2.charAt(0).toUpperCase() + words2.slice(1) : "Review";
 }
@@ -46558,17 +47227,38 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
     heading.id = "los-map-import-heading";
     root.createEl("p", {
       cls: "los-muted",
-      text: replacing ? `${unitTitle} already has a current map. Review the changes and the recorded work carried forward before replacing it.` : `Apply a reviewed study map to ${unitTitle}. The coverage audit stays where the SOP puts it; this applies its result.`
+      text: replacing ? `${unitTitle} already has a current map. Choose the reviewed replacement, check it, and review the changes and the recorded work carried forward before replacing it.` : `Choose the reviewed study map for ${unitTitle}. Check shows exactly what would change and writes nothing; Import map applies that change.`
     });
-    const standard = root.createDiv({
+    const field2 = root.createDiv({ cls: "los-map-import-field" });
+    field2.createEl("label", { text: "Reviewed map file (.yaml)", attr: { for: "los-map-import-file" } });
+    const file = field2.createEl("input", {
+      attr: { type: "text", id: "los-map-import-file", "aria-describedby": "los-map-import-hint" }
+    });
+    file.placeholder = "Choose the file, or paste its full path";
+    const chooser = field2.createEl("input", {
+      cls: "los-map-import-chooser",
+      attr: { type: "file", accept: ".yaml,.yml", tabindex: "-1", "aria-hidden": "true" }
+    });
+    const choose = button(field2, "Choose reviewed YAML\u2026", () => chooser.click(), "quiet");
+    choose.addClass("los-map-import-choose");
+    const hint = field2.createDiv({
+      cls: "los-micro los-map-import-hint",
+      text: "Choose a reviewed YAML file. Check runs only once a file is named.",
+      attr: { id: "los-map-import-hint" }
+    });
+    const help = root.createEl("details", { cls: "los-map-import-help" });
+    help.createEl("summary", { text: "What the file must contain" });
+    const standard = help.createDiv({
       cls: "los-muted los-plan-standard",
       attr: { "aria-live": "polite" }
     });
     standard.setText("Reading the plan template from LearningOS\u2026");
-    const field2 = root.createDiv({ cls: "los-map-import-field" });
-    field2.createEl("label", { text: "Reviewed map file" });
-    const file = field2.createEl("input", { attr: { type: "text" } });
-    file.placeholder = "path to the audited study-map YAML";
+    if (!replacing) {
+      help.createEl("p", {
+        cls: "los-muted",
+        text: "The coverage audit stays where the SOP puts it; this applies its result."
+      });
+    }
     this.restoreAccessibility = makeModalAccessible(root, {
       close: () => this.close(),
       hostClass: "los-modal--map-import",
@@ -46607,7 +47297,8 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
     });
     const actions = root.createDiv({ cls: "los-actions los-map-import-actions" });
     let submitting = false;
-    const submit = button(actions, replacing ? "Replace map" : "Import map", async () => {
+    let submit;
+    const runSubmit = async () => {
       if (submitting) return;
       const path = file.value.trim();
       if (!path || !this.checked || path !== this.checked.file) {
@@ -46629,8 +47320,7 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
           errorMessage(error)
         );
       }
-    }, "cta");
-    submit.disabled = true;
+    };
     const invalidateReview = (message2) => {
       this.reviewGeneration += 1;
       this.checked = null;
@@ -46698,10 +47388,12 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
         invalidateReview("Replacement decisions changed \u2014 check again before importing.");
       });
     }
-    const check = button(actions, "Check", async () => {
+    const check = button(actions, "Check map", async () => {
       const path = file.value.trim();
       if (!path) {
-        status.setText("Name the reviewed file first.");
+        hint.setText("Choose a reviewed YAML file first.");
+        hint.addClass("is-error");
+        file.focus();
         return;
       }
       const generation = ++this.reviewGeneration;
@@ -46741,12 +47433,35 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
         preview.empty();
         showStatus("Study map check failed. No changes were made.", errorMessage(error));
       } finally {
-        check.disabled = false;
+        check.disabled = !file.value.trim();
       }
     });
-    file.addEventListener("input", () => {
+    check.disabled = true;
+    submit = button(actions, replacing ? "Replace map" : "Import map", () => {
+      void runSubmit();
+    }, "cta");
+    submit.disabled = true;
+    const pathChanged = () => {
       resetOverrideControls();
-      invalidateReview("File changed \u2014 check it again before importing.");
+      invalidateReview(file.value.trim() ? "File changed \u2014 check it again before importing." : "");
+      check.disabled = !file.value.trim();
+      hint.removeClass("is-error");
+      hint.setText(file.value.trim() ? "Check map reads this file and writes nothing." : "Choose a reviewed YAML file. Check runs only once a file is named.");
+    };
+    file.addEventListener("input", pathChanged);
+    chooser.addEventListener("change", () => {
+      const chosen = chooser.files?.[0];
+      const path = chosen ? localFilePath(chosen) : "";
+      if (!chosen) return;
+      if (!path) {
+        hint.setText("This file has no readable local path. Paste its full path instead.");
+        hint.addClass("is-error");
+        file.focus();
+        return;
+      }
+      file.value = path;
+      pathChanged();
+      check.focus();
     });
     button(actions, "Cancel", () => this.close(), "quiet");
     void this.describeStandard(standard);
@@ -47202,12 +47917,21 @@ function render(view) {
       "quiet"
     );
   }
-  button(
-    headerActions,
-    "End session",
-    () => view.plugin.reviewSessionEnd(),
-    "info"
-  );
+  const studiable = readStudyMap(view.plugin.store.mapForUnit(unit.id) ?? {}).stages.length > 0;
+  if (studiable) {
+    button(
+      headerActions,
+      "End session",
+      () => view.plugin.reviewSessionEnd(),
+      "info"
+    );
+  } else {
+    headerActions.createSpan({
+      cls: "los-micro los-unit-session-state",
+      text: "Not studying here yet: this unit has no study map.",
+      attr: { role: "status" }
+    });
+  }
   const sourceMap = view.plugin.store.sourceMap(
     unit.moduleId
   );
@@ -47246,7 +47970,7 @@ function render(view) {
     empty(
       missing,
       owed ? "This unit has no ordered study map" : "No personal path selected",
-      owed ? hasMaterialOverview ? "The material menu above says what may be used. A map says in what order and against what proof, and it is what makes progress trackable. AI may propose one; the core imports it only after review." : "AI may propose a scoped map; the core imports it only after review." : "This unit is complete, archived, or belongs to a module you are no longer studying. Create a path only if you want progress tracking anyway.",
+      owed ? hasMaterialOverview ? "The material menu above says what may be used. A map says in what order and against what proof, and it is what makes progress trackable. AI may propose one; the core imports it only after review." : "No material is mapped to this unit yet, so there is nothing to order here. The module\u2019s own sources are listed on its Resources tab. AI may propose a scoped map; the core imports it only after review." : "This unit is complete, archived, or belongs to a module you are no longer studying. Create a path only if you want progress tracking anyway.",
       owed ? "Create map with AI" : "Build optional path with AI",
       () => view.plugin.askAiScoped(
         owed ? "Propose one study-map JSON document for this unit, ordered over the materials in its overview. Do not replace or summarize the overview, and do not write files; include exact source actions and done-when criteria." : "Propose an optional personal study-map JSON document using only materials I choose from this unit material overview. Do not replace or summarize the overview, and do not write files; include exact source actions and done-when criteria.",
@@ -47258,6 +47982,14 @@ function render(view) {
         }
       )
     );
+    if (!hasMaterialOverview && !project) {
+      button(
+        missing,
+        "Open module resources",
+        () => view.plugin.nav.openModuleDetail(unit.moduleId, null, "resources"),
+        "quiet"
+      ).addClass("los-unit-module-resources");
+    }
     openMapImport(
       view,
       missing,
@@ -48041,6 +48773,7 @@ function stageResourceRenderer(view, unit, stage, expectedRevisions, materialOpt
     },
     openSourceResource: (source) => view.plugin.openResource(source),
     openResource: (resource) => view.plugin.openResource(resource.record),
+    copyText: (text4) => view.plugin.copyText(text4),
     // ADR-009: when an id exists, feedback lands on the exact resource;
     // otherwise it deliberately describes the whole source.
     rateResource: (sourceId, resourceId, verdict) => view.mutate(
@@ -48621,8 +49354,8 @@ function materialAvailability(store, material) {
 function materialOpener(plugin, material) {
   const { resource, route: route2 } = material;
   const web = materialAvailability(plugin.store, material).kind === "remote";
-  if (resource?.canOpen) return { label: web ? "Open on the web" : "Open", go: () => plugin.openResource(resource.record) };
-  if (route2?.canOpen) return { label: web ? "Open on the web" : "Open", go: () => plugin.openResource(route2.record) };
+  if (resource?.canOpen) return { label: web ? "Open on the web" : openLabelFor(resource.record), go: () => plugin.openResource(resource.record) };
+  if (route2?.canOpen) return { label: web ? "Open on the web" : openLabelFor(route2.record), go: () => plugin.openResource(route2.record) };
   const source = material.sourceId ? plugin.store.get(material.sourceId) : null;
   if (source && hasDirectResourceTarget(source)) return { label: "Open the source", go: () => plugin.openResource(source) };
   return null;
@@ -48633,6 +49366,59 @@ function materialOrigin(store, moduleId, material) {
   if (source) return shortTitle(asLabel(source));
   const url = safeWebUrl(material.resource?.record.url ?? material.route?.record.url);
   return url ? url.hostname.replace(/^www\./, "") : null;
+}
+
+// src/features/unit/named-notes.ts
+var ID = "[a-z][a-z0-9]*(?:-[a-z0-9]+)+";
+var ID_TOKEN = new RegExp(`(?<![A-Za-z0-9-])${ID}(?![A-Za-z0-9-])`, "g");
+var RANGE = new RegExp(`(${ID})\\s+(?:through|to|\u2013|\u2014)\\s+(${ID})`, "g");
+var MAX_RANGE = 40;
+function rangeIds(first, last) {
+  const a = first.split(/(\d+)/);
+  const b = last.split(/(\d+)/);
+  if (a.length !== b.length) return [];
+  let at = -1;
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] === b[index]) continue;
+    if (at !== -1 || index % 2 === 0) return [];
+    at = index;
+  }
+  if (at === -1) return [first];
+  const from = Number(a[at]);
+  const to = Number(b[at]);
+  const width = a[at].length === b[at].length && a[at].startsWith("0") ? a[at].length : 0;
+  if (!(to > from) || to - from > MAX_RANGE) return [];
+  const ids = [];
+  for (let number = from; number <= to; number += 1) {
+    const parts = [...a];
+    parts[at] = width ? String(number).padStart(width, "0") : String(number);
+    ids.push(parts.join(""));
+  }
+  return ids;
+}
+function namedNotes(locator, lookup) {
+  const text4 = locator ?? "";
+  const ids = [];
+  const add = (id) => {
+    if (!ids.includes(id)) ids.push(id);
+  };
+  const covered = [];
+  for (const match of text4.matchAll(RANGE)) {
+    const walked = rangeIds(match[1], match[2]);
+    if (!walked.length) continue;
+    walked.forEach(add);
+    covered.push([match.index ?? 0, (match.index ?? 0) + match[0].length]);
+  }
+  for (const match of text4.matchAll(ID_TOKEN)) {
+    const start2 = match.index ?? 0;
+    if (covered.some(([from, to]) => start2 >= from && start2 < to)) continue;
+    add(match[0]);
+  }
+  return ids.flatMap((id) => {
+    const record7 = lookup(id);
+    if (!record7 || record7.type !== "note") return [];
+    return [{ id, title: asString(record7.title) ?? id, record: record7 }];
+  });
 }
 
 // src/designs/study-desk/material-row.ts
@@ -48743,6 +49529,16 @@ function renderMaterialRow(parent, material, context, marks = {}) {
   if (material.why && !marks.compact) body.createSpan({ cls: "sd-mrow-why", text: material.why });
   const meta = [marks.purpose, type.singular, originOf(context, material), shortLocator(material.locator), whereLabel(availability)];
   body.createSpan({ cls: "sd-mrow-meta", text: meta.filter(Boolean).join(" \xB7 ") });
+  const named = opener2 ? [] : namedNotes(material.locator, (id) => context.view.plugin.store.get(id));
+  if (named.length) {
+    const list3 = row2.createDiv({ cls: "sd-mrow-named", attr: { role: "group", "aria-label": `Notes named by ${material.title}` } });
+    list3.createSpan({ cls: "sd-row-facts", text: `Named here \xB7 ${named.length}` });
+    for (const note of named) {
+      const link = button(list3, note.title, () => context.view.plugin.nav.openRecord(note.record), "tertiary");
+      link.addClass("sd-link");
+      link.setAttr("aria-label", `Open note: ${note.title}`);
+    }
+  }
   const right = main.createSpan({ cls: "sd-mrow-right" });
   if (!marks.compact) renderStageDots(right, material.uses);
   const expand = right.createEl("button", {
@@ -49345,10 +50141,10 @@ function crumbsFor(context, mode) {
 function opener(context, resource) {
   const { view } = context;
   const route2 = routeForResource(resource, context.options);
-  if (resource.canOpen) return () => view.plugin.openResource(resource.record);
-  if (route2?.canOpen) return () => view.plugin.openResource(route2.record);
+  const target = resource.canOpen ? resource.record : route2?.canOpen ? route2.record : null;
+  if (target) return { record: target, go: () => view.plugin.openResource(target) };
   const source = resource.sourceId ? view.plugin.store.get(resource.sourceId) : null;
-  return source && hasDirectResourceTarget(source) ? () => view.plugin.openResource(source) : null;
+  return source && hasDirectResourceTarget(source) ? { record: source, go: () => view.plugin.openResource(source) } : null;
 }
 function renderDeskUnit(view) {
   view.contentEl.removeClass("sd-lecture-materials");
@@ -49541,9 +50337,13 @@ function renderSession(context) {
   const position = Math.max(studyMap.stages.findIndex((row2) => row2.id === stage.id), 0);
   const done = stage.status === "complete";
   const next = nextOpenStage(studyMap.stages, stage.id);
-  const strip = root.createDiv({ cls: "sd-strip", attr: { role: "group", "aria-label": "Stages in this lecture" } });
+  const strip = root.createDiv({
+    cls: `sd-strip${studyMap.stages.length > 5 ? " is-long" : ""}`,
+    attr: { role: "group", "aria-label": "Stages in this lecture" }
+  });
   studyMap.stages.forEach((row2, index) => {
-    const state = row2.id === stage.id ? "is-current" : row2.status === "complete" ? "is-done" : "";
+    const near = Math.abs(index - position) <= 1 ? " is-near" : "";
+    const state = `${row2.id === stage.id ? "is-current" : row2.status === "complete" ? "is-done" : ""}${near}`;
     const status = row2.status === "pending" ? "not started" : row2.status.replaceAll("-", " ");
     const labelText = `Stage ${index + 1} \xB7 ${row2.title} \xB7 ${plural(row2.doneWhen.length, "proof")} \xB7 ${status}`;
     const tab = strip.createEl("button", {
@@ -49582,17 +50382,38 @@ function renderSession(context) {
     const route2 = routeForResource(current, context.options);
     copy.createDiv({ cls: "sd-row-facts", text: [current.locator, placementAvailability(current, route2).label].filter(Boolean).join(" \xB7 ") });
     const open = opener(context, current);
-    if (open) openButton = button(card, "Open", () => open(), "cta");
-  } else if (stage.resources.length) {
-    left.createEl("p", { cls: "sd-quiet", text: "Nothing is marked required for this stage. Everything below is there for depth and reference." });
-  } else {
-    left.createEl("p", { cls: "sd-quiet", text: "No material is placed on this stage. All of the lecture\u2019s materials are one click away." });
+    if (open) {
+      openButton = button(card, openLabelFor(open.record), () => open.go(), "cta");
+      renderPageHint(copy, open.record, (text4) => view.plugin.copyText(text4));
+    }
+  }
+  let proofHeading = null;
+  let previewCount = null;
+  if (!done && stage.doneWhen.length) {
+    const preview = left.createDiv({ cls: "sd-proof-preview", attr: { role: "note", "aria-label": "To finish this stage" } });
+    preview.createDiv({ cls: "sd-eyebrow", text: "To finish this stage" });
+    preview.createEl("p", { cls: "sd-reading", text: stage.doneWhen[0] ?? "" });
+    previewCount = preview.createDiv({ cls: "sd-row-facts sd-proof-preview-count" });
+    textLink(preview, stage.doneWhen.length === 1 ? "Go to the proof" : `Go to all ${stage.doneWhen.length} proofs`, () => {
+      proofHeading?.scrollIntoView?.({ block: "start" });
+      proofHeading?.focus();
+    });
+  }
+  if (!current) {
+    left.createEl("p", {
+      cls: "sd-quiet",
+      text: stage.resources.length ? "Nothing is marked required for this stage. Everything below is there for depth and reference." : "No material is placed on this stage. All of the lecture\u2019s materials are one click away."
+    });
   }
   renderSessionMaterials(left, stageMaterials(context, stage), current, (links) => {
     textLink(links, "Compare", () => openMaterialComparison(view, unit, stage, expected));
     textLink(links, `All ${context.materials().length} in this lecture`, () => showMode(context, "materials"));
   });
-  right.createEl("h2", { cls: "sd-heading", text: done ? "Completion criteria" : current ? "Then close it and prove it" : "What proves this stage" });
+  proofHeading = right.createEl("h2", {
+    cls: "sd-heading",
+    text: done ? "Completion criteria" : current ? "Then close it and prove it" : "What proves this stage",
+    attr: { tabindex: "-1" }
+  });
   const marks = done ? [] : view.plugin.getDoneWhen(unit.id, stage.id, stage.doneWhen);
   const total = stage.doneWhen.length;
   const tally2 = right.createDiv({ cls: "sd-row-facts sd-proof-tally" });
@@ -49606,6 +50427,7 @@ function renderSession(context) {
     const ticked = marks.filter(Boolean).length;
     const rule2 = total === 1 ? "The stage is finished when it is true." : total === 2 ? "The stage is finished when both are true." : `The stage is finished when all ${total} are true.`;
     tally2.setText(total ? `${ticked} of ${total} \xB7 ${rule2}` : "This stage declares no proof.");
+    previewCount?.setText(`${ticked} of ${total} proof${total === 1 ? "" : "s"} ticked${total > 1 ? ` \xB7 ${total - 1} more on the proof page` : ""}`);
     const ready = total > 0 ? ticked === total : !openButton;
     complete?.toggleClass("los-btn--cta", ready);
     openButton?.toggleClass("los-btn--cta", !ready);
@@ -49839,6 +50661,12 @@ var AtlasView = class extends import_obsidian11.ItemView {
   inspectorOrigin = null;
   focusInspector = false;
   restoreFocus = false;
+  /** Set when a concept opens: the shell focuses its heading once (ATL-04). */
+  focusConceptHeading = false;
+  /** The search the concept list was showing, for "Back to results" (ATL-04). */
+  get entryQuery() {
+    return this.conceptAttention.get(null)?.query ?? "";
+  }
   selectedControl = null;
   /** A restored identity whose control has not been drawn yet. */
   pendingSelectedFocus = false;
@@ -50073,7 +50901,10 @@ var AtlasView = class extends import_obsidian11.ItemView {
     return VIEW_ATLAS;
   }
   getDisplayText() {
-    return "LearningOS \xB7 Atlas";
+    const focus = this.lens === "domains" ? this.domains.selectedNote : this.concept;
+    const record7 = focus ? this.plugin.store.get(focus) : null;
+    const label = record7 ? projectedLabel(record7, focus ?? "") : focus;
+    return label ? `${label} \xB7 Atlas` : "LearningOS \xB7 Atlas";
   }
   getIcon() {
     return "map";
@@ -50161,7 +50992,8 @@ var AtlasView = class extends import_obsidian11.ItemView {
       semanticOpen: this.semanticOpen,
       remainderOpen: this.remainderOpen,
       edgeId: this.edgeId,
-      disclosures: new Map(this.concepts.disclosures)
+      disclosures: new Map(this.concepts.disclosures),
+      trigger: this.focusedRowKey()
     };
     if (typeof state.concept === "string" || state.concept === null) {
       this.concept = state.concept;
@@ -50208,6 +51040,13 @@ var AtlasView = class extends import_obsidian11.ItemView {
       this.remainderOpen = restored?.remainderOpen ?? false;
       this.editor = null;
       this.relationAction = null;
+      const traversed = Boolean(this.pendingConceptTraversal);
+      if (this.routeAdopted && !traversed && restored?.trigger) {
+        this.inspectorOrigin = restored.trigger;
+        this.restoreFocus = true;
+      } else if (this.routeAdopted && !traversed && this.concept) {
+        this.focusConceptHeading = true;
+      }
       if (this.concept) this.plugin.settings.atlasRecentConcepts = rememberConcept(
         this.plugin.settings.atlasRecentConcepts,
         this.concept
@@ -50370,7 +51209,14 @@ var AtlasView = class extends import_obsidian11.ItemView {
       }
     }
   }
+  /** The `data-row-key` of the focused control inside this leaf, if any. */
+  focusedRowKey() {
+    const doc = this.contentEl.ownerDocument ?? globalThis.document;
+    const focused = doc?.activeElement;
+    return focused && this.contentEl.contains(focused) ? focused.getAttribute("data-row-key") : null;
+  }
   renderContent() {
+    this.leaf.updateHeader?.();
     this.clearRenderEffects();
     if (drawDesignScreen(this.plugin, "atlas", this)) return;
     renderAtlas(this.contentEl, this);
@@ -50752,6 +51598,11 @@ var GARDEN_FILTERS = [
   ["review-due", "Review due"],
   ["harvest-candidate", "Candidates"]
 ];
+var GARDEN_STATE_LABEL = {
+  seed: "Growing",
+  "review-due": "Review due",
+  "harvest-candidate": "Harvest candidate"
+};
 var GardenView = class extends import_obsidian14.ItemView {
   plugin;
   /** Deliveries whose application is in flight, across every redraw. */
@@ -50842,7 +51693,7 @@ var GardenView = class extends import_obsidian14.ItemView {
     });
     listHeader.createSpan({
       cls: "los-micro",
-      text: "Review eligibility is projected by Core"
+      text: "A seed comes back for review when it is due. Until then it just grows here."
     });
     const visible = this.filter === "all" ? entries2 : entries2.filter(
       (entry) => String(entry.state || "seed") === this.filter
@@ -50995,12 +51846,13 @@ var GardenView = class extends import_obsidian14.ItemView {
     });
     badge(
       top,
-      targetState,
+      GARDEN_STATE_LABEL[targetState] ?? targetState,
       targetState
     );
-    card.createDiv({
+    const stored = disclosure(card, "Details", "los-garden-details");
+    stored.createDiv({
       cls: "los-micro",
-      text: targetPath || "Path unavailable"
+      text: targetPath ? `Stored at ${targetPath}` : "No stored file is recorded for this seed."
     });
     if (target.tags?.length) {
       const tags = card.createDiv({
@@ -51087,7 +51939,7 @@ var GardenView = class extends import_obsidian14.ItemView {
       cls: "los-garden-actions"
     });
     if (targetPath) {
-      button(actions, "Open original", () => this.plugin.openVaultPath(targetPath), "info");
+      button(actions, "Open original", () => this.plugin.openVaultPath(targetPath), "info").setAttr("title", targetPath);
     }
     if (target.transcription_path) {
       const transcriptionPath = target.transcription_path;
@@ -52685,8 +53537,8 @@ function containedRealPath(root, candidate2) {
   try {
     const realRoot = fs.realpathSync(root);
     const realCandidate = fs.realpathSync(candidate2);
-    const relative3 = nodePath.relative(realRoot, realCandidate);
-    return relative3.startsWith("..") || nodePath.isAbsolute(relative3) ? null : realCandidate;
+    const relative4 = nodePath.relative(realRoot, realCandidate);
+    return relative4.startsWith("..") || nodePath.isAbsolute(relative4) ? null : realCandidate;
   } catch (_) {
     return null;
   }
@@ -53669,12 +54521,19 @@ function renderSidebar(view, parent, root) {
     active: false,
     onOpen: () => view.plugin.nav.openLibraryHome("sources")
   });
-  renderPlace(favourites, {
-    label: "Full text / OCR",
-    icon: "search",
-    active: false,
-    onOpen: () => view.plugin.nav.openFullTextSearch()
-  });
+  if (view.plugin.nav.fullTextAvailable()) {
+    renderPlace(favourites, {
+      label: "Full text / OCR",
+      icon: "search",
+      active: false,
+      onOpen: () => view.plugin.nav.openFullTextSearch()
+    });
+  } else {
+    const missing = favourites.createDiv({ cls: "los-finder-place los-finder-place-unavailable", attr: { role: "note" } });
+    icon(missing.createSpan({ cls: "los-finder-place-icon" }), "search");
+    missing.createSpan({ cls: "los-finder-place-label", text: "Full text / OCR \xB7 unavailable" });
+    missing.createSpan({ cls: "los-micro", text: "Omnisearch is not installed. Search LearningOS and Atlas still work." });
+  }
   const sections = [
     ["Domains", root.entries.filter((entry) => entry.kind === "domain")],
     ["Shelves", root.entries.filter((entry) => entry.kind === "shelf")]
@@ -53734,8 +54593,10 @@ function renderToolbar2(view, parent, folder2, shown, onQuery) {
     cls: "los-search los-finder-filter",
     attr: {
       type: "search",
-      placeholder: `Filter ${folder2.name}\u2026`,
-      "aria-label": `Filter the contents of ${folder2.name}`
+      // Says what it filters: the visible folders and shelves, not the corpus
+      // (UI audit LIB-02).
+      placeholder: view.folderPath.length ? `Filter ${folder2.name}\u2026` : "Filter these folders and shelves\u2026",
+      "aria-label": view.folderPath.length ? `Filter the contents of ${folder2.name}` : "Filter these folders and shelves by name"
     }
   });
   search.value = view.query;
@@ -54036,7 +54897,6 @@ function renderFinder(view, root) {
   const trail = trailFor(context, view.folderPath);
   const folder2 = trail[trail.length - 1] ?? folderAt(context, []);
   const shell2 = root.createDiv({ cls: "los-finder" });
-  renderSidebar(view, shell2, trail[0] ?? folder2);
   const main = shell2.createDiv({ cls: "los-finder-main" });
   renderPathBar(view, main, trail);
   let count4 = null;
@@ -54071,13 +54931,17 @@ function renderFinder(view, root) {
         `${folder2.kindLabel} folders exist whether or not material has been routed to them, so this is an absence on the record rather than something gone missing.`
       );
     } else if (!entries3.length) {
+      const query = view.query.trim();
       empty(
         body,
         "Nothing matches that filter",
-        `No item in ${folder2.name} matches \u201C${view.query.trim()}\u201D.`,
+        `No folder or shelf name in ${folder2.name} matches \u201C${query}\u201D. This filter only reads the names listed here; the same words may still find concepts, notes and sources.`,
         "Clear filter",
         () => handleClear()
       );
+      const elsewhere = body.createDiv({ cls: "los-actions los-finder-elsewhere" });
+      button(elsewhere, `Search Atlas for \u201C${query}\u201D`, () => void view.plugin.nav.openAtlasSearch(query), "quiet");
+      button(elsewhere, `Search all of LearningOS for \u201C${query}\u201D`, () => view.plugin.nav.openGlobalSearch(query), "quiet");
     } else {
       renderList2(view, body, entries3, focusSelection);
     }
@@ -54139,6 +55003,7 @@ function renderFinder(view, root) {
   });
   noteWrap = main.createDiv({ cls: "los-finder-note" });
   body = main.createDiv({ cls: "los-finder-body" });
+  renderSidebar(view, shell2, trail[0] ?? folder2);
   updateResults(view.takeFolderFocus());
   if (!view.folderPath.length) renderCoverage(view, main);
   return toolbar.input;
@@ -54266,19 +55131,26 @@ function renderSourceBrowser(view, root) {
       view.render();
     }
   );
-  const fullTextSearch = button(
-    toolbar,
-    "Full text / OCR",
-    () => view.plugin.nav.openFullTextSearch(),
-    "quiet"
-  );
-  fullTextSearch.addClass(
-    "los-library-ocr-action"
-  );
-  fullTextSearch.setAttribute(
-    "aria-label",
-    "Search full text and OCR content"
-  );
+  if (view.plugin.nav.fullTextAvailable()) {
+    const fullTextSearch = button(
+      toolbar,
+      "Full text / OCR",
+      () => view.plugin.nav.openFullTextSearch(),
+      "quiet"
+    );
+    fullTextSearch.addClass(
+      "los-library-ocr-action"
+    );
+    fullTextSearch.setAttribute(
+      "aria-label",
+      "Search full text and OCR content"
+    );
+  } else {
+    toolbar.createSpan({
+      cls: "los-micro los-library-ocr-unavailable",
+      text: "Full text / OCR is unavailable: Omnisearch is not installed."
+    });
+  }
   browser.createEl("h2", {
     cls: "los-library-filter-heading",
     text: "Browse / filter"
@@ -57076,7 +57948,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:9057b4a65012fc4d563575b91917fdad4e89f7e1f45f4eb2298588a0a728681a" : "unavailable";
+  return true ? "sha256:f2de3e02c8a2b9f281b363271c3f8e99ac1dea26e9c4b8443f1c3417f8be8f97" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -57596,16 +58468,16 @@ var GatewayClient = class {
     this.assertLifecycleActive();
     const raw = stdout.trim();
     let parsed = null;
-    let readable = false;
+    let readable2 = false;
     if (raw) {
       try {
         parsed = JSON.parse(raw);
-        readable = true;
+        readable2 = true;
       } catch (_) {
-        readable = false;
+        readable2 = false;
       }
     }
-    if (!readable) {
+    if (!readable2) {
       return received({
         outcome: "ambiguous",
         error: {
@@ -58700,7 +59572,7 @@ function renderConflict(parent, host, row2) {
   const actions = parent.createDiv({ cls: "los-actions los-review-actions" });
   button(actions, "Open the ability", () => host.plugin.nav.openAbilities({ ability: row2.id, detail: true }), "cta");
 }
-function coreAction(host, target) {
+function coreAction(host, target, category) {
   if (!target) return null;
   const kind = asString(target.kind) ?? "";
   const unitId = asString(target.unit_id);
@@ -58708,45 +59580,50 @@ function coreAction(host, target) {
   const path = asString(target.path);
   if (kind === "study-map" && unitId) return ["Review proposal", () => host.plugin.nav.openShelving(unitId)];
   if (kind === "inbox-item" && path) return ["Route", () => host.plugin.openVaultPath(path)];
-  if (kind === "unit" && id) return ["Open unit", () => host.plugin.nav.openUnit(id)];
+  if (kind === "unit" && id) return [category === "planning" ? "Plan this unit" : "Open unit", () => host.plugin.nav.openUnit(id)];
   if (kind === "garden-note" || kind === "garden-seed") return ["Review seed", () => host.plugin.nav.openGarden()];
   return null;
 }
 var CORE_EFFECT = {
-  planning: "Opening the unit shows its material and the reviewed-map import. Nothing changes until a reviewed map is imported.",
+  planning: "Opens the unit, where a study map is created with AI or a reviewed map is imported. Nothing changes until a reviewed map is imported.",
   inbox: "Opens the capture so you can route it. Nothing is filed for you.",
   shelving: "Opens the shelving review. Only the proposal items you select are applied.",
   garden: "Opens the Garden. A seed changes only through its own reviewed actions."
 };
 function renderCore(parent, host, entry) {
-  parent.createDiv({ cls: "los-review-eyebrow", text: `${categoryLabel(entry.category)} \xB7 Needs review` });
+  parent.createDiv({
+    cls: "los-review-eyebrow",
+    text: entry.category === "planning" ? "Planning needed" : `${categoryLabel(entry.category)} \xB7 Needs review`
+  });
   parent.createEl("h2", { text: entry.title });
   const context = asString(entry.item.context);
   if (context) parent.createEl("p", { cls: "los-review-lede", text: context });
-  rule(parent);
-  const claim = part(parent, "Decision");
-  claim.createDiv({ cls: "los-review-claim", text: entry.reason || "Core recorded no reason." });
-  const evidence2 = part(parent, "Evidence");
   const target = isRecord(entry.item.target) ? entry.item.target : null;
+  const actions = parent.createDiv({ cls: "los-actions los-review-actions" });
+  const action = coreAction(host, target, entry.category);
+  if (action) button(actions, action[0], action[1], "cta");
+  else actions.createSpan({ cls: "los-micro", text: "No supported action" });
+  rule(parent);
+  const claim = part(parent, "Why it is here");
+  claim.createDiv({ cls: "los-review-claim", text: entry.reason || "Core recorded no reason." });
   const targetId = asString(target?.unit_id) ?? asString(target?.id);
   const record7 = targetId ? host.plugin.store.get(targetId) : null;
-  if (record7) {
-    chip(evidence2, record7, (target2) => host.plugin.nav.openRecord(target2));
-    renderPracticeReview(evidence2, host.plugin, record7);
-  }
   const path = asString(target?.path);
-  if (path) evidence2.createDiv({ cls: "los-review-pointer-text", text: path });
+  if (record7 || path) {
+    const where = part(parent, "Target");
+    if (record7) chip(where, record7, (row2) => host.plugin.nav.openRecord(row2));
+    if (path) where.createDiv({ cls: "los-review-pointer-text", text: path });
+  }
   const proposals = Array.isArray(target?.proposal_ids) ? target?.proposal_ids.length ?? 0 : 0;
-  if (proposals) evidence2.createDiv({ cls: "los-micro", text: `${proposals} proposed ${proposals === 1 ? "item" : "items"}` });
-  if (!record7 && !path) evidence2.createEl("p", { cls: "los-micro", text: "The target is named in the decision above." });
+  const practice = record7 !== null && (record7.role === "exercise-bank" || record7.role === "mock-exam");
+  if (practice || proposals) {
+    const evidence2 = part(parent, "Evidence");
+    if (record7 && practice) renderPracticeReview(evidence2, host.plugin, record7);
+    if (proposals) evidence2.createDiv({ cls: "los-micro", text: `${proposals} proposed ${proposals === 1 ? "item" : "items"}` });
+  }
   rule(parent);
   const effect = part(parent, "Effect");
   effect.createEl("p", { text: CORE_EFFECT[entry.category] ?? "Opens the place where this decision is made." });
-  rule(parent);
-  const actions = parent.createDiv({ cls: "los-actions los-review-actions" });
-  const action = coreAction(host, target);
-  if (action) button(actions, action[0], action[1], "cta");
-  else actions.createSpan({ cls: "los-micro", text: "No supported action" });
 }
 function renderReviewEntry(parent, host, entry) {
   const pane = parent.createEl("section", {
@@ -58787,6 +59664,12 @@ function asOperationDetail(value) {
 }
 
 // src/views/review-view.ts
+var HEALTH_STATUS_LABEL = {
+  ok: "ok",
+  error: "blocking",
+  warning: "advisory",
+  unknown: "not checked"
+};
 var ReviewView = class extends import_obsidian21.ItemView {
   plugin;
   selectedKey = null;
@@ -58869,7 +59752,7 @@ var ReviewView = class extends import_obsidian21.ItemView {
     });
     summary.createEl("strong", {
       cls: "los-review-count",
-      text: entries2.length ? `${entries2.length} ${entries2.length === 1 ? "item needs" : "items need"} your decision` : "Nothing waiting"
+      text: entries2.length ? `${entries2.length} ${entries2.length === 1 ? "item is" : "items are"} waiting for you` : "Nothing waiting"
     });
     summary.createSpan({
       cls: "los-micro",
@@ -58883,7 +59766,7 @@ var ReviewView = class extends import_obsidian21.ItemView {
       );
       root.createDiv({
         cls: "los-micro los-review-queue-note",
-        text: "Only items that require a decision appear here. Garden stays quiet until Core marks a seed review-due."
+        text: "Only items that require a decision appear here. A Garden seed appears here only when it is due for review."
       });
       return;
     }
@@ -58892,7 +59775,7 @@ var ReviewView = class extends import_obsidian21.ItemView {
     const listPane = split.createDiv({ cls: "los-review-pane" });
     listPane.createEl("h2", {
       cls: "los-review-list-head",
-      text: "Needs your decision"
+      text: "Waiting for you"
     });
     const list3 = listPane.createDiv({
       cls: "los-review-items",
@@ -58915,7 +59798,7 @@ var ReviewView = class extends import_obsidian21.ItemView {
     }
     listPane.createDiv({
       cls: "los-micro los-review-queue-note",
-      text: "Choose another item to inspect its details. Garden stays quiet until Core marks a seed review-due."
+      text: "Choose another item to inspect its details. A Garden seed appears here only when it is due for review."
     });
     if (selected) renderReviewEntry(split, this, selected);
   }
@@ -59232,6 +60115,17 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       );
     }
   }
+  /** Disclosures the reader opened stay open across a fresh result (DIA-02). */
+  openDisclosures = /* @__PURE__ */ new Set();
+  disclosureState(key) {
+    return {
+      open: this.openDisclosures.has(key),
+      onToggle: (open) => {
+        if (open) this.openDisclosures.add(key);
+        else this.openDisclosures.delete(key);
+      }
+    };
+  }
   selectScreen(screen) {
     this.screen = screen;
     this.render();
@@ -59247,8 +60141,20 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       return ["\u2713", "Health checks passed", `All ${this.health.checks.length} checks passed. Checked ${this.health.generated_at}.`];
     }
     if (this.health?.status === "attention-required") {
-      const count4 = this.health.checks.filter((check) => check.status !== "ok").length;
-      return ["!", "Attention required", `${count4} check${count4 === 1 ? "" : "s"} need attention. Review the next action shown for each check below.`];
+      const count4 = (status) => this.health?.checks.filter((check) => check.status === status).length ?? 0;
+      const blocking = count4("error");
+      const advisory = count4("warning");
+      const unchecked = count4("unknown");
+      const parts = [`${blocking} blocking`, `${advisory} advisory`];
+      if (unchecked) parts.push(`${unchecked} not checked`);
+      const tally2 = parts.join(" \xB7 ");
+      if (blocking) {
+        return ["!", "Blocking checks need fixing", `${tally2}. Fix the blocking checks before a live canonical change; advisories stay visible and never block.`];
+      }
+      if (unchecked) {
+        return ["?", "Some checks could not run", `${tally2}. Nothing is blocking. Refresh health to try the unchecked ones again.`];
+      }
+      return ["\u2713", "No blocking checks", `${tally2}. Advisories stay visible and never block; open a check's details to read them.`];
     }
     if (this.healthError) return ["?", "Health unavailable", "The current checks could not be read. Refresh health to try again, or open Technical details to inspect the reported error."];
     return ["?", "Health not checked", "Refresh health to check the current system state."];
@@ -59298,23 +60204,47 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
         const row2 = checks.createDiv({ cls: "los-health-check" });
         const heading = row2.createDiv({ cls: "los-health-check-head" });
         heading.createEl("strong", { text: check.summary });
-        badge(heading, check.status, check.status === "ok" ? "status" : "role");
+        badge(heading, HEALTH_STATUS_LABEL[check.status] ?? check.status, check.status === "ok" ? "status" : "role");
         if (check.status !== "ok") {
-          row2.createEl("p", { cls: "los-health-remedy", text: `Next action: ${check.remedy}` });
+          row2.createEl("p", {
+            cls: "los-health-remedy",
+            text: `${check.status === "warning" ? "Advisory" : "Next action"}: ${check.remedy}`
+          });
         }
-        factList(disclosure(row2, "Check details"), [
+        const detailBody = disclosure(row2, "Check details", "", this.disclosureState(`check:${check.id}`));
+        factList(detailBody, [
           ["Check", check.id],
           ["Owner", check.owner],
           ["Remedy", check.remedy]
         ]);
+        for (const [key, label] of [["errors", "Errors"], ["warnings", "Warnings"]]) {
+          const lines = check.details?.[key];
+          if (!Array.isArray(lines) || !lines.length) continue;
+          detailBody.createEl("h4", { text: `${label} \xB7 first ${lines.length}` });
+          const list3 = detailBody.createEl("ul", { cls: "los-health-lines" });
+          for (const line of lines) list3.createEl("li", { text: String(line) });
+        }
       }
     }
-    const technical = disclosure(root, "Technical details \xB7 versions, interpreter and report", "los-diagnostic-technical");
+    const technical = disclosure(
+      root,
+      "Technical details \xB7 versions, interpreter and report",
+      "los-diagnostic-technical",
+      this.disclosureState("technical")
+    );
+    const vault = this.plugin.vaultIdentity();
+    if (build.source_dirty || generated.source_dirty) {
+      technical.createEl("p", {
+        cls: "los-micro",
+        text: `${[build.source_dirty ? "The UI" : "", generated.source_dirty ? "Core" : ""].filter(Boolean).join(" and ")} ran from uncommitted sources: this build includes changes that are not in any commit, so the revision alone does not reproduce it. The source fingerprint identifies the exact files.`
+      });
+    }
     if (this.healthError) {
       technical.createEl("pre", { cls: "los-diagnostic-report", text: this.healthError });
     }
     const facts = section(technical, "Contract and versions");
     const factRows = [
+      ["Vault", vault.label ? `${vault.label} \xB7 ${vault.path}` : vault.path || "unknown"],
       ["Manifest contract", generated.contract_version ?? "unknown"],
       ["Manifest schema", generated.schema_sha256 ?? "unknown"],
       ["UI expects contract", MANIFEST_CONTRACT_VERSION],
@@ -59332,14 +60262,24 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       ["Generator", generated.generator || "unknown"],
       ["Projection built", generated.generated_at || "unknown"],
       ["Snapshot", generated.snapshot_id || "unknown"],
-      ["Source revision", generated.source_revision || "unknown"],
+      ["Core source revision", generated.source_dirty ? `${generated.source_revision || "unknown"} + uncommitted changes` : generated.source_revision || "unknown"],
       ["Python interpreter", this.plugin.resolvePython().path],
       ["Interpreter source", this.plugin.resolvePython().origin]
     ];
     factList(facts, factRows);
     const tools = technical.createDiv({ cls: "los-actions" });
     button(tools, "Test the interpreter", () => this.testInterpreter(), "quiet");
-    button(tools, "Copy build identity", () => this.plugin.copyText(JSON.stringify(build, null, 2)), "quiet");
+    button(tools, "Copy build identity", () => this.plugin.copyText(JSON.stringify({
+      vault: { label: vault.label, kind: vault.kind, path: vault.path },
+      core: {
+        source_revision: generated.source_revision ?? null,
+        source_dirty: generated.source_dirty ?? null,
+        snapshot_id: generated.snapshot_id ?? null,
+        generated_at: generated.generated_at ?? null
+      },
+      ui: build,
+      running_fingerprint: runtime.fingerprint
+    }, null, 2)), "quiet");
     if (this.report) technical.createEl("pre", { cls: "los-diagnostic-report", text: this.report });
     const policy = section(root, "About LearningOS");
     policy.createEl("p", { text: OWNERSHIP_STATEMENT });
@@ -60254,6 +61194,16 @@ function registerApplication(plugin) {
     if (!plugin.isLifecycleActive()) return;
     plugin.app.workspace.leftSplit?.setSize?.(280);
     if (plugin.settings.collapseSidebars) plugin.app.workspace.rightSplit?.collapse();
+    let wasNarrow = false;
+    const collapseWhenNarrow = () => {
+      const width = globalThis.innerWidth;
+      if (typeof width !== "number" || !plugin.settings.collapseNavigatorWhenNarrow) return;
+      const narrow = width < NARROW_WINDOW_PX;
+      if (narrow && !wasNarrow) plugin.app.workspace.leftSplit?.collapse();
+      wasNarrow = narrow;
+    };
+    collapseWhenNarrow();
+    plugin.registerEvent(plugin.app.workspace.on("resize", collapseWhenNarrow));
     if (plugin.settings.openHomeOnStartup) await plugin.router.restore();
   });
 }
@@ -60491,6 +61441,7 @@ var GlobalSearchModal = class extends import_obsidian24.Modal {
 };
 
 // src/app/navigator.ts
+var FULL_TEXT_COMMAND = "omnisearch:show-modal";
 var AppNavigator = class {
   constructor(app, router, store, settings, drafts, resources) {
     this.app = app;
@@ -60644,6 +61595,21 @@ var AppNavigator = class {
     );
   }
   /**
+   * Open the concept Atlas with its search already holding `query` (UI audit
+   * LIB-02): the Library's folder filter and the Atlas search are different
+   * scopes, so an empty folder result hands the same words across instead of
+   * ending in a dead end. The query is working state, never route state.
+   */
+  async openAtlasSearch(query) {
+    const leaf = await this.openAtlas({ concept: null, lens: "prerequisites" });
+    const view = leaf?.view;
+    if (view && typeof view.render === "function") {
+      view.query = query;
+      view.render();
+    }
+    return leaf;
+  }
+  /**
    * Open the Ability map — the Atlas destination.
    *
    * Moving the selection inside the map changes attention, not place, so it
@@ -60715,8 +61681,20 @@ var AppNavigator = class {
    * small and explicit: Omnisearch opens without automatic query prefill.
    * LearningOS's own structural Library search is unaffected either way.
    */
+  /**
+   * Whether Omnisearch's command is registered, so the Library can say it is
+   * missing before a click rather than in a toast after one (UI audit
+   * LIB-03). A host that exposes no command registry is not claimed to lack
+   * it: only a registry that can be read, and lacks the command, says no.
+   */
+  fullTextAvailable() {
+    const commands = this.app.commands;
+    if (typeof commands?.findCommand === "function") return Boolean(commands.findCommand(FULL_TEXT_COMMAND));
+    if (commands?.commands) return FULL_TEXT_COMMAND in commands.commands;
+    return true;
+  }
   openFullTextSearch() {
-    const ok = this.app.commands?.executeCommandById?.("omnisearch:show-modal");
+    const ok = this.app.commands?.executeCommandById?.(FULL_TEXT_COMMAND);
     if (!ok) new import_obsidian25.Notice("Omnisearch is unavailable; structural Library search still works.");
   }
 };
@@ -62146,13 +63124,51 @@ function readBuildInfo(options) {
   }
 }
 
+// src/infrastructure/vault-identity.ts
+var fs4 = __toESM(require("node:fs"));
+var os = __toESM(require("node:os"));
+var nodePath4 = __toESM(require("node:path"));
+function realOrSame(path) {
+  try {
+    return fs4.realpathSync(path);
+  } catch (_) {
+    return path;
+  }
+}
+function temporaryRoots() {
+  const roots = [os.tmpdir(), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
+  return [...new Set(roots.flatMap((root) => [root, realOrSame(root)]))];
+}
+function isInside(root, path) {
+  const relative4 = nodePath4.relative(root, path);
+  return relative4 !== "" && !relative4.startsWith("..") && !nodePath4.isAbsolute(relative4);
+}
+function vaultIdentity(basePath, setting) {
+  const path = realOrSame(String(basePath || ""));
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  const shortPath = parts.slice(-2).join("/");
+  const label = typeof setting === "string" ? setting.trim() : "";
+  if (label) return { label, kind: "labelled", shortPath, path };
+  if (path && temporaryRoots().some((root) => isInside(root, path))) {
+    return { label: "Test vault", kind: "temporary", shortPath, path };
+  }
+  return { label: null, kind: "ordinary", shortPath, path };
+}
+
 // src/infrastructure/resource-opener.ts
 var import_electron2 = require("electron");
-var fs4 = __toESM(require("node:fs"));
-var nodePath4 = __toESM(require("node:path"));
+var fs5 = __toESM(require("node:fs"));
+var nodePath5 = __toESM(require("node:path"));
 var import_obsidian27 = require("obsidian");
 function pageState(destination) {
   return { page: destination.page, subpath: `#page=${destination.page}` };
+}
+function noteViewState(view) {
+  return {
+    active: true,
+    state: { mode: view.mode },
+    ...view.line && view.line > 0 ? { eState: { line: view.line - 1 } } : {}
+  };
 }
 var CODE_EXTENSIONS = /* @__PURE__ */ new Set([
   ".c",
@@ -62219,10 +63235,10 @@ function normalizedVaultPath(value) {
 }
 function resolvedWithin(root, candidate2) {
   try {
-    const realRoot = fs4.realpathSync(root);
-    const realCandidate = fs4.realpathSync(candidate2);
-    const relative3 = nodePath4.relative(realRoot, realCandidate);
-    return relative3.startsWith("..") || nodePath4.isAbsolute(relative3) ? null : realCandidate;
+    const realRoot = fs5.realpathSync(root);
+    const realCandidate = fs5.realpathSync(candidate2);
+    const relative4 = nodePath5.relative(realRoot, realCandidate);
+    return relative4.startsWith("..") || nodePath5.isAbsolute(relative4) ? null : realCandidate;
   } catch (_) {
     return null;
   }
@@ -62231,16 +63247,16 @@ var ResourceOpener = class {
   constructor(app) {
     this.app = app;
   }
-  async openVaultPath(path, destination = null) {
+  async openVaultPath(path, destination = null, noteView = null) {
     const target = normalizedVaultPath(path);
     if (!target || target.startsWith("/") || target.split("/").includes("..")) {
       new import_obsidian27.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
       return void 0;
     }
-    const candidate2 = nodePath4.resolve(this.app.vault.adapter.getBasePath(), target);
-    if (fs4.existsSync(candidate2)) {
+    const candidate2 = nodePath5.resolve(this.app.vault.adapter.getBasePath(), target);
+    if (fs5.existsSync(candidate2)) {
       try {
-        fs4.realpathSync(candidate2);
+        fs5.realpathSync(candidate2);
       } catch (_) {
         new import_obsidian27.Notice(`File unavailable: ${target}`);
         return void 0;
@@ -62266,16 +63282,76 @@ var ResourceOpener = class {
     if (existing) {
       this.app.workspace.revealLeaf(existing);
       this.app.workspace.setActiveLeaf?.(existing, { focus: true });
+      if (noteView) {
+        await existing.openFile(file, noteViewState(noteView));
+        return existing;
+      }
       if (destination) {
         await this.repositionLeaf(existing, file, destination);
       }
       return existing;
     }
     const leaf = this.app.workspace.getLeaf(true);
+    if (noteView) {
+      await leaf.openFile(file, noteViewState(noteView));
+      return leaf;
+    }
     await leaf.openFile(file, destination ? { eState: pageState(destination) } : void 0);
     if (destination) this.announceDestination(leaf, destination);
     return leaf;
   }
+  /** The workspace leaf whose view contains `element`, if any. */
+  leafContaining(element) {
+    let found = null;
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      const view = leaf.view;
+      const container = view?.containerEl ?? view?.contentEl;
+      if (!found && container?.contains?.(element)) found = leaf;
+    });
+    return found;
+  }
+  /** Reveal and focus the leaf that holds `element`; false when it is gone. */
+  revealContaining(element) {
+    const leaf = this.leafContaining(element);
+    if (!leaf) return false;
+    this.app.workspace.revealLeaf(leaf);
+    this.app.workspace.setActiveLeaf?.(leaf, { focus: true });
+    element.focus?.({ preventScroll: false });
+    return true;
+  }
+  /**
+   * When `opened` closes, return to the leaf that holds `origin` instead of
+   * whichever tab Obsidian picks next (UI audit PRA-06): with two Atlas tabs
+   * open, closing a note used to land on the other one. One pending return
+   * per opener; a newer handoff replaces it.
+   */
+  returnWhenClosed(opened, origin) {
+    this.pendingReturn?.();
+    const workspace = this.app.workspace;
+    if (typeof workspace.on !== "function") return;
+    let active = true;
+    const stillOpen = () => {
+      let open = false;
+      this.app.workspace.iterateAllLeaves((leaf) => {
+        if (leaf === opened) open = true;
+      });
+      return open;
+    };
+    const clear = () => {
+      if (!active) return;
+      active = false;
+      if (typeof workspace.offref === "function") workspace.offref(ref);
+      else ref?.off?.();
+      if (this.pendingReturn === clear) this.pendingReturn = null;
+    };
+    const ref = workspace.on("layout-change", () => {
+      if (!active || stillOpen()) return;
+      clear();
+      this.revealContaining(origin);
+    });
+    this.pendingReturn = clear;
+  }
+  pendingReturn = null;
   /**
    * Move an open document to the assigned location, or say where to go.
    *
@@ -62311,8 +63387,8 @@ var ResourceOpener = class {
     new import_obsidian27.Notice(`Opened \u2014 go to ${destination.label}.`);
   }
   isCodePath(path) {
-    if (!fs4.existsSync(path)) return false;
-    const extension = foldCase(nodePath4.extname(path));
+    if (!fs5.existsSync(path)) return false;
+    const extension = foldCase(nodePath5.extname(path));
     return !extension || CODE_EXTENSIONS.has(extension);
   }
   async openSystemPath(path, successMessage) {
@@ -62337,7 +63413,7 @@ var ResourceOpener = class {
   openPreferredLocalPath(path, systemMessage) {
     let realPath = "";
     try {
-      realPath = fs4.realpathSync(path);
+      realPath = fs5.realpathSync(path);
     } catch (_) {
       new import_obsidian27.Notice(`File unavailable: ${path || "unknown path"}`);
       return Promise.resolve(false);
@@ -62345,13 +63421,13 @@ var ResourceOpener = class {
     return this.isCodePath(realPath) ? this.openCodePath(realPath) : this.openSystemPath(realPath, systemMessage);
   }
   async openExternalPath(path, successMessage = "Opened in the default app.") {
-    if (!path || !fs4.existsSync(path)) {
+    if (!path || !fs5.existsSync(path)) {
       new import_obsidian27.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
     }
     let realPath = "";
     try {
-      realPath = fs4.realpathSync(path);
+      realPath = fs5.realpathSync(path);
     } catch (_) {
       new import_obsidian27.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
@@ -62365,23 +63441,23 @@ var ResourceOpener = class {
       return false;
     }
     const vault = this.app.vault.adapter.getBasePath();
-    const aliases = nodePath4.resolve(nodePath4.dirname(vault), "materials", ".flat");
+    const aliases = nodePath5.resolve(nodePath5.dirname(vault), "materials", ".flat");
     let hasAliases;
     try {
-      hasAliases = fs4.lstatSync(aliases, { throwIfNoEntry: false })?.isDirectory() === true;
+      hasAliases = fs5.lstatSync(aliases, { throwIfNoEntry: false })?.isDirectory() === true;
     } catch (_) {
       new import_obsidian27.Notice(`Material reference unavailable: ${path}`);
       return false;
     }
-    return this.openMaterialPath(nodePath4.join(hasAliases ? "materials/.flat" : "materials", path), destination);
+    return this.openMaterialPath(nodePath5.join(hasAliases ? "materials/.flat" : "materials", path), destination);
   }
   openMaterialPath(path, destination = null) {
     const vault = this.app.vault.adapter.getBasePath();
-    const learningRoot = nodePath4.dirname(vault);
-    const materialsRoot = nodePath4.resolve(learningRoot, "materials");
-    const fullPath = nodePath4.resolve(learningRoot, path || "");
-    const relative3 = nodePath4.relative(materialsRoot, fullPath);
-    if (!path || relative3.startsWith("..") || nodePath4.isAbsolute(relative3)) {
+    const learningRoot = nodePath5.dirname(vault);
+    const materialsRoot = nodePath5.resolve(learningRoot, "materials");
+    const fullPath = nodePath5.resolve(learningRoot, path || "");
+    const relative4 = nodePath5.relative(materialsRoot, fullPath);
+    if (!path || relative4.startsWith("..") || nodePath5.isAbsolute(relative4)) {
       new import_obsidian27.Notice(`Unsafe material path refused: ${path || "unknown path"}`);
       return false;
     }
@@ -62396,16 +63472,16 @@ var ResourceOpener = class {
     );
   }
   openAuthoredPath(path) {
-    const extension = foldCase(nodePath4.extname(path || ""));
+    const extension = foldCase(nodePath5.extname(path || ""));
     if ([".md", ".pdf", ".canvas", ".base"].includes(extension)) return this.openVaultPath(path);
     const base = this.app.vault.adapter.getBasePath();
-    const fullPath = nodePath4.resolve(base, path || "");
-    const relative3 = nodePath4.relative(base, fullPath);
-    if (!path || relative3.startsWith("..") || nodePath4.isAbsolute(relative3)) {
+    const fullPath = nodePath5.resolve(base, path || "");
+    const relative4 = nodePath5.relative(base, fullPath);
+    if (!path || relative4.startsWith("..") || nodePath5.isAbsolute(relative4)) {
       new import_obsidian27.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
       return false;
     }
-    if (!fs4.existsSync(fullPath)) {
+    if (!fs5.existsSync(fullPath)) {
       new import_obsidian27.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
     }
@@ -63097,6 +64173,10 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     );
     await this.store.load();
     if (!this.isLifecycleActive()) return;
+    const vaultBadge = this.addStatusBarItem();
+    vaultBadge.addClass("los-root", "los-vault-badge");
+    this.vaultBadge = vaultBadge;
+    this.refreshVaultBadge();
     registerApplication(this);
     await this.resumeInterruptedWrite(recoveryState);
   }
@@ -63378,10 +64458,10 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
   diagnostics(event) {
     try {
       const base = this.app.vault.adapter.getBasePath();
-      const dir = nodePath5.join(base, "operations", "diagnostics");
-      fs5.mkdirSync(dir, { recursive: true });
-      fs5.appendFileSync(
-        nodePath5.join(dir, "traces.jsonl"),
+      const dir = nodePath6.join(base, "operations", "diagnostics");
+      fs6.mkdirSync(dir, { recursive: true });
+      fs6.appendFileSync(
+        nodePath6.join(dir, "traces.jsonl"),
         `${JSON.stringify(storeEnvelope(event))}
 `,
         "utf8"
@@ -63627,6 +64707,24 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
   async openVaultPath(path, destination = null) {
     return this.resources.openVaultPath(path, destination);
   }
+  /**
+   * Open a vault note at a Core-reported line, by default in reading view,
+   * and return to the leaf holding `origin` when that note's tab closes.
+   */
+  async openNoteAt(path, view, origin = null, returnLabel = null) {
+    const leaf = await this.resources.openVaultPath(path, null, view);
+    if (leaf && origin) {
+      this.resources.returnWhenClosed(leaf, origin);
+      if (returnLabel) {
+        new import_obsidian28.Notice(`Opened ${view.mode === "preview" ? "read-only" : "for editing"} \u2014 close this tab to return to ${returnLabel}.`);
+      }
+    }
+    return leaf;
+  }
+  /** Reveal the leaf that holds `element`; false when it has closed. */
+  revealContaining(element) {
+    return this.resources.revealContaining(element);
+  }
   async openExternalPath(path, successMessage = "Opened in the default app.") {
     return this.resources.openExternalPath(path, successMessage);
   }
@@ -63673,6 +64771,24 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
   }
   openResource(resource) {
     return this.resources.openResource(resource, this);
+  }
+  vaultBadge = null;
+  /** Which vault this is: an explicit label, a temporary test vault, or neither. */
+  vaultIdentity() {
+    const adapter = this.app.vault.adapter;
+    return vaultIdentity(adapter.getBasePath?.() ?? "", this.settings.vaultLabel);
+  }
+  /** Show, update or hide the status-bar vault label after a settings change. */
+  refreshVaultBadge() {
+    const badge2 = this.vaultBadge;
+    if (!badge2) return;
+    const identity = this.vaultIdentity();
+    badge2.empty();
+    badge2.style.display = identity.label ? "" : "none";
+    if (!identity.label) return;
+    badge2.setText(`${identity.label} \xB7 ${identity.shortPath}`);
+    badge2.setAttr("aria-label", `LearningOS vault: ${identity.label} at ${identity.path}`);
+    badge2.setAttr("title", identity.path);
   }
   copyText(value) {
     this.resources.copyText(value);

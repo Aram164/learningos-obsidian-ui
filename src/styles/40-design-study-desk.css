@@ -1283,4 +1283,52 @@ body.los-ui-study-desk {
     .sd-spread-foot, .sd-foot-actions { flex-wrap: wrap; }
     .sd-strip-tab { min-width: 110px; }
   }
+
+  /* ── UI audit 2026-12-05: Home plans, exam preparation (HOME-01, MOD-01..03) ── */
+  .sd-plan-action {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    font-weight: 600;
+  }
+  .sd-exam-preparation { display: flex; flex-direction: column; gap: 6px; }
+  .sd-exam-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+  .sd-exam-item > .sd-exam-row { align-self: stretch; align-items: center; }
+  .sd-exam-row .sd-row-copy { gap: 4px; }
+  .sd-exam-row .sd-unit-title { font-size: 18px; line-height: 24px; }
+  .sd-exam-row .sd-bars { margin-top: 2px; }
+  .sd-exam-row .sd-exam-action { max-width: none; color: var(--los-accent); font-weight: 600; text-align: right; }
+  .sd-exam-row .sd-exam-action.is-done { color: var(--los-ink-soft); }
+  .sd-exam-overview { margin-left: 8px; font-size: 13px; }
+  .sd-exam-archived { margin: 0; color: var(--los-ink-soft); font-size: 13px; }
+
+  /* ── UI audit 2026-12-05: session strip, toolbar, proof, named notes (STG-01..03) ── */
+  .sd-strip { overflow: hidden; }
+  .sd-strip .sd-strip-tab { min-width: 0; }
+  .sd-strip.is-long .sd-strip-tab:not(.is-near) { flex: 0 0 34px; }
+  .sd-strip.is-long .sd-strip-tab:not(.is-near) .sd-strip-title { display: none; }
+  .sd-toolbar { flex-wrap: wrap; row-gap: 6px; }
+  .sd-toolbar-actions { flex-wrap: nowrap; margin-left: auto; }
+  .sd-proof-preview {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--los-accent);
+    border-radius: 6px;
+    background: var(--los-paper-2);
+  }
+  .sd-proof-preview .sd-reading { margin: 0; }
+  .sd-mrow-named { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 0 12px 8px calc(12px + 32px); }
+  @container sd-page (max-width: 860px) {
+    .sd-strip .sd-strip-tab:not(.is-near) { flex: 0 0 34px; }
+    .sd-strip .sd-strip-tab:not(.is-near) .sd-strip-title { display: none; }
+  }
+  @container sd-page (max-width: 530px) {
+    .sd-strip .sd-strip-tab:not(.is-near) { display: none; }
+    .sd-toolbar-actions { flex-wrap: wrap; margin-left: 0; }
+  }
 }

@@ -117,12 +117,13 @@ function conceptRow(parent: HTMLElement, host: AtlasHost, graph: AtlasGraph, id:
     else { host.concepts.selected = id; update(); }
   }, 'quiet');
   preview.addClass('los-atlas-concept-select');
-  preview.setAttrs({ 'data-preview-concept': id, 'aria-pressed': String(host.concepts.selected === id), 'data-los-tab': `preview:${id}` });
+  preview.setAttrs({ 'data-preview-concept': id, 'aria-pressed': String(host.concepts.selected === id), 'data-los-tab': `preview:${id}`, 'data-row-key': `preview:${id}` });
   preview.createSpan({ cls: 'los-micro', text: plural(notes.length, 'linked note') });
-  const open = button(row, 'Map', () => host.go({ concept: id,
+  const open = button(row, 'Open map', () => host.go({ concept: id,
     lens: host.state.lens === 'bridges' || host.state.lens === 'diagnostics' ? 'prerequisites' : host.state.lens }), 'tertiary');
   open.addClass('los-atlas-concept-seed');
-  open.setAttrs({ 'data-concept-id': id, 'data-linked-note-count': String(notes.length), 'aria-label': `Open map: ${concept.label}` });
+  open.setAttrs({ 'data-concept-id': id, 'data-linked-note-count': String(notes.length),
+    'aria-label': `Open concept map: ${concept.label}`, 'data-row-key': `map:${id}` });
 }
 
 function previewConcept(parent: HTMLElement, host: AtlasHost, graph: AtlasGraph, id: string): void {
@@ -131,7 +132,8 @@ function previewConcept(parent: HTMLElement, host: AtlasHost, graph: AtlasGraph,
   panel.createDiv({ cls: 'los-micro los-atlas-group-head', text: 'Selected concept' });
   panel.createEl('h3', { text: view.focus.label });
   panel.createDiv({ cls: 'los-micro', text: `${plural(linkedConceptNotes(host.plugin.store, id).length, 'linked note')} · ${moduleTrail(graph, id)}` });
-  button(panel, 'Open concept map', () => host.go({ concept: id, lens: 'prerequisites' }), 'cta');
+  button(panel, 'Open concept map', () => host.go({ concept: id, lens: 'prerequisites' }), 'cta')
+    .setAttr('data-row-key', `preview-map:${id}`);
   const prerequisites = graph.prerequisiteEdges.get(id) ?? [];
   const dependents = graph.dependentEdges.get(id) ?? [];
   for (const [title, edges, endpoint] of [
@@ -221,12 +223,7 @@ export function renderConceptBrowser(parent: HTMLElement, host: AtlasHost, graph
     scope.createDiv({ cls: 'los-micro', text: `Browsing ${[
       place?.title, host.concepts.subdomain, module?.label,
       host.concepts.recentsOnly ? 'recently visited' : null, query ? `matching “${query}”` : null,
-    ].filter(Boolean).join(' · ')}. ${graph.concepts.filter((concept) => concept.record).length} concepts remain in the full Atlas.` });
-    button(scope, 'Clear filters and search', () => {
-      host.query = '';
-      Object.assign(host.concepts, { domain: null, subdomain: null, recentsOnly: false, browseAll: true, visibleLimit: 30 });
-      host.go({ module: null });
-    }, 'tertiary');
+    ].filter(Boolean).join(' · ')}. ${graph.concepts.filter((concept) => concept.record).length} concepts remain in the full Atlas. Clear the search field or reset Filters to widen it.` });
   }
   const split = content.createDiv({ cls: 'los-atlas-browser-split' });
   const list = split.createDiv({ cls: 'los-atlas-browse-panel los-atlas-records', attr: { role: 'group', 'aria-label': 'Concept results',
@@ -240,7 +237,7 @@ export function renderConceptBrowser(parent: HTMLElement, host: AtlasHost, graph
   else {
     const preview = split.createDiv({ cls: 'los-atlas-concept-preview' });
     preview.createEl('h3', { text: 'Choose a concept' });
-    preview.createDiv({ cls: 'los-micro', text: 'Select a title to preview its connections, or Map to explore it.' });
+    preview.createDiv({ cls: 'los-micro', text: 'Select a title to preview its connections, or Open map to explore it.' });
   }
   button(content, 'Close browser', () => chooseDomain(host, null), 'quiet');
 }

@@ -86,7 +86,19 @@ module.exports = async function run() {
     view.domains.selected === 'mathematics' && root.find('los-domain-choice').length === 1
     && root.allText().includes('0 domains match') && root.find('los-domain-note-row').length === 0
     && root.find('los-domain-inspector')[0].allText().includes('outside the current filters'));
+  search.value = 'biophysics'; search.fire('input');
+  const elsewhere = root.find('los-domain-elsewhere')[0];
+  check('matches in another domain are named, with a one-step way there (NTS-01)',
+    Boolean(elsewhere) && elsewhere.allText().includes('Nothing in Mathematics matches “biophysics”')
+    && elsewhere.find('los-btn').length >= 1 && elsewhere.find('los-btn')[0].allText().startsWith('Show 1 in ')
+    && root.find('los-domain-search-status')[0].allText().includes('Showing Mathematics, the domain you chose'));
   search.value = ''; search.fire('input');
+  const selectedRow = root.find('los-domain-note-row').find((row) => row.getAttribute('data-note-id') === 'note-fixture-probability');
+  const otherRow = root.find('los-domain-note-row').find((row) => row.getAttribute('data-note-id') !== 'note-fixture-probability');
+  check('one open action per note on screen: the selected note opens from its details (NTS-02)',
+    selectedRow && !selectedRow.find('los-domain-row-open').length
+    && otherRow?.find('los-domain-row-open')[0]?.getAttribute('aria-label')?.startsWith('Open note: ')
+    && root.find('los-domain-inspector')[0].allText().includes('Details & practice'));
   root.findText('los-btn', 'Clear selection').focus().fire('click');
   check('clearing the inspector returns keyboard focus to its retained note row',
     root.find('los-domain-inspector').length === 0 && view.domains.selectedNote === null

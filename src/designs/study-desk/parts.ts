@@ -142,7 +142,7 @@ export function moduleRow(
     const filled = progress.stages_complete === progress.stages_total ? bars : Math.min(bars - 1, Math.round(bars * progress.stages_complete / progress.stages_total));
     stageBars(progressCell, bars, filled);
   }
-  progressCell.createSpan({ cls: 'sd-row-facts', text: progress.stages_total ? `${progress.stages_complete} of ${progress.stages_total} stages` : 'No study plan yet' });
+  progressCell.createSpan({ cls: 'sd-row-facts', text: progress.stages_total ? `${progress.stages_complete} of ${progress.stages_total} stages completed` : 'No study plan yet' });
   const next = row.createSpan({ cls: 'sd-row-next sd-module-next' });
   next.createSpan({ text: state });
   chevron(row);

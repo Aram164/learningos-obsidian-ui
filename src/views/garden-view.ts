@@ -54,6 +54,13 @@ const GARDEN_FILTERS: ReadonlyArray<
   ['harvest-candidate', 'Candidates'],
 ];
 
+/** A seed's state in the words the filters use. */
+const GARDEN_STATE_LABEL: Readonly<Record<string, string>> = {
+  seed: 'Growing',
+  'review-due': 'Review due',
+  'harvest-candidate': 'Harvest candidate',
+};
+
 /**
  * Garden is a durable holding ground for unfinished ideas.
  *
@@ -180,9 +187,11 @@ export class GardenView extends ItemView {
       text: 'Growing ideas',
     });
 
+    // Plain garden language (UI audit GAR-01): when a seed comes back, not
+    // which component decides it.
     listHeader.createSpan({
       cls: 'los-micro',
-      text: 'Review eligibility is projected by Core',
+      text: 'A seed comes back for review when it is due. Until then it just grows here.',
     });
 
     const visible = this.filter === 'all'
@@ -393,13 +402,16 @@ export class GardenView extends ItemView {
 
     badge(
       top,
-      targetState,
+      GARDEN_STATE_LABEL[targetState] ?? targetState,
       targetState,
     );
 
-    card.createDiv({
+    // The stored file is metadata, reachable from Open original and here,
+    // not the card's second line (UI audit GAR-01).
+    const stored = disclosure(card, 'Details', 'los-garden-details');
+    stored.createDiv({
       cls: 'los-micro',
-      text: targetPath || 'Path unavailable',
+      text: targetPath ? `Stored at ${targetPath}` : 'No stored file is recorded for this seed.',
     });
 
     if (target.tags?.length) {
@@ -514,7 +526,8 @@ export class GardenView extends ItemView {
     });
 
     if (targetPath) {
-      button(actions, 'Open original', () => this.plugin.openVaultPath(targetPath), 'info');
+      button(actions, 'Open original', () => this.plugin.openVaultPath(targetPath), 'info')
+        .setAttr('title', targetPath);
     }
 
     if (target.transcription_path) {

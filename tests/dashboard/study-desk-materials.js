@@ -323,6 +323,64 @@ module.exports = async function run() {
     plugin.onunload();
   }
 
+  heading('UI audit STG-02: notes a locator names');
+  {
+    const { namedNotes } = load('src/features/unit/named-notes.ts');
+    const known = new Set(['note-aml-l02-mock-exam', 'note-aml-l03-mock-exam', 'note-aml-l05-mock-exam', 'note-aml-l11-mock-exam', 'unit-x']);
+    const lookup = (id) => (known.has(id) ? { id, type: id.startsWith('note-') ? 'note' : 'unit', title: `Title of ${id}` } : null);
+    const ids = (locator) => namedNotes(locator, lookup).map((note) => note.id).join();
+    check('a declared range is walked by its one number and keeps only notes that exist',
+      ids('note-aml-l02-mock-exam through note-aml-l11-mock-exam; unopened questions only')
+        === 'note-aml-l02-mock-exam,note-aml-l03-mock-exam,note-aml-l05-mock-exam,note-aml-l11-mock-exam');
+    check('a single id is named, and a record that is not a note is not',
+      ids('see note-aml-l03-mock-exam and unit-x') === 'note-aml-l03-mock-exam');
+    check('file names and numbers in prose are never read as notes',
+      ids('exercise-slides/Übung 02–11.pdf and Bonusblatt 01–04') === '');
+    check('a "range" whose ends differ in more than one number is not walked',
+      ids('note-aml-l02-mock-exam through note-aml-l03-other') === 'note-aml-l02-mock-exam');
+  }
+
+  heading('UI audit MAT-01: an external PDF keeps its page on screen');
+  {
+    // The E10 deck: the stage names physical page 39, printed slide 41.
+    const pagedDeck = (manifest) => {
+      richLecture(manifest);
+      const studyMap = manifest.study_maps.find((row) => row.unit_id === 'unit-fixture-sad-l04');
+      const stage = studyMap.stages.find((row) => row.id === 'stage-fixture-conditioning');
+      for (const row of stage.resources) row.is_entry = false;
+      const deck = stage.resources.find((row) => row.route_id === 'route-fx-deck');
+      // Core resolves a placement's own file, as it does for 1,903 live placements.
+      Object.assign(deck, {
+        locator: 'lecture-slides/VL 04.pdf, PDF p. 39 (slide 41)', is_entry: true,
+        material_uri: 'material://source-fixture-slides/lecture-slides/VL 04.pdf',
+        material_path: 'materials/fixture/lecture-slides/VL 04.pdf', material_exists: true,
+      });
+    };
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest: pagedDeck });
+    const copied = [];
+    const opened = [];
+    plugin.copyText = (text) => { copied.push(text); };
+    plugin.openResource = (record) => { opened.push(record); };
+    await plugin.nav.openUnit('unit-fixture-sad-l04');
+    const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
+    const root = () => view.contentEl;
+    root().findText('los-btn', 'Continue stage').fire('click');
+    await waitFor(() => root().find('sd-start-card').length === 1);
+    const card = root().find('sd-start-card')[0];
+    const hint = card.find('los-page-hint')[0];
+    check('the open names where it goes: the default PDF app, not Obsidian',
+      card.findText('los-btn', 'Open PDF in default app') !== null, card.allText());
+    check('the page stays beside it, not in a toast that disappears',
+      hint?.allText().includes('In your PDF app, go to physical page 39.')
+      && hint.getAttribute('role') === 'note', hint?.allText());
+    hint.findText('los-btn', 'Copy page 39').fire('click');
+    check('the page number can be copied for the viewer’s Go to page field',
+      copied.join() === '39' && hint.findText('los-btn', 'Copy page 39').getAttribute('aria-label') === 'Copy page number 39');
+    card.findText('los-btn', 'Open PDF in default app').fire('click');
+    check('Open still hands the record to the one opener', opened.length === 1);
+    plugin.onunload();
+  }
+
   heading('Study Desk material disclosure semantics');
   {
     const unitId = 'unit-fixture-sad-l04';

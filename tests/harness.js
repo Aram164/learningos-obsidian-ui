@@ -425,7 +425,7 @@ function makeApp(vaultRoot) {
             if (this.view.setState) await this.view.setState(this.state || {}, {});
             if (!retained) await this.view.onOpen();
           },
-          async openFile(f) { app.workspace.opened.push(f.path); },
+          async openFile(f, options) { app.workspace.opened.push(f.path); app.workspace.openOptions.push(options ?? null); this.view = this.view || { file: f }; },
         };
         leaves.push(leaf);
         return leaf;
@@ -446,6 +446,7 @@ function makeApp(vaultRoot) {
         for (const l of leaves.filter((x) => x.viewType === t)) l.detach();
       },
       opened: [],
+      openOptions: [],
     },
   };
   return app;

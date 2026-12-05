@@ -130,6 +130,7 @@ export type UnitPlugin = Pick<
   AppSurface,
   | 'askAiScoped'
   | 'clearDoneWhen'
+  | 'copyText'
   | 'gateway'
   | 'getDoneWhen'
   | 'getSelectedStage'
@@ -152,6 +153,7 @@ export type UnitPlugin = Pick<
     | 'openAtlas'
     | 'openLibrary'
     | 'openModule'
+    | 'openModuleDetail'
     | 'openModules'
     | 'openRecord'
     | 'openShelving'

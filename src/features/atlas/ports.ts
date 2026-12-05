@@ -33,6 +33,10 @@ export type AtlasPlugin = Pick<
   | 'mutate'
   | 'openMaterialReferencePath'
   | 'openVaultPath'
+  | 'openNoteAt'
+  | 'revealContaining'
+  | 'listMaterialFolder'
+  | 'isMaterialFolder'
   | 'settings'
   | 'store'
 > & {
@@ -235,4 +239,8 @@ export interface AtlasHost {
   focusInspector: boolean;
   /** Set on dismissal: the shell returns focus to `inspectorOrigin` once. */
   restoreFocus: boolean;
+  /** Set when a concept opens: the shell focuses its heading once (ATL-04). */
+  focusConceptHeading: boolean;
+  /** The search the concept list was showing, for "Back to results" (ATL-04). */
+  readonly entryQuery: string;
 }

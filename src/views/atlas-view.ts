@@ -4,7 +4,7 @@ import {
   Notice,
   type WorkspaceLeaf,
 } from 'obsidian';
-import { errorMessage } from '../projection/readers';
+import { errorMessage, projectedLabel } from '../projection/readers';
 import { VIEW_ATLAS } from '../constants';
 import {
   asAtlasDepth,
@@ -68,6 +68,8 @@ interface ConceptAttention {
   readonly remainderOpen: boolean;
   readonly edgeId: string | null;
   readonly disclosures: ReadonlyMap<string, boolean>;
+  /** The control that left this attention, so Back lands on it (UI audit ATL-04). */
+  readonly trigger: string | null;
 }
 
 /**
@@ -171,6 +173,13 @@ export class AtlasView extends ItemView implements AtlasHost {
   inspectorOrigin: string | null = null;
   focusInspector = false;
   restoreFocus = false;
+  /** Set when a concept opens: the shell focuses its heading once (ATL-04). */
+  focusConceptHeading = false;
+
+  /** The search the concept list was showing, for "Back to results" (ATL-04). */
+  get entryQuery(): string {
+    return this.conceptAttention.get(null)?.query ?? '';
+  }
   private selectedControl: string | null = null;
   /** A restored identity whose control has not been drawn yet. */
   private pendingSelectedFocus = false;
@@ -435,7 +444,12 @@ export class AtlasView extends ItemView implements AtlasHost {
 
   getDisplayText() {
     // Both variants share one native view; the in-pane heading names its lens.
-    return 'LearningOS · Atlas';
+    // A focused concept or selected note leads the title, so two Atlas tabs
+    // can be told apart once truncated (UI audit PRA-06).
+    const focus = this.lens === 'domains' ? this.domains.selectedNote : this.concept;
+    const record = focus ? this.plugin.store.get(focus) : null;
+    const label = record ? projectedLabel(record, focus ?? '') : focus;
+    return label ? `${label} · Atlas` : 'LearningOS · Atlas';
   }
 
   getIcon() {
@@ -521,6 +535,7 @@ export class AtlasView extends ItemView implements AtlasHost {
       selected: this.concepts.selected, recentsOnly: this.concepts.recentsOnly,
       tab: this.tab, semanticOpen: this.semanticOpen, remainderOpen: this.remainderOpen,
       edgeId: this.edgeId, disclosures: new Map(this.concepts.disclosures),
+      trigger: this.focusedRowKey(),
     };
 
     if (typeof state.concept === 'string' || state.concept === null) {
@@ -574,6 +589,16 @@ export class AtlasView extends ItemView implements AtlasHost {
       this.remainderOpen = restored?.remainderOpen ?? false;
       this.editor = null;
       this.relationAction = null;
+      // Returning lands on the exact control that left; arriving at a concept
+      // lands on its heading, never on the document (UI audit ATL-04).
+      // Per-leaf Back/Forward keep attention on the history control itself.
+      const traversed = Boolean(this.pendingConceptTraversal);
+      if (this.routeAdopted && !traversed && restored?.trigger) {
+        this.inspectorOrigin = restored.trigger;
+        this.restoreFocus = true;
+      } else if (this.routeAdopted && !traversed && this.concept) {
+        this.focusConceptHeading = true;
+      }
       if (this.concept) this.plugin.settings.atlasRecentConcepts = rememberConcept(
         this.plugin.settings.atlasRecentConcepts, this.concept,
       );
@@ -775,7 +800,17 @@ export class AtlasView extends ItemView implements AtlasHost {
     }
   }
 
+  /** The `data-row-key` of the focused control inside this leaf, if any. */
+  private focusedRowKey(): string | null {
+    const doc = this.contentEl.ownerDocument ?? globalThis.document;
+    const focused = doc?.activeElement as HTMLElement | null;
+    return focused && this.contentEl.contains(focused)
+      ? focused.getAttribute('data-row-key')
+      : null;
+  }
+
   private renderContent(): void {
+    (this.leaf as { updateHeader?: () => void }).updateHeader?.();
     this.clearRenderEffects();
     if (drawDesignScreen(this.plugin, 'atlas', this)) return;
     renderAtlas(this.contentEl, this);

@@ -789,6 +789,16 @@ assert.equal(depDiag.count, 2);
     'AML',
     'shortModuleLabel delegates to unifiedShortModuleLabel for trailing bracket codes',
   );
+  const { unifiedShortModuleLabel } = load('src/labels/module-short.ts');
+  for (const [title, expected] of [
+    ['Angewandtes Maschinelles Lernen (AML(a)', 'AML'],
+    ['Angewandtes Maschinelles Lernen (AML((ab)', 'AML'],
+    ['ML & mathematics bridges (M&MB)', 'M&MB'],
+    ['Statistik (Kombimodul)', 'Kombimodul'],
+  ]) {
+    assert.equal(unifiedShortModuleLabel(title, null), expected,
+      `a short label never shows a stray bracket (ATL-07): ${title}`);
+  }
 }
 
 console.log('Atlas graph OK: layers, direction, provenance, remainders, cycles, and determinism.');

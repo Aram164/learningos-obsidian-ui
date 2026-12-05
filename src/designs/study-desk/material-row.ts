@@ -18,6 +18,7 @@ import type { ProjectionRecord } from '../../contracts/manifest';
 import { asLabel } from '../../projection/readers';
 import { safeWebUrl } from '../../security/safe-url';
 import { renderMaterialCautions } from '../../features/stage-resources';
+import { namedNotes } from '../../features/unit/named-notes';
 import {
   materialAvailability,
   materialOpener,
@@ -201,6 +202,19 @@ export function renderMaterialRow(
   if (material.why && !marks.compact) body.createSpan({ cls: 'sd-mrow-why', text: material.why });
   const meta = [marks.purpose, type.singular, originOf(context, material), shortLocator(material.locator), whereLabel(availability)];
   body.createSpan({ cls: 'sd-mrow-meta', text: meta.filter(Boolean).join(' · ') });
+
+  // Practice that lives in named notes gets those notes as links, so nobody
+  // has to decode an id range (UI audit STG-02). The locator stays as written.
+  const named = opener ? [] : namedNotes(material.locator, (id) => context.view.plugin.store.get(id));
+  if (named.length) {
+    const list = row.createDiv({ cls: 'sd-mrow-named', attr: { role: 'group', 'aria-label': `Notes named by ${material.title}` } });
+    list.createSpan({ cls: 'sd-row-facts', text: `Named here · ${named.length}` });
+    for (const note of named) {
+      const link = button(list, note.title, () => context.view.plugin.nav.openRecord(note.record), 'tertiary');
+      link.addClass('sd-link');
+      link.setAttr('aria-label', `Open note: ${note.title}`);
+    }
+  }
 
   const right = main.createSpan({ cls: 'sd-mrow-right' });
   if (!marks.compact) renderStageDots(right, material.uses);

@@ -5,6 +5,8 @@ import { renderPlanControls, selectedStage, sittingStudyMap } from '../../featur
 import { openMaterialComparison, runStageAction, stageActionFor, stageMaterialOptions, stageMenuItems } from '../../features/unit/stage';
 import { currentWorkResource, type StageResourceView } from '../../features/stage-resources';
 import { hasDirectResourceTarget } from '../../infrastructure/resource-target';
+import { openLabelFor, renderPageHint } from '../../features/page-hint';
+import type { ProjectionRecord } from '../../contracts/manifest';
 import { asLabel, asString, asText } from '../../projection/readers';
 import type { UnitScreenHost } from '../screens';
 import { chevron, deskHead, deskPage, deskRow, labelControl, moduleName, sideGroup, stageBars, textLink, unitLabel } from './parts';
@@ -55,13 +57,13 @@ function crumbsFor(context: UnitContext, mode: 'plan' | 'materials' | 'session')
 }
 
 /** Open a placement by whichever target it has, the same order the classic card uses. */
-function opener(context: UnitContext, resource: StageResourceView): (() => unknown) | null {
+function opener(context: UnitContext, resource: StageResourceView): { readonly record: ProjectionRecord; readonly go: () => unknown } | null {
   const { view } = context;
   const route = routeForResource(resource, context.options);
-  if (resource.canOpen) return () => view.plugin.openResource(resource.record);
-  if (route?.canOpen) return () => view.plugin.openResource(route.record);
+  const target = resource.canOpen ? resource.record : route?.canOpen ? route.record : null;
+  if (target) return { record: target, go: () => view.plugin.openResource(target) };
   const source = resource.sourceId ? view.plugin.store.get(resource.sourceId) : null;
-  return source && hasDirectResourceTarget(source) ? () => view.plugin.openResource(source) : null;
+  return source && hasDirectResourceTarget(source) ? { record: source, go: () => view.plugin.openResource(source) } : null;
 }
 
 export function renderDeskUnit(view: UnitScreenHost): boolean {
@@ -266,9 +268,16 @@ function renderSession(context: UnitContext): void {
   const position = Math.max(studyMap.stages.findIndex((row) => row.id === stage.id), 0);
   const done = stage.status === 'complete';
   const next = nextOpenStage(studyMap.stages, stage.id);
-  const strip = root.createDiv({ cls: 'sd-strip', attr: { role: 'group', 'aria-label': 'Stages in this lecture' } });
+  // A long plan keeps the stage on screen and its neighbours titled; the rest
+  // shrink to their numbers instead of scrolling out of a clipped strip (UI
+  // audit STG-01). All stages stays one click away in the toolbar.
+  const strip = root.createDiv({
+    cls: `sd-strip${studyMap.stages.length > 5 ? ' is-long' : ''}`,
+    attr: { role: 'group', 'aria-label': 'Stages in this lecture' },
+  });
   studyMap.stages.forEach((row, index) => {
-    const state = row.id === stage.id ? 'is-current' : row.status === 'complete' ? 'is-done' : '';
+    const near = Math.abs(index - position) <= 1 ? ' is-near' : '';
+    const state = `${row.id === stage.id ? 'is-current' : row.status === 'complete' ? 'is-done' : ''}${near}`;
     const status = row.status === 'pending' ? 'not started' : row.status.replaceAll('-', ' ');
     const labelText = `Stage ${index + 1} · ${row.title} · ${plural(row.doneWhen.length, 'proof')} · ${status}`;
     const tab = strip.createEl('button', {
@@ -308,11 +317,33 @@ function renderSession(context: UnitContext): void {
     const route = routeForResource(current, context.options);
     copy.createDiv({ cls: 'sd-row-facts', text: [current.locator, placementAvailability(current, route).label].filter(Boolean).join(' · ') });
     const open = opener(context, current);
-    if (open) openButton = button(card, 'Open', () => open(), 'cta');
-  } else if (stage.resources.length) {
-    left.createEl('p', { cls: 'sd-quiet', text: 'Nothing is marked required for this stage. Everything below is there for depth and reference.' });
-  } else {
-    left.createEl('p', { cls: 'sd-quiet', text: 'No material is placed on this stage. All of the lecture’s materials are one click away.' });
+    if (open) {
+      openButton = button(card, openLabelFor(open.record), () => open.go(), 'cta');
+      // The page stays on screen beside the open (UI audit MAT-01).
+      renderPageHint(copy, open.record, (text) => view.plugin.copyText(text));
+    }
+  }
+  // What finishes the stage sits beside where it starts, not below every
+  // shelf of help (UI audit STG-03). The full proofs stay on the proof page.
+  let proofHeading: HTMLElement | null = null;
+  let previewCount: HTMLElement | null = null;
+  if (!done && stage.doneWhen.length) {
+    const preview = left.createDiv({ cls: 'sd-proof-preview', attr: { role: 'note', 'aria-label': 'To finish this stage' } });
+    preview.createDiv({ cls: 'sd-eyebrow', text: 'To finish this stage' });
+    preview.createEl('p', { cls: 'sd-reading', text: stage.doneWhen[0] ?? '' });
+    previewCount = preview.createDiv({ cls: 'sd-row-facts sd-proof-preview-count' });
+    textLink(preview, stage.doneWhen.length === 1 ? 'Go to the proof' : `Go to all ${stage.doneWhen.length} proofs`, () => {
+      proofHeading?.scrollIntoView?.({ block: 'start' });
+      proofHeading?.focus();
+    });
+  }
+  if (!current) {
+    left.createEl('p', {
+      cls: 'sd-quiet',
+      text: stage.resources.length
+        ? 'Nothing is marked required for this stage. Everything below is there for depth and reference.'
+        : 'No material is placed on this stage. All of the lecture’s materials are one click away.',
+    });
   }
 
   renderSessionMaterials(left, stageMaterials(context, stage), current, (links) => {
@@ -322,7 +353,10 @@ function renderSession(context: UnitContext): void {
 
   /* The proof page. Ticks are the same UI-owned working state as Classic's; they
    * never reach Core and they do not gate Complete, which Core alone decides. */
-  right.createEl('h2', { cls: 'sd-heading', text: done ? 'Completion criteria' : current ? 'Then close it and prove it' : 'What proves this stage' });
+  proofHeading = right.createEl('h2', {
+    cls: 'sd-heading', text: done ? 'Completion criteria' : current ? 'Then close it and prove it' : 'What proves this stage',
+    attr: { tabindex: '-1' },
+  });
   const marks = done ? [] : view.plugin.getDoneWhen(unit.id, stage.id, stage.doneWhen);
   const total = stage.doneWhen.length;
   const tally = right.createDiv({ cls: 'sd-row-facts sd-proof-tally' });
@@ -336,6 +370,7 @@ function renderSession(context: UnitContext): void {
     const ticked = marks.filter(Boolean).length;
     const rule = total === 1 ? 'The stage is finished when it is true.' : total === 2 ? 'The stage is finished when both are true.' : `The stage is finished when all ${total} are true.`;
     tally.setText(total ? `${ticked} of ${total} · ${rule}` : 'This stage declares no proof.');
+    previewCount?.setText(`${ticked} of ${total} proof${total === 1 ? '' : 's'} ticked${total > 1 ? ` · ${total - 1} more on the proof page` : ''}`);
     // One filled action: Open until the proofs are all true, then Complete.
     const ready = total > 0 ? ticked === total : !openButton;
     complete?.toggleClass('los-btn--cta', ready);

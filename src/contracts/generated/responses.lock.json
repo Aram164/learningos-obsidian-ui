@@ -1,6 +1,6 @@
 {
   "root": "system/schema/ui-responses.schema.json",
-  "closure_sha256": "sha256:97df95add46088e408d34458fb8e33dffd88f91de90f29f277a004dac74584a4",
+  "closure_sha256": "sha256:dd722eff6c505bd305e394b957c3b78fca7286ec908293105e894e481711657d",
   "endpoints": [
     "HealthReportV1",
     "LegacyArchiveLockV1",
