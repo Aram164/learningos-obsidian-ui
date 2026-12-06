@@ -8704,6 +8704,42 @@
           "choices": null,
           "transport_only": false,
           "envelope_owned": false
+        },
+        "offset": {
+          "flags": [
+            "--offset"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "limit": {
+          "flags": [
+            "--limit"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "expected_snapshot": {
+          "flags": [
+            "--expected-snapshot"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
         }
       }
     },
