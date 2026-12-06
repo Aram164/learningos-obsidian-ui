@@ -44,6 +44,7 @@ import {
   GATEWAY_RECOVERY_NOTICE,
   GatewayClient,
   explicitAiContext,
+  newGatewayIdentity,
 } from './gateway-client';
 import { AIActionClient } from './infrastructure/ai-action-client';
 import { readBuildInfo, type BuildInfo } from './infrastructure/build-info';
@@ -237,6 +238,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
     this.practiceState = new PracticeSessionStore({
       store: this.store,
       gateway: this.gateway,
+      newVerificationIdentity: () => newGatewayIdentity('practice.verification.record'),
       recoveryBlocked: () => this.recoveryBlocked,
       gatewayRecoveryState: () => this.gatewayRecoveryState(),
       mutate: (action) => this.mutate(action),
@@ -335,6 +337,13 @@ export class LearningOSUI extends Plugin implements AppSurface {
       });
     } catch (error: unknown) {
       this.recoveryBlocked = this.recovery.unresolved;
+      if (!this.recovery.unresolved) {
+        this.practiceState?.noteGatewaySettlement({
+          kind: 'settled-without-confirmation',
+          message: errorMessage(error),
+        });
+        this.redrawApplicationViews();
+      }
       this.notify(errorMessage(error));
     }
   }
@@ -484,14 +493,31 @@ export class LearningOSUI extends Plugin implements AppSurface {
       this.recoveryBlocked = this.recovery.unresolved;
       if (settled.kind === 'prepared') {
         await this.reloadStore();
+        if (!this.recovery.unresolved) {
+          this.practiceState?.noteGatewaySettlement({ kind: 'settled-without-confirmation' });
+        }
         this.notify('An interrupted AI request was confirmed; it is ready in the Garden.');
       } else if (settled.kind === 'not-prepared') {
+        if (!this.recovery.unresolved) {
+          this.practiceState?.noteGatewaySettlement({
+            kind: 'settled-without-confirmation',
+            message: errorMessage(settled.error),
+          });
+          this.redrawApplicationViews();
+        }
         this.notify(`An interrupted AI request was not prepared, so nothing was kept: ${errorMessage(settled.error)}`);
       } else {
         this.notify(GATEWAY_RECOVERY_BLOCKED);
       }
     } catch (error: unknown) {
       this.recoveryBlocked = this.recovery.unresolved;
+      if (!this.recovery.unresolved) {
+        this.practiceState?.noteGatewaySettlement({
+          kind: 'settled-without-confirmation',
+          message: errorMessage(error),
+        });
+        this.redrawApplicationViews();
+      }
       this.notify(errorMessage(error));
     }
   }
@@ -528,9 +554,17 @@ export class LearningOSUI extends Plugin implements AppSurface {
         await this.finishConfirmedWrite(confirmation);
       });
       this.recoveryBlocked = this.recovery.unresolved;
+      if (!this.recovery.unresolved) this.redrawApplicationViews();
       new Notice('The recovered Gateway write is settled.');
     } catch (error: unknown) {
       this.recoveryBlocked = this.recovery.unresolved;
+      if (!this.recovery.unresolved) {
+        this.practiceState?.noteGatewaySettlement({
+          kind: 'settled-without-confirmation',
+          message: errorMessage(error),
+        });
+        this.redrawApplicationViews();
+      }
       new Notice(errorMessage(error));
     }
   }
@@ -766,6 +800,12 @@ export class LearningOSUI extends Plugin implements AppSurface {
     // The record retired, so the recovery actually settled: only now may the
     // stream claim it. Restart paths stashed no trace and emit nothing here.
     this.gateway.noteSettlementObserved(confirmation);
+    this.practiceState?.noteGatewaySettlement({
+      kind: 'confirmed',
+      requestId: confirmation.request_id,
+      idempotencyKey: confirmation.idempotency_key,
+      capability: confirmation.capability,
+    });
   }
 
   /** The active destination is a display fact, so the Navigator is the only

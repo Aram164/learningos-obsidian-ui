@@ -864,4 +864,451 @@ async function runAdditionalPracticeLifecycleAndNavSuite() {
       if (!unloaded) plugin.onunload();
     }
   }
+
+  // Suite C: Slice F Practice lifecycle regressions — submission admission (sibling & queued),
+  // post-recovery confirmation-identity matching, same-snapshot refusal unlock, and changed stored_row safety.
+  {
+    const field = (domRoot, label) => domRoot.find('los-atlas-practice-field')
+      .find((row) => row.children[0].text === label).children[1];
+    const bootPractice = () => boot({
+      patchManifest(manifest) {
+        const practice = manifest.records.find((r) => r.id === 'note-fixture-probability');
+        if (practice) practice.role = 'exercise-bank';
+      },
+    });
+
+    // C1: Sibling submission in the same note is rejected at admission without disabled buttons or false active-write text;
+    // an unrelated external gateway.isBusy write is queued cleanly and displays honest queued state.
+    const { plugin } = await bootPractice();
+    try {
+      const { note, conceptId } = findFirstPracticeNote(plugin);
+      const noteId = note.id;
+      const snap = plugin.store.snapshotId;
+      const ctxMap = new Map([[snap, makePracticeContext(noteId, snap)]]);
+      let releaseFirstWrite = null;
+      let dispatchCount = 0;
+      const dispatchedIdentities = [];
+      const origRunLos = plugin.runLos.bind(plugin);
+
+      plugin.gateway.practiceContext = async (id, targetSnap) => ({
+        ...ctxMap.get(targetSnap),
+        note_id: id,
+        snapshot_id: targetSnap,
+      });
+      plugin.runLos = (args, callback, stdin, traceParent) => {
+        if (typeof stdin === 'string' && stdin.includes('practice.verification.record')) {
+          dispatchCount += 1;
+          const env = JSON.parse(stdin);
+          dispatchedIdentities.push({ requestId: env.request_id, idempotencyKey: env.idempotency_key });
+          if (dispatchCount === 1) {
+            releaseFirstWrite = () => {
+              const recordedCtx = makePracticeContext(noteId, snap);
+              recordedCtx.items[0].status = 'confirmed';
+              recordedCtx.items[0].checked = true;
+              ctxMap.set(snap, recordedCtx);
+              callback(null, JSON.stringify({
+                ...gatewayConfirmation(env),
+                snapshot_after: snap,
+              }), '');
+            };
+            return;
+          }
+          const recordedSecond = makePracticeContext(noteId, snap);
+          recordedSecond.items[0].status = 'confirmed';
+          recordedSecond.items[0].checked = true;
+          recordedSecond.items[1].status = 'confirmed';
+          recordedSecond.items[1].checked = true;
+          ctxMap.set(snap, recordedSecond);
+          callback(null, JSON.stringify({
+            ...gatewayConfirmation(env),
+            snapshot_after: snap,
+          }), '');
+          return;
+        }
+        origRunLos(args, callback, stdin, traceParent);
+      };
+
+      const leaf = await plugin.nav.openAtlas({ concept: conceptId, lens: 'prerequisites' });
+      const root = () => browserDom(leaf.view.contentEl);
+      const itemRow = (label) => root().find('los-atlas-practice-item')
+        .find((el) => el.getAttribute?.('data-practice-item') === `${noteId}#${label}`);
+
+      root().findText('los-btn', 'Load practice items').fire('click');
+      await waitFor(() => Boolean(root().findText('los-btn', 'Verify B1')));
+
+      // Preview both B1 and B2.
+      itemRow('B1').findText('los-btn', 'Verify B1').fire('click');
+      field(itemRow('B1'), 'Verification method').value = 'confirmed';
+      field(itemRow('B1'), 'Verification method').fire('change');
+      itemRow('B1').findText('los-btn', 'Preview verification').fire('click');
+
+      itemRow('B2').findText('los-btn', 'Verify B2').fire('click');
+      field(itemRow('B2'), 'Verification method').value = 'confirmed';
+      field(itemRow('B2'), 'Verification method').fire('change');
+      itemRow('B2').findText('los-btn', 'Preview verification').fire('click');
+
+      // Start B1 and pause it in-flight.
+      itemRow('B1').findText('los-btn', 'Confirm and record').fire('click');
+      await waitFor(() => releaseFirstWrite !== null);
+
+      // Click Confirm and record on sibling B2 while B1 is active.
+      const b2Confirm = itemRow('B2').findText('los-btn', 'Confirm and record');
+      const b2Edit = itemRow('B2').findText('los-btn', 'Edit');
+      b2Confirm.fire('click');
+      await tick(10);
+
+      check('rejected sibling submission never disables buttons or displays active write text',
+        dispatchCount === 1
+        && b2Confirm.disabled === false
+        && b2Edit.disabled === false
+        && !itemRow('B2').allText().includes('Recording verification…')
+        && !itemRow('B2').allText().includes('Checking the evidence and recording…')
+        && itemRow('B2').allText().includes('Wait for the active verification in this note to finish'));
+
+      // Verify B2 Edit still works while B1 is in-flight.
+      b2Edit.fire('click');
+      check('rejected sibling B2 remains editable before active B1 finishes',
+        !itemRow('B2').find('los-atlas-practice-review-heading')[0]
+        && field(itemRow('B2'), 'Verification method').disabled === false);
+
+      releaseFirstWrite();
+      await waitFor(() => Boolean(itemRow('B2')) && !root().allText().includes('Refreshing items')
+        && root().allText().includes('Verification recorded.'));
+
+      // Unrelated gateway write queued in plugin.gateway shows queued state (never dropped) and succeeds after.
+      itemRow('B2').findText('los-btn', 'Preview verification').fire('click');
+      let releaseExternalWrite = null;
+      const externalPromise = plugin.gateway.enqueue(
+        () => new Promise((resolve) => { releaseExternalWrite = resolve; }),
+      );
+      await waitFor(() => releaseExternalWrite !== null && plugin.gateway.isBusy === true);
+
+      const queuedB2Confirm = itemRow('B2').findText('los-btn', 'Confirm and record');
+      queuedB2Confirm.fire('click');
+      await tick(10);
+      check('unrelated gateway.isBusy queues B2 with queued feedback rather than silently dropping',
+        plugin.practiceState.noteState(noteId).forms.get(`${noteId}#B2`)?.phase === 'submitting'
+        && queuedB2Confirm.disabled === true
+        && itemRow('B2').allText().includes('Queued behind the running LearningOS write')
+        && dispatchCount === 1);
+
+      releaseExternalWrite();
+      await externalPromise;
+      await waitFor(() => dispatchCount === 2 && plugin.practiceState.noteState(noteId).submittingItemId === null);
+      check('queued B2 write runs cleanly once unrelated gateway write finishes',
+        dispatchedIdentities.length === 2 && root().allText().includes('Verification recorded.'));
+    } finally {
+      plugin.onunload();
+    }
+
+    // C2: Same-snapshot recovery settlement (both AI prepare not-prepared & same-snapshot confirmation of
+    // another write & manual Load practice items fallback) unlocks uncertain B1 back to editable draft.
+    {
+      const { plugin } = await bootPractice();
+      try {
+        const { note, conceptId } = findFirstPracticeNote(plugin);
+        const noteId = note.id;
+        const sameSnap = plugin.store.snapshotId;
+        const origRunLos = plugin.runLos.bind(plugin);
+        let contextCalls = 0;
+
+        plugin.gateway.practiceContext = async (id, targetSnap) => {
+          contextCalls += 1;
+          return makePracticeContext(id, targetSnap);
+        };
+        plugin.store.load = async () => {
+          plugin.store.snapshotId = sameSnap;
+          plugin.store.stale = false;
+          return true;
+        };
+        let aiPhase = 'fail';
+        plugin.runLos = (args, callback, stdin, traceParent) => {
+          if (args[0] === 'ai-action-prepare') {
+            if (aiPhase === 'fail') {
+              callback(new Error('network drop before ack'), '', '');
+              return;
+            }
+            callback(Object.assign(new Error('refused'), { code: 1 }), JSON.stringify({
+              ok: false,
+              error: { code: 'INVALID_REQUEST', message: 'The excerpt was not prepared.' },
+            }), '');
+            return;
+          }
+          if (args[0] === 'ai-action-status') {
+            if (aiPhase === 'fail') {
+              callback(new Error('status unreadable'), '', '');
+              return;
+            }
+            callback(Object.assign(new Error('not found'), { code: 1 }), JSON.stringify({
+              ok: false,
+              error: { code: 'NOT_FOUND', message: 'missing', details: { reason: 'NOT_FOUND' } },
+            }), '');
+            return;
+          }
+          origRunLos(args, callback, stdin, traceParent);
+        };
+
+        const leaf = await plugin.nav.openAtlas({ concept: conceptId, lens: 'prerequisites' });
+        const root = () => browserDom(leaf.view.contentEl);
+        const b1Row = () => root().find('los-atlas-practice-item')
+          .find((el) => el.getAttribute?.('data-practice-item') === `${noteId}#B1`);
+
+        root().findText('los-btn', 'Load practice items').fire('click');
+        await waitFor(() => Boolean(root().findText('los-btn', 'Verify B1')));
+        b1Row().findText('los-btn', 'Verify B1').fire('click');
+        field(b1Row(), 'Verification method').value = 'confirmed';
+        field(b1Row(), 'Verification method').fire('change');
+        b1Row().findText('los-btn', 'Preview verification').fire('click');
+
+        // Sub-case 2a: interrupted ai-prepare leaves recovery unresolved; B1 submit enters uncertain;
+        // retryRecoveredWrite() settles not-prepared at the EXACT SAME snapshot.
+        aiPhase = 'fail';
+        await plugin.aiActions.prepareGardenShelving('garden-fixture-01').catch(() => {});
+
+        b1Row().findText('los-btn', 'Confirm and record').fire('click');
+        await waitFor(() => b1Row().allText().includes('Outcome unconfirmed'));
+        check('interrupted recovery locks B1 into uncertain before Diagnostics settlement',
+          plugin.recovery.unresolved === true
+          && b1Row().findText('los-btn', 'Confirm and record')?.disabled === true);
+
+        aiPhase = 'refuse-prepare';
+        const callsBeforeSettlement = contextCalls;
+        await plugin.retryRecoveredWrite();
+        await tick(20);
+
+        check('same-snapshot not-prepared settlement unlocks uncertain B1 back to editable draft',
+          plugin.recovery.unresolved === false
+          && plugin.recoveryBlocked === false
+          && plugin.store.snapshotId === sameSnap
+          && !b1Row().allText().includes('Outcome unconfirmed')
+          && !b1Row().find('los-atlas-practice-review-heading')[0]
+          && b1Row().allText().includes('Gateway recovery settled without recording')
+          && field(b1Row(), 'Verification method').value === 'confirmed'
+          && b1Row().findText('los-btn', 'Preview verification')?.disabled === false
+          && contextCalls === callsBeforeSettlement);
+
+        // Sub-case 2b: uncertain cleared directly at same snapshot -> prepareRender unlocks cleanly.
+        b1Row().findText('los-btn', 'Preview verification').fire('click');
+        aiPhase = 'fail';
+        await plugin.aiActions.prepareGardenShelving('garden-fixture-01').catch(() => {});
+        b1Row().findText('los-btn', 'Confirm and record').fire('click');
+        await waitFor(() => b1Row().allText().includes('Outcome unconfirmed'));
+
+        await plugin.recovery.clearAiPrepare(plugin.recovery.aiPrepare());
+        leaf.view.render();
+        await waitFor(() => !b1Row().allText().includes('Outcome unconfirmed'));
+        check('same-snapshot prepareRender unlocks settled uncertain B1 cleanly',
+          !b1Row().find('los-atlas-practice-review-heading')[0]
+          && field(b1Row(), 'Verification method').value === 'confirmed'
+          && b1Row().findText('los-btn', 'Preview verification')?.disabled === false);
+
+        // Repeat with manual Load practice items (fromRecordedRefresh = false) unlocking uncertain B1 at same snapshot.
+        b1Row().findText('los-btn', 'Preview verification').fire('click');
+        aiPhase = 'fail';
+        await plugin.aiActions.prepareGardenShelving('garden-fixture-01').catch(() => {});
+        b1Row().findText('los-btn', 'Confirm and record').fire('click');
+        await waitFor(() => b1Row().allText().includes('Outcome unconfirmed'));
+
+        await plugin.recovery.clearAiPrepare(plugin.recovery.aiPrepare());
+        root().findText('los-btn', 'Load practice items').fire('click');
+        await waitFor(() => !plugin.practiceState.noteState(noteId).loading
+          && !b1Row().allText().includes('Outcome unconfirmed'));
+        check('same-snapshot Load practice items also unlocks settled uncertain B1 cleanly',
+          !b1Row().find('los-atlas-practice-review-heading')[0]
+          && field(b1Row(), 'Verification method').value === 'confirmed'
+          && b1Row().findText('los-btn', 'Preview verification')?.disabled === false);
+      } finally {
+        plugin.onunload();
+      }
+    }
+
+    // C3: Post-recovery confirmation with changed stored_row under a DIFFERENT confirmation identity
+    // (both mismatched settlement and real retryRecoveredWrite of an unrelated capability) must NOT report success.
+    {
+      const { plugin } = await bootPractice();
+      try {
+        const { note, conceptId } = findFirstPracticeNote(plugin);
+        const noteId = note.id;
+        const snap1 = plugin.store.snapshotId;
+        const snap2 = `sha256:${'d'.repeat(64)}`;
+        const snap3 = `sha256:${'e'.repeat(64)}`;
+        const origRunLos = plugin.runLos.bind(plugin);
+        let activeSnap = snap1;
+        let practiceAttempts = 0;
+        let captureAttempts = 0;
+
+        plugin.gateway.practiceContext = async (id, targetSnap) => {
+          const ctx = makePracticeContext(id, targetSnap);
+          if (targetSnap === snap2) {
+            ctx.items[0].stored_row = { status: 'disputed', note: 'concurrent edit' };
+          } else if (targetSnap === snap3) {
+            ctx.items[0].stored_row = { status: 'disputed', note: 'external edit before snap3' };
+          }
+          return ctx;
+        };
+        plugin.store.load = async () => {
+          plugin.store.snapshotId = activeSnap;
+          plugin.store.stale = false;
+          return true;
+        };
+        plugin.runLos = (args, callback, stdin, traceParent) => {
+          if (args[0] === 'ui-capability') {
+            const env = JSON.parse(stdin);
+            if (env.capability === 'practice.verification.record') {
+              practiceAttempts += 1;
+              if (practiceAttempts <= 2) {
+                callback(new Error('killed before response'), '', '');
+                return;
+              }
+            }
+            if (env.capability === 'capture.create') {
+              captureAttempts += 1;
+              if (captureAttempts <= 2) {
+                callback(new Error('capture killed before response'), '', '');
+                return;
+              }
+              activeSnap = snap3;
+            }
+            callback(null, JSON.stringify({
+              ...gatewayConfirmation(env),
+              snapshot_after: activeSnap,
+            }), '');
+            return;
+          }
+          origRunLos(args, callback, stdin, traceParent);
+        };
+
+        const leaf = await plugin.nav.openAtlas({ concept: conceptId, lens: 'prerequisites' });
+        const root = () => browserDom(leaf.view.contentEl);
+        const b1Row = () => root().find('los-atlas-practice-item')
+          .find((el) => el.getAttribute?.('data-practice-item') === `${noteId}#B1`);
+
+        root().findText('los-btn', 'Load practice items').fire('click');
+        await waitFor(() => Boolean(root().findText('los-btn', 'Verify B1')));
+        b1Row().findText('los-btn', 'Verify B1').fire('click');
+        field(b1Row(), 'Verification method').value = 'confirmed';
+        field(b1Row(), 'Verification method').fire('change');
+        b1Row().findText('los-btn', 'Preview verification').fire('click');
+        b1Row().findText('los-btn', 'Confirm and record').fire('click');
+        await waitFor(() => b1Row().allText().includes('Outcome unconfirmed'));
+
+        // Sub-case 3a: B1 has pendingIdentity, while recovery settles with a different request identity and changed stored_row.
+        const savedRecovery = plugin.recovery.replayable();
+        activeSnap = snap2;
+        plugin.store.snapshotId = snap2;
+        await plugin.recovery.discardRefused(savedRecovery);
+        plugin.recoveryBlocked = false;
+        plugin.practiceState.noteGatewaySettlement({
+          kind: 'confirmed',
+          requestId: 'req-unrelated-write-999',
+          idempotencyKey: 'idem-req-unrelated-write-999',
+          capability: 'unit.note.append',
+        });
+        await waitFor(() => !root().allText().includes('Loading practice items')
+          && b1Row().allText().includes('stored verification record changed'));
+        check('mismatched confirmation identity with changed stored_row unlocks for review instead of reporting recorded',
+          !root().allText().includes('Verification recorded.')
+          && field(b1Row(), 'Verification method').value === 'confirmed'
+          && b1Row().findText('los-btn', 'Preview verification')?.disabled === false
+          && b1Row().allText().includes('stored verification record changed'));
+
+        // Sub-case 3b: B1 previewing when recovery is held by another capability (capture.create) -> uncertain ->
+        // real retryRecoveredWrite() confirms that unrelated write while B1 stored_row also differs -> requires review.
+        b1Row().findText('los-btn', 'Preview verification').fire('click');
+        try {
+          await plugin.mutate(() => plugin.gateway.captureText('unrelated note'));
+        } catch {
+          // Interrupted capture.create left a real SHA-256-signed blocked recovery record.
+        }
+        b1Row().findText('los-btn', 'Confirm and record').fire('click');
+        await waitFor(() => b1Row().allText().includes('Outcome unconfirmed'));
+        await plugin.retryRecoveredWrite();
+        await waitFor(() => !plugin.practiceState.noteState(noteId).loading
+          && !root().allText().includes('Loading practice items')
+          && !b1Row().allText().includes('Outcome unconfirmed'));
+        check('real retryRecoveredWrite of unrelated capability leaves B1 editable for review without claiming recorded',
+          !root().allText().includes('Verification recorded.')
+          && field(b1Row(), 'Verification method').value === 'confirmed'
+          && b1Row().findText('los-btn', 'Preview verification')?.disabled === false
+          && b1Row().allText().includes('stored verification record changed'));
+      } finally {
+        plugin.onunload();
+      }
+    }
+
+    // C4: Full Diagnostics retryRecoveredWrite() with MATCHING gateway confirmation identity records cleanly.
+    {
+      const { plugin } = await bootPractice();
+      try {
+        const { note, conceptId } = findFirstPracticeNote(plugin);
+        const noteId = note.id;
+        const snap1 = plugin.store.snapshotId;
+        const snap2 = `sha256:${'e'.repeat(64)}`;
+        const origRunLos = plugin.runLos.bind(plugin);
+        let activeSnap = snap1;
+        let attempts = 0;
+
+        plugin.gateway.practiceContext = async (id, targetSnap) => {
+          const ctx = makePracticeContext(id, targetSnap);
+          if (targetSnap === snap2) {
+            ctx.items[0].status = 'confirmed';
+            ctx.items[0].checked = true;
+            ctx.items[0].stored_row = { status: 'confirmed' };
+          }
+          return ctx;
+        };
+        plugin.store.load = async () => {
+          plugin.store.snapshotId = activeSnap;
+          plugin.store.stale = false;
+          return true;
+        };
+        plugin.runLos = (args, callback, stdin, traceParent) => {
+          if (args[0] === 'ui-capability') {
+            attempts += 1;
+            const env = JSON.parse(stdin);
+            if (attempts <= 2) {
+              callback(new Error('killed before response'), '', '');
+              return;
+            }
+            activeSnap = snap2;
+            callback(null, JSON.stringify({
+              ...gatewayConfirmation(env),
+              snapshot_after: snap2,
+            }), '');
+            return;
+          }
+          origRunLos(args, callback, stdin, traceParent);
+        };
+
+        const leaf = await plugin.nav.openAtlas({ concept: conceptId, lens: 'prerequisites' });
+        const root = () => browserDom(leaf.view.contentEl);
+        const b1Row = () => root().find('los-atlas-practice-item')
+          .find((el) => el.getAttribute?.('data-practice-item') === `${noteId}#B1`);
+
+        root().findText('los-btn', 'Load practice items').fire('click');
+        await waitFor(() => Boolean(root().findText('los-btn', 'Verify B1')));
+        b1Row().findText('los-btn', 'Verify B1').fire('click');
+        field(b1Row(), 'Verification method').value = 'confirmed';
+        field(b1Row(), 'Verification method').fire('change');
+        b1Row().findText('los-btn', 'Preview verification').fire('click');
+        b1Row().findText('los-btn', 'Confirm and record').fire('click');
+        await waitFor(() => b1Row().allText().includes('Outcome unconfirmed'));
+
+        await plugin.retryRecoveredWrite();
+        await waitFor(() => !plugin.practiceState.noteState(noteId).loading
+          && !root().allText().includes('Refreshing items')
+          && root().allText().includes('Verification recorded.'));
+        const settledForm = plugin.practiceState.noteState(noteId).forms.get(`${noteId}#B1`);
+        check('matching confirmation identity in retryRecoveredWrite settles B1 as recorded',
+          plugin.recovery.unresolved === false
+          && plugin.recoveryBlocked === false
+          && !root().allText().includes('Outcome unconfirmed')
+          && root().allText().includes('Verification recorded.')
+          && settledForm?.phase === 'editing'
+          && settledForm?.open === false);
+      } finally {
+        plugin.onunload();
+      }
+    }
+  }
 }

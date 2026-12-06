@@ -354,7 +354,18 @@ function renderVerification(parent: HTMLElement, ctx: ItemContext): Verification
       if (formState.phase === 'submitting' || formState.phase === 'uncertain') return;
       showEdit();
     }, 'quiet');
-    const confirm = button(
+    let confirm: HTMLButtonElement;
+    const syncReviewControls = () => {
+      const cannotEdit = formState.phase === 'submitting' || formState.phase === 'uncertain';
+      const cannotSubmit = cannotEdit
+        || formState.prepared === null
+        || contextUnavailable
+        || formState.removed;
+      edit.disabled = cannotEdit;
+      confirm.disabled = cannotSubmit;
+      outcome.setText(formState.outcome);
+    };
+    confirm = button(
       actions,
       summary.sourceMatched ? 'Check and record' : 'Confirm and record',
       () => {
@@ -368,20 +379,13 @@ function renderVerification(parent: HTMLElement, ctx: ItemContext): Verification
         ) {
           return;
         }
-        confirm.disabled = true;
-        edit.disabled = true;
-        outcome.setText(summary.sourceMatched ? 'Checking the evidence and recording…' : 'Recording verification…');
-        void plugin.practiceState.submitVerification(noteId, item, listenerToken);
+        const pending = plugin.practiceState.submitVerification(noteId, item, listenerToken);
+        syncReviewControls();
+        void pending;
       },
       'cta',
     );
-    const cannotEdit = formState.phase === 'submitting' || formState.phase === 'uncertain';
-    const cannotSubmit = cannotEdit
-      || formState.prepared === null
-      || contextUnavailable
-      || formState.removed;
-    edit.disabled = cannotEdit;
-    confirm.disabled = cannotSubmit;
+    syncReviewControls();
     if (formState.phase === 'uncertain') {
       button(actions, 'Open Diagnostics', () => { void plugin.nav.openDiagnostics(); }, 'quiet');
     } else if (formState.phase === 'refused' && !formState.prepared) {

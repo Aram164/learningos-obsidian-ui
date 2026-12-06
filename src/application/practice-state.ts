@@ -35,6 +35,23 @@ export interface PreparedVerification {
   readonly sourceMatched: boolean;
 }
 
+export interface VerificationIdentity {
+  readonly requestId: string;
+  readonly idempotencyKey: string;
+}
+
+export type PracticeGatewaySettlement =
+  | {
+    readonly kind: 'confirmed';
+    readonly requestId: string;
+    readonly idempotencyKey: string;
+    readonly capability?: string;
+  }
+  | {
+    readonly kind: 'settled-without-confirmation';
+    readonly message?: string;
+  };
+
 export interface ItemFormState {
   open: boolean;
   practising: boolean;
@@ -44,6 +61,7 @@ export interface ItemFormState {
   phase: VerificationPhase;
   prepared: PreparedVerification | null;
   reviewSummary: PreparedVerification | null;
+  pendingIdentity: VerificationIdentity | null;
   staleWarning: string | null;
   feedback: string;
   outcome: string;
@@ -81,8 +99,10 @@ export interface PracticeSessionHost {
     recordPracticeVerification(
       record: Readonly<Record<string, unknown>>,
       context: PracticeContextWire,
+      identity?: VerificationIdentity,
     ): Promise<unknown>;
   };
+  readonly newVerificationIdentity?: () => VerificationIdentity;
   readonly recoveryBlocked: () => boolean;
   readonly gatewayRecoveryState: () => GatewayRecoveryState;
   readonly mutate: <T>(action: () => T | PromiseLike<T>) => Promise<T>;
@@ -142,6 +162,7 @@ function createFormState(item?: PracticeItem): ItemFormState {
     phase: 'editing',
     prepared: null,
     reviewSummary: null,
+    pendingIdentity: null,
     staleWarning: null,
     feedback: '',
     outcome: '',
@@ -152,6 +173,14 @@ function createFormState(item?: PracticeItem): ItemFormState {
     lastItem: item ?? null,
     reconcileDeferred: false,
   };
+}
+
+let fallbackIdentityCounter = 0;
+
+function fallbackVerificationIdentity(): VerificationIdentity {
+  fallbackIdentityCounter += 1;
+  const requestId = `req-practice-verification-record-${Date.now()}-${fallbackIdentityCounter}`;
+  return { requestId, idempotencyKey: `idem-${requestId}` };
 }
 
 /**
@@ -247,6 +276,17 @@ export class PracticeSessionStore {
     const state = this.noteState(noteId);
     if (this.hasSubmittingItem(state)) return;
 
+    if (!this.isRecoveryUncertain()) {
+      for (const form of state.forms.values()) {
+        if (form.phase === 'uncertain') {
+          this.unlockUncertainForm(
+            form,
+            'Gateway recovery settled without confirming this verification; review and preview before recording.',
+          );
+        }
+      }
+    }
+
     const currentSnapshot = this.host.store.snapshotId;
     const storeStale = this.host.store.stale;
     const contextStale = Boolean(
@@ -257,7 +297,10 @@ export class PracticeSessionStore {
 
     for (const form of state.forms.values()) {
       form.prepared = null;
-      if (form.phase === 'previewing') form.phase = 'editing';
+      if (form.phase === 'previewing') {
+        form.phase = 'editing';
+        form.outcome = '';
+      }
     }
 
     if (storeStale || !currentSnapshot) {
@@ -307,7 +350,7 @@ export class PracticeSessionStore {
         if (this.host.store.snapshotId !== snapshot || this.host.store.stale) {
           throw new Error('The LearningOS snapshot changed. Reload practice items.');
         }
-        this.reconcileContext(state, context, recorded);
+        this.reconcileContext(state, context);
         state.context = context;
         state.contextUnavailable = false;
         state.loadError = null;
@@ -340,13 +383,81 @@ export class PracticeSessionStore {
     return task;
   }
 
+  private unlockUncertainForm(form: ItemFormState, defaultWarning: string): void {
+    form.phase = 'editing';
+    form.prepared = null;
+    form.pendingIdentity = null;
+    form.uncertainDetail = null;
+    form.outcome = '';
+    form.feedback = '';
+    if (!form.staleWarning) form.staleWarning = defaultWarning;
+  }
+
+  /**
+   * Reconcile any uncertain Practice forms after authoritative Gateway
+   * settlement, even when the canonical snapshot did not change. Only an exact
+   * confirmation-identity match establishes that the original verification
+   * succeeded; every other settlement unlocks the draft for fresh review.
+   */
+  noteGatewaySettlement(settlement: PracticeGatewaySettlement): void {
+    if (!this.host.isLifecycleActive() || this.isRecoveryUncertain()) return;
+
+    const defaultWarning = settlement.kind === 'settled-without-confirmation' && settlement.message
+      ? `Gateway recovery settled without recording: ${settlement.message} Review and preview before recording.`
+      : 'Gateway recovery settled without confirming this verification; review and preview before recording.';
+
+    for (const state of this.notes.values()) {
+      let matchedItemId: string | null = null;
+      let unlockedAny = false;
+
+      for (const [itemId, form] of [...state.forms.entries()]) {
+        if (form.phase !== 'uncertain') continue;
+        const identity = form.pendingIdentity;
+        const confirmedThisForm = settlement.kind === 'confirmed'
+          && identity !== null
+          && identity.requestId === settlement.requestId
+          && identity.idempotencyKey === settlement.idempotencyKey;
+        if (confirmedThisForm) {
+          matchedItemId = itemId;
+          state.forms.delete(itemId);
+        } else {
+          this.unlockUncertainForm(form, defaultWarning);
+          unlockedAny = true;
+        }
+      }
+
+      if (matchedItemId !== null) {
+        void this.loadNote(state.noteId, {
+          recorded: true,
+          force: true,
+          focusItemId: matchedItemId,
+        });
+        continue;
+      }
+
+      if (!unlockedAny) continue;
+      if (state.context && (this.host.store.stale || !this.host.store.snapshotId)) {
+        state.contextUnavailable = true;
+        this.notify(state.noteId);
+      } else if (
+        state.context
+        && this.host.store.snapshotId
+        && state.context.snapshot_id !== this.host.store.snapshotId
+        && !state.loading
+      ) {
+        void this.loadNote(state.noteId, { force: false });
+      } else {
+        this.notify(state.noteId);
+      }
+    }
+  }
+
   private reconcileContext(
     state: NotePracticeState,
     nextContext: PracticeContextWire,
-    fromRecordedRefresh = false,
   ): void {
     const byId = new Map(nextContext.items.map((item) => [item.item_id, item]));
-    const clearUncertain = fromRecordedRefresh && !this.isRecoveryUncertain();
+    const clearUncertain = !this.isRecoveryUncertain();
     for (const [itemId, form] of [...state.forms.entries()]) {
       if (form.phase === 'submitting') {
         form.reconcileDeferred = true;
@@ -365,9 +476,10 @@ export class PracticeSessionStore {
   ): void {
     form.prepared = null;
     if (clearUncertain && form.phase === 'uncertain') {
-      form.phase = 'editing';
-      form.uncertainDetail = null;
-      form.outcome = '';
+      this.unlockUncertainForm(
+        form,
+        'Gateway recovery settled without confirming this verification; review and preview before recording.',
+      );
     }
     if (!nextItem) {
       if (hasDraftValues(form.fields)) {
@@ -390,6 +502,7 @@ export class PracticeSessionStore {
       form.draftBaselineStoredRowJson = nextStoredJson;
       form.staleWarning = null;
       form.phase = 'editing';
+      form.outcome = '';
       return;
     }
 
@@ -401,6 +514,7 @@ export class PracticeSessionStore {
     if (form.phase !== 'uncertain') {
       if (form.phase === 'previewing' || hashChanged || rowChanged) {
         form.phase = 'editing';
+        form.outcome = '';
       }
     }
 
@@ -506,6 +620,7 @@ export class PracticeSessionStore {
     form.phase = 'editing';
     form.prepared = null;
     form.reviewSummary = null;
+    form.pendingIdentity = null;
     form.staleWarning = null;
     form.outcome = '';
     form.uncertainDetail = null;
@@ -525,7 +640,11 @@ export class PracticeSessionStore {
     return itemId;
   }
 
-  async submitVerification(noteId: string, item: PracticeItem, sourceToken?: object): Promise<void> {
+  /**
+   * Synchronously validate local submission admission before any async write
+   * starts so a rejected attempt never transitions to submitting state.
+   */
+  submitVerification(noteId: string, item: PracticeItem, sourceToken?: object): Promise<void> {
     const state = this.noteState(noteId);
     const form = this.formState(noteId, item);
     const prepared = form.prepared;
@@ -535,21 +654,26 @@ export class PracticeSessionStore {
       || !context
       || form.phase === 'submitting'
       || form.phase === 'uncertain'
-      || state.submittingItemId !== null
       || form.removed
       || state.contextUnavailable
-      || this.host.gateway.isBusy
     ) {
-      return;
+      return Promise.resolve();
+    }
+
+    if (state.submittingItemId !== null) {
+      form.outcome = 'Wait for the active verification in this note to finish before recording.';
+      this.notify(noteId, sourceToken);
+      return Promise.resolve();
     }
 
     if (this.isRecoveryUncertain()) {
       form.phase = 'uncertain';
       form.prepared = null;
+      form.pendingIdentity = null;
       form.uncertainDetail = 'Gateway recovery has an unresolved write.';
       form.outcome = 'Outcome unconfirmed — do not re-submit. Open Diagnostics → Gateway recovery to check or settle the pending write.';
       this.notify(noteId);
-      return;
+      return Promise.resolve();
     }
 
     if (
@@ -560,20 +684,40 @@ export class PracticeSessionStore {
     ) {
       form.phase = 'refused';
       form.prepared = null;
+      form.pendingIdentity = null;
       form.outcome = 'Not recorded: The LearningOS snapshot changed before recording. Reload practice items and preview again.';
       this.notify(noteId);
-      return;
+      return Promise.resolve();
     }
 
+    const queued = this.host.gateway.isBusy;
+    const identity = this.host.newVerificationIdentity?.() ?? fallbackVerificationIdentity();
     form.phase = 'submitting';
+    form.pendingIdentity = identity;
     form.reconcileDeferred = false;
-    form.outcome = prepared.sourceMatched ? 'Checking the evidence and recording…' : 'Recording verification…';
+    form.outcome = queued
+      ? 'Queued behind the running LearningOS write…'
+      : (prepared.sourceMatched ? 'Checking the evidence and recording…' : 'Recording verification…');
     state.submittingItemId = item.item_id;
     state.recordedNotice = false;
     this.notify(noteId, sourceToken);
 
+    return this.executeVerification(noteId, item, prepared, context, identity);
+  }
+
+  private async executeVerification(
+    noteId: string,
+    item: PracticeItem,
+    prepared: PreparedVerification,
+    context: PracticeContextWire,
+    identity: VerificationIdentity,
+  ): Promise<void> {
+    const state = this.noteState(noteId);
+    const form = this.formState(noteId, item);
     try {
-      await this.host.mutate(() => this.host.gateway.recordPracticeVerification(prepared.record, context));
+      await this.host.mutate(
+        () => this.host.gateway.recordPracticeVerification(prepared.record, context, identity),
+      );
     } catch (error: unknown) {
       if (!this.host.isLifecycleActive()) return;
       state.submittingItemId = null;
@@ -587,19 +731,22 @@ export class PracticeSessionStore {
       if (uncertain) {
         form.phase = 'uncertain';
         form.prepared = null;
+        form.pendingIdentity = identity;
         form.uncertainDetail = errorMessage(error);
         form.outcome = 'Outcome unconfirmed — do not re-submit. Open Diagnostics → Gateway recovery to check or settle the pending write.';
       } else if (isProjectionConflict(error)) {
         form.phase = 'refused';
         form.prepared = null;
+        form.pendingIdentity = null;
         form.outcome = `Not recorded: ${errorMessage(error)} Reload practice items and preview again before recording.`;
       } else {
         form.phase = 'refused';
+        form.pendingIdentity = null;
         form.outcome = `Not recorded: ${errorMessage(error)} Your draft is kept; choose Edit to change it.`;
       }
       if (deferred && state.context) {
         const refreshed = state.context.items.find((candidate) => candidate.item_id === item.item_id) ?? null;
-        this.reconcileItemForm(state, item.item_id, form, refreshed);
+        this.reconcileItemForm(state, item.item_id, form, refreshed, !this.isRecoveryUncertain());
       }
       this.notify(noteId);
       return;
@@ -607,6 +754,7 @@ export class PracticeSessionStore {
 
     if (!this.host.isLifecycleActive()) return;
     state.submittingItemId = null;
+    form.pendingIdentity = null;
     state.forms.delete(item.item_id);
     await this.loadNote(noteId, {
       recorded: true,

@@ -1105,6 +1105,7 @@ export class GatewayClient {
   recordPracticeVerification(
     record: Readonly<Record<string, unknown>>,
     context: PracticeContextWire,
+    identity?: GatewayIdentity,
   ) {
     return this.capability('practice.verification.record', { record }, {
       expectedSnapshot: context.snapshot_id,
@@ -1112,6 +1113,7 @@ export class GatewayClient {
         'registry-practice-index': context.practice_index_revision,
         [context.note_id]: context.note_revision,
       },
+      ...(identity ? { identity } : {}),
     });
   }
 
