@@ -19,10 +19,23 @@ export type MergeResult =
   | { ok: true; canvas: CanvasData; managedIds: string[] }
   | { ok: false; reason: string };
 
-const RESERVED_PREFIXES = ['los-concept-', 'los-rel-', 'los-evidence-', 'los-scope-', 'los-group-'];
+const RESERVED_PREFIXES = [
+  'los-concept-', 'los-rel-', 'los-evidence-', 'los-scope-', 'los-group-', 'los-external-',
+];
 
 function isReserved(id: string): boolean {
   return RESERVED_PREFIXES.some((prefix) => id.startsWith(prefix));
+}
+
+function transitionCounterpartId(id: string): string | null {
+  if (id.startsWith('los-external-overflow--')) return null;
+  if (id.startsWith('los-external-')) {
+    return `los-concept-${id.slice('los-external-'.length)}`;
+  }
+  if (id.startsWith('los-concept-') && !id.startsWith('los-concept-knowledge-')) {
+    return `los-external-${id.slice('los-concept-'.length)}`;
+  }
+  return null;
 }
 
 function validGeometry(node: CanvasObject): boolean {
@@ -34,9 +47,11 @@ function validGeometry(node: CanvasObject): boolean {
 
 function idsOf(items: CanvasObject[] | undefined): string[] | null {
   const ids: string[] = [];
+  const seen = new Set<string>();
   for (const item of items ?? []) {
     if (typeof item.id !== 'string' || !item.id) return null;
-    if (ids.includes(item.id)) return null; // duplicate
+    if (seen.has(item.id)) return null; // duplicate
+    seen.add(item.id);
     ids.push(item.id);
   }
   return ids;
@@ -88,6 +103,8 @@ export function mergeBoards(
   const workingById = new Map(workingNodes.map((node) => [node.id as string, node]));
   const templateById = new Map(templateNodes.map((node) => [node.id as string, node]));
   const merged = new Map<string, CanvasObject>();
+  // Map old managed id -> new managed id across unambiguous los-external- <-> los-concept- transitions.
+  const migratedFrom = new Map<string, string>();
 
   // Managed nodes: template semantics, working geometry. The portal target
   // and flag survive only when an accepted file target survives (step 21):
@@ -95,7 +112,14 @@ export function mergeBoards(
   // whose path the reserved scope id itself names.
   for (const id of templateNodeIds) {
     const template = templateById.get(id)!;
-    const current = workingById.get(id);
+    let current = workingById.get(id);
+    if (!current) {
+      const altId = transitionCounterpartId(id);
+      if (altId && previous.has(altId) && !templateById.has(altId) && workingById.has(altId)) {
+        current = workingById.get(altId);
+        migratedFrom.set(altId, id);
+      }
+    }
     const node: CanvasObject = { ...template };
     if (current) {
       node.x = current.x; node.y = current.y;
@@ -114,16 +138,24 @@ export function mergeBoards(
   }
 
   // Authored edges decide whether a retired managed node must survive.
+  const templateEdgeSet = new Set(templateEdgeIds);
   const authoredEdges = workingEdges.filter(
-    (edge) => !previous.has(edge.id as string) && !templateEdgeIds.includes(edge.id as string));
+    (edge) => !previous.has(edge.id as string) && !templateEdgeSet.has(edge.id as string));
+  const rePointedEdges = authoredEdges.map((edge) => {
+    const fromNode = migratedFrom.get(String(edge.fromNode)) ?? String(edge.fromNode);
+    const toNode = migratedFrom.get(String(edge.toNode)) ?? String(edge.toNode);
+    return fromNode === edge.fromNode && toNode === edge.toNode
+      ? edge
+      : { ...edge, fromNode, toNode };
+  });
   const referenced = new Set<string>();
-  for (const edge of authoredEdges) {
+  for (const edge of rePointedEdges) {
     referenced.add(String(edge.fromNode));
     referenced.add(String(edge.toNode));
   }
   for (const node of workingNodes) {
     const id = node.id as string;
-    if (merged.has(id)) continue;
+    if (merged.has(id) || migratedFrom.has(id)) continue;
     const authored = !previous.has(id);
     const retired = previous.has(id) && referenced.has(id);
     if (authored) {
@@ -136,21 +168,28 @@ export function mergeBoards(
 
   const edges: CanvasObject[] = [];
   for (const edge of templateEdges) edges.push({ ...edge });
-  for (const edge of authoredEdges) {
+  for (const edge of rePointedEdges) {
     if (!merged.has(String(edge.fromNode)) || !merged.has(String(edge.toNode))) {
       return { ok: false, reason: `Authored edge ${String(edge.id)} references a missing board object.` };
     }
     edges.push({ ...edge });
   }
 
-  // Order: working order for survivors, then new template objects.
+  // Order: working order for survivors (and in-place transitions), then new template objects.
+  const placed = new Set<string>();
   const nodes: CanvasObject[] = [];
   for (const node of workingNodes) {
-    const id = node.id as string;
-    if (merged.has(id)) nodes.push(merged.get(id)!);
+    const targetId = migratedFrom.get(node.id as string) ?? (node.id as string);
+    if (merged.has(targetId) && !placed.has(targetId)) {
+      nodes.push(merged.get(targetId)!);
+      placed.add(targetId);
+    }
   }
   for (const id of templateNodeIds) {
-    if (!workingById.has(id)) nodes.push(merged.get(id)!);
+    if (!placed.has(id)) {
+      nodes.push(merged.get(id)!);
+      placed.add(id);
+    }
   }
 
   const canvas: CanvasData = {

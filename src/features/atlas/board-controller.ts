@@ -80,7 +80,7 @@ export function advancedBoardAvailable(settingEnabled: boolean, pluginEnabled: b
   return settingEnabled && pluginEnabled;
 }
 
-const SCOPE_KINDS = new Set(['semester', 'module', 'lecture', 'exam']);
+const SCOPE_KINDS = new Set(['global', 'domain', 'semester', 'module', 'lecture', 'exam']);
 const SCOPE_ID = /^[a-z0-9][a-z0-9._-]*$/;
 
 function validPaths(entry: BoardCatalogEntry): boolean {

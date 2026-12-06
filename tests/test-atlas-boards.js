@@ -296,6 +296,121 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
     files.set(second.template_path, text);
     assert.equal((await controller.openBoard(second, text)).action, 'created');
     assert.deepEqual(JSON.parse(files.get(hostSidecar(second))).managed_ids, managed);
+
+    // Stage 4 lifecycle preservation: external <-> internal, domain moves, deprecation, overflow & global/domain scopes.
+    {
+      const extTemplate = {
+        nodes: [
+          { id: 'los-concept-concept-a', type: 'text', text: '**A**', x: 0, y: 0, width: 320, height: 160 },
+          { id: 'los-external-concept-c', type: 'text', text: '**C (ext)**', x: 40, y: 240, width: 320, height: 160 },
+          { id: 'los-external-overflow--domain--mathematics', type: 'text', text: '**+3 more**', x: 40, y: 440, width: 320, height: 160 },
+        ],
+        edges: [
+          { id: 'los-rel-concept-a--requires--concept-c', fromNode: 'los-external-concept-c', toNode: 'los-concept-concept-a' },
+        ],
+      };
+      const extManaged = [...extTemplate.nodes, ...extTemplate.edges].map((o) => o.id);
+      const working = structuredClone(extTemplate);
+      working.nodes[1].x = 777; working.nodes[1].y = 888;
+      working.nodes.push({ id: 'user-note-1', type: 'text', text: 'annotation', x: 900, y: 100, width: 240, height: 120 });
+      working.edges.push({ id: 'user-edge-1', fromNode: 'user-note-1', toNode: 'los-external-concept-c' });
+
+      // 1) External -> internal promotion migrates geometry + re-points authored edge without losRetired ghost.
+      const promotedTemplate = {
+        nodes: [
+          { id: 'los-concept-concept-a', type: 'text', text: '**A**', x: 0, y: 0, width: 320, height: 160 },
+          { id: 'los-concept-concept-c', type: 'text', text: '**C (in)**', x: 520, y: 0, width: 320, height: 160 },
+        ],
+        edges: [
+          { id: 'los-rel-concept-a--requires--concept-c', fromNode: 'los-concept-concept-c', toNode: 'los-concept-concept-a' },
+        ],
+      };
+      const promoted = mergeBoards(extManaged, working, promotedTemplate);
+      assert.equal(promoted.ok, true, promoted.reason);
+      const promoNode = promoted.canvas.nodes.find((n) => n.id === 'los-concept-concept-c');
+      assert.equal(promoNode.x, 777);
+      assert.equal(promoNode.y, 888);
+      assert.equal(promoNode.losRetired, undefined);
+      assert.equal(promoted.canvas.nodes.some((n) => n.id === 'los-external-concept-c'), false);
+      assert.equal(promoted.canvas.nodes.find((n) => n.id === 'user-note-1').text, 'annotation');
+      const repointed = promoted.canvas.edges.find((e) => e.id === 'user-edge-1');
+      assert.equal(repointed.toNode, 'los-concept-concept-c');
+      const promoStable = mergeBoards(promoted.managedIds, promoted.canvas, promotedTemplate);
+      assert.equal(serializeBoard(promoStable.canvas), serializeBoard(promoted.canvas));
+
+      // 2) Internal -> external demotion reverses cleanly without ghosting, after dragging card again.
+      const draggedBack = structuredClone(promoted.canvas);
+      draggedBack.nodes.find((n) => n.id === 'los-concept-concept-c').x = 555;
+      draggedBack.nodes.find((n) => n.id === 'los-concept-concept-c').y = 666;
+      const demoted = mergeBoards(promoted.managedIds, draggedBack, extTemplate);
+      assert.equal(demoted.ok, true, demoted.reason);
+      const extAgain = demoted.canvas.nodes.find((n) => n.id === 'los-external-concept-c');
+      assert.equal(extAgain.x, 555);
+      assert.equal(extAgain.y, 666);
+      assert.equal(demoted.canvas.nodes.some((n) => n.id === 'los-concept-concept-c'), false);
+      assert.equal(demoted.canvas.edges.find((e) => e.id === 'user-edge-1').toNode, 'los-external-concept-c');
+
+      // 3) True deprecation/removal with authored edge retains losRetired, then drops when edge deleted.
+      const onlyA = {
+        nodes: [{ id: 'los-concept-concept-a', type: 'text', text: '**A**', x: 0, y: 0, width: 320, height: 160 }],
+        edges: [],
+      };
+      const deprecatedMerged = mergeBoards(demoted.managedIds, demoted.canvas, onlyA);
+      assert.equal(deprecatedMerged.ok, true, deprecatedMerged.reason);
+      const ghost = deprecatedMerged.canvas.nodes.find((n) => n.id === 'los-external-concept-c');
+      assert.equal(ghost.losRetired, true);
+      const cleaned = structuredClone(deprecatedMerged.canvas);
+      cleaned.edges = cleaned.edges.filter((e) => e.id !== 'user-edge-1');
+      const finalDrop = mergeBoards(deprecatedMerged.managedIds, cleaned, onlyA);
+      assert.equal(finalDrop.ok, true, finalDrop.reason);
+      assert.equal(finalDrop.canvas.nodes.some((n) => n.id === 'los-external-concept-c'), false);
+
+      // 4) Global board domain group move keeps dragged concept coordinates and authored note.
+      const global1 = {
+        nodes: [
+          { id: 'los-group-domain-math', type: 'group', label: 'Mathematics', x: 520, y: 0, width: 400, height: 240 },
+          { id: 'los-concept-concept-a', type: 'text', text: '**A**', x: 560, y: 40, width: 320, height: 160 },
+        ],
+        edges: [],
+      };
+      const globalWork = structuredClone(global1);
+      globalWork.nodes[1].x = 1234; globalWork.nodes[1].y = 432;
+      globalWork.nodes.push({ id: 'global-note', type: 'text', text: 'pinned note', x: 100, y: 900, width: 200, height: 100 });
+      const global2 = {
+        nodes: [
+          { id: 'los-group-domain-algo', type: 'group', label: 'Algorithms', x: 520, y: 0, width: 400, height: 240 },
+          { id: 'los-concept-concept-a', type: 'text', text: '**A (moved domain)**', x: 560, y: 40, width: 320, height: 160 },
+        ],
+        edges: [],
+      };
+      const movedDomain = mergeBoards(['los-group-domain-math', 'los-concept-concept-a'], globalWork, global2);
+      assert.equal(movedDomain.ok, true, movedDomain.reason);
+      const movedCard = movedDomain.canvas.nodes.find((n) => n.id === 'los-concept-concept-a');
+      assert.equal(movedCard.x, 1234);
+      assert.equal(movedCard.y, 432);
+      assert.equal(movedCard.text, '**A (moved domain)**');
+      assert.equal(movedDomain.canvas.nodes.some((n) => n.id === 'global-note'), true);
+      assert.equal(movedDomain.canvas.nodes.some((n) => n.id === 'los-group-domain-algo'), true);
+
+      // 5) Controller opens global and domain boards cleanly.
+      const globalText = serializeBoard(global2);
+      const globalEntry = {
+        kind: 'global', id: 'atlas', sha256: createHash('sha256').update(globalText).digest('hex'),
+        template_path: 'generated/atlas/templates/global/atlas.canvas',
+        working_path: 'boards/atlas/global/atlas.canvas',
+      };
+      files.set(globalEntry.template_path, globalText);
+      assert.equal((await controller.openBoard(globalEntry, globalText)).action, 'created');
+      const domText = serializeBoard(extTemplate);
+      const domEntry = {
+        kind: 'domain', id: 'mathematics', sha256: createHash('sha256').update(domText).digest('hex'),
+        template_path: 'generated/atlas/templates/domain/mathematics.canvas',
+        working_path: 'boards/atlas/domain/mathematics.canvas',
+      };
+      files.set(domEntry.template_path, domText);
+      assert.equal((await controller.openBoard(domEntry, domText)).action, 'created');
+    }
+
     // One line, which the Core procedure transcript (refresh-an-atlas-board.md) matches.
     console.log('Atlas boards OK: merge preservation, refusals, controller lane, portal gate, '
       + 'hidden ownership records through the vault adapter.');
