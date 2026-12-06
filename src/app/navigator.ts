@@ -269,9 +269,13 @@ export class AppNavigator {
    * ending in a dead end. The query is working state, never route state.
    */
   async openAtlasSearch(query: string) {
-    const leaf = await this.openAtlas({ concept: null, lens: 'prerequisites' });
-    const view = (leaf as { view?: { query?: string; render?: () => void } } | null | undefined)?.view;
-    if (view && typeof view.render === 'function') {
+    const leaf = await this.openAtlas({ concept: null, module: null, lens: 'prerequisites' });
+    const view = (leaf as {
+      view?: { startSearch?: (text: string) => void; query?: string; render?: () => void };
+    } | null | undefined)?.view;
+    if (view && typeof view.startSearch === 'function') {
+      view.startSearch(query);
+    } else if (view && typeof view.render === 'function') {
       view.query = query;
       view.render();
     }

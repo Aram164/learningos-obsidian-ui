@@ -1,17 +1,32 @@
 import { button } from '../../components';
 import type { AppSurface } from '../../app/surface';
+import type {
+  ItemFormState,
+  NotePracticeState,
+  PracticeItem,
+  PreparedVerification,
+} from '../../application/practice-state';
+import { hasDraftValues } from '../../application/practice-state';
 import type { ProjectionRecord } from '../../contracts/manifest';
 import type { PracticeContextWire } from '../../contracts/generated/responses.types';
-import { asLabel, asString, asStrings, errorMessage } from '../../projection/readers';
+import { asLabel, asString, asStrings } from '../../projection/readers';
 
 type PracticePlugin = Pick<
   AppSurface,
-  'gateway' | 'mutate' | 'store' | 'openNoteAt' | 'revealContaining' | 'listMaterialFolder' | 'isMaterialFolder'
+  | 'gateway'
+  | 'gatewayRecoveryState'
+  | 'isElementMounted'
+  | 'mutate'
+  | 'openNoteAt'
+  | 'practiceState'
+  | 'recoveryBlocked'
+  | 'store'
+  | 'listMaterialFolder'
+  | 'isMaterialFolder'
 > & {
-  readonly nav: Pick<AppSurface['nav'], 'openRecord'>;
+  readonly nav: Pick<AppSurface['nav'], 'openDiagnostics' | 'openRecord'>;
 };
 
-type PracticeItem = PracticeContextWire['items'][number];
 type SkippedEntry = NonNullable<PracticeContextWire['skipped']>[number];
 
 /**
@@ -125,18 +140,20 @@ function registeredPath(material: string | null): string {
 interface ItemContext {
   readonly plugin: PracticePlugin;
   readonly note: ProjectionRecord;
+  readonly noteId: string;
   readonly context: PracticeContextWire;
   readonly item: PracticeItem;
+  readonly formState: ItemFormState;
   readonly title: string;
-  readonly done: () => Promise<void>;
-  /** Called when the form's kept-draft state changes. */
+  readonly contextUnavailable: boolean;
+  readonly listenerToken: object;
   readonly onDraft: (kept: boolean) => void;
 }
 
 interface VerificationForm {
-  /** Show the form for editing; a preview never reopens ready to send. */
+  /** Synchronize local DOM visibility/badge cleanly when opening or closing. */
   open(): void;
-  /** Escape: preview → edit (false); edit → may close (true). */
+  /** Escape: preview → edit (false); submitting → blocked (false); edit → close (true). */
   escape(): boolean;
   hasDraft(): boolean;
   focusFirst(): void;
@@ -149,13 +166,37 @@ function openAnswer(ctx: Pick<ItemContext, 'plugin' | 'note' | 'item'>, origin: 
   void ctx.plugin.openNoteAt(path, { line: ctx.item.line ?? null, mode: 'preview' }, origin, ctx.item.label);
 }
 
+function populatePickerForSource(
+  plugin: PracticePlugin,
+  picker: Field<HTMLSelectElement>,
+  sourceId: string,
+): string | null {
+  const record = plugin.store.get(sourceId);
+  const alias = registeredPath(asString(record?.material));
+  const folder = asString(record?.material_path);
+  picker.input.empty();
+  picker.wrap.hidden = true;
+  if (/\.pdf$/i.test(alias)) return alias;
+  if (folder && plugin.isMaterialFolder(folder)) {
+    const pdfs = folderPdfs(plugin, folder);
+    if (pdfs.length) {
+      picker.input.createEl('option', { text: `Choose one of ${pdfs.length} PDFs`, attr: { value: '' } });
+      for (const pdf of pdfs) picker.input.createEl('option', { text: pdf, attr: { value: pdf } });
+      picker.wrap.hidden = false;
+    }
+  }
+  return null;
+}
+
 function renderVerification(parent: HTMLElement, ctx: ItemContext): VerificationForm {
-  const { plugin, note, item, title } = ctx;
+  const { plugin, note, noteId, item, formState, title, contextUnavailable, listenerToken } = ctx;
+  const locked = formState.phase === 'submitting' || formState.phase === 'uncertain' || formState.removed;
   const fields = parent.createDiv({ cls: 'los-atlas-practice-fields' });
   const answer = button(fields, `Open ${item.label}'s answer in the note`, () => {
     openAnswer(ctx, answer);
   }, 'quiet');
   answer.addClass('los-atlas-practice-open-answer');
+  answer.setAttribute('data-los-focus-id', `practice:${noteId}:${item.item_id}:answer`);
   fields.createEl('p', {
     cls: 'los-micro',
     text: item.line
@@ -163,13 +204,25 @@ function renderVerification(parent: HTMLElement, ctx: ItemContext): Verification
       : `Opens the note read-only; look for ${item.label}. Closing that tab brings you back here.`,
   });
 
+  const staleNotice = fields.createEl('p', {
+    cls: 'los-micro los-atlas-practice-stale',
+    attr: { role: 'alert' },
+  });
+  const syncStaleNotice = () => {
+    staleNotice.setText(formState.staleWarning ?? '');
+    staleNotice.hidden = !formState.staleWarning;
+  };
+  syncStaleNotice();
+
   const method = control(fields, 'Verification method', 'select');
   method.input.createEl('option', { text: 'Choose a method', attr: { value: '' } });
   for (const [status, , label] of METHODS) {
     method.input.createEl('option', { text: label, attr: { value: status } });
   }
+  method.input.value = formState.fields.method;
+
   const official = fields.createDiv({ cls: 'los-atlas-practice-fields' });
-  official.hidden = true;
+  official.hidden = formState.fields.method !== 'source-matched';
   const source = control(official, 'Primary evidence source', 'select');
   source.input.createEl('option', { text: 'Choose a linked source', attr: { value: '' } });
   for (const id of asStrings(note.sources)) {
@@ -177,30 +230,49 @@ function renderVerification(parent: HTMLElement, ctx: ItemContext): Verification
     if (record?.type !== 'source') continue;
     source.input.createEl('option', { text: asLabel(record, id), attr: { value: id } });
   }
+  source.input.value = formState.fields.sourceId;
+
   const picker = control(official, 'PDF in this source', 'select',
     'Choosing a file fills in the path below.');
   picker.wrap.hidden = true;
+  if (formState.fields.sourceId) {
+    populatePickerForSource(plugin, picker, formState.fields.sourceId);
+  }
+
   const path = control(official, 'PDF path relative to materials', 'input',
     'Filled in from the source or the file you choose; type it only if the file is not listed.');
+  path.input.value = formState.fields.materialRelpath;
+
   const page = control(official, 'Physical PDF page', 'input',
     'The page number your PDF viewer shows, counting the first sheet as 1 — not the number printed on the slide.');
   page.input.setAttrs({ type: 'number', min: '1', step: '1' });
+  page.input.value = formState.fields.page;
+
   const quote = control(official, 'Evidence excerpt', 'input',
     'Copy the official answer\'s words exactly; LearningOS looks for them on that page.');
   quote.input.setAttribute('maxlength', '240');
+  quote.input.value = formState.fields.quote;
 
   const draftBar = fields.createDiv({ cls: 'los-actions los-atlas-practice-draft-bar' });
-  draftBar.hidden = true;
   draftBar.createSpan({ cls: 'los-micro', text: 'Draft kept from your last visit.' });
 
   const feedback = parent.createEl('p', { cls: 'los-micro los-atlas-practice-feedback', attr: { role: 'status' } });
+  feedback.setText(formState.feedback);
   const review = parent.createDiv({ cls: 'los-atlas-practice-review' });
-  review.hidden = true;
-  let attempted = false;
   const all = [method, source, picker, path, page, quote] as AnyField[];
 
-  const hasDraft = () => Boolean(method.input.value || source.input.value || path.input.value
-    || page.input.value || quote.input.value.trim());
+  const hasDraft = () => hasDraftValues({
+    method: method.input.value,
+    sourceId: source.input.value,
+    materialRelpath: path.input.value,
+    page: page.input.value,
+    quote: quote.input.value,
+  });
+
+  const syncDraftBar = () => {
+    draftBar.hidden = !(hasDraft() && !formState.draftBannerDismissed);
+  };
+  syncDraftBar();
 
   /** Shape checks only: Core checks the file, page and excerpt itself. */
   const validate = (): AnyField[] => {
@@ -222,98 +294,24 @@ function renderVerification(parent: HTMLElement, ctx: ItemContext): Verification
     return problems.map(([field]) => field);
   };
 
-  // Feedback follows the fields: any edit clears the old message and, once a
-  // preview has been attempted, recomputes every field's error (PRA-08).
-  const changed = () => {
-    feedback.setText('');
-    if (attempted) validate();
-    draftBar.hidden = true;
-    ctx.onDraft(false);
-  };
-  for (const field of all) {
-    field.input.addEventListener('change', changed);
-    field.input.addEventListener('input', changed);
-  }
-  method.input.addEventListener('change', () => {
-    official.hidden = method.input.value !== 'source-matched';
-  });
-  picker.input.addEventListener('change', () => {
-    if (!picker.input.value) return;
-    const base = registeredPath(asString(plugin.store.get(source.input.value)?.material));
-    path.input.value = `${base.replace(/\/+$/, '')}/${picker.input.value}`;
-    changed();
-  });
-  source.input.addEventListener('change', () => {
-    const record = plugin.store.get(source.input.value);
-    const alias = registeredPath(asString(record?.material));
-    const folder = asString(record?.material_path);
-    picker.input.empty();
-    picker.wrap.hidden = true;
-    path.input.value = /\.pdf$/i.test(alias) ? alias : '';
-    if (!path.input.value && folder && plugin.isMaterialFolder(folder)) {
-      const pdfs = folderPdfs(plugin, folder);
-      if (pdfs.length) {
-        picker.input.createEl('option', { text: `Choose one of ${pdfs.length} PDFs`, attr: { value: '' } });
-        for (const pdf of pdfs) picker.input.createEl('option', { text: pdf, attr: { value: pdf } });
-        picker.wrap.hidden = false;
-      }
-    }
-    page.input.value = '';
-    quote.input.value = '';
-    changed();
-  });
+  if (formState.attempted) validate();
 
   const focusFirst = () => {
     const firstInvalid = all.find((field) => field.input.getAttribute('aria-invalid') === 'true');
     (firstInvalid ?? method).input.focus?.();
   };
+
   const showEdit = (focus = true) => {
+    plugin.practiceState.returnToEdit(noteId, item, listenerToken);
     review.empty();
     review.hidden = true;
     fields.hidden = false;
+    syncStaleNotice();
+    syncDraftBar();
     if (focus) focusFirst();
   };
 
-  button(draftBar, 'Discard draft', () => {
-    for (const field of all) { field.input.value = ''; setError(field, null); }
-    official.hidden = true;
-    picker.wrap.hidden = true;
-    attempted = false;
-    draftBar.hidden = true;
-    feedback.setText('Draft discarded.');
-    ctx.onDraft(false);
-    method.input.focus?.();
-  }, 'tertiary');
-
-  button(fields, 'Preview verification', () => {
-    attempted = true;
-    const invalid = validate();
-    if (invalid.length) {
-      feedback.setText(invalid.length === 1 ? 'Fix the marked field.' : `Fix the ${invalid.length} marked fields.`);
-      invalid[0]?.input.focus?.();
-      return;
-    }
-    const selection = METHODS.find(([status]) => status === method.input.value)!;
-    const [new_status, proofMethod, methodTitle] = selection;
-    const sourceMatched = new_status === 'source-matched';
-    const binding = sourceMatched ? {
-      source_id: source.input.value, material_relpath: path.input.value.trim(),
-      page: Number(page.input.value), quote: quote.input.value.trim(),
-    } : null;
-    // The reviewed artifact is the item exactly as Core showed it here; Core
-    // refuses the record if the item has changed since. Core also pins the
-    // PDF's digest itself, so nobody types a hash.
-    const record = {
-      item_id: item.item_id,
-      expected_old: item.stored_row,
-      new_status,
-      method: proofMethod,
-      concept_ids: item.concept_ids,
-      artifact_sha256: item.content_sha256,
-      reviewer_id: REVIEWER,
-      ...(binding ? { source_binding: binding } : {}),
-    };
-    feedback.setText('');
+  const renderReviewPanel = (summary: PreparedVerification, focusHeading: boolean): void => {
     fields.hidden = true;
     review.empty();
     review.hidden = false;
@@ -328,55 +326,209 @@ function renderVerification(parent: HTMLElement, ctx: ItemContext): Verification
       facts.createEl('dd', { text: value });
     };
     fact('Item', `${item.label} · ${title}`);
-    fact('Result', methodTitle);
-    const stored = item.stored_row as { status?: unknown } | null;
-    fact('Recorded now', capitalized(asString(stored?.status) ?? 'unverified'));
-    if (binding) {
-      fact('Source', asLabel(plugin.store.get(binding.source_id), binding.source_id));
-      fact('PDF', binding.material_relpath);
-      fact('Page', String(binding.page));
-      fact('Excerpt', `“${binding.quote}”`);
+    fact('Result', summary.methodTitle);
+    fact('Recorded now', summary.recordedNow);
+    if (summary.binding) {
+      fact('Source', asLabel(plugin.store.get(summary.binding.source_id), summary.binding.source_id));
+      fact('PDF', summary.binding.material_relpath);
+      fact('Page', String(summary.binding.page));
+      fact('Excerpt', `“${summary.binding.quote}”`);
     }
     review.createEl('p', {
       cls: 'los-atlas-practice-check-note',
-      text: sourceMatched
+      text: summary.sourceMatched
         ? 'Evidence not checked yet. Check and record asks LearningOS to find this PDF, open that page and look for your excerpt on it. If any of these fails, nothing is recorded and this draft stays.'
         : 'This records your own review of the answer, exactly as summarised above.',
     });
     const technical = review.createEl('details', { cls: 'los-atlas-practice-technical' });
     technical.createEl('summary', { text: 'Technical details' });
-    const { expected_old: _previous, ...proposed } = record;
+    const { expected_old: _previous, ...proposed } = summary.record;
     technical.createEl('pre', { text: JSON.stringify(proposed, null, 2) });
     const outcome = review.createEl('p', { cls: 'los-atlas-practice-outcome', attr: { role: 'alert' } });
+    outcome.setText(formState.outcome);
+    if (formState.uncertainDetail) {
+      review.createEl('p', { cls: 'los-micro', text: formState.uncertainDetail });
+    }
     const actions = review.createDiv({ cls: 'los-actions' });
-    const edit = button(actions, 'Edit', () => showEdit(), 'quiet');
-    const confirm = button(actions, sourceMatched ? 'Check and record' : 'Confirm and record', async () => {
-      if (confirm.disabled) return;
-      confirm.disabled = true;
-      edit.disabled = true;
-      outcome.setText(sourceMatched ? 'Checking the evidence and recording…' : 'Recording verification…');
-      try {
-        await plugin.mutate(() => plugin.gateway.recordPracticeVerification(record, ctx.context));
-      } catch (error: unknown) {
-        outcome.setText(`Not recorded: ${errorMessage(error)} Your draft is kept; choose Edit to change it.`);
-        confirm.disabled = false;
-        edit.disabled = false;
-        return;
-      }
-      await ctx.done();
-    }, 'cta');
+    const edit = button(actions, 'Edit', () => {
+      if (formState.phase === 'submitting' || formState.phase === 'uncertain') return;
+      showEdit();
+    }, 'quiet');
+    const confirm = button(
+      actions,
+      summary.sourceMatched ? 'Check and record' : 'Confirm and record',
+      () => {
+        if (
+          confirm.disabled
+          || formState.phase === 'submitting'
+          || formState.phase === 'uncertain'
+          || !formState.prepared
+          || contextUnavailable
+          || formState.removed
+        ) {
+          return;
+        }
+        confirm.disabled = true;
+        edit.disabled = true;
+        outcome.setText(summary.sourceMatched ? 'Checking the evidence and recording…' : 'Recording verification…');
+        void plugin.practiceState.submitVerification(noteId, item, listenerToken);
+      },
+      'cta',
+    );
+    const cannotEdit = formState.phase === 'submitting' || formState.phase === 'uncertain';
+    const cannotSubmit = cannotEdit
+      || formState.prepared === null
+      || contextUnavailable
+      || formState.removed;
+    edit.disabled = cannotEdit;
+    confirm.disabled = cannotSubmit;
+    if (formState.phase === 'uncertain') {
+      button(actions, 'Open Diagnostics', () => { void plugin.nav.openDiagnostics(); }, 'quiet');
+    } else if (formState.phase === 'refused' && !formState.prepared) {
+      button(actions, 'Reload practice items', () => {
+        void plugin.practiceState.loadNote(noteId, { force: true });
+      }, 'quiet');
+    }
     // Reading comes before the irreversible action: focus the summary, never
     // the button that records (UI audit PRA-10).
-    heading.focus?.();
+    if (focusHeading) heading.focus?.();
+  };
+
+  // Feedback follows the fields: any edit clears the old message and, once a
+  // preview has been attempted, recomputes every field's error (PRA-08).
+  const changed = () => {
+    plugin.practiceState.updateFields(noteId, item, {
+      method: method.input.value,
+      sourceId: source.input.value,
+      materialRelpath: path.input.value,
+      page: page.input.value,
+      quote: quote.input.value,
+    }, { clearFeedback: true, sourceToken: listenerToken });
+    feedback.setText('');
+    syncStaleNotice();
+    if (formState.attempted) validate();
+    draftBar.hidden = true;
+    ctx.onDraft(false);
+  };
+  for (const field of all) {
+    field.input.addEventListener('change', changed);
+    field.input.addEventListener('input', changed);
+    field.input.disabled = locked;
+  }
+  method.input.addEventListener('change', () => {
+    official.hidden = method.input.value !== 'source-matched';
+  });
+  picker.input.addEventListener('change', () => {
+    if (!picker.input.value) return;
+    const base = registeredPath(asString(plugin.store.get(source.input.value)?.material)).replace(/\/+$/, '');
+    path.input.value = base ? `${base}/${picker.input.value}` : picker.input.value;
+    changed();
+  });
+  source.input.addEventListener('change', () => {
+    const fileAlias = populatePickerForSource(plugin, picker, source.input.value);
+    path.input.value = fileAlias ?? '';
+    page.input.value = '';
+    quote.input.value = '';
+    changed();
+  });
+
+  const discardBtn = button(draftBar, 'Discard draft', () => {
+    if (formState.phase === 'submitting') return;
+    plugin.practiceState.discardDraft(noteId, item, listenerToken);
+    for (const field of all) { field.input.value = ''; setError(field, null); }
+    official.hidden = true;
+    picker.wrap.hidden = true;
+    draftBar.hidden = true;
+    syncStaleNotice();
+    feedback.setText('Draft discarded.');
+    ctx.onDraft(false);
+    method.input.focus?.();
+  }, 'tertiary');
+  discardBtn.disabled = formState.phase === 'submitting';
+
+  const previewBtn = button(fields, 'Preview verification', () => {
+    if (previewBtn.disabled || contextUnavailable || formState.removed) return;
+    plugin.practiceState.updateFields(noteId, item, {}, {
+      clearFeedback: false,
+      attempted: true,
+      sourceToken: listenerToken,
+    });
+    const invalid = validate();
+    if (invalid.length) {
+      const msg = invalid.length === 1 ? 'Fix the marked field.' : `Fix the ${invalid.length} marked fields.`;
+      formState.feedback = msg;
+      feedback.setText(msg);
+      invalid[0]?.input.focus?.();
+      return;
+    }
+    const selection = METHODS.find(([status]) => status === method.input.value)!;
+    const [new_status, proofMethod, methodTitle] = selection;
+    const sourceMatched = new_status === 'source-matched';
+    const binding = sourceMatched ? {
+      source_id: source.input.value,
+      material_relpath: path.input.value.trim(),
+      page: Number(page.input.value),
+      quote: quote.input.value.trim(),
+    } : null;
+    // The reviewed artifact is the item exactly as Core showed it here; Core
+    // refuses the record if the item has changed since. Core also pins the
+    // PDF's digest itself, so nobody types a hash.
+    const record = {
+      item_id: item.item_id,
+      expected_old: item.stored_row,
+      new_status,
+      method: proofMethod,
+      concept_ids: item.concept_ids,
+      artifact_sha256: item.content_sha256,
+      reviewer_id: REVIEWER,
+      ...(binding ? { source_binding: binding } : {}),
+    };
+    const stored = item.stored_row as { status?: unknown } | null;
+    const prepared: PreparedVerification = {
+      snapshotId: ctx.context.snapshot_id,
+      noteRevision: ctx.context.note_revision,
+      practiceIndexRevision: ctx.context.practice_index_revision,
+      contentSha256: item.content_sha256,
+      expectedOldJson: JSON.stringify(item.stored_row ?? null),
+      record,
+      binding,
+      methodTitle,
+      recordedNow: capitalized(asString(stored?.status) ?? 'unverified'),
+      sourceMatched,
+    };
+    feedback.setText('');
+    plugin.practiceState.preparePreview(noteId, item, prepared, listenerToken);
+    renderReviewPanel(prepared, true);
   }, 'quiet');
+  previewBtn.disabled = contextUnavailable
+    || formState.removed
+    || formState.phase === 'submitting'
+    || formState.phase === 'uncertain';
+
+  const summary = formState.prepared ?? formState.reviewSummary;
+  if (formState.phase !== 'editing' && summary) {
+    renderReviewPanel(summary, false);
+  } else {
+    review.hidden = true;
+    fields.hidden = false;
+  }
 
   return {
     open() {
-      showEdit(false);
-      if (hasDraft()) draftBar.hidden = false;
+      syncStaleNotice();
+      syncDraftBar();
+      if (formState.phase === 'previewing') {
+        showEdit(false);
+      }
+      if (hasDraft()) syncDraftBar();
     },
     escape() {
-      if (!review.hidden) { showEdit(); return false; }
+      if (formState.phase === 'submitting') return false;
+      if (!review.hidden) {
+        if (formState.phase === 'uncertain') return true;
+        showEdit();
+        return false;
+      }
       return true;
     },
     hasDraft,
@@ -386,47 +538,64 @@ function renderVerification(parent: HTMLElement, ctx: ItemContext): Verification
 
 function renderItem(
   list: HTMLElement,
-  base: Omit<ItemContext, 'onDraft'>,
-  focusItemId?: string,
+  base: Omit<ItemContext, 'onDraft' | 'formState'>,
+  focusItemId?: string | null,
 ): HTMLButtonElement | null {
-  const { item, title } = base;
+  const { plugin, noteId, item, title, listenerToken } = base;
+  const formState = plugin.practiceState.formState(noteId, item);
   const row = list.createDiv({ cls: 'los-atlas-practice-item', attr: { 'data-practice-item': item.item_id } });
   const head = row.createDiv({ cls: 'los-atlas-practice-head' });
   head.createEl('strong', { cls: 'los-atlas-practice-title', text: `${item.label} · ${title}` });
   const meta = head.createDiv({ cls: 'los-micro los-atlas-practice-meta' });
   meta.createSpan({ text: `${capitalized(item.kind)} · ${capitalized(item.status)}` });
   const draftMark = meta.createSpan({ cls: 'los-atlas-practice-draft', text: ' · Draft kept' });
-  draftMark.hidden = true;
+  const updateDraftMark = (openNow: boolean, hasDraftNow: boolean) => {
+    draftMark.hidden = openNow || !hasDraftNow;
+  };
+  updateDraftMark(formState.open, hasDraftValues(formState.fields));
   meta.createSpan({ cls: 'los-atlas-practice-id', text: ` · ${item.item_id}` });
   for (const reason of item.ineligibility) row.createEl('p', { cls: 'los-micro', text: reason });
 
   let verification: VerificationForm | null = null;
-  const ctx: ItemContext = { ...base, onDraft: (kept) => { draftMark.hidden = !kept; } };
+  const ctx: ItemContext = {
+    ...base,
+    formState,
+    onDraft: (kept) => { draftMark.hidden = !kept; },
+  };
 
   const actions = row.createDiv({ cls: 'los-actions los-atlas-practice-actions' });
   const practise = button(actions, `Practise ${item.label}`, () => {
     attempt.hidden = !attempt.hidden;
     practise.setAttribute('aria-expanded', String(!attempt.hidden));
+    plugin.practiceState.setPractising(noteId, item, !attempt.hidden, listenerToken);
     if (!attempt.hidden) prompt.focus?.();
   }, 'quiet');
   practise.addClass('los-atlas-practice-attempt-toggle');
   practise.setAttribute('aria-label', `Practise ${item.label}: ${title}`);
-  practise.setAttribute('aria-expanded', 'false');
+  practise.setAttribute('aria-expanded', String(formState.practising));
+
   const toggle = button(actions, `Verify ${item.label}`, () => {
+    if (!form.hidden && formState.phase === 'submitting') return;
     form.hidden = !form.hidden;
-    toggle.setAttribute('aria-expanded', String(!form.hidden));
-    if (form.hidden) return;
+    const open = !form.hidden;
+    toggle.setAttribute('aria-expanded', String(open));
+    plugin.practiceState.setFormOpen(noteId, item, open, listenerToken);
+    if (!open) {
+      updateDraftMark(false, verification?.hasDraft() ?? hasDraftValues(formState.fields));
+      return;
+    }
     verification ??= renderVerification(form, ctx);
     verification.open();
+    updateDraftMark(true, verification.hasDraft());
     verification.focusFirst();
   }, 'tertiary');
   toggle.addClass('los-atlas-practice-toggle');
   toggle.setAttribute('aria-label', `Verify ${item.label}: ${title}`);
-  toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-expanded', String(formState.open));
   toggle.setAttribute('data-practice-toggle', item.item_id);
 
   const attempt = row.createDiv({ cls: 'los-atlas-practice-attempt' });
-  attempt.hidden = true;
+  attempt.hidden = !formState.practising;
   const prompt = attempt.createDiv({
     cls: 'los-atlas-practice-prompt',
     text: item.prompt,
@@ -434,30 +603,74 @@ function renderItem(
   });
   const attemptActions = attempt.createDiv({ cls: 'los-actions' });
   const check = button(attemptActions, 'Check your answer in the note', () => openAnswer(ctx, check), 'quiet');
+  check.setAttribute('data-los-focus-id', `practice:${noteId}:${item.item_id}:check`);
   attempt.createEl('p', {
     cls: 'los-micro',
     text: 'Answer first, then open the note: it opens read-only at this question.',
   });
 
   const form = row.createDiv({ cls: 'los-atlas-practice-form' });
-  form.hidden = true;
+  form.hidden = !formState.open;
+  if (formState.open) {
+    verification = renderVerification(form, ctx);
+  }
   form.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.key !== 'Escape') return;
     event.stopPropagation?.();
+    if (formState.phase === 'submitting') return;
     if (verification && !verification.escape()) return;
     form.hidden = true;
     toggle.setAttribute('aria-expanded', 'false');
-    draftMark.hidden = !verification?.hasDraft();
+    plugin.practiceState.setFormOpen(noteId, item, false, listenerToken);
+    updateDraftMark(false, verification?.hasDraft() ?? hasDraftValues(formState.fields));
     toggle.focus?.({ preventScroll: true });
   });
   return focusItemId && item.item_id === focusItemId ? toggle : null;
+}
+
+function renderRemovedDraft(
+  list: HTMLElement,
+  plugin: PracticePlugin,
+  noteId: string,
+  formState: ItemFormState,
+): void {
+  const item = formState.lastItem;
+  if (!item) return;
+  const row = list.createDiv({ cls: 'los-atlas-practice-item is-removed', attr: { 'data-practice-item': item.item_id } });
+  const head = row.createDiv({ cls: 'los-atlas-practice-head' });
+  head.createEl('strong', { cls: 'los-atlas-practice-title', text: `${item.label} · Removed from note` });
+  const meta = head.createDiv({ cls: 'los-micro los-atlas-practice-meta' });
+  meta.createSpan({ text: 'Draft kept' });
+  meta.createSpan({ cls: 'los-atlas-practice-id', text: ` · ${item.item_id}` });
+  row.createEl('p', {
+    cls: 'los-micro los-atlas-practice-stale',
+    text: formState.staleWarning ?? 'This exercise was removed from the note and cannot be verified.',
+    attr: { role: 'alert' },
+  });
+  const fields = [
+    formState.fields.method && `Method: ${formState.fields.method}`,
+    formState.fields.sourceId && `Source: ${formState.fields.sourceId}`,
+    formState.fields.materialRelpath && `PDF: ${formState.fields.materialRelpath}`,
+    formState.fields.page && `Page: ${formState.fields.page}`,
+    formState.fields.quote && `Excerpt: ${formState.fields.quote}`,
+  ].filter(Boolean);
+  if (fields.length) {
+    row.createEl('p', { cls: 'los-micro', text: fields.join(' · ') });
+  }
+  const actions = row.createDiv({ cls: 'los-actions' });
+  button(actions, 'Discard draft', () => {
+    plugin.practiceState.discardDraft(noteId, item);
+  }, 'tertiary');
 }
 
 function renderSkipped(
   parent: HTMLElement,
   plugin: PracticePlugin,
   note: ProjectionRecord,
+  noteId: string,
   context: PracticeContextWire,
+  state: NotePracticeState,
+  listenerToken: object,
 ): void {
   const entries: readonly SkippedEntry[] = context.skipped
     ?? context.diagnostics.map((text) => {
@@ -468,6 +681,10 @@ function renderSkipped(
     });
   if (!entries.length) return;
   const details = parent.createEl('details', { cls: 'los-atlas-practice-skipped' });
+  if (state.skippedOpen) details.open = true;
+  details.addEventListener('toggle', () => {
+    plugin.practiceState.setSkippedOpen(noteId, Boolean(details.open), listenerToken);
+  });
   details.createEl('summary', {
     text: entries.length === 1
       ? '1 entry could not be read as an exercise'
@@ -478,71 +695,104 @@ function renderSkipped(
     text: 'The exercises listed below are unaffected. To include a skipped entry, fix its layout in the note.',
   });
   const path = asString(note.path);
-  for (const entry of entries) {
+  entries.forEach((entry, index) => {
     const row = details.createDiv({ cls: 'los-atlas-practice-skipped-row' });
     const reason = SKIP_REASONS[entry.reason] ?? entry.reason;
     row.createSpan({ text: entry.label ? `${entry.label}: ${reason}.` : `${capitalized(reason)}.` });
-    if (!path) continue;
+    if (!path) return;
     const open = button(row, entry.label ? `Open ${entry.label} in the note` : 'Open the note', () => {
-      void plugin.openNoteAt(path, { line: entry.line ?? null, mode: 'source' }, open, 'practice');
+      void plugin.openNoteAt(path, { line: entry.line ?? null, mode: 'source' }, open, entry.label ?? 'skipped entry');
     }, 'tertiary');
-  }
+    open.setAttribute('data-los-focus-id', `practice:${noteId}:skipped:${index}:${entry.label ?? 'unlabeled'}`);
+  });
 }
 
 export function renderPracticeReview(parent: HTMLElement, plugin: PracticePlugin, note: ProjectionRecord): void {
   const noteId = asString(note.id);
   if (!noteId || (note.role !== 'exercise-bank' && note.role !== 'mock-exam')) return;
 
+  const listenerToken = {};
   const result = parent.createDiv({ cls: 'los-atlas-practice-results', attr: { 'aria-live': 'polite' } });
-  const load = async (recorded = false, focusItemId?: string): Promise<void> => {
-    loadButton.disabled = true;
+  const loadButton = button(parent, 'Load practice items', () => {
+    void plugin.practiceState.loadNote(noteId, { force: true });
+  }, 'tertiary');
+
+  const renderResult = () => {
     result.empty();
-    result.createEl('p', { cls: 'los-micro', text: recorded ? 'Verification recorded. Refreshing items…' : 'Loading practice items…' });
-    try {
-      const snapshot = plugin.store.snapshotId;
-      if (!snapshot || plugin.store.stale) throw new Error('Rebuild the current views before reviewing practice.');
-      const context = await plugin.gateway.practiceContext(noteId, snapshot);
-      if (plugin.store.snapshotId !== snapshot || plugin.store.stale) throw new Error('The LearningOS snapshot changed. Reload practice items.');
-      result.empty();
-      if (recorded) result.createEl('p', { cls: 'los-micro', text: 'Verification recorded.' });
-      const skippedCount = context.skipped?.length ?? context.diagnostics.length;
-      const verified = context.items.filter((item) => item.checked).length;
-      const count = context.items.length;
-      const summary = [`${count} ${count === 1 ? 'exercise' : 'exercises'} ready`, `${verified} verified`];
-      if (skippedCount) summary.push(`${skippedCount} skipped`);
-      result.createEl('p', { cls: 'los-atlas-practice-summary', text: summary.join(' · ') });
-      if (count) {
-        result.createEl('p', {
-          cls: 'los-micro',
-          text: 'Practise shows a question; its answer stays in the note until you open it. Verify records whether the stored answer is right. Spaced repetition happens in LearnKit: a flashcard verified against an official PDF can be exported there.',
-        });
-      }
-      renderSkipped(result, plugin, note, context);
-      if (!count && !skippedCount) {
-        result.createEl('p', { cls: 'los-micro', text: 'No supported practice items in this note.' });
-      }
-      // Listed items are clean by construction: a diagnostic names an item
-      // Core did not extract, so it never blocks the items shown here.
-      const list = result.createDiv({ cls: 'los-atlas-practice-list' });
-      let restoreTarget: HTMLButtonElement | null = null;
-      for (const item of context.items) {
-        const target = renderItem(list, {
-          plugin, note, context, item, title: practiceTitle(item.prompt, item.label),
-          done: () => load(true, item.item_id),
-        }, focusItemId);
-        restoreTarget ??= target;
-      }
-      if (recorded) (restoreTarget ?? loadButton).focus?.({ preventScroll: true });
-    } catch (error: unknown) {
-      result.empty();
+    const state = plugin.practiceState.noteState(noteId);
+    loadButton.disabled = state.loading;
+
+    if (state.loading) {
+      result.createEl('p', {
+        cls: 'los-micro',
+        text: state.loadingRecorded ? 'Verification recorded. Refreshing items…' : 'Loading practice items…',
+      });
+      return;
+    }
+
+    const hasError = state.loadError !== null;
+    if (hasError) {
       const failure = result.createDiv({ cls: 'los-atlas-practice-failure', attr: { role: 'alert' } });
       failure.createEl('p', {
-        text: `${recorded ? 'Verification recorded. ' : ''}Practice items could not be loaded: ${errorMessage(error)}`,
+        text: `${state.loadErrorAfterRecord ? 'Verification recorded. ' : ''}Practice items could not be loaded: ${state.loadError}`,
       });
-      button(failure, 'Try again', () => load(), 'quiet');
-    } finally {
-      loadButton.disabled = false;
+      button(failure, 'Try again', () => {
+        void plugin.practiceState.loadNote(noteId, { force: true });
+      }, 'quiet');
+    }
+
+    const context = state.context;
+    if (!context) return;
+
+    if (!hasError && state.recordedNotice) {
+      result.createEl('p', { cls: 'los-micro', text: 'Verification recorded.' });
+    }
+
+    const skippedCount = context.skipped?.length ?? context.diagnostics.length;
+    const verified = context.items.filter((item) => item.checked).length;
+    const count = context.items.length;
+    const summary = [`${count} ${count === 1 ? 'exercise' : 'exercises'} ready`, `${verified} verified`];
+    if (skippedCount) summary.push(`${skippedCount} skipped`);
+    result.createEl('p', { cls: 'los-atlas-practice-summary', text: summary.join(' · ') });
+    if (count) {
+      result.createEl('p', {
+        cls: 'los-micro',
+        text: 'Practise shows a question; its answer stays in the note until you open it. Verify records whether the stored answer is right. Spaced repetition happens in LearnKit: a flashcard verified against an official PDF can be exported there.',
+      });
+    }
+    renderSkipped(result, plugin, note, noteId, context, state, listenerToken);
+    if (!count && !skippedCount) {
+      result.createEl('p', { cls: 'los-micro', text: 'No supported practice items in this note.' });
+    }
+    // Listed items are clean by construction: a diagnostic names an item
+    // Core did not extract, so it never blocks the items shown here.
+    const focusItemId = !hasError && state.recordedNotice ? plugin.practiceState.consumePendingFocus(noteId) : null;
+    const list = result.createDiv({ cls: 'los-atlas-practice-list' });
+    let restoreTarget: HTMLButtonElement | null = null;
+    for (const item of context.items) {
+      const target = renderItem(list, {
+        plugin,
+        note,
+        noteId,
+        context,
+        item,
+        title: practiceTitle(item.prompt, item.label),
+        contextUnavailable: state.contextUnavailable || hasError,
+        listenerToken,
+      }, focusItemId);
+      restoreTarget ??= target;
+    }
+    for (const formState of state.forms.values()) {
+      if (formState.removed && hasDraftValues(formState.fields)) {
+        renderRemovedDraft(list, plugin, noteId, formState);
+      }
+    }
+    if (focusItemId !== null) {
+      (restoreTarget ?? loadButton).focus?.({ preventScroll: true });
     }
   };
-  const loadButton = button(parent, 'Load practice items', () => load(), 'tertiary');
+
+  plugin.practiceState.prepareRender(noteId);
+  plugin.practiceState.subscribe(noteId, result, listenerToken, renderResult);
+  renderResult();
 }

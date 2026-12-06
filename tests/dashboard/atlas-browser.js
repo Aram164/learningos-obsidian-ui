@@ -229,6 +229,18 @@ module.exports = async function run() {
     check('Back restores the search and lands on the exact control that opened the map (ATL-04)',
       page().find('los-atlas-search-input')[0].value === 'Bayes' && Boolean(reopened)
       && global.document.activeElement === reopened && leaf.view.getDisplayText() === 'LearningOS · Atlas');
+    const filterSelect = page().find('los-atlas-filter-select')
+      .find((sel) => sel.getAttribute('data-atlas-filter') === 'evidence');
+    if (filterSelect) {
+      filterSelect.value = 'missing';
+      filterSelect.fire('change');
+      await tick();
+    }
+    const filterList = page().find('los-atlas-filter-results')[0];
+    check('Atlas search with active connection filters does not repeat concept rows below Concept results',
+      page().find('los-atlas-search-results')[0].find('los-atlas-concept-select').length === 1
+      && !filterList?.find('los-btn').some((btn) => (btn.getAttribute('data-row-key') ?? '').startsWith('concept:'))
+      && Boolean(filterList?.find('los-btn').some((btn) => Boolean(btn.getAttribute('data-relation-id')))));
     check('the audited Atlas paths write nothing', audit.calls.envelopes.length === 0);
     audit.plugin.onunload();
   }

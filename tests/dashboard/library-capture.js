@@ -922,15 +922,38 @@ module.exports = async function run() {
       && !view.contentEl.find('los-finder-place').some((place) => place.tag === 'button' && place.allText() === 'Full text / OCR'));
     filter.value = 'Backpropagation'; filter.fire('input');
     await tick();
-    const elsewhere = view.contentEl.find('los-finder-elsewhere')[0];
+    // Seed Atlas with stale domain/module/connection filters before jumping via Search Atlas.
+    await plugin.nav.openAtlas({ module: 'module-fixture-m2', lens: 'prerequisites' });
+    await tick();
+    const preAtlas = app.workspace.getLeavesOfType(VIEW.atlas)[0]?.view;
+    if (preAtlas) {
+      preAtlas.concepts.domain = 'mathematics';
+      preAtlas.concepts.subdomain = 'probability';
+      preAtlas.concepts.recentsOnly = true;
+      preAtlas.concepts.browseAll = true;
+      preAtlas.filters = { ...preAtlas.filters, evidence: 'verified' };
+    }
+    await plugin.nav.openLibrary();
+    await tick();
+    const filter2 = app.workspace.getLeavesOfType(VIEW.library)[0].view.contentEl.find('los-finder-filter')[0];
+    filter2.value = 'Backpropagation'; filter2.fire('input');
+    await tick();
+    const elsewhere = app.workspace.getLeavesOfType(VIEW.library)[0].view.contentEl.find('los-finder-elsewhere')[0];
     check('an empty folder filter hands the same words to Atlas and to all of LearningOS (LIB-02)',
       Boolean(elsewhere?.findText('los-btn', 'Search Atlas for “Backpropagation”'))
       && Boolean(elsewhere?.findText('los-btn', 'Search all of LearningOS for “Backpropagation”')));
     elsewhere.findText('los-btn', 'Search Atlas for').fire('click');
     await tick(); await tick();
     const atlas = app.workspace.getLeavesOfType(VIEW.atlas)[0]?.view;
-    check('Search Atlas opens the Atlas with the query in its search',
-      atlas?.query === 'Backpropagation' && atlas.contentEl.find('los-atlas-search-input')[0]?.value === 'Backpropagation');
+    check('Search Atlas opens the Atlas with the query in its search and clears prior Atlas filters',
+      atlas?.query === 'Backpropagation'
+      && atlas.contentEl.find('los-atlas-search-input')[0]?.value === 'Backpropagation'
+      && atlas.state.module === null
+      && atlas.concepts.domain === null
+      && atlas.concepts.subdomain === null
+      && atlas.concepts.recentsOnly === false
+      && atlas.concepts.browseAll === false
+      && atlas.filters.evidence === 'all');
     plugin.onunload();
   }
 

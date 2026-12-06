@@ -21,6 +21,8 @@ module.exports = async function run() {
   };
   let invalid = true;
   let refuseNext = false;
+  let verifiedOnServer = false;
+  let delayNextWrite = null;
   const { app, plugin, calls } = await boot({
     patchManifest(manifest) {
       const practice = manifest.records.find((record) => record.id === note);
@@ -37,25 +39,41 @@ module.exports = async function run() {
       if (args[0] === 'practice-context') {
         return callback(null, JSON.stringify({
           schema_version: 1, contract: 'practice-context-v1', snapshot_id: args[3],
-          note_id: invalid ? 'note-other' : note, note_revision: 7, practice_index_revision: 3,
+          note_id: invalid ? 'note-other' : note, note_revision: verifiedOnServer ? 8 : 7,
+          practice_index_revision: verifiedOnServer ? 4 : 3,
           diagnostics: invalid ? [] : ['A9: labeled item has no details answer'],
           skipped: invalid ? [] : [{ label: 'A9', reason: 'labeled item has no details answer', line: 41 }],
           items: [{
             item_id: item, label: 'A1', kind: 'flashcard', prompt: '**A1.** Synthetic `prompt`?',
             line: 12,
-            status: 'unverified', checked: false, ineligibility: ['Fixture content changed'],
+            status: verifiedOnServer ? 'source-matched' : 'unverified',
+            checked: verifiedOnServer,
+            ineligibility: verifiedOnServer ? [] : ['Fixture content changed'],
             content_sha256: digest, concept_ids: ['concept-bayes'], stored_row: stored,
           }],
         }), '');
       }
       if (stdin) {
         const envelope = JSON.parse(stdin);
-        if (refuseNext) {
-          refuseNext = false;
-          return callback(null, JSON.stringify(gatewayRefusal(envelope, 'INVALID_REQUEST',
-            'binding page 999 is outside the PDF (74 pages)')), '');
+        const answer = () => {
+          if (refuseNext) {
+            const msg = typeof refuseNext === 'string'
+              ? refuseNext
+              : 'binding page 999 is outside the PDF (74 pages)';
+            const code = typeof refuseNext === 'string' ? 'STALE_SNAPSHOT' : 'INVALID_REQUEST';
+            refuseNext = false;
+            return callback(null, JSON.stringify(gatewayRefusal(envelope, code, msg)), '');
+          }
+          verifiedOnServer = true;
+          return callback(null, JSON.stringify(gatewayConfirmation(envelope)), '');
+        };
+        if (delayNextWrite) {
+          const release = delayNextWrite;
+          delayNextWrite = null;
+          release(answer);
+          return undefined;
         }
-        return callback(null, JSON.stringify(gatewayConfirmation(envelope)), '');
+        return answer();
       }
       return callback(null, '{}', '');
     },
@@ -210,6 +228,8 @@ module.exports = async function run() {
     const snapshot = plugin.store.snapshotId;
     root.findText('los-btn', 'Check and record').fire('click');
     await waitFor(() => sent().length > before);
+    // Wait for finishConfirmedWrite() + ctx.done() redraws to settle on screen.
+    await new Promise((resolve) => setTimeout(resolve, 25));
     const envelope = sent().at(-1);
     check('confirmation sends one UI gesture with the reviewed snapshot, exact row and both revisions',
       sent().length === before + 1
@@ -230,6 +250,45 @@ module.exports = async function run() {
         page: 29,
         quote: 'Quoted answer',
       }));
+    check('RED-GATE 1: after confirmation settles, the list stays loaded with updated status and notice visible',
+      root.find('los-atlas-practice-item').length === 1
+      && root.allText().includes('1 verified')
+      && root.allText().includes('Source-matched')
+      && root.allText().includes('Verification recorded.'));
+
+    // RED-GATE 2 & 3: Escape during active submission + stale-snapshot refusal redraw.
+    const verifyAfter = root.findText('los-btn', 'Verify A1');
+    if (verifyAfter) {
+      verifyAfter.fire('click');
+      field('Verification method').value = 'confirmed';
+      field('Verification method').fire('change');
+      root.findText('los-btn', 'Preview verification').fire('click');
+      let completeWrite = null;
+      delayNextWrite = (fn) => { completeWrite = fn; };
+      refuseNext = 'snapshot changed while preparing';
+      root.findText('los-btn', 'Confirm and record').fire('click');
+      await waitFor(() => typeof completeWrite === 'function');
+      root.find('los-atlas-practice-form')[0]?.fire('keydown', { key: 'Escape' });
+      check('RED-GATE 3: Escape during active submission cannot dismiss review before Core answers',
+        Boolean(root.find('los-atlas-practice-review-heading')[0])
+        && root.find('los-atlas-practice-form')[0]?.hidden === false);
+      completeWrite();
+      await waitFor(() => root.allText().includes('Not recorded:'), 80);
+      check('RED-GATE 2: refused write after redraw keeps refusal visible and entered values intact',
+        root.allText().includes('Not recorded:')
+        && root.allText().includes('snapshot changed')
+        && field('Verification method').value === 'confirmed');
+    } else {
+      check('RED-GATE 2/3: Verify A1 button remained mounted after prior confirmation', false);
+    }
+    const postRefusalDom = browserDom(view.contentEl);
+    const conflictSubmit = postRefusalDom.findText('los-btn', 'Confirm and record');
+    check('STALE_SNAPSHOT refusal disables Confirm and record and offers reload',
+      Boolean(conflictSubmit?.disabled)
+      && Boolean(postRefusalDom.findText('los-btn', 'Reload practice items')));
+    postRefusalDom.findText('los-btn', 'Edit')?.fire('click');
+    browserDom(view.contentEl).findText('los-btn', 'Discard draft')?.fire('click');
+    browserDom(view.contentEl).find('los-atlas-practice-form')[0]?.fire('keydown', { key: 'Escape' });
 
     // Domains lens: live search filtering must keep an open practice form and its focus alive.
     await plugin.nav.openAtlas({ lens: 'domains' });
@@ -277,4 +336,532 @@ module.exports = async function run() {
   } finally {
     plugin.onunload();
   }
+  await runAdditionalPracticeLifecycleAndNavSuite();
 };
+
+async function runAdditionalPracticeLifecycleAndNavSuite() {
+  const {
+    boot, check, waitFor, tick, VIEW, Notice,
+  } = require('./support');
+
+  function makePracticeContext(noteId, snapshotId, overrides = {}) {
+    return {
+      contract: 'practice-context-v1',
+      schema_version: 1,
+      snapshot_id: snapshotId,
+      note_id: noteId,
+      note_revision: 3,
+      practice_index_revision: 4,
+      diagnostics: overrides.diagnostics ?? [],
+      skipped: overrides.skipped ?? [
+        { label: 'S1', reason: 'labeled item has no details answer', line: 12 },
+        { label: null, reason: 'malformed question or key', line: 20 },
+      ],
+      items: overrides.items ?? [
+        {
+          item_id: `${noteId}#B1`,
+          label: 'B1',
+          kind: 'flashcard',
+          prompt: '**B1.** First question?',
+          content_sha256: `sha256:${'1'.repeat(64)}`,
+          status: 'unverified',
+          checked: false,
+          concept_ids: ['concept-fixture-root'],
+          ineligibility: [],
+          stored_row: null,
+          line: 5,
+        },
+        {
+          item_id: `${noteId}#B2`,
+          label: 'B2',
+          kind: 'worked',
+          prompt: '**B2.** Second question?',
+          content_sha256: `sha256:${'2'.repeat(64)}`,
+          status: 'unverified',
+          checked: false,
+          concept_ids: ['concept-fixture-root'],
+          ineligibility: [],
+          stored_row: null,
+          line: 15,
+        },
+      ],
+    };
+  }
+
+  function findFirstPracticeNote(plugin) {
+    const existing = plugin.store.records.find((r) => r.role === 'exercise-bank' || r.role === 'mock-exam');
+    if (existing) return { note: existing, conceptId: existing.concept_ids?.[0] ?? 'concept-bayes' };
+    const fallback = plugin.store.get('note-fixture-probability');
+    if (fallback) {
+      fallback.role = 'exercise-bank';
+      const folderSource = plugin.store.sources()
+        .find((s) => s.material_path && plugin.isMaterialFolder(s.material_path));
+      if (folderSource) {
+        fallback.sources = [...new Set([...(Array.isArray(fallback.sources) ? fallback.sources : []), folderSource.id])];
+      }
+      return { note: fallback, conceptId: 'concept-bayes' };
+    }
+    return { note: null, conceptId: 'concept-bayes' };
+  }
+
+  function findFolderSourceForNote(plugin, note) {
+    const sources = Array.isArray(note?.sources) ? note.sources : [];
+    for (const id of sources) {
+      const rec = plugin.store.get(id);
+      if (rec?.type === 'source' && rec.material_path && plugin.isMaterialFolder(rec.material_path)) {
+        return rec;
+      }
+    }
+    return null;
+  }
+
+  // Suite A: Toggle Draft kept badge, empty alias PDF picker, skipped label,
+  // snapshot reconciliation (unchanged, hash change, stored_row change, removed item, unavailable refresh),
+  // delayed response race, uncertain outcome, and two synchronized Practice surfaces.
+  {
+    const { app, plugin } = await boot();
+    try {
+      const { note, conceptId } = findFirstPracticeNote(plugin);
+      const noteId = note.id;
+      const folderSource = findFolderSourceForNote(plugin, note);
+      if (folderSource) {
+        // Test empty material alias PDF picker does not produce a leading slash.
+        folderSource.material = '';
+      }
+      let currentSnapshot = plugin.store.snapshotId;
+      let contextBySnapshot = new Map([
+        [currentSnapshot, makePracticeContext(noteId, currentSnapshot)],
+      ]);
+      let nextLoadMode = 'immediate';
+      let delayedResolve = null;
+      let failNextLoad = false;
+      plugin.gateway.practiceContext = async (id, snap) => {
+        if (failNextLoad) {
+          failNextLoad = false;
+          throw new Error('Temporary Core outage');
+        }
+        if (nextLoadMode === 'delayed') {
+          nextLoadMode = 'immediate';
+          return await new Promise((resolve) => { delayedResolve = resolve; });
+        }
+        const ctx = contextBySnapshot.get(snap);
+        if (!ctx) throw new Error(`Missing mock context for ${snap}`);
+        return { ...ctx, note_id: id, snapshot_id: snap };
+      };
+
+      const leaf1 = await plugin.nav.openAtlas({ concept: conceptId, lens: 'prerequisites' });
+      const leaf2 = app.workspace.getLeaf(true);
+      await leaf2.setViewState({
+        type: VIEW.atlas,
+        active: true,
+        state: { concept: conceptId, module: null, lens: 'prerequisites', depth: 1 },
+      });
+      const root1 = () => browserDom(leaf1.view.contentEl);
+      const root2 = () => browserDom(leaf2.view.contentEl);
+
+      root1().findText('los-btn', 'Load practice items').fire('click');
+      await waitFor(() => Boolean(root1().findText('los-btn', 'Verify B1')));
+      check('two open Practice surfaces synchronize when one loads items',
+        Boolean(root2().findText('los-btn', 'Verify B1')));
+
+      const pickedFolderSource = folderSource ?? {
+        id: 'source-empty-alias-folder',
+        type: 'source',
+        title: 'Folder without material alias',
+        material: '',
+        material_path: 'materials/empty-alias-folder',
+      };
+      if (!folderSource) {
+        const origGet = plugin.store.get.bind(plugin.store);
+        const origIsFolder = plugin.isMaterialFolder.bind(plugin);
+        const origListFolder = plugin.listMaterialFolder.bind(plugin);
+        plugin.store.get = (id) => (id === pickedFolderSource.id ? pickedFolderSource : origGet(id));
+        plugin.isMaterialFolder = (p) => p === pickedFolderSource.material_path || origIsFolder(p);
+        plugin.listMaterialFolder = (p) => (p === pickedFolderSource.material_path
+          ? [{ name: 'lecture-01.pdf', path: `${pickedFolderSource.material_path}/lecture-01.pdf`, isDirectory: false }]
+          : origListFolder(p));
+        note.sources = [...new Set([...(Array.isArray(note.sources) ? note.sources : []), pickedFolderSource.id])];
+      }
+      // Empty material alias PDF picker check.
+      root1().findText('los-btn', 'Verify B1').fire('click');
+      const form1 = () => root1().find('los-atlas-practice-form')[0];
+      const field = (domRoot, label) => domRoot.find('los-atlas-practice-field')
+        .find((row) => row.children[0].text === label).children[1];
+      field(form1(), 'Verification method').value = 'source-matched';
+      field(form1(), 'Verification method').fire('change');
+      field(form1(), 'Primary evidence source').value = pickedFolderSource.id;
+      field(form1(), 'Primary evidence source').fire('change');
+      const pickerSel = field(form1(), 'PDF in this source');
+      const firstPdf = pickerSel.children.find((opt) => opt.getAttribute?.('value'));
+      if (firstPdf) {
+        pickerSel.value = firstPdf.getAttribute('value');
+        pickerSel.fire('change');
+      }
+      const relVal = field(form1(), 'PDF path relative to materials').value;
+      check('folder PDF picker omits leading slash when source has no material alias',
+        Boolean(firstPdf) && Boolean(relVal) && !relVal.startsWith('/'));
+      // Switch B1 back cleanly and type confirmed draft on B2, then collapse via toggle button (P3 fix).
+      root1().findText('los-btn', 'Discard draft')?.fire('click');
+      root1().findText('los-btn', 'Verify B1').fire('click');
+
+      root1().findText('los-btn', 'Verify B2').fire('click');
+      const formB2 = () => root1().find('los-atlas-practice-item')
+        .find((el) => el.getAttribute?.('data-practice-item') === `${noteId}#B2`);
+      const formB2El = formB2().find('los-atlas-practice-form')[0];
+      field(formB2El, 'Verification method').value = 'confirmed';
+      field(formB2El, 'Verification method').fire('change');
+
+      // Sibling surface 2 also reflects open B2 draft and collapse badge sync.
+      const s2FormB2 = root2().find('los-atlas-practice-item')
+        .find((el) => el.getAttribute?.('data-practice-item') === `${noteId}#B2`);
+      check('two open Practice surfaces synchronize open form and draft values',
+        s2FormB2?.find('los-atlas-practice-form')[0]?.hidden === false
+        && field(s2FormB2, 'Verification method').value === 'confirmed');
+
+      // Collapse B2 by clicking Verify B2 toggle (not Escape) -> Draft kept badge becomes visible!
+      root1().findText('los-btn', 'Verify B2').fire('click');
+      check('collapsing form via Verify toggle shows Draft kept badge',
+        formB2().find('los-atlas-practice-draft')[0]?.hidden === false);
+
+      // Reopen B2 and enter Preview mode.
+      root1().findText('los-btn', 'Verify B2').fire('click');
+      formB2().findText('los-btn', 'Preview verification').fire('click');
+      check('preview opens on B2 cleanly',
+        Boolean(formB2().find('los-atlas-practice-review-heading')[0]));
+
+      // Unchanged item hash & stored_row across snapshot advance drops previewing -> editing and retains fields.
+      const snap2 = `sha256:${'a'.repeat(64)}`;
+      contextBySnapshot.set(snap2, makePracticeContext(noteId, snap2));
+      plugin.store.snapshotId = snap2;
+      currentSnapshot = snap2;
+      root1().findText('los-btn', 'Load practice items').fire('click');
+      await waitFor(() => !root1().allText().includes('Loading practice items'));
+      check('unchanged snapshot advance drops active preview back to editing while retaining draft',
+        !formB2().find('los-atlas-practice-review-heading')[0]
+        && field(formB2(), 'Verification method').value === 'confirmed');
+
+      // Changed item hash shows explicit warning while retaining draft values.
+      const snap3 = `sha256:${'b'.repeat(64)}`;
+      const changedB2 = makePracticeContext(noteId, snap3);
+      changedB2.items[1].content_sha256 = `sha256:${'9'.repeat(64)}`;
+      contextBySnapshot.set(snap3, changedB2);
+      plugin.store.snapshotId = snap3;
+      root1().findText('los-btn', 'Load practice items').fire('click');
+      await waitFor(() => !root1().allText().includes('Loading practice items'));
+      check('changed item content_sha256 retains draft with explicit stale-content warning',
+        formB2().allText().includes("item's text changed since you started drafting")
+        && field(formB2(), 'Verification method').value === 'confirmed');
+
+      // Changed stored_row shows explicit stored-record notice.
+      const snap4 = `sha256:${'c'.repeat(64)}`;
+      const rowChangedB2 = makePracticeContext(noteId, snap4);
+      rowChangedB2.items[1].content_sha256 = `sha256:${'9'.repeat(64)}`;
+      rowChangedB2.items[1].stored_row = { status: 'disputed' };
+      contextBySnapshot.set(snap4, rowChangedB2);
+      plugin.store.snapshotId = snap4;
+      root1().findText('los-btn', 'Load practice items').fire('click');
+      await waitFor(() => !root1().allText().includes('Loading practice items'));
+      check('changed stored_row retains draft and notifies user to review',
+        formB2().allText().includes('stored verification record changed')
+        && field(formB2(), 'Verification method').value === 'confirmed');
+
+      // Unavailable refreshed context preserves draft values and disables Preview verification.
+      failNextLoad = true;
+      root1().findText('los-btn', 'Load practice items').fire('click');
+      await waitFor(() => Boolean(root1().findText('los-btn', 'Try again')));
+      const previewUnavailable = formB2().findText('los-btn', 'Preview verification');
+      check('unavailable refreshed context preserves draft fields and disables Preview verification',
+        Boolean(root1().find('los-atlas-practice-failure')[0])
+        && Boolean(previewUnavailable?.disabled)
+        && field(formB2(), 'Verification method').value === 'confirmed');
+
+      // Recover via Try again -> Preview re-enabled.
+      root1().findText('los-btn', 'Try again').fire('click');
+      await waitFor(() => !root1().find('los-atlas-practice-failure')[0]);
+      check('recovering from failed refresh re-enables Preview verification with kept draft',
+        formB2().findText('los-btn', 'Preview verification')?.disabled === false
+        && field(formB2(), 'Verification method').value === 'confirmed');
+
+      // Removed item does not transfer its draft to another item (B1) and disables verification.
+      const snap5 = `sha256:${'d'.repeat(64)}`;
+      const removedCtx = makePracticeContext(noteId, snap5);
+      removedCtx.items = [removedCtx.items[0]];
+      contextBySnapshot.set(snap5, removedCtx);
+      plugin.store.snapshotId = snap5;
+      root1().findText('los-btn', 'Load practice items').fire('click');
+      await waitFor(() => !root1().allText().includes('Loading practice items'));
+      const b1Row = root1().find('los-atlas-practice-item')
+        .find((el) => el.getAttribute?.('data-practice-item') === `${noteId}#B1`);
+      const removedRow = root1().find('los-atlas-practice-item')
+        .find((el) => el.getAttribute?.('data-practice-item') === `${noteId}#B2`);
+      check('removed item keeps detached warning and never transfers draft to another item',
+        root1().allText().includes('Removed from note')
+        && !removedRow?.findText('los-btn', 'Preview verification')
+        && b1Row?.find('los-atlas-practice-draft')[0]?.hidden === true);
+      removedRow?.findText('los-btn', 'Discard draft')?.fire('click');
+
+      // Delayed practiceContext response from older generation cannot overwrite newer load.
+      const snap6 = `sha256:${'e'.repeat(64)}`;
+      const snap7 = `sha256:${'f'.repeat(64)}`;
+      contextBySnapshot.set(snap6, makePracticeContext(noteId, snap6));
+      const newCtx = makePracticeContext(noteId, snap7);
+      newCtx.items[0].prompt = '**B1.** Fresh snapshot question?';
+      contextBySnapshot.set(snap7, newCtx);
+
+      nextLoadMode = 'delayed';
+      plugin.store.snapshotId = snap6;
+      root1().findText('los-btn', 'Load practice items').fire('click');
+      plugin.store.snapshotId = snap7;
+      root1().findText('los-btn', 'Load practice items').fire('click');
+      await waitFor(() => root1().allText().includes('Loading practice items') === false && Boolean(root1().findText('los-btn', 'Practise B1')));
+      const b1Practise = root1().findText('los-btn', 'Practise B1');
+      b1Practise.fire('click');
+      delayedResolve(makePracticeContext(noteId, snap6));
+      await tick(20);
+      check('delayed older practiceContext response cannot overwrite newer loaded context',
+        root1().allText().includes('Fresh snapshot question?')
+        && !root1().allText().includes('First question?'));
+      b1Practise.fire('click');
+
+      // Concurrent submit lock + uncertain outcome stops re-submit and opens Diagnostics.
+      const origRunLos = plugin.runLos.bind(plugin);
+      let finishPendingCli = null;
+      let cliCalls = 0;
+      plugin.runLos = (args, callback, stdin, traceParent) => {
+        if (typeof stdin === 'string' && stdin.includes('practice.verification.record')) {
+          cliCalls += 1;
+          if (cliCalls === 1) {
+            finishPendingCli = () => callback(new Error('killed mid-commit'), '', 'partial output');
+            return;
+          }
+          callback(new Error('killed during replay'), '', 'partial output');
+          return;
+        }
+        origRunLos(args, callback, stdin, traceParent);
+      };
+      const s1B1 = () => root1().find('los-atlas-practice-item')
+        .find((el) => el.getAttribute?.('data-practice-item') === `${noteId}#B1`);
+      const s2B1 = () => root2().find('los-atlas-practice-item')
+        .find((el) => el.getAttribute?.('data-practice-item') === `${noteId}#B1`);
+      s1B1().findText('los-btn', 'Verify B1').fire('click');
+      field(s1B1(), 'Verification method').value = 'confirmed';
+      field(s1B1(), 'Verification method').fire('change');
+      s1B1().findText('los-btn', 'Preview verification').fire('click');
+      const confirm1 = s1B1().findText('los-btn', 'Confirm and record');
+      confirm1.fire('click');
+      await waitFor(() => finishPendingCli !== null);
+      const confirm2 = s2B1().findText('los-btn', 'Confirm and record');
+      // Surface 2 immediately locks too and rejects duplicate click.
+      check('submitting in Surface 1 locks Surface 2 against duplicate submission',
+        confirm1.disabled === true && confirm2?.disabled === true && cliCalls === 1);
+      confirm2?.fire('click');
+      await tick(10);
+      check('clicking disabled Surface 2 confirm does not dispatch duplicate write',
+        cliCalls === 1);
+
+      finishPendingCli();
+      await waitFor(() => root1().allText().includes('Outcome unconfirmed'));
+      plugin.runLos = origRunLos;
+      const uncertainConfirm = s1B1().findText('los-btn', 'Confirm and record');
+      const uncertainEdit = s1B1().findText('los-btn', 'Edit');
+      const diagBtn = s1B1().findText('los-btn', 'Open Diagnostics');
+      // Pressing Escape while uncertain cannot revert back to editing.
+      s1B1().find('los-atlas-practice-form')[0]?.fire('keydown', { key: 'Escape' });
+      s1B1().findText('los-btn', 'Verify B1').fire('click');
+      check('uncertain outcome disables submit & Edit and links to Diagnostics',
+        uncertainConfirm?.disabled === true
+        && uncertainEdit?.disabled === true
+        && Boolean(diagBtn)
+        && s1B1().allText().includes('Outcome unconfirmed — do not re-submit.'));
+
+      // Skipped return wording names entry label or 'skipped entry' (P3 fix).
+      Notice.log.length = 0;
+      const openS1 = root1().findText('los-btn', 'Open S1 in the note');
+      const openUnlabeled = root1().findText('los-btn', 'Open the note');
+      openS1?.fire('click');
+      await tick(10);
+      openUnlabeled?.fire('click');
+      await tick(10);
+      check('skipped item return notice names entry label or skipped entry instead of generic practice',
+        Notice.log.some((m) => m.includes('return to S1.'))
+        && Notice.log.some((m) => m.includes('return to skipped entry.')));
+
+      diagBtn?.fire('click');
+      await tick(10);
+      check('Open Diagnostics button from uncertain outcome opens Diagnostics view',
+        app.workspace.getLeavesOfType(VIEW.diagnostics).length > 0);
+    } finally {
+      plugin.onunload();
+    }
+  }
+
+  // Suite B: Per-leaf return navigation (survives redraw, concurrent opens, reused note leaf,
+  // missing control fallback, closed originating leaf, and onunload cleanup).
+  {
+    const { app, plugin } = await boot();
+    let unloaded = false;
+    try {
+      const { note, conceptId } = findFirstPracticeNote(plugin);
+      const noteId = note.id;
+      plugin.gateway.practiceContext = async (id, snap) => ({
+        contract: 'practice-context-v1',
+        schema_version: 1,
+        snapshot_id: snap,
+        note_id: id,
+        note_revision: 1,
+        practice_index_revision: 1,
+        diagnostics: [],
+        skipped: [],
+        items: [{
+          item_id: `${id}#N1`,
+          label: 'N1',
+          kind: 'flashcard',
+          prompt: '**N1.** Nav question?',
+          content_sha256: `sha256:${'3'.repeat(64)}`,
+          status: 'unverified',
+          checked: false,
+          concept_ids: [conceptId],
+          ineligibility: [],
+          stored_row: null,
+          line: 8,
+        }],
+      });
+
+      const atlasA = await plugin.nav.openAtlas({ concept: conceptId, lens: 'prerequisites' });
+      const domA = () => browserDom(atlasA.view.contentEl);
+      domA().findText('los-btn', 'Load practice items').fire('click');
+      await waitFor(() => Boolean(domA().findText('los-btn', 'Practise N1')));
+      domA().findText('los-btn', 'Practise N1').fire('click');
+      const checkBtnA = domA().findText('los-btn', 'Check your answer in the note');
+      const focusId = checkBtnA.getAttribute('data-los-focus-id');
+      checkBtnA.fire('click');
+      await tick(20);
+      const leafForPath = (targetPath) => {
+        let match = null;
+        app.workspace.iterateAllLeaves((l) => {
+          if (!match && l.view?.file?.path === targetPath) match = l;
+        });
+        return match;
+      };
+      const noteLeaf1 = leafForPath(note.path);
+      // Redraw Atlas A while the note tab is open!
+      atlasA.view.render();
+      const remountedBtnA = domA().findText('los-btn', 'Check your answer in the note');
+      check('redraw while note tab is open replaces button instance but keeps focus ID',
+        Boolean(focusId) && remountedBtnA && remountedBtnA !== checkBtnA
+        && remountedBtnA.getAttribute('data-los-focus-id') === focusId);
+
+      // Open a second independent note from a second Atlas leaf concurrently.
+      const atlasB = app.workspace.getLeaf(true);
+      await atlasB.setViewState({
+        type: VIEW.atlas,
+        active: true,
+        state: { concept: conceptId, module: null, lens: 'prerequisites', depth: 1 },
+      });
+      const domB = () => browserDom(atlasB.view.contentEl);
+      await waitFor(() => Boolean(domB().findText('los-btn', 'Check your answer in the note')));
+      const secondaryPath = plugin.store.records.find(
+        (r) => typeof r.path === 'string' && r.path.endsWith('.md') && r.path !== note.path
+          && app.vault.getAbstractFileByPath(r.path),
+      )?.path;
+      // Open note via plugin.openNoteAt from atlasB's button to test concurrent leaf returns & reuse.
+      if (secondaryPath) {
+        const btnB = domB().findText('los-btn', 'Practise N1');
+        btnB.setAttribute('data-los-focus-id', 'concurrent-b-btn');
+        await plugin.openNoteAt(secondaryPath, { line: 3, mode: 'preview' }, btnB, 'N1');
+      }
+      const noteLeaf2 = secondaryPath ? leafForPath(secondaryPath) : null;
+
+      const closeLeaf = (leaf) => {
+        leaf.detach();
+        app.workspace.trigger('layout-change');
+      };
+      // Close noteLeaf1 -> returns to atlasA and focuses remountedBtnA (despite Atlas A having redrawn)!
+      app.workspace.revealed = null;
+      app.workspace.active = null;
+      closeLeaf(noteLeaf1);
+      await tick(10);
+      check('closing note after Atlas redraw still reveals atlasA and focuses remounted control',
+        app.workspace.revealed === atlasA
+        && app.workspace.active === atlasA
+        && global.document.activeElement === remountedBtnA);
+
+      // Closing noteLeaf2 independently returns to atlasB (concurrent callback wasn't overwritten).
+      if (noteLeaf2) {
+        app.workspace.revealed = null;
+        app.workspace.active = null;
+        closeLeaf(noteLeaf2);
+        await tick(10);
+        check('concurrent second note return still returns to atlasB cleanly',
+          app.workspace.revealed === atlasB && app.workspace.active === atlasB);
+      }
+
+      // Reused note leaf: atlasA opens note.md, then atlasB opens the SAME note.md -> closing returns to atlasB!
+      const openBtnA = domA().findText('los-btn', 'Check your answer in the note');
+      openBtnA.fire('click');
+      await tick(20);
+      const openBtnB = domB().findText('los-btn', 'Check your answer in the note');
+      openBtnB.fire('click');
+      await tick(20);
+      const sharedNoteLeaf = leafForPath(note.path);
+      app.workspace.revealed = null;
+      app.workspace.active = null;
+      closeLeaf(sharedNoteLeaf);
+      await tick(10);
+      check('reusing an open note leaf transfers its close-return target to the newest caller (atlasB)',
+        app.workspace.revealed === atlasB && app.workspace.active === atlasB);
+
+      // Missing focus control fallback (originating leaf navigated elsewhere) & closed originating leaf.
+      domB().findText('los-btn', 'Check your answer in the note').fire('click');
+      await tick(20);
+      await atlasB.setViewState({
+        type: VIEW.atlas,
+        active: true,
+        state: { concept: null, module: null, lens: 'domains', depth: 1 },
+      });
+      const fallbackNoteLeaf = leafForPath(note.path);
+      let threwOnFallback = false;
+      app.workspace.revealed = null;
+      app.workspace.active = null;
+      try {
+        closeLeaf(fallbackNoteLeaf);
+        await tick(10);
+      } catch {
+        threwOnFallback = true;
+      }
+      check('missing target control still reveals originating leaf without throwing',
+        !threwOnFallback && app.workspace.revealed === atlasB && app.workspace.active === atlasB);
+
+      // Closed originating leaf & onunload cleanup do not throw or reveal stale leaf.
+      domA().findText('los-btn', 'Check your answer in the note').fire('click');
+      await tick(20);
+      closeLeaf(atlasA);
+      const orphanNoteLeaf = leafForPath(note.path);
+      app.workspace.revealed = null;
+      app.workspace.active = null;
+      closeLeaf(orphanNoteLeaf);
+      await tick(10);
+      check('closing note after originating leaf closed does not reveal dead leaf',
+        app.workspace.revealed !== atlasA && app.workspace.active !== atlasA);
+
+      // Unload cleanup removes pending return callbacks.
+      const postBtn = browserDom(atlasB.view.contentEl).find('los-btn')[0];
+      if (postBtn) {
+        await plugin.openNoteAt(note.path, { line: 2, mode: 'preview' }, postBtn, 'B');
+      }
+      const beforeUnloadLeaf = leafForPath(note.path);
+      plugin.onunload();
+      unloaded = true;
+      app.workspace.revealed = null;
+      app.workspace.active = null;
+      if (beforeUnloadLeaf) closeLeaf(beforeUnloadLeaf);
+      await tick(10);
+      check('onunload clears pending ResourceOpener return callbacks',
+        app.workspace.revealed === null
+        && app.workspace.active === null
+        && !plugin.practiceState.noteState(noteId).context);
+    } finally {
+      if (!unloaded) plugin.onunload();
+    }
+  }
+}

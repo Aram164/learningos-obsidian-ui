@@ -1,6 +1,7 @@
 import {
   Plugin,
   Notice,
+  type WorkspaceLeaf,
 } from 'obsidian';
 import * as fs from 'node:fs';
 import * as nodePath from 'node:path';
@@ -21,6 +22,7 @@ import {
 } from './application/draft-store';
 import type { AbilityDraft } from './application/ability-drafts';
 import { AbilityHorizon } from './application/ability-horizon';
+import { PracticeSessionStore } from './application/practice-state';
 import { ShelvingChoiceStore } from './features/shelving/selection';
 import {
   SettingsGatewayRecoveryStore,
@@ -122,6 +124,8 @@ export class LearningOSUI extends Plugin implements AppSurface {
   declare abilityHorizon: AbilityHorizon;
   /** Shelving ticks for this load only: a restart is the honest boundary. */
   declare shelvingChoices: ShelvingChoiceStore;
+  /** Per-load Practice working store: outlives redraws, never persisted. */
+  declare practiceState: PracticeSessionStore;
 
   lastAiPrompt = '';
   /** Set when startup found an unusable record; the app registers read-only. */
@@ -230,6 +234,15 @@ export class LearningOSUI extends Plugin implements AppSurface {
     this.materials = new MaterialTree(this.app);
     this.gateway = new GatewayClient(this);
     this.shelvingChoices = new ShelvingChoiceStore();
+    this.practiceState = new PracticeSessionStore({
+      store: this.store,
+      gateway: this.gateway,
+      recoveryBlocked: () => this.recoveryBlocked,
+      gatewayRecoveryState: () => this.gatewayRecoveryState(),
+      mutate: (action) => this.mutate(action),
+      isLifecycleActive: () => this.isLifecycleActive(),
+      isElementMounted: (element) => this.isElementMounted(element),
+    });
     this.abilityHorizon = new AbilityHorizon({
       gateway: this.gateway,
       store: this.store,
@@ -330,6 +343,8 @@ export class LearningOSUI extends Plugin implements AppSurface {
     this.confirmingAbilityDrafts.clear();
     this.drafts?.dispose();
     this.shelvingChoices?.clear();
+    this.practiceState?.clear?.();
+    this.resources?.clearPendingReturns?.();
     if (this.isLifecycleActive() && this.settings) {
       // This final snapshot is already ordered before any replacement
       // instance's load.  It is allowed to finish even if that instance claims
@@ -886,18 +901,24 @@ export class LearningOSUI extends Plugin implements AppSurface {
     origin: HTMLElement | null = null,
     returnLabel: string | null = null,
   ) {
+    const originLeaf = origin ? this.resources.leafContaining(origin) : null;
+    const focusId = origin?.getAttribute?.('data-los-focus-id') ?? null;
     const leaf = await this.resources.openVaultPath(path, null, view);
-    if (leaf && origin) {
-      this.resources.returnWhenClosed(leaf, origin);
+    if (leaf && originLeaf) {
+      this.resources.returnWhenClosed(leaf, originLeaf, focusId);
       if (returnLabel) {
         new Notice(`Opened ${view.mode === 'preview' ? 'read-only' : 'for editing'} — close this tab to return to ${returnLabel}.`);
       }
     }
     return leaf;
   }
-  /** Reveal the leaf that holds `element`; false when it has closed. */
-  revealContaining(element: HTMLElement): boolean {
-    return this.resources.revealContaining(element);
+  /** Reveal `originLeaf` and focus its matching `data-los-focus-id` control if present. */
+  revealLeafFocus(originLeaf: WorkspaceLeaf, focusId: string | null = null): boolean {
+    return this.resources.revealLeafFocus(originLeaf, focusId);
+  }
+  /** True when `element` still belongs to a mounted workspace view. */
+  isElementMounted(element: HTMLElement | null | undefined): boolean {
+    return this.resources.isElementMounted(element);
   }
   async openExternalPath(
     path: string,

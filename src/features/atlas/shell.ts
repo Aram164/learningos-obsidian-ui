@@ -457,7 +457,9 @@ function renderResultsInto(
   graph: AtlasGraph,
 ): void {
   container.empty();
-  if (!host.query.trim() && !filtersActive(host.filters)) return;
+  const queryActive = Boolean(host.query.trim());
+  const hasFilters = filtersActive(host.filters);
+  if (!queryActive && !hasFilters) return;
 
   const concepts = filterConcepts(graph, host.query, host.filters);
   const relations = filterRelations(graph, host.query, host.filters);
@@ -476,23 +478,31 @@ function renderResultsInto(
     cleared += ' The selected concept no longer matches the filters.';
   }
 
+  // ConceptBrowser already renders matching concepts when `host.query` is
+  // non-empty; never repeat concept rows below it in `filterResults`.
+  const conceptRows = queryActive ? [] : concepts;
+  if (queryActive && !hasFilters && !relations.length && !cleared) return;
+
+  const summary = queryActive
+    ? `${plural(relations.length, 'connection')} match.${cleared}`
+    : `${plural(conceptRows.length, 'concept')} · ${plural(relations.length, 'connection')} match.${cleared}`;
   const status = container.createDiv({
     cls: 'los-atlas-match-count los-micro',
     attr: { role: 'status' },
-    text: `${plural(concepts.length, 'concept')} · ${plural(relations.length, 'connection')} match.${cleared}`,
+    text: summary,
   });
   void status;
 
-  const shown = Math.min(host.concepts.visibleLimit, concepts.length + relations.length);
+  const shown = Math.min(host.concepts.visibleLimit, conceptRows.length + relations.length);
   let rendered = 0;
 
   const list = container.createDiv({
     cls: 'los-atlas-results',
-    attr: { role: 'group', 'aria-label': 'Matching concepts and connections' },
+    attr: { role: 'group', 'aria-label': queryActive ? 'Matching connections' : 'Matching concepts and connections' },
   });
   enableButtonGroupKeyboardNavigation(list, 'vertical');
 
-  for (const concept of concepts) {
+  for (const concept of conceptRows) {
     if (rendered >= shown) break;
     rendered += 1;
     const row = button(list, concept.label, () => {

@@ -170,24 +170,61 @@ export class ResourceOpener {
     return found;
   }
 
-  /** Reveal and focus the leaf that holds `element`; false when it is gone. */
-  revealContaining(element: HTMLElement): boolean {
-    const leaf = this.leafContaining(element);
-    if (!leaf) return false;
-    this.app.workspace.revealLeaf(leaf);
-    this.app.workspace.setActiveLeaf?.(leaf, { focus: true });
-    element.focus?.({ preventScroll: false });
+  /** True when `element` still belongs to a live mounted workspace view. */
+  isElementMounted(element: HTMLElement | null | undefined): boolean {
+    if (!element) return false;
+    if ((element as { isConnected?: boolean }).isConnected === false) return false;
+    return this.leafContaining(element) !== null;
+  }
+
+  private findFocusTarget(root: HTMLElement, focusId: string): HTMLElement | null {
+    const queryRoot = root as HTMLElement & { querySelectorAll?: (selector: string) => Iterable<Element> };
+    if (typeof queryRoot.querySelectorAll === 'function') {
+      for (const candidate of queryRoot.querySelectorAll('[data-los-focus-id]')) {
+        if (candidate.getAttribute?.('data-los-focus-id') === focusId) return candidate as HTMLElement;
+      }
+      return null;
+    }
+    const visit = (node: HTMLElement): HTMLElement | null => {
+      if (node.getAttribute?.('data-los-focus-id') === focusId) return node;
+      const children = (node as unknown as { children?: readonly unknown[] }).children;
+      if (!Array.isArray(children)) return null;
+      for (const child of children) {
+        if (!child || typeof child !== 'object') continue;
+        const match = visit(child as HTMLElement);
+        if (match) return match;
+      }
+      return null;
+    };
+    return visit(root);
+  }
+
+  /** Reveal `originLeaf` and focus its matching `data-los-focus-id` target if present. */
+  revealLeafFocus(originLeaf: WorkspaceLeaf, focusId: string | null = null): boolean {
+    let open = false;
+    this.app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
+      if (leaf === originLeaf) open = true;
+    });
+    if (!open) return false;
+    this.app.workspace.revealLeaf(originLeaf);
+    this.app.workspace.setActiveLeaf?.(originLeaf, { focus: true });
+    if (focusId) {
+      const view = originLeaf.view as { containerEl?: HTMLElement; contentEl?: HTMLElement } | undefined;
+      const container = view?.containerEl ?? view?.contentEl;
+      const target = container ? this.findFocusTarget(container, focusId) : null;
+      target?.focus?.({ preventScroll: false });
+    }
     return true;
   }
 
   /**
-   * When `opened` closes, return to the leaf that holds `origin` instead of
-   * whichever tab Obsidian picks next (UI audit PRA-06): with two Atlas tabs
-   * open, closing a note used to land on the other one. One pending return
-   * per opener; a newer handoff replaces it.
+   * When `opened` closes, return to `(originLeaf, focusId)` instead of
+   * whichever tab Obsidian picks next (UI audit PRA-06): keyed per opened
+   * leaf so distinct tabs return independently and reusing a note leaf
+   * replaces only that leaf's prior return callback.
    */
-  returnWhenClosed(opened: WorkspaceLeaf, origin: HTMLElement): void {
-    this.pendingReturn?.();
+  returnWhenClosed(opened: WorkspaceLeaf, originLeaf: WorkspaceLeaf, focusId: string | null = null): void {
+    this.pendingReturns.get(opened)?.();
     const workspace = this.app.workspace as unknown as {
       on?: (name: string, callback: () => void) => unknown;
       offref?: (ref: unknown) => void;
@@ -204,17 +241,23 @@ export class ResourceOpener {
       active = false;
       if (typeof workspace.offref === 'function') workspace.offref(ref);
       else (ref as { off?: () => void } | null)?.off?.();
-      if (this.pendingReturn === clear) this.pendingReturn = null;
+      if (this.pendingReturns.get(opened) === clear) this.pendingReturns.delete(opened);
     };
     const ref = workspace.on('layout-change', () => {
       if (!active || stillOpen()) return;
       clear();
-      this.revealContaining(origin);
+      this.revealLeafFocus(originLeaf, focusId);
     });
-    this.pendingReturn = clear;
+    this.pendingReturns.set(opened, clear);
   }
 
-  private pendingReturn: (() => void) | null = null;
+  /** Detach all workspace return listeners on plugin unload. */
+  clearPendingReturns(): void {
+    for (const clear of [...this.pendingReturns.values()]) clear();
+    this.pendingReturns.clear();
+  }
+
+  private readonly pendingReturns = new Map<WorkspaceLeaf, () => void>();
 
   /**
    * Move an open document to the assigned location, or say where to go.

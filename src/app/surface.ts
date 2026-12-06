@@ -25,6 +25,7 @@
  * Navigation returns are `unknown` on purpose: callers navigate for the effect,
  * and a view that cannot see the leaf it opened cannot start depending on it.
  */
+import type { WorkspaceLeaf } from 'obsidian';
 import type { UnitNoteModal } from './unit-note-modal';
 import type { AppNavigator } from './navigator';
 import type { ApplicationRouter } from './router';
@@ -32,6 +33,7 @@ import type { ComposerDraft, UnitNoteDraft } from '../application/draft-store';
 import type { AbilityDraft } from '../application/ability-drafts';
 import type { AbilityHorizon } from '../application/ability-horizon';
 import type { GatewayRecoveryState } from '../application/gateway-recovery';
+import type { PracticeSessionStore } from '../application/practice-state';
 import type { ProjectionRecord } from '../contracts/manifest';
 import type { MaterialEntry } from '../infrastructure/material-tree';
 import type { PageDestination } from '../infrastructure/resource-target';
@@ -71,6 +73,8 @@ export interface AppSurface {
    * outlive a closed tab and a refused approval, and never reach `data.json`.
    */
   readonly shelvingChoices: ShelvingChoiceStore;
+  /** Per-load Practice working store; cleared on plugin unload. */
+  readonly practiceState: PracticeSessionStore;
   /**
    * Obsidian's own plugin manifest — read for the version in Diagnostics.
    * Optional at both levels because that is how the host declares it
@@ -129,15 +133,17 @@ export interface AppSurface {
   openVaultPath(path: string, destination?: PageDestination | null): unknown;
   openAuthoredPath(path: string): unknown;
   /** Open a vault note at a Core-reported line (reading view by default) and
-   * return to the leaf holding `origin` when its tab closes. */
+   * return to the originating leaf + control when its tab closes. */
   openNoteAt(
     path: string,
     view: NoteView,
     origin?: HTMLElement | null,
     returnLabel?: string | null,
   ): Promise<unknown>;
-  /** Reveal the leaf that holds `element`; false when it has closed. */
-  revealContaining(element: HTMLElement): boolean;
+  /** Reveal `originLeaf` and focus its matching `data-los-focus-id` control if present. */
+  revealLeafFocus(originLeaf: WorkspaceLeaf, focusId?: string | null): boolean;
+  /** True when `element` still belongs to a mounted workspace view. */
+  isElementMounted(element: HTMLElement | null | undefined): boolean;
   openMaterialPath(path: string, destination?: PageDestination | null): unknown;
   openMaterialReferencePath(path: string, destination: PageDestination): unknown;
   copyText(value: string): void;

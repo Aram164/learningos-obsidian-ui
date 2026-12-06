@@ -37906,6 +37906,431 @@ function asAbilityLayout(value) {
   return value === "list" ? "list" : "plane";
 }
 
+// src/application/practice-state.ts
+function emptyFields() {
+  return {
+    method: "",
+    sourceId: "",
+    materialRelpath: "",
+    page: "",
+    quote: ""
+  };
+}
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (isRecord(value)) {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+function hasDraftValues(fields) {
+  return Boolean(
+    fields.method || fields.sourceId || fields.materialRelpath || fields.page || fields.quote.trim()
+  );
+}
+function createFormState(item) {
+  return {
+    open: false,
+    practising: false,
+    fields: emptyFields(),
+    attempted: false,
+    draftBannerDismissed: false,
+    phase: "editing",
+    prepared: null,
+    reviewSummary: null,
+    staleWarning: null,
+    feedback: "",
+    outcome: "",
+    uncertainDetail: null,
+    draftBaselineSha256: item?.content_sha256 ?? null,
+    draftBaselineStoredRowJson: item ? canonicalJson(item.stored_row ?? null) : null,
+    removed: false,
+    lastItem: item ?? null,
+    reconcileDeferred: false
+  };
+}
+var PracticeSessionStore = class {
+  constructor(host) {
+    this.host = host;
+  }
+  notes = /* @__PURE__ */ new Map();
+  subscribers = /* @__PURE__ */ new Set();
+  noteState(noteId) {
+    let state = this.notes.get(noteId);
+    if (!state) {
+      state = {
+        noteId,
+        context: null,
+        contextUnavailable: false,
+        loading: false,
+        loadingRecorded: false,
+        loadingSnapshotId: null,
+        activeLoadPromise: null,
+        loadGeneration: 0,
+        loadError: null,
+        loadErrorAfterRecord: false,
+        recordedNotice: false,
+        pendingFocusItemId: null,
+        skippedOpen: false,
+        submittingItemId: null,
+        forms: /* @__PURE__ */ new Map()
+      };
+      this.notes.set(noteId, state);
+    }
+    return state;
+  }
+  formState(noteId, item) {
+    const state = this.noteState(noteId);
+    let form = state.forms.get(item.item_id);
+    if (!form) {
+      form = createFormState(item);
+      state.forms.set(item.item_id, form);
+    } else if (!form.removed) {
+      form.lastItem = item;
+      if (form.draftBaselineSha256 === null) {
+        form.draftBaselineSha256 = item.content_sha256;
+        form.draftBaselineStoredRowJson = canonicalJson(item.stored_row ?? null);
+      }
+    }
+    return form;
+  }
+  subscribe(noteId, element, token, onSync) {
+    const subscriber = { noteId, element, token, onSync };
+    this.subscribers.add(subscriber);
+    return () => {
+      this.subscribers.delete(subscriber);
+    };
+  }
+  notify(noteId, excludeToken) {
+    if (!this.host.isLifecycleActive()) return;
+    for (const subscriber of [...this.subscribers]) {
+      if (!this.host.isElementMounted(subscriber.element)) {
+        this.subscribers.delete(subscriber);
+        continue;
+      }
+      if (subscriber.noteId !== noteId || subscriber.token === excludeToken) continue;
+      subscriber.onSync();
+    }
+  }
+  isRecoveryUncertain() {
+    return this.host.recoveryBlocked() || this.host.gatewayRecoveryState().kind !== "clear";
+  }
+  hasSubmittingItem(state) {
+    if (state.submittingItemId !== null) return true;
+    for (const form of state.forms.values()) {
+      if (form.phase === "submitting") return true;
+    }
+    return false;
+  }
+  /**
+   * Synchronize a note with `store.snapshotId` / `store.stale` before a view
+   * renders. Invalidates stale previews immediately and triggers a deduplicated
+   * refresh if a loaded context fell behind an unrelated canonical mutation.
+   */
+  prepareRender(noteId) {
+    const state = this.noteState(noteId);
+    if (this.hasSubmittingItem(state)) return;
+    const currentSnapshot = this.host.store.snapshotId;
+    const storeStale = this.host.store.stale;
+    const contextStale = Boolean(
+      state.context && (storeStale || !currentSnapshot || state.context.snapshot_id !== currentSnapshot)
+    );
+    if (!contextStale) return;
+    for (const form of state.forms.values()) {
+      form.prepared = null;
+      if (form.phase === "previewing") form.phase = "editing";
+    }
+    if (storeStale || !currentSnapshot) {
+      state.contextUnavailable = true;
+      state.loadError = "Rebuild the current views before reviewing practice.";
+      state.loadErrorAfterRecord = false;
+      return;
+    }
+    if (!state.loading) {
+      void this.loadNote(noteId, { force: false });
+    }
+  }
+  async loadNote(noteId, options = {}) {
+    const state = this.noteState(noteId);
+    const snapshot = this.host.store.snapshotId;
+    const recorded = Boolean(options.recorded);
+    const force = Boolean(options.force || recorded);
+    if (!force && state.loading && state.loadingSnapshotId === snapshot && state.activeLoadPromise) {
+      return state.activeLoadPromise;
+    }
+    const gen = ++state.loadGeneration;
+    state.loading = true;
+    state.loadingRecorded = recorded;
+    state.loadingSnapshotId = snapshot;
+    if (!recorded) {
+      state.recordedNotice = false;
+      state.pendingFocusItemId = null;
+    }
+    this.notify(noteId);
+    const task = (async () => {
+      try {
+        if (!snapshot || this.host.store.stale) {
+          throw new Error("Rebuild the current views before reviewing practice.");
+        }
+        const context = await this.host.gateway.practiceContext(noteId, snapshot);
+        if (!this.host.isLifecycleActive() || gen !== state.loadGeneration) return;
+        if (this.host.store.snapshotId !== snapshot || this.host.store.stale) {
+          throw new Error("The LearningOS snapshot changed. Reload practice items.");
+        }
+        this.reconcileContext(state, context, recorded);
+        state.context = context;
+        state.contextUnavailable = false;
+        state.loadError = null;
+        state.loadErrorAfterRecord = false;
+        state.recordedNotice = recorded;
+        if (recorded) state.pendingFocusItemId = options.focusItemId ?? "";
+      } catch (error) {
+        if (!this.host.isLifecycleActive() || gen !== state.loadGeneration) return;
+        for (const form of state.forms.values()) {
+          if (form.phase === "submitting") continue;
+          form.prepared = null;
+          if (form.phase === "previewing") form.phase = "editing";
+        }
+        state.contextUnavailable = state.context !== null;
+        state.loadError = errorMessage(error);
+        state.loadErrorAfterRecord = recorded;
+        state.recordedNotice = recorded;
+        state.pendingFocusItemId = null;
+      } finally {
+        if (gen === state.loadGeneration) {
+          state.loading = false;
+          state.loadingRecorded = false;
+          state.activeLoadPromise = null;
+          this.notify(noteId);
+        }
+      }
+    })();
+    state.activeLoadPromise = task;
+    return task;
+  }
+  reconcileContext(state, nextContext, fromRecordedRefresh = false) {
+    const byId = new Map(nextContext.items.map((item) => [item.item_id, item]));
+    const clearUncertain = fromRecordedRefresh && !this.isRecoveryUncertain();
+    for (const [itemId, form] of [...state.forms.entries()]) {
+      if (form.phase === "submitting") {
+        form.reconcileDeferred = true;
+        continue;
+      }
+      this.reconcileItemForm(state, itemId, form, byId.get(itemId) ?? null, clearUncertain);
+    }
+  }
+  reconcileItemForm(state, itemId, form, nextItem, clearUncertain = false) {
+    form.prepared = null;
+    if (clearUncertain && form.phase === "uncertain") {
+      form.phase = "editing";
+      form.uncertainDetail = null;
+      form.outcome = "";
+    }
+    if (!nextItem) {
+      if (hasDraftValues(form.fields)) {
+        form.removed = true;
+        if (form.phase !== "uncertain") form.phase = "editing";
+        form.staleWarning = "This exercise was removed from the note and cannot be verified.";
+      } else {
+        state.forms.delete(itemId);
+      }
+      return;
+    }
+    form.removed = false;
+    form.lastItem = nextItem;
+    const nextStoredJson = canonicalJson(nextItem.stored_row ?? null);
+    const activeDraft = hasDraftValues(form.fields);
+    if (!activeDraft && form.phase !== "uncertain") {
+      form.draftBaselineSha256 = nextItem.content_sha256;
+      form.draftBaselineStoredRowJson = nextStoredJson;
+      form.staleWarning = null;
+      form.phase = "editing";
+      return;
+    }
+    const hashChanged = form.draftBaselineSha256 !== null && form.draftBaselineSha256 !== nextItem.content_sha256;
+    const rowChanged = form.draftBaselineStoredRowJson !== null && form.draftBaselineStoredRowJson !== nextStoredJson;
+    if (form.phase !== "uncertain") {
+      if (form.phase === "previewing" || hashChanged || rowChanged) {
+        form.phase = "editing";
+      }
+    }
+    if (hashChanged) {
+      form.staleWarning = "This item's text changed since you started drafting; review before previewing.";
+    } else if (rowChanged) {
+      form.staleWarning = "The stored verification record changed; review before previewing.";
+    }
+    form.draftBaselineSha256 = nextItem.content_sha256;
+    form.draftBaselineStoredRowJson = nextStoredJson;
+  }
+  setPractising(noteId, item, open, sourceToken) {
+    const form = this.formState(noteId, item);
+    if (form.practising === open) return;
+    form.practising = open;
+    this.notify(noteId, sourceToken);
+  }
+  setSkippedOpen(noteId, open, sourceToken) {
+    const state = this.noteState(noteId);
+    if (state.skippedOpen === open) return;
+    state.skippedOpen = open;
+    this.notify(noteId, sourceToken);
+  }
+  setFormOpen(noteId, item, open, sourceToken) {
+    const form = this.formState(noteId, item);
+    if (!open && form.phase === "submitting") return false;
+    form.open = open;
+    if (!open) form.draftBannerDismissed = false;
+    this.notify(noteId, sourceToken);
+    return true;
+  }
+  updateFields(noteId, item, patch, options = {}) {
+    const form = this.formState(noteId, item);
+    if (form.phase === "submitting" || form.phase === "uncertain") return;
+    Object.assign(form.fields, patch);
+    form.draftBannerDismissed = true;
+    if (options.clearFeedback !== false) form.feedback = "";
+    if (options.attempted !== void 0) form.attempted = options.attempted;
+    form.staleWarning = null;
+    if (form.phase === "refused") {
+      form.phase = "editing";
+      form.outcome = "";
+    }
+    this.notify(noteId, options.sourceToken);
+  }
+  preparePreview(noteId, item, prepared, sourceToken) {
+    const state = this.noteState(noteId);
+    const form = this.formState(noteId, item);
+    if (form.phase === "submitting" || form.phase === "uncertain" || form.removed || state.contextUnavailable) {
+      return;
+    }
+    form.attempted = true;
+    form.feedback = "";
+    form.outcome = "";
+    form.staleWarning = null;
+    form.uncertainDetail = null;
+    form.prepared = prepared;
+    form.reviewSummary = prepared;
+    form.phase = "previewing";
+    form.draftBaselineSha256 = item.content_sha256;
+    form.draftBaselineStoredRowJson = canonicalJson(item.stored_row ?? null);
+    this.notify(noteId, sourceToken);
+  }
+  returnToEdit(noteId, item, sourceToken) {
+    const form = this.formState(noteId, item);
+    if (form.phase === "submitting" || form.phase === "uncertain") return false;
+    form.phase = "editing";
+    form.prepared = null;
+    form.outcome = "";
+    this.notify(noteId, sourceToken);
+    return true;
+  }
+  discardDraft(noteId, item, sourceToken) {
+    const state = this.noteState(noteId);
+    const form = this.formState(noteId, item);
+    if (form.phase === "submitting") return false;
+    if (form.removed) {
+      state.forms.delete(item.item_id);
+      this.notify(noteId);
+      return true;
+    }
+    form.fields = emptyFields();
+    form.attempted = false;
+    form.draftBannerDismissed = false;
+    form.phase = "editing";
+    form.prepared = null;
+    form.reviewSummary = null;
+    form.staleWarning = null;
+    form.outcome = "";
+    form.uncertainDetail = null;
+    form.feedback = "Draft discarded.";
+    form.removed = false;
+    form.draftBaselineSha256 = item.content_sha256;
+    form.draftBaselineStoredRowJson = canonicalJson(item.stored_row ?? null);
+    this.notify(noteId, sourceToken);
+    return true;
+  }
+  consumePendingFocus(noteId) {
+    const state = this.noteState(noteId);
+    const itemId = state.pendingFocusItemId;
+    if (itemId === null) return null;
+    state.pendingFocusItemId = null;
+    return itemId;
+  }
+  async submitVerification(noteId, item, sourceToken) {
+    const state = this.noteState(noteId);
+    const form = this.formState(noteId, item);
+    const prepared = form.prepared;
+    const context = state.context;
+    if (!prepared || !context || form.phase === "submitting" || form.phase === "uncertain" || state.submittingItemId !== null || form.removed || state.contextUnavailable || this.host.gateway.isBusy) {
+      return;
+    }
+    if (this.isRecoveryUncertain()) {
+      form.phase = "uncertain";
+      form.prepared = null;
+      form.uncertainDetail = "Gateway recovery has an unresolved write.";
+      form.outcome = "Outcome unconfirmed \u2014 do not re-submit. Open Diagnostics \u2192 Gateway recovery to check or settle the pending write.";
+      this.notify(noteId);
+      return;
+    }
+    if (this.host.store.stale || !this.host.store.snapshotId || this.host.store.snapshotId !== prepared.snapshotId || context.snapshot_id !== prepared.snapshotId) {
+      form.phase = "refused";
+      form.prepared = null;
+      form.outcome = "Not recorded: The LearningOS snapshot changed before recording. Reload practice items and preview again.";
+      this.notify(noteId);
+      return;
+    }
+    form.phase = "submitting";
+    form.reconcileDeferred = false;
+    form.outcome = prepared.sourceMatched ? "Checking the evidence and recording\u2026" : "Recording verification\u2026";
+    state.submittingItemId = item.item_id;
+    state.recordedNotice = false;
+    this.notify(noteId, sourceToken);
+    try {
+      await this.host.mutate(() => this.host.gateway.recordPracticeVerification(prepared.record, context));
+    } catch (error) {
+      if (!this.host.isLifecycleActive()) return;
+      state.submittingItemId = null;
+      const uncertain = this.isRecoveryUncertain() || error instanceof GatewayError && (error.gatewayCode === "RECOVERY_BLOCKED" || error.gatewayCode === "PROJECTION_FAILED" || error.gatewayCode === "RECOVERY_REQUIRED");
+      const deferred = form.reconcileDeferred;
+      form.reconcileDeferred = false;
+      if (uncertain) {
+        form.phase = "uncertain";
+        form.prepared = null;
+        form.uncertainDetail = errorMessage(error);
+        form.outcome = "Outcome unconfirmed \u2014 do not re-submit. Open Diagnostics \u2192 Gateway recovery to check or settle the pending write.";
+      } else if (isProjectionConflict(error)) {
+        form.phase = "refused";
+        form.prepared = null;
+        form.outcome = `Not recorded: ${errorMessage(error)} Reload practice items and preview again before recording.`;
+      } else {
+        form.phase = "refused";
+        form.outcome = `Not recorded: ${errorMessage(error)} Your draft is kept; choose Edit to change it.`;
+      }
+      if (deferred && state.context) {
+        const refreshed = state.context.items.find((candidate2) => candidate2.item_id === item.item_id) ?? null;
+        this.reconcileItemForm(state, item.item_id, form, refreshed);
+      }
+      this.notify(noteId);
+      return;
+    }
+    if (!this.host.isLifecycleActive()) return;
+    state.submittingItemId = null;
+    state.forms.delete(item.item_id);
+    await this.loadNote(noteId, {
+      recorded: true,
+      force: true,
+      focusItemId: item.item_id
+    });
+  }
+  clear() {
+    for (const state of this.notes.values()) {
+      state.loadGeneration += 1;
+      state.forms.clear();
+    }
+    this.notes.clear();
+    this.subscribers.clear();
+  }
+};
+
 // src/features/atlas/practice.ts
 var METHODS = [
   ["source-matched", "official-source", "Match an official answer"],
@@ -37983,24 +38408,53 @@ function openAnswer(ctx, origin) {
   }
   void ctx.plugin.openNoteAt(path, { line: ctx.item.line ?? null, mode: "preview" }, origin, ctx.item.label);
 }
+function populatePickerForSource(plugin, picker, sourceId) {
+  const record7 = plugin.store.get(sourceId);
+  const alias = registeredPath(asString(record7?.material));
+  const folder2 = asString(record7?.material_path);
+  picker.input.empty();
+  picker.wrap.hidden = true;
+  if (/\.pdf$/i.test(alias)) return alias;
+  if (folder2 && plugin.isMaterialFolder(folder2)) {
+    const pdfs = folderPdfs(plugin, folder2);
+    if (pdfs.length) {
+      picker.input.createEl("option", { text: `Choose one of ${pdfs.length} PDFs`, attr: { value: "" } });
+      for (const pdf of pdfs) picker.input.createEl("option", { text: pdf, attr: { value: pdf } });
+      picker.wrap.hidden = false;
+    }
+  }
+  return null;
+}
 function renderVerification(parent, ctx) {
-  const { plugin, note, item, title: title2 } = ctx;
+  const { plugin, note, noteId, item, formState, title: title2, contextUnavailable, listenerToken } = ctx;
+  const locked = formState.phase === "submitting" || formState.phase === "uncertain" || formState.removed;
   const fields = parent.createDiv({ cls: "los-atlas-practice-fields" });
   const answer = button(fields, `Open ${item.label}'s answer in the note`, () => {
     openAnswer(ctx, answer);
   }, "quiet");
   answer.addClass("los-atlas-practice-open-answer");
+  answer.setAttribute("data-los-focus-id", `practice:${noteId}:${item.item_id}:answer`);
   fields.createEl("p", {
     cls: "los-micro",
     text: item.line ? `Opens the note read-only at ${item.label}. Closing that tab brings you back here.` : `Opens the note read-only; look for ${item.label}. Closing that tab brings you back here.`
   });
+  const staleNotice = fields.createEl("p", {
+    cls: "los-micro los-atlas-practice-stale",
+    attr: { role: "alert" }
+  });
+  const syncStaleNotice = () => {
+    staleNotice.setText(formState.staleWarning ?? "");
+    staleNotice.hidden = !formState.staleWarning;
+  };
+  syncStaleNotice();
   const method = control(fields, "Verification method", "select");
   method.input.createEl("option", { text: "Choose a method", attr: { value: "" } });
   for (const [status, , label] of METHODS) {
     method.input.createEl("option", { text: label, attr: { value: status } });
   }
+  method.input.value = formState.fields.method;
   const official = fields.createDiv({ cls: "los-atlas-practice-fields" });
-  official.hidden = true;
+  official.hidden = formState.fields.method !== "source-matched";
   const source = control(official, "Primary evidence source", "select");
   source.input.createEl("option", { text: "Choose a linked source", attr: { value: "" } });
   for (const id of asStrings(note.sources)) {
@@ -38008,6 +38462,7 @@ function renderVerification(parent, ctx) {
     if (record7?.type !== "source") continue;
     source.input.createEl("option", { text: asLabel(record7, id), attr: { value: id } });
   }
+  source.input.value = formState.fields.sourceId;
   const picker = control(
     official,
     "PDF in this source",
@@ -38015,12 +38470,16 @@ function renderVerification(parent, ctx) {
     "Choosing a file fills in the path below."
   );
   picker.wrap.hidden = true;
+  if (formState.fields.sourceId) {
+    populatePickerForSource(plugin, picker, formState.fields.sourceId);
+  }
   const path = control(
     official,
     "PDF path relative to materials",
     "input",
     "Filled in from the source or the file you choose; type it only if the file is not listed."
   );
+  path.input.value = formState.fields.materialRelpath;
   const page = control(
     official,
     "Physical PDF page",
@@ -38028,6 +38487,7 @@ function renderVerification(parent, ctx) {
     "The page number your PDF viewer shows, counting the first sheet as 1 \u2014 not the number printed on the slide."
   );
   page.input.setAttrs({ type: "number", min: "1", step: "1" });
+  page.input.value = formState.fields.page;
   const quote = control(
     official,
     "Evidence excerpt",
@@ -38035,15 +38495,24 @@ function renderVerification(parent, ctx) {
     "Copy the official answer's words exactly; LearningOS looks for them on that page."
   );
   quote.input.setAttribute("maxlength", "240");
+  quote.input.value = formState.fields.quote;
   const draftBar = fields.createDiv({ cls: "los-actions los-atlas-practice-draft-bar" });
-  draftBar.hidden = true;
   draftBar.createSpan({ cls: "los-micro", text: "Draft kept from your last visit." });
   const feedback = parent.createEl("p", { cls: "los-micro los-atlas-practice-feedback", attr: { role: "status" } });
+  feedback.setText(formState.feedback);
   const review2 = parent.createDiv({ cls: "los-atlas-practice-review" });
-  review2.hidden = true;
-  let attempted = false;
   const all = [method, source, picker, path, page, quote];
-  const hasDraft = () => Boolean(method.input.value || source.input.value || path.input.value || page.input.value || quote.input.value.trim());
+  const hasDraft = () => hasDraftValues({
+    method: method.input.value,
+    sourceId: source.input.value,
+    materialRelpath: path.input.value,
+    page: page.input.value,
+    quote: quote.input.value
+  });
+  const syncDraftBar = () => {
+    draftBar.hidden = !(hasDraft() && !formState.draftBannerDismissed);
+  };
+  syncDraftBar();
   const validate = () => {
     const problems = [];
     if (!METHODS.some(([status]) => status === method.input.value)) {
@@ -38062,72 +38531,153 @@ function renderVerification(parent, ctx) {
     for (const field2 of all) setError(field2, problems.find(([target]) => target === field2)?.[1] ?? null);
     return problems.map(([field2]) => field2);
   };
+  if (formState.attempted) validate();
+  const focusFirst = () => {
+    const firstInvalid = all.find((field2) => field2.input.getAttribute("aria-invalid") === "true");
+    (firstInvalid ?? method).input.focus?.();
+  };
+  const showEdit = (focus = true) => {
+    plugin.practiceState.returnToEdit(noteId, item, listenerToken);
+    review2.empty();
+    review2.hidden = true;
+    fields.hidden = false;
+    syncStaleNotice();
+    syncDraftBar();
+    if (focus) focusFirst();
+  };
+  const renderReviewPanel = (summary2, focusHeading) => {
+    fields.hidden = true;
+    review2.empty();
+    review2.hidden = false;
+    const heading = review2.createEl("h4", {
+      cls: "los-atlas-practice-review-heading",
+      text: `Review before recording ${item.label}`,
+      attr: { tabindex: "-1" }
+    });
+    const facts = review2.createEl("dl", { cls: "los-atlas-practice-summary-facts" });
+    const fact2 = (term, value) => {
+      facts.createEl("dt", { text: term });
+      facts.createEl("dd", { text: value });
+    };
+    fact2("Item", `${item.label} \xB7 ${title2}`);
+    fact2("Result", summary2.methodTitle);
+    fact2("Recorded now", summary2.recordedNow);
+    if (summary2.binding) {
+      fact2("Source", asLabel(plugin.store.get(summary2.binding.source_id), summary2.binding.source_id));
+      fact2("PDF", summary2.binding.material_relpath);
+      fact2("Page", String(summary2.binding.page));
+      fact2("Excerpt", `\u201C${summary2.binding.quote}\u201D`);
+    }
+    review2.createEl("p", {
+      cls: "los-atlas-practice-check-note",
+      text: summary2.sourceMatched ? "Evidence not checked yet. Check and record asks LearningOS to find this PDF, open that page and look for your excerpt on it. If any of these fails, nothing is recorded and this draft stays." : "This records your own review of the answer, exactly as summarised above."
+    });
+    const technical = review2.createEl("details", { cls: "los-atlas-practice-technical" });
+    technical.createEl("summary", { text: "Technical details" });
+    const { expected_old: _previous, ...proposed } = summary2.record;
+    technical.createEl("pre", { text: JSON.stringify(proposed, null, 2) });
+    const outcome = review2.createEl("p", { cls: "los-atlas-practice-outcome", attr: { role: "alert" } });
+    outcome.setText(formState.outcome);
+    if (formState.uncertainDetail) {
+      review2.createEl("p", { cls: "los-micro", text: formState.uncertainDetail });
+    }
+    const actions = review2.createDiv({ cls: "los-actions" });
+    const edit = button(actions, "Edit", () => {
+      if (formState.phase === "submitting" || formState.phase === "uncertain") return;
+      showEdit();
+    }, "quiet");
+    const confirm = button(
+      actions,
+      summary2.sourceMatched ? "Check and record" : "Confirm and record",
+      () => {
+        if (confirm.disabled || formState.phase === "submitting" || formState.phase === "uncertain" || !formState.prepared || contextUnavailable || formState.removed) {
+          return;
+        }
+        confirm.disabled = true;
+        edit.disabled = true;
+        outcome.setText(summary2.sourceMatched ? "Checking the evidence and recording\u2026" : "Recording verification\u2026");
+        void plugin.practiceState.submitVerification(noteId, item, listenerToken);
+      },
+      "cta"
+    );
+    const cannotEdit = formState.phase === "submitting" || formState.phase === "uncertain";
+    const cannotSubmit = cannotEdit || formState.prepared === null || contextUnavailable || formState.removed;
+    edit.disabled = cannotEdit;
+    confirm.disabled = cannotSubmit;
+    if (formState.phase === "uncertain") {
+      button(actions, "Open Diagnostics", () => {
+        void plugin.nav.openDiagnostics();
+      }, "quiet");
+    } else if (formState.phase === "refused" && !formState.prepared) {
+      button(actions, "Reload practice items", () => {
+        void plugin.practiceState.loadNote(noteId, { force: true });
+      }, "quiet");
+    }
+    if (focusHeading) heading.focus?.();
+  };
   const changed = () => {
+    plugin.practiceState.updateFields(noteId, item, {
+      method: method.input.value,
+      sourceId: source.input.value,
+      materialRelpath: path.input.value,
+      page: page.input.value,
+      quote: quote.input.value
+    }, { clearFeedback: true, sourceToken: listenerToken });
     feedback.setText("");
-    if (attempted) validate();
+    syncStaleNotice();
+    if (formState.attempted) validate();
     draftBar.hidden = true;
     ctx.onDraft(false);
   };
   for (const field2 of all) {
     field2.input.addEventListener("change", changed);
     field2.input.addEventListener("input", changed);
+    field2.input.disabled = locked;
   }
   method.input.addEventListener("change", () => {
     official.hidden = method.input.value !== "source-matched";
   });
   picker.input.addEventListener("change", () => {
     if (!picker.input.value) return;
-    const base = registeredPath(asString(plugin.store.get(source.input.value)?.material));
-    path.input.value = `${base.replace(/\/+$/, "")}/${picker.input.value}`;
+    const base = registeredPath(asString(plugin.store.get(source.input.value)?.material)).replace(/\/+$/, "");
+    path.input.value = base ? `${base}/${picker.input.value}` : picker.input.value;
     changed();
   });
   source.input.addEventListener("change", () => {
-    const record7 = plugin.store.get(source.input.value);
-    const alias = registeredPath(asString(record7?.material));
-    const folder2 = asString(record7?.material_path);
-    picker.input.empty();
-    picker.wrap.hidden = true;
-    path.input.value = /\.pdf$/i.test(alias) ? alias : "";
-    if (!path.input.value && folder2 && plugin.isMaterialFolder(folder2)) {
-      const pdfs = folderPdfs(plugin, folder2);
-      if (pdfs.length) {
-        picker.input.createEl("option", { text: `Choose one of ${pdfs.length} PDFs`, attr: { value: "" } });
-        for (const pdf of pdfs) picker.input.createEl("option", { text: pdf, attr: { value: pdf } });
-        picker.wrap.hidden = false;
-      }
-    }
+    const fileAlias = populatePickerForSource(plugin, picker, source.input.value);
+    path.input.value = fileAlias ?? "";
     page.input.value = "";
     quote.input.value = "";
     changed();
   });
-  const focusFirst = () => {
-    const firstInvalid = all.find((field2) => field2.input.getAttribute("aria-invalid") === "true");
-    (firstInvalid ?? method).input.focus?.();
-  };
-  const showEdit = (focus = true) => {
-    review2.empty();
-    review2.hidden = true;
-    fields.hidden = false;
-    if (focus) focusFirst();
-  };
-  button(draftBar, "Discard draft", () => {
+  const discardBtn = button(draftBar, "Discard draft", () => {
+    if (formState.phase === "submitting") return;
+    plugin.practiceState.discardDraft(noteId, item, listenerToken);
     for (const field2 of all) {
       field2.input.value = "";
       setError(field2, null);
     }
     official.hidden = true;
     picker.wrap.hidden = true;
-    attempted = false;
     draftBar.hidden = true;
+    syncStaleNotice();
     feedback.setText("Draft discarded.");
     ctx.onDraft(false);
     method.input.focus?.();
   }, "tertiary");
-  button(fields, "Preview verification", () => {
-    attempted = true;
+  discardBtn.disabled = formState.phase === "submitting";
+  const previewBtn = button(fields, "Preview verification", () => {
+    if (previewBtn.disabled || contextUnavailable || formState.removed) return;
+    plugin.practiceState.updateFields(noteId, item, {}, {
+      clearFeedback: false,
+      attempted: true,
+      sourceToken: listenerToken
+    });
     const invalid = validate();
     if (invalid.length) {
-      feedback.setText(invalid.length === 1 ? "Fix the marked field." : `Fix the ${invalid.length} marked fields.`);
+      const msg = invalid.length === 1 ? "Fix the marked field." : `Fix the ${invalid.length} marked fields.`;
+      formState.feedback = msg;
+      feedback.setText(msg);
       invalid[0]?.input.focus?.();
       return;
     }
@@ -38150,65 +38700,44 @@ function renderVerification(parent, ctx) {
       reviewer_id: REVIEWER,
       ...binding ? { source_binding: binding } : {}
     };
-    feedback.setText("");
-    fields.hidden = true;
-    review2.empty();
-    review2.hidden = false;
-    const heading = review2.createEl("h4", {
-      cls: "los-atlas-practice-review-heading",
-      text: `Review before recording ${item.label}`,
-      attr: { tabindex: "-1" }
-    });
-    const facts = review2.createEl("dl", { cls: "los-atlas-practice-summary-facts" });
-    const fact2 = (term, value) => {
-      facts.createEl("dt", { text: term });
-      facts.createEl("dd", { text: value });
-    };
-    fact2("Item", `${item.label} \xB7 ${title2}`);
-    fact2("Result", methodTitle);
     const stored = item.stored_row;
-    fact2("Recorded now", capitalized(asString(stored?.status) ?? "unverified"));
-    if (binding) {
-      fact2("Source", asLabel(plugin.store.get(binding.source_id), binding.source_id));
-      fact2("PDF", binding.material_relpath);
-      fact2("Page", String(binding.page));
-      fact2("Excerpt", `\u201C${binding.quote}\u201D`);
-    }
-    review2.createEl("p", {
-      cls: "los-atlas-practice-check-note",
-      text: sourceMatched ? "Evidence not checked yet. Check and record asks LearningOS to find this PDF, open that page and look for your excerpt on it. If any of these fails, nothing is recorded and this draft stays." : "This records your own review of the answer, exactly as summarised above."
-    });
-    const technical = review2.createEl("details", { cls: "los-atlas-practice-technical" });
-    technical.createEl("summary", { text: "Technical details" });
-    const { expected_old: _previous, ...proposed } = record7;
-    technical.createEl("pre", { text: JSON.stringify(proposed, null, 2) });
-    const outcome = review2.createEl("p", { cls: "los-atlas-practice-outcome", attr: { role: "alert" } });
-    const actions = review2.createDiv({ cls: "los-actions" });
-    const edit = button(actions, "Edit", () => showEdit(), "quiet");
-    const confirm = button(actions, sourceMatched ? "Check and record" : "Confirm and record", async () => {
-      if (confirm.disabled) return;
-      confirm.disabled = true;
-      edit.disabled = true;
-      outcome.setText(sourceMatched ? "Checking the evidence and recording\u2026" : "Recording verification\u2026");
-      try {
-        await plugin.mutate(() => plugin.gateway.recordPracticeVerification(record7, ctx.context));
-      } catch (error) {
-        outcome.setText(`Not recorded: ${errorMessage(error)} Your draft is kept; choose Edit to change it.`);
-        confirm.disabled = false;
-        edit.disabled = false;
-        return;
-      }
-      await ctx.done();
-    }, "cta");
-    heading.focus?.();
+    const prepared = {
+      snapshotId: ctx.context.snapshot_id,
+      noteRevision: ctx.context.note_revision,
+      practiceIndexRevision: ctx.context.practice_index_revision,
+      contentSha256: item.content_sha256,
+      expectedOldJson: JSON.stringify(item.stored_row ?? null),
+      record: record7,
+      binding,
+      methodTitle,
+      recordedNow: capitalized(asString(stored?.status) ?? "unverified"),
+      sourceMatched
+    };
+    feedback.setText("");
+    plugin.practiceState.preparePreview(noteId, item, prepared, listenerToken);
+    renderReviewPanel(prepared, true);
   }, "quiet");
+  previewBtn.disabled = contextUnavailable || formState.removed || formState.phase === "submitting" || formState.phase === "uncertain";
+  const summary = formState.prepared ?? formState.reviewSummary;
+  if (formState.phase !== "editing" && summary) {
+    renderReviewPanel(summary, false);
+  } else {
+    review2.hidden = true;
+    fields.hidden = false;
+  }
   return {
     open() {
-      showEdit(false);
-      if (hasDraft()) draftBar.hidden = false;
+      syncStaleNotice();
+      syncDraftBar();
+      if (formState.phase === "previewing") {
+        showEdit(false);
+      }
+      if (hasDraft()) syncDraftBar();
     },
     escape() {
+      if (formState.phase === "submitting") return false;
       if (!review2.hidden) {
+        if (formState.phase === "uncertain") return true;
         showEdit();
         return false;
       }
@@ -38219,43 +38748,59 @@ function renderVerification(parent, ctx) {
   };
 }
 function renderItem(list3, base, focusItemId) {
-  const { item, title: title2 } = base;
+  const { plugin, noteId, item, title: title2, listenerToken } = base;
+  const formState = plugin.practiceState.formState(noteId, item);
   const row2 = list3.createDiv({ cls: "los-atlas-practice-item", attr: { "data-practice-item": item.item_id } });
   const head = row2.createDiv({ cls: "los-atlas-practice-head" });
   head.createEl("strong", { cls: "los-atlas-practice-title", text: `${item.label} \xB7 ${title2}` });
   const meta = head.createDiv({ cls: "los-micro los-atlas-practice-meta" });
   meta.createSpan({ text: `${capitalized(item.kind)} \xB7 ${capitalized(item.status)}` });
   const draftMark = meta.createSpan({ cls: "los-atlas-practice-draft", text: " \xB7 Draft kept" });
-  draftMark.hidden = true;
+  const updateDraftMark = (openNow, hasDraftNow) => {
+    draftMark.hidden = openNow || !hasDraftNow;
+  };
+  updateDraftMark(formState.open, hasDraftValues(formState.fields));
   meta.createSpan({ cls: "los-atlas-practice-id", text: ` \xB7 ${item.item_id}` });
   for (const reason of item.ineligibility) row2.createEl("p", { cls: "los-micro", text: reason });
   let verification = null;
-  const ctx = { ...base, onDraft: (kept) => {
-    draftMark.hidden = !kept;
-  } };
+  const ctx = {
+    ...base,
+    formState,
+    onDraft: (kept) => {
+      draftMark.hidden = !kept;
+    }
+  };
   const actions = row2.createDiv({ cls: "los-actions los-atlas-practice-actions" });
   const practise = button(actions, `Practise ${item.label}`, () => {
     attempt.hidden = !attempt.hidden;
     practise.setAttribute("aria-expanded", String(!attempt.hidden));
+    plugin.practiceState.setPractising(noteId, item, !attempt.hidden, listenerToken);
     if (!attempt.hidden) prompt.focus?.();
   }, "quiet");
   practise.addClass("los-atlas-practice-attempt-toggle");
   practise.setAttribute("aria-label", `Practise ${item.label}: ${title2}`);
-  practise.setAttribute("aria-expanded", "false");
+  practise.setAttribute("aria-expanded", String(formState.practising));
   const toggle = button(actions, `Verify ${item.label}`, () => {
+    if (!form.hidden && formState.phase === "submitting") return;
     form.hidden = !form.hidden;
-    toggle.setAttribute("aria-expanded", String(!form.hidden));
-    if (form.hidden) return;
+    const open = !form.hidden;
+    toggle.setAttribute("aria-expanded", String(open));
+    plugin.practiceState.setFormOpen(noteId, item, open, listenerToken);
+    if (!open) {
+      updateDraftMark(false, verification?.hasDraft() ?? hasDraftValues(formState.fields));
+      return;
+    }
     verification ??= renderVerification(form, ctx);
     verification.open();
+    updateDraftMark(true, verification.hasDraft());
     verification.focusFirst();
   }, "tertiary");
   toggle.addClass("los-atlas-practice-toggle");
   toggle.setAttribute("aria-label", `Verify ${item.label}: ${title2}`);
-  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-expanded", String(formState.open));
   toggle.setAttribute("data-practice-toggle", item.item_id);
   const attempt = row2.createDiv({ cls: "los-atlas-practice-attempt" });
-  attempt.hidden = true;
+  attempt.hidden = !formState.practising;
   const prompt = attempt.createDiv({
     cls: "los-atlas-practice-prompt",
     text: item.prompt,
@@ -38263,30 +38808,69 @@ function renderItem(list3, base, focusItemId) {
   });
   const attemptActions = attempt.createDiv({ cls: "los-actions" });
   const check = button(attemptActions, "Check your answer in the note", () => openAnswer(ctx, check), "quiet");
+  check.setAttribute("data-los-focus-id", `practice:${noteId}:${item.item_id}:check`);
   attempt.createEl("p", {
     cls: "los-micro",
     text: "Answer first, then open the note: it opens read-only at this question."
   });
   const form = row2.createDiv({ cls: "los-atlas-practice-form" });
-  form.hidden = true;
+  form.hidden = !formState.open;
+  if (formState.open) {
+    verification = renderVerification(form, ctx);
+  }
   form.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     event.stopPropagation?.();
+    if (formState.phase === "submitting") return;
     if (verification && !verification.escape()) return;
     form.hidden = true;
     toggle.setAttribute("aria-expanded", "false");
-    draftMark.hidden = !verification?.hasDraft();
+    plugin.practiceState.setFormOpen(noteId, item, false, listenerToken);
+    updateDraftMark(false, verification?.hasDraft() ?? hasDraftValues(formState.fields));
     toggle.focus?.({ preventScroll: true });
   });
   return focusItemId && item.item_id === focusItemId ? toggle : null;
 }
-function renderSkipped(parent, plugin, note, context) {
+function renderRemovedDraft(list3, plugin, noteId, formState) {
+  const item = formState.lastItem;
+  if (!item) return;
+  const row2 = list3.createDiv({ cls: "los-atlas-practice-item is-removed", attr: { "data-practice-item": item.item_id } });
+  const head = row2.createDiv({ cls: "los-atlas-practice-head" });
+  head.createEl("strong", { cls: "los-atlas-practice-title", text: `${item.label} \xB7 Removed from note` });
+  const meta = head.createDiv({ cls: "los-micro los-atlas-practice-meta" });
+  meta.createSpan({ text: "Draft kept" });
+  meta.createSpan({ cls: "los-atlas-practice-id", text: ` \xB7 ${item.item_id}` });
+  row2.createEl("p", {
+    cls: "los-micro los-atlas-practice-stale",
+    text: formState.staleWarning ?? "This exercise was removed from the note and cannot be verified.",
+    attr: { role: "alert" }
+  });
+  const fields = [
+    formState.fields.method && `Method: ${formState.fields.method}`,
+    formState.fields.sourceId && `Source: ${formState.fields.sourceId}`,
+    formState.fields.materialRelpath && `PDF: ${formState.fields.materialRelpath}`,
+    formState.fields.page && `Page: ${formState.fields.page}`,
+    formState.fields.quote && `Excerpt: ${formState.fields.quote}`
+  ].filter(Boolean);
+  if (fields.length) {
+    row2.createEl("p", { cls: "los-micro", text: fields.join(" \xB7 ") });
+  }
+  const actions = row2.createDiv({ cls: "los-actions" });
+  button(actions, "Discard draft", () => {
+    plugin.practiceState.discardDraft(noteId, item);
+  }, "tertiary");
+}
+function renderSkipped(parent, plugin, note, noteId, context, state, listenerToken) {
   const entries2 = context.skipped ?? context.diagnostics.map((text4) => {
     const [label, ...rest] = text4.split(": ");
     return rest.length ? { label: label ?? null, reason: rest.join(": "), line: null } : { label: null, reason: text4, line: null };
   });
   if (!entries2.length) return;
   const details = parent.createEl("details", { cls: "los-atlas-practice-skipped" });
+  if (state.skippedOpen) details.open = true;
+  details.addEventListener("toggle", () => {
+    plugin.practiceState.setSkippedOpen(noteId, Boolean(details.open), listenerToken);
+  });
   details.createEl("summary", {
     text: entries2.length === 1 ? "1 entry could not be read as an exercise" : `${entries2.length} entries could not be read as exercises`
   });
@@ -38295,73 +38879,95 @@ function renderSkipped(parent, plugin, note, context) {
     text: "The exercises listed below are unaffected. To include a skipped entry, fix its layout in the note."
   });
   const path = asString(note.path);
-  for (const entry of entries2) {
+  entries2.forEach((entry, index) => {
     const row2 = details.createDiv({ cls: "los-atlas-practice-skipped-row" });
     const reason = SKIP_REASONS[entry.reason] ?? entry.reason;
     row2.createSpan({ text: entry.label ? `${entry.label}: ${reason}.` : `${capitalized(reason)}.` });
-    if (!path) continue;
+    if (!path) return;
     const open = button(row2, entry.label ? `Open ${entry.label} in the note` : "Open the note", () => {
-      void plugin.openNoteAt(path, { line: entry.line ?? null, mode: "source" }, open, "practice");
+      void plugin.openNoteAt(path, { line: entry.line ?? null, mode: "source" }, open, entry.label ?? "skipped entry");
     }, "tertiary");
-  }
+    open.setAttribute("data-los-focus-id", `practice:${noteId}:skipped:${index}:${entry.label ?? "unlabeled"}`);
+  });
 }
 function renderPracticeReview(parent, plugin, note) {
   const noteId = asString(note.id);
   if (!noteId || note.role !== "exercise-bank" && note.role !== "mock-exam") return;
+  const listenerToken = {};
   const result = parent.createDiv({ cls: "los-atlas-practice-results", attr: { "aria-live": "polite" } });
-  const load = async (recorded = false, focusItemId) => {
-    loadButton.disabled = true;
+  const loadButton = button(parent, "Load practice items", () => {
+    void plugin.practiceState.loadNote(noteId, { force: true });
+  }, "tertiary");
+  const renderResult = () => {
     result.empty();
-    result.createEl("p", { cls: "los-micro", text: recorded ? "Verification recorded. Refreshing items\u2026" : "Loading practice items\u2026" });
-    try {
-      const snapshot = plugin.store.snapshotId;
-      if (!snapshot || plugin.store.stale) throw new Error("Rebuild the current views before reviewing practice.");
-      const context = await plugin.gateway.practiceContext(noteId, snapshot);
-      if (plugin.store.snapshotId !== snapshot || plugin.store.stale) throw new Error("The LearningOS snapshot changed. Reload practice items.");
-      result.empty();
-      if (recorded) result.createEl("p", { cls: "los-micro", text: "Verification recorded." });
-      const skippedCount = context.skipped?.length ?? context.diagnostics.length;
-      const verified = context.items.filter((item) => item.checked).length;
-      const count4 = context.items.length;
-      const summary = [`${count4} ${count4 === 1 ? "exercise" : "exercises"} ready`, `${verified} verified`];
-      if (skippedCount) summary.push(`${skippedCount} skipped`);
-      result.createEl("p", { cls: "los-atlas-practice-summary", text: summary.join(" \xB7 ") });
-      if (count4) {
-        result.createEl("p", {
-          cls: "los-micro",
-          text: "Practise shows a question; its answer stays in the note until you open it. Verify records whether the stored answer is right. Spaced repetition happens in LearnKit: a flashcard verified against an official PDF can be exported there."
-        });
-      }
-      renderSkipped(result, plugin, note, context);
-      if (!count4 && !skippedCount) {
-        result.createEl("p", { cls: "los-micro", text: "No supported practice items in this note." });
-      }
-      const list3 = result.createDiv({ cls: "los-atlas-practice-list" });
-      let restoreTarget = null;
-      for (const item of context.items) {
-        const target = renderItem(list3, {
-          plugin,
-          note,
-          context,
-          item,
-          title: practiceTitle(item.prompt, item.label),
-          done: () => load(true, item.item_id)
-        }, focusItemId);
-        restoreTarget ??= target;
-      }
-      if (recorded) (restoreTarget ?? loadButton).focus?.({ preventScroll: true });
-    } catch (error) {
-      result.empty();
+    const state = plugin.practiceState.noteState(noteId);
+    loadButton.disabled = state.loading;
+    if (state.loading) {
+      result.createEl("p", {
+        cls: "los-micro",
+        text: state.loadingRecorded ? "Verification recorded. Refreshing items\u2026" : "Loading practice items\u2026"
+      });
+      return;
+    }
+    const hasError = state.loadError !== null;
+    if (hasError) {
       const failure = result.createDiv({ cls: "los-atlas-practice-failure", attr: { role: "alert" } });
       failure.createEl("p", {
-        text: `${recorded ? "Verification recorded. " : ""}Practice items could not be loaded: ${errorMessage(error)}`
+        text: `${state.loadErrorAfterRecord ? "Verification recorded. " : ""}Practice items could not be loaded: ${state.loadError}`
       });
-      button(failure, "Try again", () => load(), "quiet");
-    } finally {
-      loadButton.disabled = false;
+      button(failure, "Try again", () => {
+        void plugin.practiceState.loadNote(noteId, { force: true });
+      }, "quiet");
+    }
+    const context = state.context;
+    if (!context) return;
+    if (!hasError && state.recordedNotice) {
+      result.createEl("p", { cls: "los-micro", text: "Verification recorded." });
+    }
+    const skippedCount = context.skipped?.length ?? context.diagnostics.length;
+    const verified = context.items.filter((item) => item.checked).length;
+    const count4 = context.items.length;
+    const summary = [`${count4} ${count4 === 1 ? "exercise" : "exercises"} ready`, `${verified} verified`];
+    if (skippedCount) summary.push(`${skippedCount} skipped`);
+    result.createEl("p", { cls: "los-atlas-practice-summary", text: summary.join(" \xB7 ") });
+    if (count4) {
+      result.createEl("p", {
+        cls: "los-micro",
+        text: "Practise shows a question; its answer stays in the note until you open it. Verify records whether the stored answer is right. Spaced repetition happens in LearnKit: a flashcard verified against an official PDF can be exported there."
+      });
+    }
+    renderSkipped(result, plugin, note, noteId, context, state, listenerToken);
+    if (!count4 && !skippedCount) {
+      result.createEl("p", { cls: "los-micro", text: "No supported practice items in this note." });
+    }
+    const focusItemId = !hasError && state.recordedNotice ? plugin.practiceState.consumePendingFocus(noteId) : null;
+    const list3 = result.createDiv({ cls: "los-atlas-practice-list" });
+    let restoreTarget = null;
+    for (const item of context.items) {
+      const target = renderItem(list3, {
+        plugin,
+        note,
+        noteId,
+        context,
+        item,
+        title: practiceTitle(item.prompt, item.label),
+        contextUnavailable: state.contextUnavailable || hasError,
+        listenerToken
+      }, focusItemId);
+      restoreTarget ??= target;
+    }
+    for (const formState of state.forms.values()) {
+      if (formState.removed && hasDraftValues(formState.fields)) {
+        renderRemovedDraft(list3, plugin, noteId, formState);
+      }
+    }
+    if (focusItemId !== null) {
+      (restoreTarget ?? loadButton).focus?.({ preventScroll: true });
     }
   };
-  const loadButton = button(parent, "Load practice items", () => load(), "tertiary");
+  plugin.practiceState.prepareRender(noteId);
+  plugin.practiceState.subscribe(noteId, result, listenerToken, renderResult);
+  renderResult();
 }
 
 // src/features/atlas/domain-model.ts
@@ -43706,7 +44312,9 @@ function renderQuickLinks(parent, root) {
 }
 function renderResultsInto(container, host, graph) {
   container.empty();
-  if (!host.query.trim() && !filtersActive(host.filters)) return;
+  const queryActive = Boolean(host.query.trim());
+  const hasFilters = filtersActive(host.filters);
+  if (!queryActive && !hasFilters) return;
   const concepts = filterConcepts(graph, host.query, host.filters);
   const relations = filterRelations(graph, host.query, host.filters);
   let cleared = "";
@@ -43719,20 +44327,23 @@ function renderResultsInto(container, host, graph) {
     host.concepts.selected = null;
     cleared += " The selected concept no longer matches the filters.";
   }
+  const conceptRows = queryActive ? [] : concepts;
+  if (queryActive && !hasFilters && !relations.length && !cleared) return;
+  const summary = queryActive ? `${plural2(relations.length, "connection")} match.${cleared}` : `${plural2(conceptRows.length, "concept")} \xB7 ${plural2(relations.length, "connection")} match.${cleared}`;
   const status = container.createDiv({
     cls: "los-atlas-match-count los-micro",
     attr: { role: "status" },
-    text: `${plural2(concepts.length, "concept")} \xB7 ${plural2(relations.length, "connection")} match.${cleared}`
+    text: summary
   });
   void status;
-  const shown = Math.min(host.concepts.visibleLimit, concepts.length + relations.length);
+  const shown = Math.min(host.concepts.visibleLimit, conceptRows.length + relations.length);
   let rendered = 0;
   const list3 = container.createDiv({
     cls: "los-atlas-results",
-    attr: { role: "group", "aria-label": "Matching concepts and connections" }
+    attr: { role: "group", "aria-label": queryActive ? "Matching connections" : "Matching concepts and connections" }
   });
   enableButtonGroupKeyboardNavigation(list3, "vertical");
-  for (const concept of concepts) {
+  for (const concept of conceptRows) {
     if (rendered >= shown) break;
     rendered += 1;
     const row2 = button(list3, concept.label, () => {
@@ -50948,6 +51559,23 @@ var AtlasView = class extends import_obsidian11.ItemView {
       if (this.pendingConceptPlace === place) this.pendingConceptPlace = null;
     });
   }
+  /**
+   * Enter a clean global concept search from another surface (e.g. Library),
+   * clearing any pre-existing module/domain/browse/connection filters.
+   */
+  startSearch(query) {
+    this.query = query;
+    this.module = null;
+    this.concepts.domain = null;
+    this.concepts.subdomain = null;
+    this.concepts.selected = null;
+    this.concepts.recentsOnly = false;
+    this.concepts.browseAll = false;
+    this.filters = { ...EMPTY_FILTERS };
+    this.edgeId = null;
+    this.relationAction = null;
+    this.render();
+  }
   get canConceptBack() {
     return !this.pendingConceptTraversal && this.conceptPast.length > 0;
   }
@@ -57948,7 +58576,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:f38f9abe897a3c0bf085e16c1962d6517c546b60475cdca3b2521705fc3833ca" : "unavailable";
+  return true ? "sha256:c6b5c1d7cc29b3234391324084554ddd4da18a7868bb00c594240cefedc15c44" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -61601,9 +62229,11 @@ var AppNavigator = class {
    * ending in a dead end. The query is working state, never route state.
    */
   async openAtlasSearch(query) {
-    const leaf = await this.openAtlas({ concept: null, lens: "prerequisites" });
+    const leaf = await this.openAtlas({ concept: null, module: null, lens: "prerequisites" });
     const view = leaf?.view;
-    if (view && typeof view.render === "function") {
+    if (view && typeof view.startSearch === "function") {
+      view.startSearch(query);
+    } else if (view && typeof view.render === "function") {
       view.query = query;
       view.render();
     }
@@ -63317,23 +63947,58 @@ var ResourceOpener = class {
     });
     return found;
   }
-  /** Reveal and focus the leaf that holds `element`; false when it is gone. */
-  revealContaining(element) {
-    const leaf = this.leafContaining(element);
-    if (!leaf) return false;
-    this.app.workspace.revealLeaf(leaf);
-    this.app.workspace.setActiveLeaf?.(leaf, { focus: true });
-    element.focus?.({ preventScroll: false });
+  /** True when `element` still belongs to a live mounted workspace view. */
+  isElementMounted(element) {
+    if (!element) return false;
+    if (element.isConnected === false) return false;
+    return this.leafContaining(element) !== null;
+  }
+  findFocusTarget(root, focusId) {
+    const queryRoot = root;
+    if (typeof queryRoot.querySelectorAll === "function") {
+      for (const candidate2 of queryRoot.querySelectorAll("[data-los-focus-id]")) {
+        if (candidate2.getAttribute?.("data-los-focus-id") === focusId) return candidate2;
+      }
+      return null;
+    }
+    const visit = (node) => {
+      if (node.getAttribute?.("data-los-focus-id") === focusId) return node;
+      const children = node.children;
+      if (!Array.isArray(children)) return null;
+      for (const child of children) {
+        if (!child || typeof child !== "object") continue;
+        const match = visit(child);
+        if (match) return match;
+      }
+      return null;
+    };
+    return visit(root);
+  }
+  /** Reveal `originLeaf` and focus its matching `data-los-focus-id` target if present. */
+  revealLeafFocus(originLeaf, focusId = null) {
+    let open = false;
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      if (leaf === originLeaf) open = true;
+    });
+    if (!open) return false;
+    this.app.workspace.revealLeaf(originLeaf);
+    this.app.workspace.setActiveLeaf?.(originLeaf, { focus: true });
+    if (focusId) {
+      const view = originLeaf.view;
+      const container = view?.containerEl ?? view?.contentEl;
+      const target = container ? this.findFocusTarget(container, focusId) : null;
+      target?.focus?.({ preventScroll: false });
+    }
     return true;
   }
   /**
-   * When `opened` closes, return to the leaf that holds `origin` instead of
-   * whichever tab Obsidian picks next (UI audit PRA-06): with two Atlas tabs
-   * open, closing a note used to land on the other one. One pending return
-   * per opener; a newer handoff replaces it.
+   * When `opened` closes, return to `(originLeaf, focusId)` instead of
+   * whichever tab Obsidian picks next (UI audit PRA-06): keyed per opened
+   * leaf so distinct tabs return independently and reusing a note leaf
+   * replaces only that leaf's prior return callback.
    */
-  returnWhenClosed(opened, origin) {
-    this.pendingReturn?.();
+  returnWhenClosed(opened, originLeaf, focusId = null) {
+    this.pendingReturns.get(opened)?.();
     const workspace = this.app.workspace;
     if (typeof workspace.on !== "function") return;
     let active = true;
@@ -63349,16 +64014,21 @@ var ResourceOpener = class {
       active = false;
       if (typeof workspace.offref === "function") workspace.offref(ref);
       else ref?.off?.();
-      if (this.pendingReturn === clear) this.pendingReturn = null;
+      if (this.pendingReturns.get(opened) === clear) this.pendingReturns.delete(opened);
     };
     const ref = workspace.on("layout-change", () => {
       if (!active || stillOpen()) return;
       clear();
-      this.revealContaining(origin);
+      this.revealLeafFocus(originLeaf, focusId);
     });
-    this.pendingReturn = clear;
+    this.pendingReturns.set(opened, clear);
   }
-  pendingReturn = null;
+  /** Detach all workspace return listeners on plugin unload. */
+  clearPendingReturns() {
+    for (const clear of [...this.pendingReturns.values()]) clear();
+    this.pendingReturns.clear();
+  }
+  pendingReturns = /* @__PURE__ */ new Map();
   /**
    * Move an open document to the assigned location, or say where to go.
    *
@@ -64163,6 +64833,15 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     this.materials = new MaterialTree(this.app);
     this.gateway = new GatewayClient(this);
     this.shelvingChoices = new ShelvingChoiceStore();
+    this.practiceState = new PracticeSessionStore({
+      store: this.store,
+      gateway: this.gateway,
+      recoveryBlocked: () => this.recoveryBlocked,
+      gatewayRecoveryState: () => this.gatewayRecoveryState(),
+      mutate: (action) => this.mutate(action),
+      isLifecycleActive: () => this.isLifecycleActive(),
+      isElementMounted: (element) => this.isElementMounted(element)
+    });
     this.abilityHorizon = new AbilityHorizon({
       gateway: this.gateway,
       store: this.store,
@@ -64249,6 +64928,8 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     this.confirmingAbilityDrafts.clear();
     this.drafts?.dispose();
     this.shelvingChoices?.clear();
+    this.practiceState?.clear?.();
+    this.resources?.clearPendingReturns?.();
     if (this.isLifecycleActive() && this.settings) {
       void this.enqueueSettingsSave(cloneSettings(this.settings), {
         requireOwner: false
@@ -64719,18 +65400,24 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
    * and return to the leaf holding `origin` when that note's tab closes.
    */
   async openNoteAt(path, view, origin = null, returnLabel = null) {
+    const originLeaf = origin ? this.resources.leafContaining(origin) : null;
+    const focusId = origin?.getAttribute?.("data-los-focus-id") ?? null;
     const leaf = await this.resources.openVaultPath(path, null, view);
-    if (leaf && origin) {
-      this.resources.returnWhenClosed(leaf, origin);
+    if (leaf && originLeaf) {
+      this.resources.returnWhenClosed(leaf, originLeaf, focusId);
       if (returnLabel) {
         new import_obsidian28.Notice(`Opened ${view.mode === "preview" ? "read-only" : "for editing"} \u2014 close this tab to return to ${returnLabel}.`);
       }
     }
     return leaf;
   }
-  /** Reveal the leaf that holds `element`; false when it has closed. */
-  revealContaining(element) {
-    return this.resources.revealContaining(element);
+  /** Reveal `originLeaf` and focus its matching `data-los-focus-id` control if present. */
+  revealLeafFocus(originLeaf, focusId = null) {
+    return this.resources.revealLeafFocus(originLeaf, focusId);
+  }
+  /** True when `element` still belongs to a mounted workspace view. */
+  isElementMounted(element) {
+    return this.resources.isElementMounted(element);
   }
   async openExternalPath(path, successMessage = "Opened in the default app.") {
     return this.resources.openExternalPath(path, successMessage);

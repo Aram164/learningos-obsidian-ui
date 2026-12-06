@@ -125,7 +125,7 @@ async function runDesign(design) {
   await tick();
   check(`${design}: alias search finds the concept as a keyboard row`,
     Boolean(root().find('los-btn')
-      .find((row) => row.getAttribute('data-row-key') === 'concept:concept-bedingte-wahrscheinlichkeit')));
+      .find((row) => row.getAttribute('data-preview-concept') === 'concept-bedingte-wahrscheinlichkeit')));
 
   // Path lens is an ordered text list.
   await plugin.nav.openAtlas({ concept: 'concept-logistic-regression', lens: 'path' });

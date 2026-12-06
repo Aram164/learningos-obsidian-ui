@@ -29,12 +29,16 @@ import type { AtlasFilters, EvidenceBinding } from './graph';
 export type AtlasPlugin = Pick<
   AppSurface,
   | 'gateway'
+  | 'gatewayRecoveryState'
   | 'generate'
+  | 'isElementMounted'
   | 'mutate'
   | 'openMaterialReferencePath'
   | 'openVaultPath'
   | 'openNoteAt'
-  | 'revealContaining'
+  | 'practiceState'
+  | 'recoveryBlocked'
+  | 'revealLeafFocus'
   | 'listMaterialFolder'
   | 'isMaterialFolder'
   | 'settings'

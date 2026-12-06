@@ -500,6 +500,24 @@ export class AtlasView extends ItemView implements AtlasHost {
     });
   }
 
+  /**
+   * Enter a clean global concept search from another surface (e.g. Library),
+   * clearing any pre-existing module/domain/browse/connection filters.
+   */
+  startSearch(query: string): void {
+    this.query = query;
+    this.module = null;
+    this.concepts.domain = null;
+    this.concepts.subdomain = null;
+    this.concepts.selected = null;
+    this.concepts.recentsOnly = false;
+    this.concepts.browseAll = false;
+    this.filters = { ...EMPTY_FILTERS };
+    this.edgeId = null;
+    this.relationAction = null;
+    this.render();
+  }
+
   get canConceptBack(): boolean { return !this.pendingConceptTraversal && this.conceptPast.length > 0; }
   get canConceptForward(): boolean { return !this.pendingConceptTraversal && this.conceptFuture.length > 0; }
 
