@@ -284,6 +284,97 @@
         }
       ]
     },
+    "concept.create": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "capabilities/concept.create.schema.json",
+      "title": "payload for capability concept.create",
+      "description": "Derived from the los CLI parser for this capability's named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "check": {
+          "type": "boolean",
+          "description": "report the creation diff without writing"
+        },
+        "expected_diff_sha256": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "description": "diff hash from a check run; apply refuses anything else"
+        },
+        "file": {
+          "type": "string",
+          "description": "concept creation batch as a YAML file"
+        },
+        "record": {
+          "type": "object",
+          "properties": {
+            "concepts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "aliases": {
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "domain_hints": {
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "description_evidence": {
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "label"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 20
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "concepts"
+          ],
+          "description": "Batch of 1 to 20 new concept records carrying id, label and optional aliases, description, domain_hints and description_evidence."
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "file"
+          ]
+        },
+        {
+          "required": [
+            "record"
+          ]
+        }
+      ]
+    },
     "concept.relations.change": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "capabilities/concept.relations.change.schema.json",
@@ -1983,6 +2074,81 @@
             "id"
           ],
           "description": "Attaches verified local material and/or replaces evaluations; identity and every intake-owned field stay with source.intake.record."
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "file"
+          ]
+        },
+        {
+          "required": [
+            "record"
+          ]
+        }
+      ]
+    },
+    "source.topics.revise": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "capabilities/source.topics.revise.schema.json",
+      "title": "payload for capability source.topics.revise",
+      "description": "Derived from the los CLI parser for this capability's named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "check": {
+          "type": "boolean",
+          "description": "report the field-level diff without writing"
+        },
+        "expected_diff_sha256": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "description": "diff hash from a check run; apply refuses anything else"
+        },
+        "file": {
+          "type": "string",
+          "description": "topic revision batch as a YAML file"
+        },
+        "record": {
+          "type": "object",
+          "properties": {
+            "records": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "add": {
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "remove": {
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "id"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 20
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "records"
+          ],
+          "description": "Batch of 1 to 20 per-source topic delta rows naming an existing source id and explicit add and/or remove lists from sources/topics.yaml."
         }
       },
       "oneOf": [
@@ -4027,6 +4193,119 @@
     "collection-entry-revise": {
       "operation": "collection.entry.revise",
       "handler": "learning_os.adapters.cli.invoke:collection.entry.revise",
+      "operation_kind": null,
+      "required": [],
+      "mutually_exclusive": [
+        {
+          "required": true,
+          "dests": [
+            "file",
+            "record"
+          ]
+        }
+      ],
+      "properties": {
+        "file": {
+          "flags": [
+            "--file"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "record": {
+          "flags": [
+            "--record"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "check": {
+          "flags": [
+            "--check"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "expected_diff_sha256": {
+          "flags": [
+            "--expected-diff-sha256"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "approve": {
+          "flags": [
+            "--approve"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
+        },
+        "expected_snapshot": {
+          "flags": [
+            "--expected-snapshot"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
+        },
+        "expected_revision": {
+          "flags": [
+            "--expected-revision"
+          ],
+          "position": null,
+          "action": "append",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
+        },
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        }
+      }
+    },
+    "concept-create": {
+      "operation": "concept.create",
+      "handler": "learning_os.adapters.cli.invoke:concept.create",
       "operation_kind": null,
       "required": [],
       "mutually_exclusive": [
@@ -9338,6 +9617,119 @@
     "source-revise": {
       "operation": "source.record.revise",
       "handler": "learning_os.adapters.cli.invoke:source.record.revise",
+      "operation_kind": null,
+      "required": [],
+      "mutually_exclusive": [
+        {
+          "required": true,
+          "dests": [
+            "file",
+            "record"
+          ]
+        }
+      ],
+      "properties": {
+        "file": {
+          "flags": [
+            "--file"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "record": {
+          "flags": [
+            "--record"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "check": {
+          "flags": [
+            "--check"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "expected_diff_sha256": {
+          "flags": [
+            "--expected-diff-sha256"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "approve": {
+          "flags": [
+            "--approve"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
+        },
+        "expected_snapshot": {
+          "flags": [
+            "--expected-snapshot"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
+        },
+        "expected_revision": {
+          "flags": [
+            "--expected-revision"
+          ],
+          "position": null,
+          "action": "append",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
+        },
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        }
+      }
+    },
+    "source-topics-revise": {
+      "operation": "source.topics.revise",
+      "handler": "learning_os.adapters.cli.invoke:source.topics.revise",
       "operation_kind": null,
       "required": [],
       "mutually_exclusive": [
