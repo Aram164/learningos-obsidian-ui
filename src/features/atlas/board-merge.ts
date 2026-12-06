@@ -1,7 +1,7 @@
 /**
- * Pure merge for editable Atlas boards (P3, IMPLEMENTATION-PLAN §P3 steps
- * 17-18). No host APIs here: the controller feeds bytes in and writes the
- * result out, so every refusal is testable without Obsidian.
+ * Pure merge and sidecar reconciliation for editable Atlas boards (P3, ADR-024, ADR-025).
+ * No host APIs here: the controller feeds bytes/digests in and writes the result out,
+ * so every merge rule, z-order rule, and recovery refusal is testable without Obsidian.
  */
 
 export type CanvasObject = Record<string, unknown> & { id?: unknown };
@@ -10,21 +10,73 @@ export interface CanvasData {
   edges?: CanvasObject[];
   [key: string]: unknown;
 }
+
+export interface NodeGeometry {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface PendingBoardRefresh {
+  before_working_sha256: string;
+  after_working_sha256: string;
+  target_template_sha256: string;
+  after_managed_ids: string[];
+  after_template_geometry?: Record<string, NodeGeometry>;
+}
+
 export interface BoardSidecar {
   schema_version: 1;
   template_sha256: string;
   managed_ids: string[];
+  template_geometry?: Record<string, NodeGeometry>;
+  pending_refresh?: PendingBoardRefresh;
 }
+
+export interface NodeIdentityMigration {
+  readonly fromId: string;
+  readonly toId: string;
+}
+
+export interface AuthoredEdgeRepoint {
+  readonly edgeId: string;
+  readonly fromBefore: string;
+  readonly fromAfter: string;
+  readonly toBefore: string;
+  readonly toAfter: string;
+}
+
+export interface MergeMigrations {
+  readonly nodes: readonly NodeIdentityMigration[];
+  readonly repointedEdges: readonly AuthoredEdgeRepoint[];
+}
+
 export type MergeResult =
-  | { ok: true; canvas: CanvasData; managedIds: string[] }
+  | { ok: true; canvas: CanvasData; managedIds: string[]; migrations: MergeMigrations }
+  | { ok: false; reason: string };
+
+export type ReconciledSidecarResult =
+  | {
+      ok: true;
+      state: 'clean' | 'rolled-back-before' | 'promoted-after';
+      settledSidecar: BoardSidecar;
+    }
   | { ok: false; reason: string };
 
 const RESERVED_PREFIXES = [
   'los-concept-', 'los-rel-', 'los-evidence-', 'los-scope-', 'los-group-', 'los-external-',
 ];
+const HEX64_RE = /^[a-f0-9]{64}$/;
+/** Core's GROUP_PAD (atlas_boards.py): the margin a grown group keeps around a member. */
+const MEMBER_PAD = 40;
 
 function isReserved(id: string): boolean {
   return RESERVED_PREFIXES.some((prefix) => id.startsWith(prefix));
+}
+
+function isManagedGroupId(id: string): boolean {
+  return id.startsWith('los-group-') && id !== 'los-group-empty';
 }
 
 function transitionCounterpartId(id: string): string | null {
@@ -38,11 +90,57 @@ function transitionCounterpartId(id: string): string | null {
   return null;
 }
 
-function validGeometry(node: CanvasObject): boolean {
+function validGeometry(node: Record<string, unknown>): boolean {
   return ['x', 'y', 'width', 'height'].every((key) => {
     const value = node[key];
     return typeof value === 'number' && Number.isFinite(value);
   }) && (node.width as number) > 0 && (node.height as number) > 0;
+}
+
+function toGeometry(node: CanvasObject): NodeGeometry {
+  return {
+    x: node.x as number,
+    y: node.y as number,
+    width: node.width as number,
+    height: node.height as number,
+  };
+}
+
+function sameGeometry(a: NodeGeometry, b: NodeGeometry): boolean {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+
+function boxContains(outer: NodeGeometry, inner: NodeGeometry): boolean {
+  return inner.x >= outer.x
+    && inner.y >= outer.y
+    && (inner.x + inner.width) <= (outer.x + outer.width)
+    && (inner.y + inner.height) <= (outer.y + outer.height);
+}
+
+function boxOverlaps(a: NodeGeometry, b: NodeGeometry): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width
+    && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+function findContainingGroup(
+  card: NodeGeometry,
+  groups: ReadonlyMap<string, NodeGeometry>,
+): string | null {
+  for (const [gid, gbox] of groups) {
+    if (boxContains(gbox, card)) return gid;
+  }
+  return null;
+}
+
+export function extractTemplateGeometry(template: CanvasData): Record<string, NodeGeometry> {
+  const entries: Array<[string, NodeGeometry]> = [];
+  for (const node of template.nodes ?? []) {
+    if (typeof node.id === 'string' && isReserved(node.id) && validGeometry(node)) {
+      entries.push([node.id, toGeometry(node)]);
+    }
+  }
+  entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return Object.fromEntries(entries);
 }
 
 function idsOf(items: CanvasObject[] | undefined): string[] | null {
@@ -50,7 +148,7 @@ function idsOf(items: CanvasObject[] | undefined): string[] | null {
   const seen = new Set<string>();
   for (const item of items ?? []) {
     if (typeof item.id !== 'string' || !item.id) return null;
-    if (seen.has(item.id)) return null; // duplicate
+    if (seen.has(item.id)) return null;
     seen.add(item.id);
     ids.push(item.id);
   }
@@ -58,15 +156,26 @@ function idsOf(items: CanvasObject[] | undefined): string[] | null {
 }
 
 /**
- * Merge `nextTemplate` into the working board. Surviving managed nodes keep
- * the working geometry; authored objects keep their bytes and order; a
- * managed node referenced by an authored edge survives as a retired layout
- * object until that edge is gone. Any doubt refuses with zero writes.
+ * Merge `nextTemplate` into the working board.
+ *
+ * - When `previousTemplateGeometry` is supplied (from the board sidecar), user
+ *   displacement is measured strictly against the previous template (`P_working - P_prev`):
+ *   untouched managed groups reflow/resize to `nextTemplate`; user-moved managed
+ *   groups keep their working anchor while expanding for newly added members;
+ *   untouched or group-carried cards follow domain moves and group reflows cleanly;
+ *   independently customized cards preserve their exact working geometry.
+ * - When `previousTemplateGeometry` is absent (pre-existing legacy sidecars),
+ *   a conservative non-guessing policy applies: surviving cards keep working
+ *   geometry verbatim, and surviving managed groups keep `(x, y)` while growing
+ *   `(width, height)` to `max(working, nextTemplate)`.
+ * - Z-order: managed `los-group-*` containers stay beneath managed cards while
+ *   preserving the relative z-order of user-authored groups and cards.
  */
 export function mergeBoards(
   previousManagedIds: readonly string[],
   working: CanvasData,
   nextTemplate: CanvasData,
+  previousTemplateGeometry?: Readonly<Record<string, NodeGeometry>>,
 ): MergeResult {
   const workingNodes = working.nodes ?? [];
   const workingEdges = working.edges ?? [];
@@ -100,30 +209,134 @@ export function mergeBoards(
       return { ok: false, reason: `Board object ${String(node.id)} has invalid geometry.` };
     }
   }
+
   const workingById = new Map(workingNodes.map((node) => [node.id as string, node]));
   const templateById = new Map(templateNodes.map((node) => [node.id as string, node]));
   const merged = new Map<string, CanvasObject>();
-  // Map old managed id -> new managed id across unambiguous los-external- <-> los-concept- transitions.
   const migratedFrom = new Map<string, string>();
+  const nodeMigrations: NodeIdentityMigration[] = [];
 
-  // Managed nodes: template semantics, working geometry. The portal target
-  // and flag survive only when an accepted file target survives (step 21):
-  // the generated template, or the same child's editable working board,
-  // whose path the reserved scope id itself names.
+  const nextGroups = new Map<string, NodeGeometry>();
   for (const id of templateNodeIds) {
+    const tNode = templateById.get(id)!;
+    if (tNode.type === 'group' && isManagedGroupId(id)) {
+      nextGroups.set(id, toGeometry(tNode));
+    }
+  }
+
+  const prevGroups = new Map<string, NodeGeometry>();
+  if (previousTemplateGeometry) {
+    for (const [gid, geom] of Object.entries(previousTemplateGeometry)) {
+      if (isManagedGroupId(gid)) {
+        prevGroups.set(gid, geom);
+      }
+    }
+  }
+
+  // First pass: resolve managed group boxes and anchors so member cards know their target group anchor.
+  const groupAnchors = new Map<string, { x: number; y: number }>();
+  for (const [gid, nextBox] of nextGroups) {
+    const tGroup = templateById.get(gid)!;
+    const wGroup = workingById.get(gid);
+    const prevBox = previousTemplateGeometry?.[gid];
+    const node: CanvasObject = { ...tGroup };
+    if (!wGroup) {
+      groupAnchors.set(gid, { x: nextBox.x, y: nextBox.y });
+    } else if (!prevBox) {
+      // Conservative policy when historical template geometry is unavailable:
+      // keep working anchor and never shrink user-enlarged or grown template bounds.
+      const wBox = toGeometry(wGroup);
+      node.x = wBox.x;
+      node.y = wBox.y;
+      node.width = Math.max(wBox.width, nextBox.width);
+      node.height = Math.max(wBox.height, nextBox.height);
+      groupAnchors.set(gid, { x: wBox.x, y: wBox.y });
+    } else {
+      const wBox = toGeometry(wGroup);
+      const userMoved = wBox.x !== prevBox.x || wBox.y !== prevBox.y;
+      const userResized = wBox.width !== prevBox.width || wBox.height !== prevBox.height;
+      const anchorX = userMoved ? wBox.x : nextBox.x;
+      const anchorY = userMoved ? wBox.y : nextBox.y;
+      node.x = anchorX;
+      node.y = anchorY;
+      node.width = userResized ? Math.max(wBox.width, nextBox.width) : nextBox.width;
+      node.height = userResized ? Math.max(wBox.height, nextBox.height) : nextBox.height;
+      groupAnchors.set(gid, { x: anchorX, y: anchorY });
+    }
+    merged.set(gid, node);
+  }
+
+  // Second pass: resolve all non-group managed template nodes.
+  const customizedMembers = new Map<string, string>();
+  for (const id of templateNodeIds) {
+    if (merged.has(id)) continue;
     const template = templateById.get(id)!;
+    const nextBox = toGeometry(template);
+    const nextGroupId = findContainingGroup(nextBox, nextGroups);
+
+    let sourceId = id;
     let current = workingById.get(id);
     if (!current) {
       const altId = transitionCounterpartId(id);
       if (altId && previous.has(altId) && !templateById.has(altId) && workingById.has(altId)) {
+        sourceId = altId;
         current = workingById.get(altId);
         migratedFrom.set(altId, id);
+        nodeMigrations.push({ fromId: altId, toId: id });
       }
     }
+
     const node: CanvasObject = { ...template };
-    if (current) {
-      node.x = current.x; node.y = current.y;
-      node.width = current.width; node.height = current.height;
+    const placeInNextGroup = (): void => {
+      if (nextGroupId) {
+        const nextG = nextGroups.get(nextGroupId)!;
+        const anchor = groupAnchors.get(nextGroupId)!;
+        node.x = anchor.x + (nextBox.x - nextG.x);
+        node.y = anchor.y + (nextBox.y - nextG.y);
+      } else {
+        node.x = nextBox.x;
+        node.y = nextBox.y;
+      }
+      node.width = nextBox.width;
+      node.height = nextBox.height;
+    };
+
+    if (!current) {
+      if (previousTemplateGeometry) {
+        placeInNextGroup();
+      }
+    } else {
+      const curBox = toGeometry(current);
+      const prevBox = previousTemplateGeometry?.[sourceId];
+      if (!prevBox) {
+        // Conservative policy when historical template geometry is unavailable.
+        node.x = curBox.x;
+        node.y = curBox.y;
+        node.width = curBox.width;
+        node.height = curBox.height;
+      } else {
+        const prevGroupId = findContainingGroup(prevBox, prevGroups);
+        const cardUntouched = sameGeometry(curBox, prevBox);
+        let movedOnlyWithPrevGroup = false;
+        if (!cardUntouched && prevGroupId && prevGroups.has(prevGroupId) && workingById.has(prevGroupId)) {
+          const prevG = prevGroups.get(prevGroupId)!;
+          const workG = toGeometry(workingById.get(prevGroupId)!);
+          movedOnlyWithPrevGroup = curBox.width === prevBox.width
+            && curBox.height === prevBox.height
+            && (curBox.x - prevBox.x) === (workG.x - prevG.x)
+            && (curBox.y - prevBox.y) === (workG.y - prevG.y);
+        }
+        if (cardUntouched || movedOnlyWithPrevGroup) {
+          placeInNextGroup();
+        } else {
+          // User customized this card independently -> preserve exact working geometry.
+          node.x = curBox.x;
+          node.y = curBox.y;
+          node.width = curBox.width;
+          node.height = curBox.height;
+          if (nextGroupId) customizedMembers.set(id, nextGroupId);
+        }
+      }
       if (template.type === 'file' && typeof current.file === 'string') {
         const scopeMatch = /^los-scope-([a-z]+)--(.+)$/.exec(id);
         const editableTarget = scopeMatch
@@ -137,16 +350,44 @@ export function mergeBoards(
     merged.set(id, node);
   }
 
+  // Third pass: a managed group grows to enclose an independently positioned
+  // member card that still overlaps it, so Canvas does not clip a member at
+  // the group's right or bottom edge. It grows right and down only: moving the
+  // anchor would read as a user move on the next refresh and shift every
+  // untouched member. A member dragged wholly outside its group stays outside.
+  for (const [cardId, gid] of customizedMembers) {
+    const group = merged.get(gid);
+    const card = merged.get(cardId);
+    if (!group || !card) continue;
+    const g = toGeometry(group);
+    const c = toGeometry(card);
+    if (!boxOverlaps(g, c) || boxContains(g, c)) continue;
+    const right = Math.max(g.x + g.width, c.x + c.width + MEMBER_PAD);
+    const bottom = Math.max(g.y + g.height, c.y + c.height + MEMBER_PAD);
+    merged.set(gid, { ...group, width: right - g.x, height: bottom - g.y });
+  }
+
   // Authored edges decide whether a retired managed node must survive.
   const templateEdgeSet = new Set(templateEdgeIds);
   const authoredEdges = workingEdges.filter(
     (edge) => !previous.has(edge.id as string) && !templateEdgeSet.has(edge.id as string));
+  const repointedEdgeRecords: AuthoredEdgeRepoint[] = [];
   const rePointedEdges = authoredEdges.map((edge) => {
-    const fromNode = migratedFrom.get(String(edge.fromNode)) ?? String(edge.fromNode);
-    const toNode = migratedFrom.get(String(edge.toNode)) ?? String(edge.toNode);
-    return fromNode === edge.fromNode && toNode === edge.toNode
-      ? edge
-      : { ...edge, fromNode, toNode };
+    const fromBefore = String(edge.fromNode);
+    const toBefore = String(edge.toNode);
+    const fromAfter = migratedFrom.get(fromBefore) ?? fromBefore;
+    const toAfter = migratedFrom.get(toBefore) ?? toBefore;
+    if (fromAfter === fromBefore && toAfter === toBefore) {
+      return edge;
+    }
+    repointedEdgeRecords.push({
+      edgeId: String(edge.id),
+      fromBefore,
+      fromAfter,
+      toBefore,
+      toAfter,
+    });
+    return { ...edge, fromNode: fromAfter, toNode: toAfter };
   });
   const referenced = new Set<string>();
   for (const edge of rePointedEdges) {
@@ -163,7 +404,6 @@ export function mergeBoards(
     } else if (retired) {
       merged.set(id, { ...node, losRetired: true });
     }
-    // Unreferenced retired/removed managed nodes are dropped.
   }
 
   const edges: CanvasObject[] = [];
@@ -175,11 +415,50 @@ export function mergeBoards(
     edges.push({ ...edge });
   }
 
-  // Order: working order for survivors (and in-place transitions), then new template objects.
+  // Z-order:
+  // 1) Any leading user-authored backdrop groups placed before the first managed object in workingNodes.
+  // 2) Managed group containers (surviving/retired in working order, then newly introduced template groups)
+  //    so generated groups always sit beneath managed cards.
+  // 3) Remaining working objects (authored groups above managed groups, surviving/migrated cards, authored cards)
+  //    in exact working order.
+  // 4) Newly introduced non-group template nodes in template order.
+  const isManagedGroupObject = (id: string, obj: CanvasObject): boolean =>
+    obj.type === 'group' && isManagedGroupId(id) && (templateSet.has(id) || obj.losRetired === true);
+
   const placed = new Set<string>();
   const nodes: CanvasObject[] = [];
-  for (const node of workingNodes) {
-    const targetId = migratedFrom.get(node.id as string) ?? (node.id as string);
+
+  for (const wNode of workingNodes) {
+    const rawId = wNode.id as string;
+    const targetId = migratedFrom.get(rawId) ?? rawId;
+    if (previous.has(rawId) || templateSet.has(targetId)) break;
+    if (wNode.type === 'group' && merged.has(targetId) && !placed.has(targetId)) {
+      nodes.push(merged.get(targetId)!);
+      placed.add(targetId);
+    } else {
+      break;
+    }
+  }
+
+  for (const wNode of workingNodes) {
+    const rawId = wNode.id as string;
+    const targetId = migratedFrom.get(rawId) ?? rawId;
+    const obj = merged.get(targetId);
+    if (obj && !placed.has(targetId) && isManagedGroupObject(targetId, obj)) {
+      nodes.push(obj);
+      placed.add(targetId);
+    }
+  }
+  for (const id of templateNodeIds) {
+    const obj = merged.get(id)!;
+    if (!placed.has(id) && isManagedGroupObject(id, obj)) {
+      nodes.push(obj);
+      placed.add(id);
+    }
+  }
+
+  for (const wNode of workingNodes) {
+    const targetId = migratedFrom.get(wNode.id as string) ?? (wNode.id as string);
     if (merged.has(targetId) && !placed.has(targetId)) {
       nodes.push(merged.get(targetId)!);
       placed.add(targetId);
@@ -199,12 +478,18 @@ export function mergeBoards(
     nodes,
     edges,
   };
-  // The sidecar owns identity history: retired layout objects that survive
-  // through an authored edge stay managed until that edge is gone (§P3.17).
   const retiredIds = nodes
     .filter((node) => node.losRetired === true)
     .map((node) => node.id as string);
-  return { ok: true, canvas, managedIds: [...templateNodeIds, ...templateEdgeIds, ...retiredIds] };
+  return {
+    ok: true,
+    canvas,
+    managedIds: [...templateNodeIds, ...templateEdgeIds, ...retiredIds],
+    migrations: {
+      nodes: nodeMigrations,
+      repointedEdges: repointedEdgeRecords,
+    },
+  };
 }
 
 export function parseBoard(text: string): CanvasData | null {
@@ -224,20 +509,108 @@ export function serializeBoard(canvas: CanvasData): string {
   return JSON.stringify(canvas) + '\n';
 }
 
-export function sidecarFor(templateSha256: string, managedIds: readonly string[]): BoardSidecar {
-  return { schema_version: 1, template_sha256: templateSha256, managed_ids: [...managedIds] };
+export function sidecarFor(
+  templateSha256: string,
+  managedIds: readonly string[],
+  templateGeometry?: Readonly<Record<string, NodeGeometry>>,
+  pendingRefresh?: PendingBoardRefresh,
+): BoardSidecar {
+  const record: BoardSidecar = {
+    schema_version: 1,
+    template_sha256: templateSha256,
+    managed_ids: [...managedIds],
+  };
+  if (templateGeometry !== undefined) {
+    record.template_geometry = { ...templateGeometry };
+  }
+  if (pendingRefresh !== undefined) {
+    record.pending_refresh = pendingRefresh;
+  }
+  return record;
+}
+
+function validGeometryMap(raw: unknown): raw is Record<string, NodeGeometry> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  return Object.entries(raw as Record<string, unknown>).every(([id, geom]) =>
+    typeof id === 'string'
+    && isReserved(id)
+    && Boolean(geom)
+    && typeof geom === 'object'
+    && !Array.isArray(geom)
+    && validGeometry(geom as Record<string, unknown>)
+    && Object.keys(geom as Record<string, unknown>).every((k) =>
+      k === 'x' || k === 'y' || k === 'width' || k === 'height'));
+}
+
+function validManagedIds(raw: unknown): raw is string[] {
+  return Array.isArray(raw)
+    && raw.every((id) => typeof id === 'string' && isReserved(id))
+    && new Set(raw).size === raw.length;
+}
+
+function validPendingRefresh(raw: unknown): raw is PendingBoardRefresh {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.before_working_sha256 !== 'string' || !HEX64_RE.test(p.before_working_sha256)) return false;
+  if (typeof p.after_working_sha256 !== 'string' || !HEX64_RE.test(p.after_working_sha256)) return false;
+  if (typeof p.target_template_sha256 !== 'string' || !HEX64_RE.test(p.target_template_sha256)) return false;
+  if (!validManagedIds(p.after_managed_ids)) return false;
+  if (p.after_template_geometry !== undefined && !validGeometryMap(p.after_template_geometry)) return false;
+  return true;
 }
 
 export function parseSidecar(text: string): BoardSidecar | null {
   try {
-    const value = JSON.parse(text) as BoardSidecar;
-    if (!value || value.schema_version !== 1
-        || typeof value.template_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(value.template_sha256)
-        || !Array.isArray(value.managed_ids)
-        || !value.managed_ids.every((id) => typeof id === 'string' && isReserved(id))
-        || new Set(value.managed_ids).size !== value.managed_ids.length) return null;
-    return value;
+    const value = JSON.parse(text) as Record<string, unknown>;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    if (value.schema_version !== 1) return null;
+    if (typeof value.template_sha256 !== 'string' || !HEX64_RE.test(value.template_sha256)) return null;
+    if (!validManagedIds(value.managed_ids)) return null;
+    if (value.template_geometry !== undefined && !validGeometryMap(value.template_geometry)) return null;
+    if (value.pending_refresh !== undefined && !validPendingRefresh(value.pending_refresh)) return null;
+    return value as unknown as BoardSidecar;
   } catch {
     return null;
   }
+}
+
+/**
+ * Reconcile an interrupted refresh sidecar against the working board's current digest.
+ * Matches after -> promote post-refresh ownership; matches before -> keep pre-refresh
+ * ownership; matches neither -> fail closed without repairing.
+ */
+export function resolveSidecarState(
+  sidecar: BoardSidecar,
+  workingSha256: string,
+): ReconciledSidecarResult {
+  const pending = sidecar.pending_refresh;
+  if (!pending) {
+    return { ok: true, state: 'clean', settledSidecar: sidecar };
+  }
+  if (workingSha256 === pending.after_working_sha256) {
+    return {
+      ok: true,
+      state: 'promoted-after',
+      settledSidecar: sidecarFor(
+        pending.target_template_sha256,
+        pending.after_managed_ids,
+        pending.after_template_geometry,
+      ),
+    };
+  }
+  if (workingSha256 === pending.before_working_sha256) {
+    return {
+      ok: true,
+      state: 'rolled-back-before',
+      settledSidecar: sidecarFor(
+        sidecar.template_sha256,
+        sidecar.managed_ids,
+        sidecar.template_geometry,
+      ),
+    };
+  }
+  return {
+    ok: false,
+    reason: 'Interrupted board refresh detected and the working board matches neither the pre-refresh nor post-refresh digest. Inspect the board and ownership record before refreshing.',
+  };
 }

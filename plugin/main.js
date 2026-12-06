@@ -43372,8 +43372,13 @@ var RESERVED_PREFIXES = [
   "los-group-",
   "los-external-"
 ];
+var HEX64_RE = /^[a-f0-9]{64}$/;
+var MEMBER_PAD = 40;
 function isReserved(id) {
   return RESERVED_PREFIXES.some((prefix) => id.startsWith(prefix));
+}
+function isManagedGroupId(id) {
+  return id.startsWith("los-group-") && id !== "los-group-empty";
 }
 function transitionCounterpartId(id) {
   if (id.startsWith("los-external-overflow--")) return null;
@@ -43391,6 +43396,39 @@ function validGeometry(node) {
     return typeof value === "number" && Number.isFinite(value);
   }) && node.width > 0 && node.height > 0;
 }
+function toGeometry(node) {
+  return {
+    x: node.x,
+    y: node.y,
+    width: node.width,
+    height: node.height
+  };
+}
+function sameGeometry(a, b) {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+function boxContains(outer, inner) {
+  return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+}
+function boxOverlaps(a, b) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+function findContainingGroup(card, groups) {
+  for (const [gid, gbox] of groups) {
+    if (boxContains(gbox, card)) return gid;
+  }
+  return null;
+}
+function extractTemplateGeometry(template) {
+  const entries2 = [];
+  for (const node of template.nodes ?? []) {
+    if (typeof node.id === "string" && isReserved(node.id) && validGeometry(node)) {
+      entries2.push([node.id, toGeometry(node)]);
+    }
+  }
+  entries2.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  return Object.fromEntries(entries2);
+}
 function idsOf(items) {
   const ids = [];
   const seen = /* @__PURE__ */ new Set();
@@ -43402,7 +43440,7 @@ function idsOf(items) {
   }
   return ids;
 }
-function mergeBoards(previousManagedIds, working, nextTemplate) {
+function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplateGeometry) {
   const workingNodes = working.nodes ?? [];
   const workingEdges = working.edges ?? [];
   const templateNodes = nextTemplate.nodes ?? [];
@@ -43437,22 +43475,113 @@ function mergeBoards(previousManagedIds, working, nextTemplate) {
   const templateById = new Map(templateNodes.map((node) => [node.id, node]));
   const merged = /* @__PURE__ */ new Map();
   const migratedFrom = /* @__PURE__ */ new Map();
+  const nodeMigrations = [];
+  const nextGroups = /* @__PURE__ */ new Map();
   for (const id of templateNodeIds) {
+    const tNode = templateById.get(id);
+    if (tNode.type === "group" && isManagedGroupId(id)) {
+      nextGroups.set(id, toGeometry(tNode));
+    }
+  }
+  const prevGroups = /* @__PURE__ */ new Map();
+  if (previousTemplateGeometry) {
+    for (const [gid, geom] of Object.entries(previousTemplateGeometry)) {
+      if (isManagedGroupId(gid)) {
+        prevGroups.set(gid, geom);
+      }
+    }
+  }
+  const groupAnchors = /* @__PURE__ */ new Map();
+  for (const [gid, nextBox] of nextGroups) {
+    const tGroup = templateById.get(gid);
+    const wGroup = workingById.get(gid);
+    const prevBox = previousTemplateGeometry?.[gid];
+    const node = { ...tGroup };
+    if (!wGroup) {
+      groupAnchors.set(gid, { x: nextBox.x, y: nextBox.y });
+    } else if (!prevBox) {
+      const wBox = toGeometry(wGroup);
+      node.x = wBox.x;
+      node.y = wBox.y;
+      node.width = Math.max(wBox.width, nextBox.width);
+      node.height = Math.max(wBox.height, nextBox.height);
+      groupAnchors.set(gid, { x: wBox.x, y: wBox.y });
+    } else {
+      const wBox = toGeometry(wGroup);
+      const userMoved = wBox.x !== prevBox.x || wBox.y !== prevBox.y;
+      const userResized = wBox.width !== prevBox.width || wBox.height !== prevBox.height;
+      const anchorX = userMoved ? wBox.x : nextBox.x;
+      const anchorY = userMoved ? wBox.y : nextBox.y;
+      node.x = anchorX;
+      node.y = anchorY;
+      node.width = userResized ? Math.max(wBox.width, nextBox.width) : nextBox.width;
+      node.height = userResized ? Math.max(wBox.height, nextBox.height) : nextBox.height;
+      groupAnchors.set(gid, { x: anchorX, y: anchorY });
+    }
+    merged.set(gid, node);
+  }
+  const customizedMembers = /* @__PURE__ */ new Map();
+  for (const id of templateNodeIds) {
+    if (merged.has(id)) continue;
     const template = templateById.get(id);
+    const nextBox = toGeometry(template);
+    const nextGroupId = findContainingGroup(nextBox, nextGroups);
+    let sourceId = id;
     let current = workingById.get(id);
     if (!current) {
       const altId = transitionCounterpartId(id);
       if (altId && previous.has(altId) && !templateById.has(altId) && workingById.has(altId)) {
+        sourceId = altId;
         current = workingById.get(altId);
         migratedFrom.set(altId, id);
+        nodeMigrations.push({ fromId: altId, toId: id });
       }
     }
     const node = { ...template };
-    if (current) {
-      node.x = current.x;
-      node.y = current.y;
-      node.width = current.width;
-      node.height = current.height;
+    const placeInNextGroup = () => {
+      if (nextGroupId) {
+        const nextG = nextGroups.get(nextGroupId);
+        const anchor = groupAnchors.get(nextGroupId);
+        node.x = anchor.x + (nextBox.x - nextG.x);
+        node.y = anchor.y + (nextBox.y - nextG.y);
+      } else {
+        node.x = nextBox.x;
+        node.y = nextBox.y;
+      }
+      node.width = nextBox.width;
+      node.height = nextBox.height;
+    };
+    if (!current) {
+      if (previousTemplateGeometry) {
+        placeInNextGroup();
+      }
+    } else {
+      const curBox = toGeometry(current);
+      const prevBox = previousTemplateGeometry?.[sourceId];
+      if (!prevBox) {
+        node.x = curBox.x;
+        node.y = curBox.y;
+        node.width = curBox.width;
+        node.height = curBox.height;
+      } else {
+        const prevGroupId = findContainingGroup(prevBox, prevGroups);
+        const cardUntouched = sameGeometry(curBox, prevBox);
+        let movedOnlyWithPrevGroup = false;
+        if (!cardUntouched && prevGroupId && prevGroups.has(prevGroupId) && workingById.has(prevGroupId)) {
+          const prevG = prevGroups.get(prevGroupId);
+          const workG = toGeometry(workingById.get(prevGroupId));
+          movedOnlyWithPrevGroup = curBox.width === prevBox.width && curBox.height === prevBox.height && curBox.x - prevBox.x === workG.x - prevG.x && curBox.y - prevBox.y === workG.y - prevG.y;
+        }
+        if (cardUntouched || movedOnlyWithPrevGroup) {
+          placeInNextGroup();
+        } else {
+          node.x = curBox.x;
+          node.y = curBox.y;
+          node.width = curBox.width;
+          node.height = curBox.height;
+          if (nextGroupId) customizedMembers.set(id, nextGroupId);
+        }
+      }
       if (template.type === "file" && typeof current.file === "string") {
         const scopeMatch = /^los-scope-([a-z]+)--(.+)$/.exec(id);
         const editableTarget = scopeMatch ? `boards/atlas/${scopeMatch[1]}/${scopeMatch[2]}.canvas` : null;
@@ -43464,14 +43593,38 @@ function mergeBoards(previousManagedIds, working, nextTemplate) {
     }
     merged.set(id, node);
   }
+  for (const [cardId, gid] of customizedMembers) {
+    const group = merged.get(gid);
+    const card = merged.get(cardId);
+    if (!group || !card) continue;
+    const g = toGeometry(group);
+    const c = toGeometry(card);
+    if (!boxOverlaps(g, c) || boxContains(g, c)) continue;
+    const right = Math.max(g.x + g.width, c.x + c.width + MEMBER_PAD);
+    const bottom = Math.max(g.y + g.height, c.y + c.height + MEMBER_PAD);
+    merged.set(gid, { ...group, width: right - g.x, height: bottom - g.y });
+  }
   const templateEdgeSet = new Set(templateEdgeIds);
   const authoredEdges = workingEdges.filter(
     (edge) => !previous.has(edge.id) && !templateEdgeSet.has(edge.id)
   );
+  const repointedEdgeRecords = [];
   const rePointedEdges = authoredEdges.map((edge) => {
-    const fromNode = migratedFrom.get(String(edge.fromNode)) ?? String(edge.fromNode);
-    const toNode = migratedFrom.get(String(edge.toNode)) ?? String(edge.toNode);
-    return fromNode === edge.fromNode && toNode === edge.toNode ? edge : { ...edge, fromNode, toNode };
+    const fromBefore = String(edge.fromNode);
+    const toBefore = String(edge.toNode);
+    const fromAfter = migratedFrom.get(fromBefore) ?? fromBefore;
+    const toAfter = migratedFrom.get(toBefore) ?? toBefore;
+    if (fromAfter === fromBefore && toAfter === toBefore) {
+      return edge;
+    }
+    repointedEdgeRecords.push({
+      edgeId: String(edge.id),
+      fromBefore,
+      fromAfter,
+      toBefore,
+      toAfter
+    });
+    return { ...edge, fromNode: fromAfter, toNode: toAfter };
   });
   const referenced = /* @__PURE__ */ new Set();
   for (const edge of rePointedEdges) {
@@ -43497,10 +43650,38 @@ function mergeBoards(previousManagedIds, working, nextTemplate) {
     }
     edges.push({ ...edge });
   }
+  const isManagedGroupObject = (id, obj) => obj.type === "group" && isManagedGroupId(id) && (templateSet.has(id) || obj.losRetired === true);
   const placed = /* @__PURE__ */ new Set();
   const nodes = [];
-  for (const node of workingNodes) {
-    const targetId = migratedFrom.get(node.id) ?? node.id;
+  for (const wNode of workingNodes) {
+    const rawId = wNode.id;
+    const targetId = migratedFrom.get(rawId) ?? rawId;
+    if (previous.has(rawId) || templateSet.has(targetId)) break;
+    if (wNode.type === "group" && merged.has(targetId) && !placed.has(targetId)) {
+      nodes.push(merged.get(targetId));
+      placed.add(targetId);
+    } else {
+      break;
+    }
+  }
+  for (const wNode of workingNodes) {
+    const rawId = wNode.id;
+    const targetId = migratedFrom.get(rawId) ?? rawId;
+    const obj = merged.get(targetId);
+    if (obj && !placed.has(targetId) && isManagedGroupObject(targetId, obj)) {
+      nodes.push(obj);
+      placed.add(targetId);
+    }
+  }
+  for (const id of templateNodeIds) {
+    const obj = merged.get(id);
+    if (!placed.has(id) && isManagedGroupObject(id, obj)) {
+      nodes.push(obj);
+      placed.add(id);
+    }
+  }
+  for (const wNode of workingNodes) {
+    const targetId = migratedFrom.get(wNode.id) ?? wNode.id;
     if (merged.has(targetId) && !placed.has(targetId)) {
       nodes.push(merged.get(targetId));
       placed.add(targetId);
@@ -43519,7 +43700,15 @@ function mergeBoards(previousManagedIds, working, nextTemplate) {
     edges
   };
   const retiredIds = nodes.filter((node) => node.losRetired === true).map((node) => node.id);
-  return { ok: true, canvas, managedIds: [...templateNodeIds, ...templateEdgeIds, ...retiredIds] };
+  return {
+    ok: true,
+    canvas,
+    managedIds: [...templateNodeIds, ...templateEdgeIds, ...retiredIds],
+    migrations: {
+      nodes: nodeMigrations,
+      repointedEdges: repointedEdgeRecords
+    }
+  };
 }
 function parseBoard(text4) {
   try {
@@ -43535,17 +43724,82 @@ function parseBoard(text4) {
 function serializeBoard(canvas) {
   return JSON.stringify(canvas) + "\n";
 }
-function sidecarFor(templateSha256, managedIds) {
-  return { schema_version: 1, template_sha256: templateSha256, managed_ids: [...managedIds] };
+function sidecarFor(templateSha256, managedIds, templateGeometry, pendingRefresh) {
+  const record7 = {
+    schema_version: 1,
+    template_sha256: templateSha256,
+    managed_ids: [...managedIds]
+  };
+  if (templateGeometry !== void 0) {
+    record7.template_geometry = { ...templateGeometry };
+  }
+  if (pendingRefresh !== void 0) {
+    record7.pending_refresh = pendingRefresh;
+  }
+  return record7;
+}
+function validGeometryMap(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  return Object.entries(raw).every(([id, geom]) => typeof id === "string" && isReserved(id) && Boolean(geom) && typeof geom === "object" && !Array.isArray(geom) && validGeometry(geom) && Object.keys(geom).every((k) => k === "x" || k === "y" || k === "width" || k === "height"));
+}
+function validManagedIds(raw) {
+  return Array.isArray(raw) && raw.every((id) => typeof id === "string" && isReserved(id)) && new Set(raw).size === raw.length;
+}
+function validPendingRefresh(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const p = raw;
+  if (typeof p.before_working_sha256 !== "string" || !HEX64_RE.test(p.before_working_sha256)) return false;
+  if (typeof p.after_working_sha256 !== "string" || !HEX64_RE.test(p.after_working_sha256)) return false;
+  if (typeof p.target_template_sha256 !== "string" || !HEX64_RE.test(p.target_template_sha256)) return false;
+  if (!validManagedIds(p.after_managed_ids)) return false;
+  if (p.after_template_geometry !== void 0 && !validGeometryMap(p.after_template_geometry)) return false;
+  return true;
 }
 function parseSidecar(text4) {
   try {
     const value = JSON.parse(text4);
-    if (!value || value.schema_version !== 1 || typeof value.template_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.template_sha256) || !Array.isArray(value.managed_ids) || !value.managed_ids.every((id) => typeof id === "string" && isReserved(id)) || new Set(value.managed_ids).size !== value.managed_ids.length) return null;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    if (value.schema_version !== 1) return null;
+    if (typeof value.template_sha256 !== "string" || !HEX64_RE.test(value.template_sha256)) return null;
+    if (!validManagedIds(value.managed_ids)) return null;
+    if (value.template_geometry !== void 0 && !validGeometryMap(value.template_geometry)) return null;
+    if (value.pending_refresh !== void 0 && !validPendingRefresh(value.pending_refresh)) return null;
     return value;
   } catch {
     return null;
   }
+}
+function resolveSidecarState(sidecar, workingSha256) {
+  const pending = sidecar.pending_refresh;
+  if (!pending) {
+    return { ok: true, state: "clean", settledSidecar: sidecar };
+  }
+  if (workingSha256 === pending.after_working_sha256) {
+    return {
+      ok: true,
+      state: "promoted-after",
+      settledSidecar: sidecarFor(
+        pending.target_template_sha256,
+        pending.after_managed_ids,
+        pending.after_template_geometry
+      )
+    };
+  }
+  if (workingSha256 === pending.before_working_sha256) {
+    return {
+      ok: true,
+      state: "rolled-back-before",
+      settledSidecar: sidecarFor(
+        sidecar.template_sha256,
+        sidecar.managed_ids,
+        sidecar.template_geometry
+      )
+    };
+  }
+  return {
+    ok: false,
+    reason: "Interrupted board refresh detected and the working board matches neither the pre-refresh nor post-refresh digest. Inspect the board and ownership record before refreshing."
+  };
 }
 
 // src/features/atlas/board-controller.ts
@@ -43586,6 +43840,42 @@ function verifiedTemplate(entry, text4) {
   if (!template || !mergeBoards([], {}, template).ok) return null;
   return template;
 }
+function formatPreviewChanges(previousManagedIds, nextManagedIds, working, mergedCanvas, migrations) {
+  const before = new Map([...working.nodes ?? [], ...working.edges ?? []].map((object) => [String(object.id), object]));
+  const after = new Map([...mergedCanvas.nodes ?? [], ...mergedCanvas.edges ?? []].map((object) => [String(object.id), object]));
+  const migratedOldIds = new Set(migrations.nodes.map((m) => m.fromId));
+  const migratedNewIds = new Set(migrations.nodes.map((m) => m.toId));
+  const coveredAuthoredEdges = /* @__PURE__ */ new Set();
+  const changes = [];
+  for (const mig of migrations.nodes) {
+    const touching = migrations.repointedEdges.filter(
+      (edge) => edge.fromBefore === mig.fromId && edge.fromAfter === mig.toId || edge.toBefore === mig.fromId && edge.toAfter === mig.toId
+    );
+    for (const edge of touching) coveredAuthoredEdges.add(edge.edgeId);
+    if (touching.length > 0) {
+      const edgeIds = touching.map((edge) => edge.edgeId).join(", ");
+      changes.push(
+        `Migrate ${mig.fromId} \u2192 ${mig.toId} (preserve geometry; repoint ${touching.length} authored edge(s): ${edgeIds})`
+      );
+    } else {
+      changes.push(`Migrate ${mig.fromId} \u2192 ${mig.toId} (preserve geometry)`);
+    }
+  }
+  for (const edge of migrations.repointedEdges) {
+    if (!coveredAuthoredEdges.has(edge.edgeId)) {
+      changes.push(
+        `Repoint authored edge ${edge.edgeId} (${edge.fromBefore}\u2192${edge.toBefore} to ${edge.fromAfter}\u2192${edge.toAfter})`
+      );
+    }
+  }
+  for (const id of /* @__PURE__ */ new Set([...previousManagedIds, ...nextManagedIds])) {
+    if (migratedOldIds.has(id) || migratedNewIds.has(id)) continue;
+    if (!before.has(id) && after.has(id)) changes.push(`Add ${id}`);
+    else if (!after.has(id) && before.has(id)) changes.push(`Remove ${id}`);
+    else if (JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id))) changes.push(`Update ${id}`);
+  }
+  return changes;
+}
 var BoardController = class {
   constructor(port) {
     this.port = port;
@@ -43616,16 +43906,18 @@ var BoardController = class {
       if (!template || !working || !ownership || templateText === null || workingText === null || ownershipText === null) {
         return { ok: false, reason: "The board, template or ownership record is unavailable. Rebuild views and inspect the files." };
       }
-      const merge = mergeBoards(ownership.managed_ids, working, template);
+      const reconciled = resolveSidecarState(ownership, sha256Hex(workingText));
+      if (!reconciled.ok) return reconciled;
+      const effective = reconciled.settledSidecar;
+      const merge = mergeBoards(effective.managed_ids, working, template, effective.template_geometry);
       if (!merge.ok) return merge;
-      const before = new Map([...working.nodes ?? [], ...working.edges ?? []].map((object) => [object.id, object]));
-      const after = new Map([...merge.canvas.nodes ?? [], ...merge.canvas.edges ?? []].map((object) => [object.id, object]));
-      const changes = [];
-      for (const id of /* @__PURE__ */ new Set([...ownership.managed_ids, ...merge.managedIds])) {
-        if (!before.has(id) && after.has(id)) changes.push(`Add ${id}`);
-        else if (!after.has(id) && before.has(id)) changes.push(`Remove ${id}`);
-        else if (JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id))) changes.push(`Update ${id}`);
-      }
+      const changes = formatPreviewChanges(
+        effective.managed_ids,
+        merge.managedIds,
+        working,
+        merge.canvas,
+        merge.migrations
+      );
       return { ok: true, workingText, templateText, ownershipText, changes };
     });
   }
@@ -43648,7 +43940,8 @@ var BoardController = class {
       return { ok: false, reason: "Board template is unavailable or changed. Rebuild views and try again." };
     }
     const managed = [...template.nodes ?? [], ...template.edges ?? []].map((node) => String(node.id));
-    const ownership = JSON.stringify(sidecarFor(entry.sha256, managed)) + "\n";
+    const geom = extractTemplateGeometry(template);
+    const ownership = JSON.stringify(sidecarFor(entry.sha256, managed, geom)) + "\n";
     const state = sidecarPath(entry);
     if (await this.port.read(state) === null) {
       await this.port.create(state, ownership);
@@ -43675,41 +43968,95 @@ var BoardController = class {
     if (currentTemplate === null || currentTemplate !== templateText) {
       return { ok: false, reason: "Board template changed since the preview. Review it again." };
     }
-    const sidecarText = await this.port.read(sidecarPath(entry));
+    const statePath = sidecarPath(entry);
+    let sidecarText = await this.port.read(statePath);
     if (ownershipText !== void 0 && sidecarText !== ownershipText) {
       return { ok: false, reason: "Board ownership changed since the preview. Review it again." };
     }
     const sidecar = sidecarText ? parseSidecar(sidecarText) : null;
-    if (!sidecar) {
+    if (!sidecar || sidecarText === null) {
       return {
         ok: false,
         reason: "Board ownership cannot be verified. Reopen it and review before refreshing."
       };
     }
+    const currentWorkingText = await this.port.read(entry.working_path);
+    if (currentWorkingText === null) {
+      return { ok: false, reason: "Working board is missing. Reopen the board first." };
+    }
+    const reconciled = resolveSidecarState(sidecar, sha256Hex(currentWorkingText));
+    if (!reconciled.ok) return reconciled;
+    if (currentWorkingText !== previewText) {
+      return { ok: false, reason: "Board changed. Reopen it and review before refreshing." };
+    }
+    const settledBaseline = reconciled.settledSidecar;
+    if (reconciled.state !== "clean") {
+      const recoveredSidecarText = JSON.stringify(settledBaseline) + "\n";
+      const expectedBeforeRecover = sidecarText;
+      const recovered = await this.port.process(statePath, (latest) => latest === expectedBeforeRecover ? recoveredSidecarText : null);
+      if (!recovered) {
+        return { ok: false, reason: "Interrupted board ownership could not be reconciled. Try again." };
+      }
+      sidecarText = recoveredSidecarText;
+    }
+    const previewBoard = parseBoard(previewText);
+    if (!previewBoard) {
+      return { ok: false, reason: "Board is malformed; nothing was written." };
+    }
+    const preMerged = mergeBoards(
+      settledBaseline.managed_ids,
+      previewBoard,
+      template,
+      settledBaseline.template_geometry
+    );
+    if (!preMerged.ok) return { ok: false, reason: preMerged.reason };
+    const afterText = serializeBoard(preMerged.canvas);
+    const beforeSha = sha256Hex(previewText);
+    const afterSha = sha256Hex(afterText);
+    const afterGeom = extractTemplateGeometry(template);
+    const pendingSidecar = sidecarFor(
+      settledBaseline.template_sha256,
+      settledBaseline.managed_ids,
+      settledBaseline.template_geometry,
+      {
+        before_working_sha256: beforeSha,
+        after_working_sha256: afterSha,
+        target_template_sha256: entry.sha256,
+        after_managed_ids: preMerged.managedIds,
+        after_template_geometry: afterGeom
+      }
+    );
+    const pendingSidecarText = JSON.stringify(pendingSidecar) + "\n";
+    const expectedSidecarText = sidecarText;
+    const staged = await this.port.process(statePath, (latest) => latest === expectedSidecarText ? pendingSidecarText : null);
+    if (!staged) {
+      return { ok: false, reason: "Board ownership changed before refresh could stage. Review it again." };
+    }
     let failure = null;
-    let managed = [];
-    let wrote;
+    let abortedBeforeWrite = false;
+    let wrote = false;
+    const rollbackCleanSidecar = async () => {
+      const cleanText = JSON.stringify(settledBaseline) + "\n";
+      try {
+        await this.port.process(statePath, (latest) => latest === pendingSidecarText ? cleanText : null);
+      } catch {
+      }
+    };
     try {
       wrote = await this.port.process(entry.working_path, (latest) => {
-        if (this.port.isManagedCanvasOpenSync()) throw new ManagedCanvasOpenError();
+        if (this.port.isManagedCanvasOpenSync()) {
+          abortedBeforeWrite = true;
+          throw new ManagedCanvasOpenError();
+        }
         if (latest !== previewText) {
+          abortedBeforeWrite = true;
           failure = "Board changed. Reopen it and review before refreshing.";
           return null;
         }
-        const working = parseBoard(latest);
-        if (!working) {
-          failure = "Board is malformed; nothing was written.";
-          return null;
-        }
-        const merged = mergeBoards(sidecar.managed_ids, working, template);
-        if (!merged.ok) {
-          failure = merged.reason;
-          return null;
-        }
-        managed = merged.managedIds;
-        return serializeBoard(merged.canvas);
+        return afterText;
       });
     } catch (error) {
+      if (abortedBeforeWrite) await rollbackCleanSidecar();
       if (error instanceof ManagedCanvasOpenError) {
         return {
           ok: false,
@@ -43718,15 +44065,30 @@ var BoardController = class {
       }
       throw error;
     }
-    if (!wrote) return { ok: false, reason: failure ?? "Board refresh was refused." };
-    const settled = await this.port.process(sidecarPath(entry), (latest) => latest === sidecarText ? JSON.stringify(sidecarFor(entry.sha256, managed)) + "\n" : null);
-    if (!settled) return { ok: false, reason: "Board merged but ownership changed. Review both files before refreshing again." };
+    if (!wrote) {
+      if (abortedBeforeWrite) await rollbackCleanSidecar();
+      return { ok: false, reason: failure ?? "Board refresh was refused." };
+    }
+    const postWriteText = await this.port.read(entry.working_path);
+    if (postWriteText === null || sha256Hex(postWriteText) !== afterSha) {
+      return {
+        ok: false,
+        reason: "Working board post-write digest verification failed; pending refresh state retained for inspection."
+      };
+    }
+    const finalSidecarText = JSON.stringify(sidecarFor(entry.sha256, preMerged.managedIds, afterGeom)) + "\n";
+    const settled = await this.port.process(statePath, (latest) => latest === pendingSidecarText ? finalSidecarText : null);
+    if (!settled) {
+      return {
+        ok: false,
+        reason: "Board merged and verified, but ownership finalization was interrupted. Refresh again to recover."
+      };
+    }
     return { ok: true, action: "refreshed" };
   }
   /**
    * Point a parent board's managed child link at the editable child board
-   * (step 21). The child board must already exist; the same closed-board
-   * guard as refresh applies, and the portal flag is left exactly as found.
+   * (step 21). Refuses if the parent has an unresolved interrupted refresh.
    */
   useEditableChild(parent, child) {
     return this.enqueue(async () => {
@@ -43738,6 +44100,16 @@ var BoardController = class {
           ok: false,
           reason: "Close all managed Atlas boards before changing a portal target."
         };
+      }
+      const parentSidecarText = await this.port.read(sidecarPath(parent));
+      if (parentSidecarText !== null) {
+        const parentSidecar = parseSidecar(parentSidecarText);
+        if (!parentSidecar) {
+          return { ok: false, reason: "Board ownership cannot be verified. Review before changing a portal target." };
+        }
+        if (parentSidecar.pending_refresh) {
+          return { ok: false, reason: "Complete or recover the interrupted board refresh before changing a portal target." };
+        }
       }
       if (await this.port.read(child.working_path) === null) {
         return { ok: false, reason: "Create the editable child board first (Open board on the child scope)." };
@@ -51288,7 +51660,7 @@ var BoardRefreshModal = class extends import_obsidian10.Modal {
       attr: { id: "los-atlas-board-review" }
     });
     this.contentEl.createEl("p", {
-      text: "Working positions and authored objects carry through the merge. Only the listed managed objects change."
+      text: "User-customized positions and authored objects carry through the merge. Only the listed managed objects and identity migrations change."
     });
     if (this.preview.changes.length) {
       const list3 = this.contentEl.createEl("ul");
@@ -58721,7 +59093,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:20d9fd24bbba021fb9546c72865466cbaa357aa3e17097041c34df9d773e59c2" : "unavailable";
+  return true ? "sha256:b8c17da51ca6dbb5eaedd582a0ccd00330bb76d9489ddf0b102e102fc06df7ce" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;

@@ -137,7 +137,7 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
       try {
         return await realProcess(p, fn);
       } finally {
-        port.process = realProcess;
+        if (p === entry.working_path) port.process = realProcess;
       }
     };
     const midOpenRefresh = await controller.refreshBoard(
@@ -181,7 +181,7 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
       try {
         return await realProcess(p, fn);
       } finally {
-        port.process = realProcess;
+        if (p === entry.working_path) port.process = realProcess;
       }
     };
     const midOpenPortal = await controller.useEditableChild(entry, child);
@@ -414,5 +414,422 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
     // One line, which the Core procedure transcript (refresh-an-atlas-board.md) matches.
     console.log('Atlas boards OK: merge preservation, refusals, controller lane, portal gate, '
       + 'hidden ownership records through the vault adapter.');
+  })().catch((err) => { console.error(err); process.exit(1); });
+}
+
+// ---------------------------------------------------------------------------
+// v22 post-review remediation (REMEDIATION-AMENDMENT §3): group geometry
+// against the previous template, z-order, preview migration lines, and the
+// hash-bound interrupted-refresh protocol at every write boundary.
+// ---------------------------------------------------------------------------
+{
+  const v22 = load('src/features/atlas/board-merge.ts');
+  const { BoardController: Controller, sidecarPath: statePathOf } =
+    load('src/features/atlas/board-controller.ts');
+  const card = (id, x, y, extra = {}) =>
+    ({ id, type: 'text', text: `**${id}**`, x, y, width: 320, height: 160, ...extra });
+  const group = (id, x, y, width, height) => ({ id, type: 'group', label: id, x, y, width, height });
+  const ids = (canvas) => canvas.nodes.map((n) => n.id);
+  const node = (canvas, id) => canvas.nodes.find((n) => n.id === id);
+  const box = (n) => [n.x, n.y, n.width, n.height];
+  const managedOf = (t) => [...t.nodes, ...t.edges].map((o) => o.id);
+  const inside = (g, c) => c.x >= g.x && c.y >= g.y
+    && c.x + c.width <= g.x + g.width && c.y + c.height <= g.y + g.height;
+
+  // Legacy sidecar (no template_geometry): never guess user displacement.
+  {
+    const t1 = { nodes: [group('los-group-domain-m', 0, 0, 400, 240), card('los-concept-a', 40, 40)], edges: [] };
+    const t2 = { nodes: [group('los-group-domain-m', 0, 0, 920, 240), card('los-concept-a', 40, 40),
+      card('los-concept-b', 560, 40)], edges: [] };
+    const working = structuredClone(t1);
+    Object.assign(node(working, 'los-group-domain-m'), { x: 1000, y: 1000 });
+    Object.assign(node(working, 'los-concept-a'), { x: 1040, y: 1040 });
+    const merged = v22.mergeBoards(managedOf(t1), working, t2);
+    assert.equal(merged.ok, true, merged.reason);
+    assert.deepEqual(box(node(merged.canvas, 'los-group-domain-m')), [1000, 1000, 920, 240]);
+    assert.deepEqual(box(node(merged.canvas, 'los-concept-a')), [1040, 1040, 320, 160]);
+    assert.deepEqual(box(node(merged.canvas, 'los-concept-b')), [560, 40, 320, 160]);
+    const enlarged = structuredClone(working);
+    Object.assign(node(enlarged, 'los-group-domain-m'), { width: 1500, height: 900 });
+    const kept = v22.mergeBoards(managedOf(t1), enlarged, t2);
+    assert.deepEqual(box(node(kept.canvas, 'los-group-domain-m')), [1000, 1000, 1500, 900]);
+  }
+
+  // template_geometry: an untouched group reflows and shrinks to the next
+  // template; untouched members take their next slots; new groups land as built.
+  {
+    const t1 = { nodes: [group('los-group-domain-m', 0, 0, 920, 240), card('los-concept-a', 40, 40),
+      card('los-concept-b', 560, 40)], edges: [] };
+    const t2 = { nodes: [group('los-group-domain-h', 0, 0, 400, 240), card('los-concept-c', 40, 40),
+      group('los-group-domain-m', 0, 500, 400, 240), card('los-concept-a', 40, 540)], edges: [] };
+    const merged = v22.mergeBoards(managedOf(t1), structuredClone(t1), t2, v22.extractTemplateGeometry(t1));
+    assert.equal(merged.ok, true, merged.reason);
+    assert.deepEqual(box(node(merged.canvas, 'los-group-domain-m')), [0, 500, 400, 240]);
+    assert.deepEqual(box(node(merged.canvas, 'los-concept-a')), [40, 540, 320, 160]);
+    assert.equal(node(merged.canvas, 'los-concept-b'), undefined);
+    assert.deepEqual(box(node(merged.canvas, 'los-group-domain-h')), [0, 0, 400, 240]);
+    assert.deepEqual(box(node(merged.canvas, 'los-concept-c')), [40, 40, 320, 160]);
+  }
+
+  // A user-translated group keeps its anchor; members it carried and new
+  // members follow it; it grows to the next size, or keeps a larger user size.
+  {
+    const t1 = { nodes: [group('los-group-domain-m', 0, 0, 400, 240), card('los-concept-a', 40, 40)], edges: [] };
+    const t2 = { nodes: [group('los-group-domain-m', 0, 0, 920, 240), card('los-concept-a', 40, 40),
+      card('los-concept-b', 560, 40)], edges: [] };
+    const working = structuredClone(t1);
+    Object.assign(node(working, 'los-group-domain-m'), { x: 2000, y: 1000 });
+    Object.assign(node(working, 'los-concept-a'), { x: 2040, y: 1040 });
+    const geometry = v22.extractTemplateGeometry(t1);
+    const merged = v22.mergeBoards(managedOf(t1), working, t2, geometry);
+    assert.equal(merged.ok, true, merged.reason);
+    const g = node(merged.canvas, 'los-group-domain-m');
+    assert.deepEqual(box(g), [2000, 1000, 920, 240]);
+    assert.deepEqual(box(node(merged.canvas, 'los-concept-a')), [2040, 1040, 320, 160]);
+    assert.deepEqual(box(node(merged.canvas, 'los-concept-b')), [2560, 1040, 320, 160]);
+    assert.ok(inside(g, node(merged.canvas, 'los-concept-b')));
+    const resized = structuredClone(working);
+    Object.assign(node(resized, 'los-group-domain-m'), { width: 1200, height: 300 });
+    const big = v22.mergeBoards(managedOf(t1), resized, t2, geometry);
+    assert.deepEqual(box(node(big.canvas, 'los-group-domain-m')), [2000, 1000, 1200, 300]);
+    // Refresh again against the same template: byte-stable.
+    const again = v22.mergeBoards(merged.managedIds, merged.canvas, t2, v22.extractTemplateGeometry(t2));
+    assert.equal(v22.serializeBoard(again.canvas), v22.serializeBoard(merged.canvas));
+  }
+
+  // Global domain move: an untouched card relocates into its new domain group;
+  // a card the user dragged keeps its coordinates and grows no group.
+  {
+    const t1 = { nodes: [
+      group('los-group-domain-mathematics', 520, 0, 400, 440),
+      card('los-concept-a', 560, 40), card('los-concept-d', 560, 240),
+      group('los-group-domain-algorithms', 1020, 0, 400, 240), card('los-concept-e', 1060, 40),
+    ], edges: [] };
+    const t2 = { nodes: [
+      group('los-group-domain-mathematics', 520, 0, 400, 240), card('los-concept-f', 560, 40),
+      group('los-group-domain-algorithms', 1020, 0, 400, 640),
+      card('los-concept-a', 1060, 40), card('los-concept-d', 1060, 240), card('los-concept-e', 1060, 440),
+    ], edges: [] };
+    const working = structuredClone(t1);
+    Object.assign(node(working, 'los-concept-d'), { x: 3000, y: 3000 });
+    const merged = v22.mergeBoards(managedOf(t1), working, t2, v22.extractTemplateGeometry(t1));
+    assert.equal(merged.ok, true, merged.reason);
+    assert.deepEqual(box(node(merged.canvas, 'los-concept-a')), [1060, 40, 320, 160]);
+    assert.deepEqual(box(node(merged.canvas, 'los-concept-d')), [3000, 3000, 320, 160]);
+    assert.deepEqual(box(node(merged.canvas, 'los-concept-e')), [1060, 440, 320, 160]);
+    assert.deepEqual(box(node(merged.canvas, 'los-group-domain-algorithms')), [1020, 0, 400, 640]);
+    assert.deepEqual(box(node(merged.canvas, 'los-group-domain-mathematics')), [520, 0, 400, 240]);
+  }
+
+  // A customized member that overlaps its group's right/bottom edge grows the
+  // group; one dragged wholly outside, or over the left edge, grows nothing.
+  {
+    const t = { nodes: [group('los-group-domain-m', 0, 0, 400, 240), card('los-concept-a', 40, 40)], edges: [] };
+    const geometry = v22.extractTemplateGeometry(t);
+    const edgeWorking = structuredClone(t);
+    Object.assign(node(edgeWorking, 'los-concept-a'), { x: 300, y: 150 });
+    const grown = v22.mergeBoards(managedOf(t), edgeWorking, t, geometry);
+    assert.equal(grown.ok, true, grown.reason);
+    assert.deepEqual(box(node(grown.canvas, 'los-group-domain-m')), [0, 0, 660, 350]);
+    assert.deepEqual(box(node(grown.canvas, 'los-concept-a')), [300, 150, 320, 160]);
+    const stable = v22.mergeBoards(grown.managedIds, grown.canvas, t, geometry);
+    assert.equal(v22.serializeBoard(stable.canvas), v22.serializeBoard(grown.canvas));
+    for (const [x, y] of [[5000, 5000], [-100, 40]]) {
+      const w = structuredClone(t);
+      Object.assign(node(w, 'los-concept-a'), { x, y });
+      const out = v22.mergeBoards(managedOf(t), w, t, geometry);
+      assert.deepEqual(box(node(out.canvas, 'los-group-domain-m')), [0, 0, 400, 240]);
+      assert.deepEqual(box(node(out.canvas, 'los-concept-a')), [x, y, 320, 160]);
+    }
+  }
+
+  // Z-order: a leading authored backdrop stays first, managed groups (new
+  // ones included) sit beneath every managed card, and authored objects keep
+  // their places relative to the cards around them.
+  {
+    const t1 = { nodes: [group('los-group-domain-m', 0, 0, 400, 240),
+      card('los-concept-a', 40, 40), card('los-concept-b', 40, 600)], edges: [] };
+    const t2 = { nodes: [group('los-group-domain-h', 1000, 0, 400, 240), card('los-concept-c', 1040, 40),
+      ...structuredClone(t1.nodes)], edges: [] };
+    const working = structuredClone(t1);
+    working.nodes = [
+      group('user-backdrop', -500, -500, 3000, 3000),
+      node(working, 'los-group-domain-m'),
+      node(working, 'los-concept-a'),
+      group('user-mid', 0, 400, 400, 400),
+      card('user-card', 600, 600),
+      node(working, 'los-concept-b'),
+    ];
+    const merged = v22.mergeBoards(managedOf(t1), working, t2, v22.extractTemplateGeometry(t1));
+    assert.equal(merged.ok, true, merged.reason);
+    assert.deepEqual(ids(merged.canvas), [
+      'user-backdrop', 'los-group-domain-m', 'los-group-domain-h', 'los-concept-a',
+      'user-mid', 'user-card', 'los-concept-b', 'los-concept-c',
+    ]);
+    // A managed group the user raised above its card goes back beneath it.
+    const raised = structuredClone(t1);
+    raised.nodes = [node(raised, 'los-concept-a'), node(raised, 'los-group-domain-m'), node(raised, 'los-concept-b')];
+    const lowered = v22.mergeBoards(managedOf(t1), raised, t1, v22.extractTemplateGeometry(t1));
+    assert.deepEqual(ids(lowered.canvas), ['los-group-domain-m', 'los-concept-a', 'los-concept-b']);
+  }
+
+  // Sidecar schema: optional fields parse; malformed ones refuse.
+  {
+    const ok = v22.sidecarFor('a'.repeat(64), ['los-concept-a'], { 'los-concept-a': { x: 0, y: 0, width: 1, height: 1 } },
+      { before_working_sha256: 'b'.repeat(64), after_working_sha256: 'c'.repeat(64),
+        target_template_sha256: 'd'.repeat(64), after_managed_ids: ['los-concept-a'] });
+    assert.deepEqual(v22.parseSidecar(JSON.stringify(ok)), ok);
+    const bad = [
+      { ...ok, template_geometry: { 'user-x': { x: 0, y: 0, width: 1, height: 1 } } },
+      { ...ok, template_geometry: { 'los-concept-a': { x: 0, y: 0, width: 0, height: 1 } } },
+      { ...ok, template_geometry: { 'los-concept-a': { x: 0, y: 0, width: 1, height: 1, z: 2 } } },
+      { ...ok, pending_refresh: { ...ok.pending_refresh, after_working_sha256: 'nope' } },
+      { ...ok, pending_refresh: { ...ok.pending_refresh, after_managed_ids: ['user-x'] } },
+    ];
+    for (const record of bad) assert.equal(v22.parseSidecar(JSON.stringify(record)), null);
+    assert.equal(v22.resolveSidecarState(ok, 'e'.repeat(64)).ok, false);
+    assert.equal(v22.resolveSidecarState(ok, 'b'.repeat(64)).state, 'rolled-back-before');
+    assert.equal(v22.resolveSidecarState(ok, 'c'.repeat(64)).state, 'promoted-after');
+  }
+
+  // Controller: preview migration lines, then interruption at every write boundary.
+  const sha = (text) => createHash('sha256').update(text).digest('hex');
+  const makePort = () => {
+    const files = new Map();
+    const faults = [];
+    const port = {
+      files, faults, open: false, lastWritten: new Map(),
+      read: async (p) => files.get(p) ?? null,
+      create: async (p, text) => { files.set(p, text); },
+      process: async (p, fn) => {
+        // A fault fires once, on the (skip + 1)-th process() call for its path.
+        let kind = null;
+        const at = faults.findIndex((f) => f.path === p);
+        if (at >= 0) {
+          if (faults[at].skip > 0) faults[at].skip -= 1;
+          else kind = faults.splice(at, 1)[0].kind;
+        }
+        if (kind === 'throw-before') throw new Error('disk full');
+        if (kind === 'refuse') return false;
+        const next = fn(files.get(p) ?? '');
+        if (next === null) return false;
+        files.set(p, next); port.lastWritten.set(p, next);
+        if (kind === 'mutate-after') files.set(p, next.replace('}\n', ',"touched":true}\n'));
+        return true;
+      },
+      openLeaf: async () => {},
+      managedCanvasOpen: async () => port.open,
+      isManagedCanvasOpenSync: () => port.open,
+    };
+    return port;
+  };
+  const entryFor = (template, id = 'module-v22') => {
+    const text = serializeBoard(template);
+    return { text, entry: { kind: 'module', id, sha256: sha(text),
+      template_path: `generated/atlas/templates/module/${id}.canvas`,
+      working_path: `boards/atlas/module/${id}.canvas` } };
+  };
+  const refreshVia = async (controller, entry) => {
+    const preview = await controller.previewRefresh(entry);
+    if (!preview.ok) return preview;
+    return controller.refreshBoard(entry, preview.templateText, preview.workingText, preview.ownershipText);
+  };
+  const sidecarOf = (port, entry) => JSON.parse(port.files.get(statePathOf(entry)));
+  const snapshot = (port) => JSON.stringify([...port.files.entries()].sort());
+
+  (async () => {
+    // Preview names the identity migration and the authored edges it repoints,
+    // and lists no raw Add/Remove for the migrated pair.
+    {
+      const port = makePort();
+      const controller = new Controller(port);
+      const tExt = { nodes: [card('los-concept-concept-a', 0, 0), card('los-external-concept-c', 40, 240),
+        card('los-external-overflow--module--module-v22', 40, 440)],
+      edges: [{ id: 'los-rel-concept-a--requires--concept-c', fromNode: 'los-external-concept-c',
+        toNode: 'los-concept-concept-a' }] };
+      const tIn = { nodes: [card('los-concept-concept-a', 0, 0), card('los-concept-concept-c', 520, 0)],
+        edges: [{ id: 'los-rel-concept-a--requires--concept-c', fromNode: 'los-concept-concept-c',
+          toNode: 'los-concept-concept-a' }] };
+      const one = entryFor(tExt);
+      port.files.set(one.entry.template_path, one.text);
+      assert.equal((await controller.openBoard(one.entry, one.text)).action, 'created');
+      const board = parseBoard(port.files.get(one.entry.working_path));
+      Object.assign(node(board, 'los-external-concept-c'), { x: 777, y: 888 });
+      board.nodes.push(card('user-note', 900, 0));
+      board.edges.push({ id: 'user-edge-1', fromNode: 'user-note', toNode: 'los-external-concept-c' },
+        { id: 'user-edge-2', fromNode: 'los-external-concept-c', toNode: 'user-note' });
+      port.files.set(one.entry.working_path, serializeBoard(board));
+      const quiet = await controller.previewRefresh(one.entry);
+      assert.equal(quiet.ok, true, quiet.reason);
+      assert.equal(quiet.changes.some((line) => line.startsWith('Migrate')), false);
+      const two = entryFor(tIn);
+      port.files.set(two.entry.template_path, two.text);
+      const preview = await controller.previewRefresh(two.entry);
+      assert.equal(preview.ok, true, preview.reason);
+      assert.ok(preview.changes.includes('Migrate los-external-concept-c → los-concept-concept-c '
+        + '(preserve geometry; repoint 2 authored edge(s): user-edge-1, user-edge-2)'), preview.changes.join('\n'));
+      assert.equal(preview.changes.some((l) => /^(Add|Remove) los-(external|concept)-concept-c$/.test(l)), false);
+      assert.ok(preview.changes.includes('Remove los-external-overflow--module--module-v22'));
+      const done = await controller.refreshBoard(two.entry, preview.templateText, preview.workingText, preview.ownershipText);
+      assert.equal(done.ok, true, done.reason);
+      const after = parseBoard(port.files.get(two.entry.working_path));
+      // The dragged card keeps the user's position across the identity change.
+      assert.deepEqual(box(node(after, 'los-concept-concept-c')), [777, 888, 320, 160]);
+      assert.equal(after.edges.find((e) => e.id === 'user-edge-1').toNode, 'los-concept-concept-c');
+    }
+
+    const t1 = { nodes: [group('los-group-domain-m', 0, 0, 400, 440),
+      card('los-concept-a', 40, 40), card('los-concept-b', 40, 240)], edges: [] };
+    const t2 = { nodes: [group('los-group-domain-m', 0, 0, 920, 440), card('los-concept-a', 40, 40),
+      card('los-concept-b', 40, 240), card('los-concept-c', 560, 40)], edges: [] };
+    const childOf = (parent) => ({ kind: 'lecture', id: 'unit-v22', parent_kind: 'module', parent_id: parent.id,
+      template_path: 'generated/atlas/templates/lecture/unit-v22.canvas',
+      working_path: 'boards/atlas/lecture/unit-v22.canvas', sha256: 'f'.repeat(64) });
+    const child = childOf({ id: '' });
+
+    // Each scenario: open under T1, customize, advance the template to T1' (a
+    // second module scope keeps the scenarios apart), then interrupt.
+    const setup = async (id) => {
+      const port = makePort();
+      const controller = new Controller(port);
+      const a = entryFor(t1, id);
+      port.files.set(a.entry.template_path, a.text);
+      assert.equal((await controller.openBoard(a.entry, a.text)).action, 'created');
+      assert.ok(sidecarOf(port, a.entry).template_geometry['los-group-domain-m']);
+      const w = parseBoard(port.files.get(a.entry.working_path));
+      Object.assign(node(w, 'los-concept-b'), { x: 2000, y: 2000 });
+      w.nodes.push(card('user-note', 3000, 0));
+      port.files.set(a.entry.working_path, serializeBoard(w));
+      const b = entryFor(t2, id);
+      port.files.set(b.entry.template_path, b.text);
+      port.files.set(child.working_path, serializeBoard(t1));
+      return { port, controller, entry: b.entry };
+    };
+    const assertSettled = (port, entry) => {
+      const sc = sidecarOf(port, entry);
+      assert.equal(sc.pending_refresh, undefined);
+      assert.equal(sc.template_sha256, entry.sha256);
+      assert.ok(sc.managed_ids.includes('los-concept-c'));
+      const w = parseBoard(port.files.get(entry.working_path));
+      assert.deepEqual(box(node(w, 'los-concept-b')), [2000, 2000, 320, 160]);
+      assert.deepEqual(box(node(w, 'los-concept-c')), [560, 40, 320, 160]);
+      assert.ok(node(w, 'user-note'));
+    };
+
+    // Boundary 1: staging the pending record fails -> nothing written, retry works.
+    for (const kind of ['refuse', 'throw-before']) {
+      const { port, controller, entry } = await setup(`module-b1-${kind}`);
+      const before = snapshot(port);
+      port.faults.push({ path: statePathOf(entry), kind, skip: 0 });
+      if (kind === 'throw-before') await assert.rejects(refreshVia(controller, entry), /disk full/);
+      else assert.match((await refreshVia(controller, entry)).reason, /could stage/);
+      assert.equal(snapshot(port), before);
+      assert.equal((await refreshVia(controller, entry)).ok, true);
+      assertSettled(port, entry);
+    }
+
+    // Boundary 2: the working-board write fails or is refused -> the pending
+    // record still matches the untouched board; portal changes refuse until a
+    // refresh rolls it back, twice over if need be.
+    for (const kind of ['throw-before', 'refuse']) {
+      const { port, controller, entry } = await setup(`module-b2-${kind}`);
+      const workingBefore = port.files.get(entry.working_path);
+      port.faults.push({ path: entry.working_path, kind, skip: 0 });
+      if (kind === 'throw-before') await assert.rejects(refreshVia(controller, entry), /disk full/);
+      else assert.equal((await refreshVia(controller, entry)).ok, false);
+      assert.equal(port.files.get(entry.working_path), workingBefore);
+      const pending = sidecarOf(port, entry).pending_refresh;
+      assert.equal(pending.before_working_sha256, sha(workingBefore));
+      assert.match((await controller.useEditableChild(entry, childOf(entry))).reason, /interrupted board refresh/);
+      const preview = await controller.previewRefresh(entry);
+      assert.equal(preview.ok, true, preview.reason);
+      assert.ok(preview.changes.includes('Add los-concept-c'));
+      assert.equal(snapshot(port).includes('pending_refresh'), true); // preview is read-only
+      assert.equal((await refreshVia(controller, entry)).ok, true);
+      assertSettled(port, entry);
+      const repeat = await refreshVia(controller, entry);
+      assert.equal(repeat.ok, true, repeat.reason);
+      assertSettled(port, entry);
+    }
+
+    // The canvas opening mid-write rolls the pending record straight back.
+    {
+      const { port, controller, entry } = await setup('module-b2-open');
+      const preview = await controller.previewRefresh(entry);
+      const realProcess = port.process;
+      port.process = async (p, fn) => {
+        if (p === entry.working_path) { port.open = true; port.process = realProcess; }
+        return realProcess(p, fn);
+      };
+      const refused = await controller.refreshBoard(entry, preview.templateText, preview.workingText, preview.ownershipText);
+      assert.match(refused.reason, /Close all managed Atlas boards/);
+      port.open = false;
+      assert.equal(sidecarOf(port, entry).pending_refresh, undefined);
+      assert.equal(port.files.get(entry.working_path), preview.workingText);
+    }
+
+    // Boundary 3: the bytes read back differ from the reviewed merge -> refuse,
+    // keep the pending record, and fail closed (zero writes) while the board
+    // matches neither digest; restoring the reviewed bytes promotes it.
+    {
+      const { port, controller, entry } = await setup('module-b3');
+      port.faults.push({ path: entry.working_path, kind: 'mutate-after', skip: 0 });
+      assert.match((await refreshVia(controller, entry)).reason, /post-write digest verification failed/);
+      assert.ok(sidecarOf(port, entry).pending_refresh);
+      const frozen = snapshot(port);
+      assert.match((await controller.previewRefresh(entry)).reason, /matches neither/);
+      const preview = { templateText: port.files.get(entry.template_path),
+        workingText: port.files.get(entry.working_path), ownershipText: port.files.get(statePathOf(entry)) };
+      assert.match((await controller.refreshBoard(entry, preview.templateText, preview.workingText,
+        preview.ownershipText)).reason, /matches neither/);
+      assert.match((await controller.useEditableChild(entry, childOf(entry))).reason, /interrupted board refresh/);
+      assert.equal(snapshot(port), frozen);
+      port.files.set(entry.working_path, port.lastWritten.get(entry.working_path));
+      assert.equal((await refreshVia(controller, entry)).ok, true);
+      assertSettled(port, entry);
+    }
+
+    // Boundary 4: finalizing the record fails after a verified write -> the
+    // next refresh promotes the after-state, under the same template or after
+    // the template has advanced again (T1 -> T2).
+    for (const advance of [false, true]) {
+      const { port, controller, entry } = await setup(`module-b4-${advance}`);
+      port.faults.push({ path: statePathOf(entry), kind: 'refuse', skip: 1 });
+      assert.match((await refreshVia(controller, entry)).reason, /finalization was interrupted/);
+      const pending = sidecarOf(port, entry).pending_refresh;
+      assert.equal(sha(port.files.get(entry.working_path)), pending.after_working_sha256);
+      let target = entry;
+      if (advance) {
+        const t3 = structuredClone(t2);
+        t3.nodes.push(card('los-concept-d', 560, 240));
+        t3.nodes[0].height = 640;
+        target = entryFor(t3, entry.id).entry;
+        port.files.set(target.template_path, serializeBoard(t3));
+      }
+      const preview = await controller.previewRefresh(target);
+      assert.equal(preview.ok, true, preview.reason);
+      assert.equal(preview.changes.includes('Add los-concept-c'), false);
+      assert.equal(preview.changes.includes('Add los-concept-d'), advance);
+      assert.equal((await controller.refreshBoard(target, preview.templateText, preview.workingText,
+        preview.ownershipText)).ok, true);
+      assertSettled(port, target);
+      assert.equal(Boolean(node(parseBoard(port.files.get(target.working_path)), 'los-concept-d')), advance);
+      // A second interruption-free refresh is a no-op.
+      const again = await controller.previewRefresh(target);
+      assert.deepEqual(again.changes, []);
+    }
+
+    // An external canvas edit after an interruption fails closed with zero writes.
+    {
+      const { port, controller, entry } = await setup('module-neither');
+      port.faults.push({ path: statePathOf(entry), kind: 'refuse', skip: 1 });
+      await refreshVia(controller, entry);
+      const w = parseBoard(port.files.get(entry.working_path));
+      node(w, 'user-note').text = 'edited in Obsidian';
+      port.files.set(entry.working_path, serializeBoard(w));
+      const frozen = snapshot(port);
+      assert.match((await refreshVia(controller, entry)).reason, /matches neither/);
+      assert.equal(snapshot(port), frozen);
+    }
   })().catch((err) => { console.error(err); process.exit(1); });
 }

@@ -21,7 +21,7 @@ export class BoardRefreshModal extends Modal {
       attr: { id: 'los-atlas-board-review' },
     });
     this.contentEl.createEl('p', {
-      text: 'Working positions and authored objects carry through the merge. Only the listed managed objects change.',
+      text: 'User-customized positions and authored objects carry through the merge. Only the listed managed objects and identity migrations change.',
     });
     if (this.preview.changes.length) {
       const list = this.contentEl.createEl('ul');
