@@ -312,9 +312,9 @@ var require_manifest_validator = __commonJS({
     "use strict";
     module2.exports = validate20;
     module2.exports.default = validate20;
-    var schema31 = { "$defs": { "academicDeadline": { "additionalProperties": false, "properties": { "end_date": { "format": "date", "type": "string" }, "kind": { "minLength": 1, "type": "string" }, "label": { "minLength": 1, "type": "string" }, "module_id": { "type": "string" }, "modules": { "items": { "$ref": "#/$defs/deadlineModule" }, "type": "array" }, "notes": { "type": ["string", "null"] }, "registration_state": { "type": "string" }, "start_date": { "format": "date", "type": "string" }, "termin": { "minimum": 1, "type": "integer" }, "time": { "type": ["string", "null"] }, "title": { "type": "string" } }, "required": ["kind", "label", "start_date", "end_date"], "type": "object" }, "aiAction": { "additionalProperties": false, "properties": { "description": { "type": "string" }, "id": { "pattern": "^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$", "type": "string" }, "interaction_mode": { "minLength": 1, "type": "string" }, "status": { "enum": ["planned", "implemented"] }, "supported_providers": { "items": { "minLength": 1, "type": "string" }, "type": "array", "uniqueItems": true }, "target_kinds": { "items": { "minLength": 1, "type": "string" }, "type": "array", "uniqueItems": true }, "title": { "minLength": 1, "type": "string" } }, "required": ["id", "title", "description", "target_kinds", "interaction_mode", "status", "supported_providers"], "type": "object" }, "aiActions": { "additionalProperties": false, "properties": { "available": { "items": { "$ref": "#/$defs/aiAction" }, "type": "array" }, "contract_version": { "const": 1 }, "provider_adapters": { "items": { "$ref": "#/$defs/aiProviderAdapter" }, "type": "array" }, "requests": { "items": { "$ref": "#/$defs/aiRequest" }, "type": "array" } }, "required": ["available", "contract_version", "provider_adapters", "requests"], "type": "object" }, "aiProviderAdapter": { "additionalProperties": false, "properties": { "adapter": { "minLength": 1, "type": "string" }, "available": { "type": "boolean" }, "id": { "minLength": 1, "type": "string" }, "supported_modes": { "items": { "minLength": 1, "type": "string" }, "type": "array", "uniqueItems": true }, "supports_direct_delivery": { "type": "boolean" } }, "required": ["id", "adapter", "available", "supported_modes", "supports_direct_delivery"], "type": "object" }, "aiRequest": { "additionalProperties": false, "properties": { "action_id": { "pattern": "^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$", "type": "string" }, "bundle_path": { "pattern": "^operations/ai-actions/requests/[^/]+$", "type": "string" }, "created_at": { "format": "date-time", "type": "string" }, "delivery_id": { "type": ["string", "null"] }, "id": { "pattern": "^ai-request-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "provider": { "minLength": 1, "type": "string" }, "receipt_id": { "type": ["string", "null"] }, "status": { "enum": ["prepared", "delivery-ready", "completed"] }, "target": { "additionalProperties": false, "properties": { "id": { "minLength": 1, "type": "string" }, "kind": { "minLength": 1, "type": "string" } }, "required": ["kind", "id"], "type": "object" } }, "required": ["id", "action_id", "target", "provider", "status", "created_at", "delivery_id", "receipt_id", "bundle_path"], "type": "object" }, "atlas_board": { "additionalProperties": false, "properties": { "concept_count": { "minimum": 0, "type": "integer" }, "id": { "type": "string" }, "kind": { "enum": ["semester", "module", "lecture", "exam"] }, "parent_id": { "type": ["string", "null"] }, "parent_kind": { "type": ["string", "null"] }, "relation_count": { "minimum": 0, "type": "integer" }, "sha256": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "template_path": { "type": "string" }, "title": { "type": "string" }, "working_path": { "type": "string" } }, "required": ["kind", "id", "title", "parent_kind", "parent_id", "template_path", "working_path", "sha256", "concept_count", "relation_count"], "type": "object" }, "backlinks": { "additionalProperties": false, "properties": { "concept_relations": { "$ref": "#/$defs/jsonObject" }, "concept_to_notes": { "$ref": "#/$defs/stringArrayMap" }, "module_to_units": { "$ref": "#/$defs/stringArrayMap" }, "module_to_workspaces": { "$ref": "#/$defs/stringArrayMap" }, "note_incoming": { "$ref": "#/$defs/stringArrayMap" }, "source_to_notes": { "$ref": "#/$defs/stringArrayMap" }, "source_to_units": { "$ref": "#/$defs/stringArrayMap" }, "unit_to_workspaces": { "$ref": "#/$defs/stringArrayMap" }, "workspace_to_notes": { "$ref": "#/$defs/stringArrayMap" } }, "type": "object" }, "collectionRecord": { "additionalProperties": false, "properties": { "collection_kind": { "enum": ["catalogue", "topic-pack"] }, "domain": { "minLength": 1, "type": "string" }, "entries": { "items": { "additionalProperties": false, "properties": { "group": { "type": ["string", "null"] }, "source": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "why": { "type": ["string", "null"] } }, "required": ["source", "group", "why"], "type": "object" }, "type": "array" }, "id": { "minLength": 1, "type": "string" }, "path": { "pattern": "^sources/collections/.+\\.yaml$", "type": "string" }, "purpose": { "type": ["string", "null"] }, "revision": { "minimum": 0, "type": "integer" }, "sources": { "items": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array" }, "summary": { "type": "string" }, "thematic_group_ids": { "items": { "pattern": "^thematic-group-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "title": { "minLength": 1, "type": "string" }, "type": { "enum": ["collection", "topic-pack"] } }, "required": ["id", "type", "revision", "collection_kind", "title", "path", "thematic_group_ids", "purpose", "sources", "summary", "domain", "entries"], "type": "object" }, "compatibilityAlias": { "additionalProperties": false, "properties": { "id": { "minLength": 1, "type": "string" }, "path": { "const": "projects/aliases.yaml" }, "target_id": { "pattern": "^(module|unit|workspace)-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "target_type": { "enum": ["module", "unit", "workspace"] }, "type": { "const": "compatibility-alias" } }, "required": ["id", "type", "target_id", "target_type", "path"], "type": "object" }, "conceptRecord": { "additionalProperties": false, "properties": { "aliases": { "items": { "type": "string" }, "type": "array", "uniqueItems": true }, "deprecated": { "type": "boolean" }, "id": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "path": { "minLength": 1, "type": "string" }, "title": { "minLength": 1, "type": "string" }, "type": { "const": "concept" } }, "required": ["id", "type", "title", "path", "aliases", "deprecated"], "type": "object" }, "coordinationRecord": { "additionalProperties": false, "properties": { "id": { "const": "coordination" }, "path": { "const": "work/COORDINATION.md" }, "sections": { "additionalProperties": false, "properties": { "Commitments": { "type": "string" }, "Deferrals": { "type": "string" }, "Dependencies": { "type": "string" }, "Priorities": { "type": "string" } }, "required": ["Commitments", "Priorities", "Dependencies", "Deferrals"], "type": "object" }, "type": { "const": "coordination" } }, "required": ["id", "type", "path", "sections"], "type": "object" }, "counts": { "additionalProperties": false, "properties": { "ai_action_requests": { "minimum": 0, "type": "integer" }, "collections": { "minimum": 0, "type": "integer" }, "concepts": { "minimum": 0, "type": "integer" }, "garden_entries": { "minimum": 0, "type": "integer" }, "inbox_items": { "minimum": 0, "type": "integer" }, "modules": { "minimum": 0, "type": "integer" }, "notes": { "minimum": 0, "type": "integer" }, "notes_reviewed": { "minimum": 0, "type": "integer" }, "notes_with_evidence": { "minimum": 0, "type": "integer" }, "programs": { "minimum": 0, "type": "integer" }, "relations": { "minimum": 0, "type": "integer" }, "source_feedback_records": { "minimum": 0, "type": "integer" }, "sources": { "minimum": 0, "type": "integer" }, "sources_with_topics": { "minimum": 0, "type": "integer" }, "stages": { "minimum": 0, "type": "integer" }, "stages_complete": { "minimum": 0, "type": "integer" }, "study_maps": { "minimum": 0, "type": "integer" }, "thematic_groups": { "minimum": 0, "type": "integer" }, "topic_packs": { "minimum": 0, "type": "integer" }, "topics": { "minimum": 0, "type": "integer" }, "units": { "minimum": 0, "type": "integer" }, "units_needing_map": { "minimum": 0, "type": "integer" }, "workspaces_active": { "minimum": 0, "type": "integer" }, "workspaces_archived": { "minimum": 0, "type": "integer" } }, "required": ["ai_action_requests", "collections", "concepts", "garden_entries", "inbox_items", "modules", "notes", "notes_reviewed", "notes_with_evidence", "programs", "relations", "source_feedback_records", "sources", "sources_with_topics", "stages", "stages_complete", "study_maps", "thematic_groups", "topic_packs", "topics", "units", "units_needing_map", "workspaces_active", "workspaces_archived"], "type": "object" }, "deadlineModule": { "additionalProperties": false, "properties": { "action": { "type": ["string", "null"] }, "module_id": { "pattern": "^module-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "termins": { "items": { "maximum": 3, "minimum": 1, "type": "integer" }, "type": "array", "uniqueItems": true }, "title": { "minLength": 1, "type": "string" } }, "required": ["module_id", "title", "action", "termins"], "type": "object" }, "domainCatalogEntry": { "additionalProperties": false, "properties": { "id": { "minLength": 1, "type": "string" }, "label": { "minLength": 1, "type": "string" }, "order": { "minimum": 1, "type": "integer" } }, "required": ["id", "label", "order"], "type": "object" }, "evidence_binding": { "additionalProperties": false, "properties": { "file_sha256": { "type": "string" }, "material_relpath": { "type": "string" }, "page": { "minimum": 1, "type": "integer" }, "quote": { "type": "string" }, "source_id": { "type": "string" } }, "required": ["source_id", "material_relpath", "file_sha256", "page", "quote"], "type": "object" }, "flatStage": { "allOf": [{ "$ref": "#/$defs/projectedStage" }, { "required": ["study_map_id", "unit_id", "module_id"] }] }, "gardenEntry": { "additionalProperties": false, "properties": { "id": { "type": "string" }, "last_ai_request_id": { "type": ["string", "null"] }, "path": { "type": "string" }, "revision": { "type": "string" }, "state": { "type": "string" }, "tags": { "items": { "type": "string" }, "type": "array" }, "title": { "type": "string" }, "transcription_path": { "type": ["string", "null"] }, "type": { "const": "garden-note" } }, "required": ["id", "last_ai_request_id", "path", "revision", "state", "tags", "title", "transcription_path", "type"], "type": "object" }, "generated": { "additionalProperties": false, "properties": { "closure_sha256": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" }, "contract_version": { "const": 21 }, "generated_at": { "type": "string" }, "generator": { "minLength": 1, "type": "string" }, "schema_sha256": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" }, "snapshot_id": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" }, "source_dirty": { "type": "boolean" }, "source_fingerprint": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "source_revision": { "type": ["string", "null"] }, "warning": { "type": "string" } }, "required": ["closure_sha256", "contract_version", "generated_at", "generator", "schema_sha256", "snapshot_id", "source_dirty", "source_fingerprint", "source_revision", "warning"], "type": "object" }, "indexes": { "additionalProperties": false, "properties": { "component_to_units": { "$ref": "#/$defs/stringArrayMap" }, "concept_to_modules": { "$ref": "#/$defs/stringArrayMap" }, "concept_to_units": { "$ref": "#/$defs/stringArrayMap" }, "module_to_concepts": { "$ref": "#/$defs/stringArrayMap" }, "module_to_units": { "$ref": "#/$defs/stringArrayMap" }, "project_aliases": { "$ref": "#/$defs/stringMap" }, "source_to_modules": { "$ref": "#/$defs/stringArrayMap" }, "source_to_units": { "$ref": "#/$defs/stringArrayMap" }, "unit_to_concepts": { "$ref": "#/$defs/stringArrayMap" }, "unit_to_material_synthesis": { "additionalProperties": { "pattern": "^material-synthesis-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "object" }, "unit_to_study_map": { "$ref": "#/$defs/stringMap" }, "workspace_to_modules": { "$ref": "#/$defs/stringArrayMap" }, "workspace_to_units": { "$ref": "#/$defs/stringArrayMap" } }, "required": ["component_to_units", "concept_to_modules", "concept_to_units", "module_to_concepts", "module_to_units", "project_aliases", "source_to_modules", "source_to_units", "unit_to_concepts", "unit_to_material_synthesis", "unit_to_study_map", "workspace_to_modules", "workspace_to_units"], "type": "object" }, "integerMap": { "additionalProperties": { "minimum": 0, "type": "integer" }, "type": "object" }, "jsonObject": { "additionalProperties": { "$ref": "#/$defs/jsonValue" }, "propertyNames": { "type": "string" }, "type": "object" }, "jsonValue": { "oneOf": [{ "type": "null" }, { "type": "boolean" }, { "type": "number" }, { "type": "string" }, { "items": { "$ref": "#/$defs/jsonValue" }, "type": "array" }, { "$ref": "#/$defs/jsonObject" }] }, "knowledgeNode": { "additionalProperties": false, "properties": { "builds_on": { "items": { "type": "string" }, "type": "array", "uniqueItems": true }, "concept_ids": { "items": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "id": { "pattern": "^knowledge-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "summary": { "minLength": 1, "type": "string" }, "title": { "minLength": 1, "type": "string" } }, "required": ["id", "title", "summary"], "type": "object" }, "knowledgeNodeEvidence": { "additionalProperties": false, "description": "A knowledge-map node's reviewed `concept_ids`. Retains unit and node identity.", "properties": { "kind": { "const": "knowledge-node" }, "node_id": { "pattern": "^knowledge-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "unit_id": { "pattern": "^unit-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" } }, "required": ["kind", "unit_id", "node_id"], "type": "object" }, "moduleConceptEdge": { "additionalProperties": false, "properties": { "concept_id": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "evidence": { "description": "Why this cell is filled. At least one item: an edge with no evidence is an inferred edge, and this projection does not publish those.", "items": { "oneOf": [{ "$ref": "#/$defs/stageConceptEvidence" }, { "$ref": "#/$defs/knowledgeNodeEvidence" }] }, "minItems": 1, "type": "array" }, "module_id": { "pattern": "^module-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" } }, "required": ["module_id", "concept_id", "evidence"], "type": "object" }, "moduleRecord": { "additionalProperties": false, "properties": { "administrative_status": { "enum": ["planned", "enrolled", "awaiting-grade", "completed", "dropped", "archived", null], "type": ["string", "null"] }, "area_id": { "pattern": "^program-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": ["string", "null"] }, "attempts": { "$ref": "https://learningos.local/schema/module.schema.json#/properties/attempts" }, "code": { "type": ["string", "null"] }, "components": { "$ref": "https://learningos.local/schema/module.schema.json#/properties/components" }, "credits": { "minimum": 0, "type": ["number", "null"] }, "examination": { "oneOf": [{ "type": "null" }, { "$ref": "https://learningos.local/schema/module.schema.json#/properties/examination" }] }, "grade": { "maximum": 5, "minimum": 1, "type": ["number", "null"] }, "id": { "pattern": "^module-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "institution": { "type": ["string", "null"] }, "is_actionable": { "type": "boolean" }, "is_retired": { "type": "boolean" }, "is_settled": { "type": "boolean" }, "kind": { "enum": ["academic", "skill", "project", "foundation"] }, "operational_state": { "enum": ["none", "complete", "active", "paused"] }, "path": { "minLength": 1, "type": "string" }, "revision": { "minimum": 0, "type": "integer" }, "semester": { "pattern": "^(sose|wise)-[0-9]{4}$", "type": ["string", "null"] }, "source_map": { "oneOf": [{ "const": "source-map.yaml" }, { "type": "null" }] }, "status": { "enum": ["planned", "enrolled", "active", "paused", "awaiting-grade", "completed", "dropped", "archived"] }, "thematic_group_ids": { "items": { "pattern": "^thematic-group-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "title": { "minLength": 1, "type": "string" }, "type": { "const": "module" }, "unit_order": { "$ref": "https://learningos.local/schema/module.schema.json#/properties/unit_order" } }, "required": ["id", "type", "title", "revision", "path", "kind", "area_id", "thematic_group_ids", "status", "administrative_status", "operational_state", "is_actionable", "is_settled", "is_retired", "institution", "code", "credits", "semester", "components", "examination", "attempts", "grade", "unit_order", "source_map"], "type": "object" }, "moduleSourceMap": { "additionalProperties": false, "properties": { "id": { "pattern": "^source-map-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "module_id": { "pattern": "^module-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "path": { "type": "string" }, "revision": { "minimum": 0, "type": "integer" }, "sources": { "items": { "additionalProperties": false, "properties": { "priority": { "minimum": 0, "type": "integer" }, "role": { "minLength": 1, "type": "string" }, "source_id": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "unit_routes": { "items": { "oneOf": [{ "pattern": "^unit-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, { "$ref": "#/$defs/projectedRoute" }] }, "type": "array" }, "when": { "type": "string" }, "why": { "minLength": 1, "type": "string" } }, "required": ["source_id", "role", "why", "priority", "unit_routes"], "type": "object" }, "type": "array" }, "type": { "const": "module-source-map" } }, "required": ["id", "type", "module_id", "sources", "revision", "path"], "type": "object" }, "noteRecord": { "additionalProperties": false, "properties": { "atlas_question": { "additionalProperties": false, "properties": { "answer_notes": { "items": { "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "state": { "enum": ["open", "resolved"] }, "target": { "oneOf": [{ "additionalProperties": false, "properties": { "concepts": { "items": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "maxItems": 2, "minItems": 1, "type": "array", "uniqueItems": true } }, "required": ["concepts"], "type": "object" }, { "additionalProperties": false, "properties": { "from": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "to": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": { "enum": ["requires", "builds-on", "derives", "generalizes", "contrasts-with", "equivalent-to", "applies-in", "motivates"] } }, "required": ["from", "type", "to"], "type": "object" }] } }, "required": ["state", "target"], "type": ["object", "null"] }, "attachments": { "items": { "type": "string" }, "type": "array" }, "authorship": { "enum": ["user", "mixed", "external", "operator-drafted", null], "type": ["string", "null"] }, "concepts": { "items": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "contexts": { "items": { "pattern": "^workspace-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "domain": { "type": "string" }, "domain_bucket": { "minLength": 1, "type": "string" }, "evidence": { "$ref": "https://learningos.local/schema/note.schema.json#/properties/evidence" }, "id": { "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "material_analysis": { "additionalProperties": false, "allOf": [{ "else": { "not": { "required": ["source_id"] } }, "if": { "properties": { "resolution": { "const": "resolved" } } }, "then": { "required": ["source_id"] } }], "properties": { "anchors": { "items": { "additionalProperties": false, "properties": { "locator": { "minLength": 1, "type": "string" }, "note": { "type": "string" }, "purpose": { "minLength": 1, "type": "string" }, "topic": { "minLength": 1, "type": "string" } }, "required": ["topic", "purpose", "locator"], "type": "object" }, "type": "array" }, "built": { "format": "date", "type": "string" }, "frozen_input_bytes": { "minimum": 1, "type": "integer" }, "frozen_input_sha256": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "inspected_range": { "additionalProperties": false, "properties": { "end": { "minimum": 1, "type": "integer" }, "start": { "minimum": 1, "type": "integer" } }, "required": ["start", "end"], "type": "object" }, "live_source_digest": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "material": { "minLength": 1, "type": "string" }, "model": { "type": "string" }, "recorded_source_digest": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "resolution": { "enum": ["resolved", "unresolved", "unavailable", "stale"] }, "source_id": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" } }, "required": ["resolution", "material", "recorded_source_digest", "inspected_range", "frozen_input_sha256", "frozen_input_bytes"], "type": ["object", "null"] }, "path": { "minLength": 1, "type": "string" }, "reviewed": { "format": "date", "type": ["string", "null"] }, "role": { "enum": ["synthesis", "reference", "derivation", "exercise-bank", "mock-exam", "implementation", "question", "crosswalk"] }, "semantic_review": { "enum": ["unreviewed", "user-reviewed", null], "type": ["string", "null"] }, "sources": { "items": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "state": { "enum": ["rough", "evolving", "mature", "deprecated", null], "type": ["string", "null"] }, "summary": { "type": "string" }, "supersedes": { "items": { "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "title": { "minLength": 1, "type": "string" }, "transcription": { "enum": ["none", "manual", "ai-assisted", null], "type": ["string", "null"] }, "type": { "const": "note" } }, "required": ["id", "type", "title", "path", "domain", "domain_bucket", "summary", "role", "state", "authorship", "concepts", "sources", "contexts", "attachments", "evidence", "supersedes", "reviewed", "transcription", "semantic_review", "atlas_question", "material_analysis"], "type": "object" }, "programRecord": { "additionalProperties": false, "properties": { "boundary_action": { "type": "string" }, "default": { "type": "boolean" }, "description": { "type": "string" }, "id": { "pattern": "^program-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "kind": { "enum": ["academic", "skills", "projects"] }, "path": { "minLength": 1, "type": "string" }, "revision": { "minimum": 0, "type": "integer" }, "semester_bound": { "type": "boolean" }, "semesters": { "items": { "$ref": "#/$defs/programSemester" }, "type": "array" }, "status": { "enum": ["active", "metadata-only", "archived"] }, "title": { "minLength": 1, "type": "string" }, "type": { "const": "program" } }, "required": ["id", "type", "title", "kind", "status", "default", "semester_bound", "revision", "path"], "type": "object" }, "programSemester": { "additionalProperties": false, "properties": { "id": { "pattern": "^semester-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "order": { "minimum": 0, "type": "integer" }, "status": { "enum": ["current", "previous", "future", "archived"] }, "title": { "minLength": 1, "type": "string" } }, "required": ["id", "title", "status", "order"], "type": "object" }, "progress": { "additionalProperties": { "additionalProperties": false, "properties": { "stages_complete": { "minimum": 0, "type": "integer" }, "stages_total": { "minimum": 0, "type": "integer" }, "units_complete": { "minimum": 0, "type": "integer" }, "units_needing_map": { "minimum": 0, "type": "integer" }, "units_total": { "minimum": 0, "type": "integer" } }, "required": ["stages_complete", "stages_total", "units_complete", "units_needing_map", "units_total"], "type": "object" }, "type": "object" }, "projectedRecord": { "oneOf": [{ "$ref": "#/$defs/noteRecord" }, { "$ref": "#/$defs/conceptRecord" }, { "$ref": "#/$defs/sourceRecord" }, { "$ref": "#/$defs/compatibilityAlias" }, { "$ref": "#/$defs/moduleRecord" }, { "$ref": "#/$defs/collectionRecord" }, { "$ref": "#/$defs/workspaceRecord" }, { "$ref": "#/$defs/programRecord" }, { "$ref": "#/$defs/projectedUnit" }, { "$ref": "#/$defs/studyMap" }, { "$ref": "#/$defs/moduleSourceMap" }, { "$ref": "#/$defs/unitMaterialSynthesisProjection" }, { "$ref": "#/$defs/coordinationRecord" }] }, "projectedRoute": { "additionalProperties": false, "properties": { "angle": { "minLength": 1, "type": "string" }, "angle_detail": { "minLength": 1, "type": "string" }, "covers": { "items": { "pattern": "^knowledge-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "minItems": 1, "type": "array", "uniqueItems": true }, "depth": { "minLength": 1, "type": "string" }, "exposes_solutions_for": { "description": "Route ids whose activities this material answers \u2014 a verifiable claim about content, that opening this hands over the worked solutions to those tasks, never a judgment of quality. The session compiler refuses to put such a route in the same proposal as an evidence step it answers: explaining with the answer key and then asking for unaided transfer on that same task measures nothing (audit workbench/audits/synthetic-learner-2026-09-12, F03).", "items": { "pattern": "^route-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "format": { "minLength": 1, "type": "string" }, "id": { "pattern": "^route-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "locator": { "type": "string" }, "material_exists": { "type": "boolean" }, "material_path": { "type": "string" }, "material_uri": { "type": "string" }, "requires_assets": { "description": "Files the activity itself needs before it can be done \u2014 a dataset it analyses, a code template it fills in. Distinct from the material being reachable: `_resource_available` answers 'can he open the worksheet', and this answers 'can he do what the worksheet asks'. Blatt 4 Aufgabe 3(b) needs International_Education_Costs.csv and aufgabe3.py from Moodle, neither registered here, and the session still reported the route ready (audit workbench/audits/synthetic-learner-2026-09-12, F06). An entry with no `material_uri` is by definition unregistered; the session keeps the route and names the parts that cannot be attempted, rather than dropping the runnable work or inventing a substitute dataset.", "items": { "additionalProperties": false, "properties": { "material_uri": { "pattern": "^material://", "type": "string" }, "name": { "minLength": 1, "type": "string" }, "needed_for": { "description": "Which part of the activity, in the sheet's own numbering.", "minLength": 1, "type": "string" }, "obtain_from": { "description": "Where the exact file comes from. Never a substitute.", "minLength": 1, "type": "string" } }, "required": ["name"], "type": "object" }, "minItems": 1, "type": "array" }, "scope": { "minLength": 1, "type": "string" }, "source_id": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "title": { "minLength": 1, "type": "string" }, "unit_id": { "pattern": "^unit-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "url": { "format": "uri", "type": "string" }, "vault_path": { "type": "string" } }, "required": ["id", "unit_id", "source_id", "title", "format", "angle", "covers", "depth", "scope"], "type": "object" }, "projectedStage": { "additionalProperties": false, "properties": { "attachments": { "items": { "$ref": "#/$defs/stageAttachment" }, "type": "array" }, "completed": { "type": "string" }, "concepts": { "items": { "type": "string" }, "type": "array" }, "detour_id": { "type": "string" }, "done_when": { "items": { "type": "string" }, "type": "array" }, "estimate_minutes": { "minimum": 1, "type": "integer" }, "exam_critical": { "type": "boolean" }, "id": { "type": "string" }, "is_open": { "type": "boolean" }, "module_id": { "type": "string" }, "notes_text": { "type": "string" }, "notes_updated": { "type": ["string", "null"] }, "number": { "minimum": 1, "type": "integer" }, "objective": { "type": "string" }, "resources": { "items": { "$ref": "#/$defs/resource" }, "type": "array" }, "scope_triage": { "type": "string" }, "source_feedback": { "items": { "$ref": "#/$defs/sourceFeedback" }, "type": "array" }, "status": { "type": "string" }, "study_map_id": { "type": "string" }, "title": { "type": "string" }, "unit_id": { "type": "string" }, "working_note": { "type": "string" } }, "required": ["id", "title", "status", "is_open", "objective", "done_when", "resources", "working_note", "attachments", "source_feedback", "scope_triage", "notes_text", "notes_updated"], "type": "object" }, "projectedUnit": { "additionalProperties": false, "properties": { "artifacts": { "$ref": "https://learningos.local/schema/unit.schema.json#/properties/artifacts" }, "child_unit_ids": { "items": { "type": "string" }, "type": "array" }, "component_id": { "type": "string" }, "current_study_map": { "type": "string" }, "id": { "pattern": "^unit-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "kind": { "type": "string" }, "knowledge_map": { "additionalProperties": false, "properties": { "nodes": { "items": { "$ref": "#/$defs/knowledgeNode" }, "type": "array" }, "summary": { "type": "string" } }, "required": ["summary", "nodes"], "type": "object" }, "module_id": { "pattern": "^module-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "needs_study_map": { "type": "boolean" }, "note_sections": { "items": { "$ref": "#/$defs/unitNoteSection" }, "type": "array" }, "notes_text": { "type": "string" }, "notes_updated": { "type": ["string", "null"] }, "order": { "minimum": 0, "type": "integer" }, "parent_unit_id": { "type": "string" }, "path": { "type": "string" }, "related_module_ids": { "items": { "type": "string" }, "type": "array" }, "revision": { "minimum": 0, "type": "integer" }, "scope": { "type": "string" }, "scope_sources": { "items": { "additionalProperties": false, "properties": { "authority": { "type": "string" }, "locator": { "type": "string" }, "source_id": { "type": "string" } }, "required": ["source_id", "authority"], "type": "object" }, "type": "array" }, "source_selections": { "items": { "additionalProperties": false, "properties": { "locator": { "type": "string" }, "purpose": { "type": "string" }, "route_id": { "pattern": "^route-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "source_id": { "type": "string" }, "stage_ids": { "items": { "type": "string" }, "type": "array", "uniqueItems": true } }, "required": ["source_id", "locator", "purpose"], "type": "object" }, "type": "array" }, "status": { "type": "string" }, "title": { "type": "string" }, "type": { "const": "unit" }, "working_note": { "type": "string" }, "workspace_ids": { "items": { "type": "string" }, "type": "array" } }, "required": ["id", "type", "module_id", "kind", "title", "order", "scope", "status", "artifacts", "workspace_ids", "source_selections", "scope_sources", "revision", "path", "needs_study_map", "notes_text", "note_sections", "notes_updated"], "type": "object" }, "relation": { "additionalProperties": false, "properties": { "context": { "type": ["string", "null"] }, "evidence": { "items": { "$ref": "#/$defs/evidence_binding" }, "type": "array" }, "evidence_disputed": { "type": "boolean" }, "evidence_state": { "enum": ["disputed", "stale", "missing", "verified"] }, "from": { "type": ["string", "null"] }, "origin": { "enum": ["pilot", "aram"] }, "pinned": { "type": "boolean" }, "source": { "type": ["string", "null"] }, "status": { "enum": ["active", "retracted", "vetoed"] }, "status_reason": { "type": ["string", "null"] }, "to": { "type": ["string", "null"] }, "type": { "type": ["string", "null"] } }, "required": ["context", "evidence", "evidence_disputed", "evidence_state", "from", "origin", "pinned", "source", "status", "to", "type"], "type": "object" }, "resource": { "additionalProperties": false, "properties": { "angle": { "type": "string" }, "angle_detail": { "type": "string" }, "id": { "type": "string" }, "is_entry": { "type": "boolean" }, "kind": { "type": "string" }, "label": { "type": "string" }, "locator": { "type": "string" }, "material_exists": { "type": "boolean" }, "material_path": { "type": "string" }, "material_uri": { "type": "string" }, "route_id": { "pattern": "^route-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "scope_triage": { "type": "string" }, "source_id": { "type": "string" }, "url": { "format": "uri", "type": "string" }, "vault_path": { "type": "string" } }, "required": ["kind", "label", "is_entry"], "type": "object" }, "resumePointer": { "oneOf": [{ "maxProperties": 0, "type": "object" }, { "additionalProperties": false, "properties": { "module_id": { "type": "string" }, "stage_id": { "type": "string" }, "study_map_id": { "type": "string" }, "type": { "const": "resume-pointer" }, "unit_id": { "type": "string" }, "updated": { "type": "string" } }, "required": ["type", "module_id", "unit_id", "study_map_id", "stage_id", "updated"], "type": "object" }] }, "reviewItem": { "additionalProperties": false, "properties": { "category": { "type": "string" }, "context": { "type": "string" }, "id": { "type": "string" }, "reason": { "type": "string" }, "target": { "$ref": "#/$defs/jsonObject" }, "title": { "type": "string" } }, "required": ["category", "context", "id", "reason", "target", "title"], "type": "object" }, "routeId": { "pattern": "^route-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "semester": { "additionalProperties": false, "properties": { "id": { "type": "string" }, "order": { "type": "integer" }, "program_id": { "type": "string" }, "status": { "type": "string" }, "title": { "type": "string" } }, "required": ["id", "order", "program_id", "status", "title"], "type": "object" }, "sourceEvaluation": { "additionalProperties": false, "properties": { "audience": { "items": { "type": "string" }, "type": "array" }, "concepts": { "items": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "level": { "enum": ["introductory", "intermediate", "advanced", "reference", null], "type": ["string", "null"] }, "prerequisites": { "items": { "type": "string" }, "type": "array" }, "reviewed": { "format": "date", "type": ["string", "null"] }, "roles": { "items": { "type": "string" }, "type": "array" }, "strengths": { "items": { "type": "string" }, "type": "array" }, "useful_sections": { "items": { "additionalProperties": false, "properties": { "note": { "type": "string" }, "section": { "type": "string" } }, "required": ["section", "note"], "type": "object" }, "type": "array" }, "weaknesses": { "items": { "type": "string" }, "type": "array" } }, "required": ["roles", "level", "audience", "prerequisites", "strengths", "weaknesses", "reviewed", "concepts", "useful_sections"], "type": "object" }, "sourceExamination": { "additionalProperties": false, "properties": { "approved_analysis_count": { "minimum": 0, "type": "integer" }, "evaluated": { "type": "boolean" }, "metadata_placed": { "type": "boolean" } }, "required": ["evaluated", "approved_analysis_count", "metadata_placed"], "type": "object" }, "sourceFeedback": { "additionalProperties": false, "properties": { "feedback": { "enum": ["helpful", "too-advanced", "wrong-perspective", "useful-for-derivation", "useful-for-review", "skipped"] }, "note": { "type": "string" }, "recorded": { "format": "date", "type": "string" }, "resource_id": { "pattern": "^resource-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "source_id": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" } }, "required": ["source_id", "feedback", "recorded"], "type": "object" }, "sourceRecord": { "additionalProperties": false, "properties": { "authors": { "items": { "type": "string" }, "type": "array" }, "discovery": { "anyOf": [{ "$ref": "https://learningos.local/schema/sources.schema.json#/properties/sources/items/properties/discovery" }, { "type": "null" }] }, "evaluations": { "items": { "$ref": "#/$defs/sourceEvaluation" }, "type": "array" }, "examination": { "$ref": "#/$defs/sourceExamination" }, "id": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "identifiers": { "additionalProperties": { "type": "string" }, "type": "object" }, "material": { "pattern": "^material://.+", "type": ["string", "null"] }, "material_exists": { "type": "boolean" }, "material_path": { "type": ["string", "null"] }, "organization": { "type": ["string", "null"] }, "path": { "minLength": 1, "type": "string" }, "revision": { "minimum": 0, "type": "integer" }, "roles": { "items": { "type": "string" }, "type": "array", "uniqueItems": true }, "source_type": { "enum": ["book", "paper", "lecture", "course", "video", "website", "documentation", "software", "conversation", "other"] }, "thematic_group_ids": { "items": { "pattern": "^thematic-group-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "title": { "minLength": 1, "type": "string" }, "topics": { "items": { "pattern": "^topic-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "type": { "const": "source" }, "url": { "format": "uri", "type": ["string", "null"] }, "year": { "maximum": 2100, "minimum": 1800, "type": ["integer", "null"] } }, "required": ["id", "type", "title", "revision", "path", "source_type", "thematic_group_ids", "topics", "url", "material", "material_path", "material_exists", "authors", "organization", "year", "identifiers", "roles", "evaluations", "discovery", "examination"], "type": "object" }, "stageAttachment": { "additionalProperties": false, "properties": { "label": { "minLength": 1, "type": "string" }, "path": { "minLength": 1, "type": "string" } }, "required": ["path", "label"], "type": "object" }, "stageConceptEvidence": { "additionalProperties": false, "description": "A stage's explicit `concepts` tag. Retains unit, study-map and stage identity, so a filled cell drills into the exact stage.", "properties": { "kind": { "const": "stage-concept" }, "stage_id": { "pattern": "^stage-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "study_map_id": { "pattern": "^study-map-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "unit_id": { "pattern": "^unit-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" } }, "required": ["kind", "unit_id", "study_map_id", "stage_id"], "type": "object" }, "stringArrayMap": { "additionalProperties": { "items": { "type": "string" }, "type": "array", "uniqueItems": true }, "type": "object" }, "stringMap": { "additionalProperties": { "type": "string" }, "type": "object" }, "studyMap": { "additionalProperties": false, "properties": { "current_stage": { "type": "string" }, "detours": { "$ref": "https://learningos.local/schema/study-map.schema.json#/properties/detours" }, "id": { "type": "string" }, "is_study_candidate": { "type": "boolean" }, "module_id": { "type": "string" }, "path": { "type": "string" }, "plan_template_version": { "minimum": 1, "type": "integer" }, "revision": { "minimum": 0, "type": "integer" }, "shelving": { "$ref": "https://learningos.local/schema/study-map.schema.json#/properties/shelving" }, "source_plan": { "$ref": "https://learningos.local/schema/study-map.schema.json#/properties/source_plan" }, "stages": { "items": { "$ref": "#/$defs/projectedStage" }, "type": "array" }, "status": { "type": "string" }, "type": { "const": "study-map" }, "unit_id": { "type": "string" } }, "required": ["id", "type", "unit_id", "module_id", "status", "is_study_candidate", "current_stage", "source_plan", "stages", "shelving", "revision", "path"], "type": "object" }, "thematicGroup": { "additionalProperties": false, "properties": { "description": { "type": "string" }, "id": { "type": "string" }, "order": { "type": "integer" }, "title": { "type": "string" } }, "required": ["id", "title", "description", "order"], "type": "object" }, "topic": { "additionalProperties": false, "properties": { "domain": { "type": "string" }, "id": { "type": "string" }, "title": { "type": "string" } }, "required": ["id", "title", "domain"], "type": "object" }, "unitMaterialSynthesisProjection": { "allOf": [{ "$ref": "https://learningos.local/schema/unit-material-synthesis.schema.json#/$defs/canonicalRecord" }, { "properties": { "completeness": { "additionalProperties": false, "properties": { "assessed_route_count": { "minimum": 0, "type": "integer" }, "complete": { "type": "boolean" }, "current_route_count": { "minimum": 0, "type": "integer" }, "deep_reviewed_count": { "minimum": 0, "type": "integer" }, "duplicate_route_ids": { "items": { "$ref": "#/$defs/routeId" }, "type": "array", "uniqueItems": true }, "missing_route_ids": { "items": { "$ref": "#/$defs/routeId" }, "type": "array", "uniqueItems": true }, "orphaned_route_ids": { "items": { "$ref": "#/$defs/routeId" }, "type": "array", "uniqueItems": true }, "screened_count": { "minimum": 0, "type": "integer" }, "unavailable_count": { "minimum": 0, "type": "integer" }, "unevaluated_count": { "minimum": 0, "type": "integer" } }, "required": ["complete", "current_route_count", "assessed_route_count", "deep_reviewed_count", "screened_count", "unevaluated_count", "unavailable_count", "missing_route_ids", "orphaned_route_ids", "duplicate_route_ids"], "type": "object" }, "freshness": { "additionalProperties": false, "properties": { "reasons": { "items": { "enum": ["source_map_revision", "source_map_checksum", "route_set_checksum", "material_checksums", "policy", "current-basis-unavailable", "analysis-refs-stale"] }, "type": "array", "uniqueItems": true }, "status": { "enum": ["current", "stale"] } }, "required": ["status", "reasons"], "type": "object" } }, "required": ["freshness", "completeness"], "type": "object" }], "unevaluatedProperties": false }, "unitNoteSection": { "additionalProperties": false, "properties": { "attachments": { "items": { "$ref": "#/$defs/stageAttachment" }, "type": "array" }, "recorded_at": { "type": ["string", "null"] }, "stage_ids": { "items": { "type": "string" }, "type": "array" }, "summary": { "type": "string" }, "text": { "type": "string" }, "title": { "minLength": 1, "type": "string" } }, "required": ["recorded_at", "title", "stage_ids", "attachments", "text", "summary"], "type": "object" }, "workspaceRecord": { "additionalProperties": false, "properties": { "archived": { "type": "boolean" }, "concepts": { "items": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "deadline": { "format": "date", "type": ["string", "null"] }, "id": { "pattern": "^workspace-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "is_open": { "type": "boolean" }, "module_ids": { "items": { "pattern": "^module-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "next_action": { "type": "string" }, "notes": { "items": { "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "objective": { "type": "string" }, "path": { "minLength": 1, "type": "string" }, "program_ids": { "items": { "pattern": "^program-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "project_id": { "pattern": "^project-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": ["string", "null"] }, "revision": { "minimum": 0, "type": "integer" }, "sources": { "items": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "standing": { "type": "boolean" }, "status": { "enum": ["active", "blocked", "complete"] }, "title": { "minLength": 1, "type": "string" }, "type": { "const": "workspace" }, "unit_ids": { "items": { "pattern": "^unit-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true } }, "required": ["id", "type", "title", "revision", "path", "status", "standing", "archived", "is_open", "deadline", "objective", "next_action", "concepts", "notes", "sources", "program_ids", "module_ids", "unit_ids", "project_id"], "type": "object" } }, "$id": "https://learningos.local/contracts/manifest-v21.schema.json", "$schema": "https://json-schema.org/draft/2020-12/schema", "additionalProperties": false, "properties": { "_generated": { "$ref": "#/$defs/generated" }, "academic_deadlines": { "items": { "$ref": "#/$defs/academicDeadline" }, "type": "array" }, "ai_actions": { "$ref": "#/$defs/aiActions" }, "artifact_revisions": { "$ref": "#/$defs/integerMap" }, "atlas_boards": { "items": { "$ref": "#/$defs/atlas_board" }, "type": "array" }, "backlinks": { "$ref": "#/$defs/backlinks" }, "counts": { "$ref": "#/$defs/counts" }, "domains": { "description": "The ordered domain catalog (D5): the known atlas domains in fixed order, then observed future buckets sorted. Covers every domain id the published notes (domain_bucket) and shelves (domain) reference; 'not yet grouped' is a UI presentation concept and never appears here.", "items": { "$ref": "#/$defs/domainCatalogEntry" }, "type": "array" }, "garden_entries": { "items": { "$ref": "#/$defs/gardenEntry" }, "type": "array" }, "indexes": { "$ref": "#/$defs/indexes" }, "module_concept_edges": { "description": "The Module x Concept crossing. One row per (module, concept) pair for which at least one EXPLICIT authored tag exists - a stage's `concepts` tag or a knowledge-map node's reviewed `concept_ids`. Never inferred from titles, prose, notes, sources, or similarity; absence means not mapped, never that no relationship exists. Ordered by (module_id, concept_id).", "items": { "$ref": "#/$defs/moduleConceptEdge" }, "type": "array" }, "module_source_maps": { "items": { "$ref": "#/$defs/moduleSourceMap" }, "type": "array" }, "modules": { "items": { "$ref": "#/$defs/moduleRecord" }, "type": "array" }, "programs": { "items": { "$ref": "#/$defs/programRecord" }, "type": "array" }, "progress": { "$ref": "#/$defs/progress" }, "project_aliases": { "$ref": "#/$defs/stringMap" }, "records": { "items": { "$ref": "#/$defs/projectedRecord" }, "type": "array" }, "relations": { "items": { "$ref": "#/$defs/relation" }, "type": "array" }, "resume_pointer": { "$ref": "#/$defs/resumePointer" }, "review_items": { "items": { "$ref": "#/$defs/reviewItem" }, "type": "array" }, "semesters": { "items": { "$ref": "#/$defs/semester" }, "type": "array" }, "stages": { "items": { "$ref": "#/$defs/flatStage" }, "type": "array" }, "study_maps": { "items": { "$ref": "#/$defs/studyMap" }, "type": "array" }, "thematic_groups": { "items": { "$ref": "#/$defs/thematicGroup" }, "type": "array" }, "topic_packs": { "items": { "$ref": "#/$defs/collectionRecord" }, "type": "array" }, "topics": { "items": { "$ref": "#/$defs/topic" }, "type": "array" }, "unit_material_syntheses": { "items": { "$ref": "#/$defs/unitMaterialSynthesisProjection" }, "type": "array" }, "units": { "items": { "$ref": "#/$defs/projectedUnit" }, "type": "array" } }, "required": ["_generated", "academic_deadlines", "ai_actions", "artifact_revisions", "atlas_boards", "backlinks", "counts", "domains", "garden_entries", "indexes", "module_concept_edges", "module_source_maps", "modules", "programs", "progress", "project_aliases", "records", "relations", "resume_pointer", "review_items", "semesters", "stages", "study_maps", "thematic_groups", "topic_packs", "topics", "unit_material_syntheses", "units"], "title": "LearningOS atomic manifest v21", "type": "object" };
-    var schema32 = { "additionalProperties": false, "properties": { "closure_sha256": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" }, "contract_version": { "const": 21 }, "generated_at": { "type": "string" }, "generator": { "minLength": 1, "type": "string" }, "schema_sha256": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" }, "snapshot_id": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" }, "source_dirty": { "type": "boolean" }, "source_fingerprint": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "source_revision": { "type": ["string", "null"] }, "warning": { "type": "string" } }, "required": ["closure_sha256", "contract_version", "generated_at", "generator", "schema_sha256", "snapshot_id", "source_dirty", "source_fingerprint", "source_revision", "warning"], "type": "object" };
-    var schema40 = { "additionalProperties": false, "properties": { "concept_count": { "minimum": 0, "type": "integer" }, "id": { "type": "string" }, "kind": { "enum": ["semester", "module", "lecture", "exam"] }, "parent_id": { "type": ["string", "null"] }, "parent_kind": { "type": ["string", "null"] }, "relation_count": { "minimum": 0, "type": "integer" }, "sha256": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "template_path": { "type": "string" }, "title": { "type": "string" }, "working_path": { "type": "string" } }, "required": ["kind", "id", "title", "parent_kind", "parent_id", "template_path", "working_path", "sha256", "concept_count", "relation_count"], "type": "object" };
+    var schema31 = { "$defs": { "academicDeadline": { "additionalProperties": false, "properties": { "end_date": { "format": "date", "type": "string" }, "kind": { "minLength": 1, "type": "string" }, "label": { "minLength": 1, "type": "string" }, "module_id": { "type": "string" }, "modules": { "items": { "$ref": "#/$defs/deadlineModule" }, "type": "array" }, "notes": { "type": ["string", "null"] }, "registration_state": { "type": "string" }, "start_date": { "format": "date", "type": "string" }, "termin": { "minimum": 1, "type": "integer" }, "time": { "type": ["string", "null"] }, "title": { "type": "string" } }, "required": ["kind", "label", "start_date", "end_date"], "type": "object" }, "aiAction": { "additionalProperties": false, "properties": { "description": { "type": "string" }, "id": { "pattern": "^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$", "type": "string" }, "interaction_mode": { "minLength": 1, "type": "string" }, "status": { "enum": ["planned", "implemented"] }, "supported_providers": { "items": { "minLength": 1, "type": "string" }, "type": "array", "uniqueItems": true }, "target_kinds": { "items": { "minLength": 1, "type": "string" }, "type": "array", "uniqueItems": true }, "title": { "minLength": 1, "type": "string" } }, "required": ["id", "title", "description", "target_kinds", "interaction_mode", "status", "supported_providers"], "type": "object" }, "aiActions": { "additionalProperties": false, "properties": { "available": { "items": { "$ref": "#/$defs/aiAction" }, "type": "array" }, "contract_version": { "const": 1 }, "provider_adapters": { "items": { "$ref": "#/$defs/aiProviderAdapter" }, "type": "array" }, "requests": { "items": { "$ref": "#/$defs/aiRequest" }, "type": "array" } }, "required": ["available", "contract_version", "provider_adapters", "requests"], "type": "object" }, "aiProviderAdapter": { "additionalProperties": false, "properties": { "adapter": { "minLength": 1, "type": "string" }, "available": { "type": "boolean" }, "id": { "minLength": 1, "type": "string" }, "supported_modes": { "items": { "minLength": 1, "type": "string" }, "type": "array", "uniqueItems": true }, "supports_direct_delivery": { "type": "boolean" } }, "required": ["id", "adapter", "available", "supported_modes", "supports_direct_delivery"], "type": "object" }, "aiRequest": { "additionalProperties": false, "properties": { "action_id": { "pattern": "^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$", "type": "string" }, "bundle_path": { "pattern": "^operations/ai-actions/requests/[^/]+$", "type": "string" }, "created_at": { "format": "date-time", "type": "string" }, "delivery_id": { "type": ["string", "null"] }, "id": { "pattern": "^ai-request-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "provider": { "minLength": 1, "type": "string" }, "receipt_id": { "type": ["string", "null"] }, "status": { "enum": ["prepared", "delivery-ready", "completed"] }, "target": { "additionalProperties": false, "properties": { "id": { "minLength": 1, "type": "string" }, "kind": { "minLength": 1, "type": "string" } }, "required": ["kind", "id"], "type": "object" } }, "required": ["id", "action_id", "target", "provider", "status", "created_at", "delivery_id", "receipt_id", "bundle_path"], "type": "object" }, "atlas_board": { "additionalProperties": false, "properties": { "concept_count": { "minimum": 0, "type": "integer" }, "id": { "type": "string" }, "kind": { "enum": ["global", "domain", "semester", "module", "lecture", "exam"] }, "parent_id": { "type": ["string", "null"] }, "parent_kind": { "type": ["string", "null"] }, "relation_count": { "minimum": 0, "type": "integer" }, "sha256": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "template_path": { "type": "string" }, "title": { "type": "string" }, "working_path": { "type": "string" } }, "required": ["kind", "id", "title", "parent_kind", "parent_id", "template_path", "working_path", "sha256", "concept_count", "relation_count"], "type": "object" }, "backlinks": { "additionalProperties": false, "properties": { "concept_relations": { "$ref": "#/$defs/jsonObject" }, "concept_to_notes": { "$ref": "#/$defs/stringArrayMap" }, "module_to_units": { "$ref": "#/$defs/stringArrayMap" }, "module_to_workspaces": { "$ref": "#/$defs/stringArrayMap" }, "note_incoming": { "$ref": "#/$defs/stringArrayMap" }, "source_to_notes": { "$ref": "#/$defs/stringArrayMap" }, "source_to_units": { "$ref": "#/$defs/stringArrayMap" }, "unit_to_workspaces": { "$ref": "#/$defs/stringArrayMap" }, "workspace_to_notes": { "$ref": "#/$defs/stringArrayMap" } }, "type": "object" }, "collectionRecord": { "additionalProperties": false, "properties": { "collection_kind": { "enum": ["catalogue", "topic-pack"] }, "domain": { "minLength": 1, "type": "string" }, "entries": { "items": { "additionalProperties": false, "properties": { "group": { "type": ["string", "null"] }, "source": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "why": { "type": ["string", "null"] } }, "required": ["source", "group", "why"], "type": "object" }, "type": "array" }, "id": { "minLength": 1, "type": "string" }, "path": { "pattern": "^sources/collections/.+\\.yaml$", "type": "string" }, "purpose": { "type": ["string", "null"] }, "revision": { "minimum": 0, "type": "integer" }, "sources": { "items": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array" }, "summary": { "type": "string" }, "thematic_group_ids": { "items": { "pattern": "^thematic-group-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "title": { "minLength": 1, "type": "string" }, "type": { "enum": ["collection", "topic-pack"] } }, "required": ["id", "type", "revision", "collection_kind", "title", "path", "thematic_group_ids", "purpose", "sources", "summary", "domain", "entries"], "type": "object" }, "compatibilityAlias": { "additionalProperties": false, "properties": { "id": { "minLength": 1, "type": "string" }, "path": { "const": "projects/aliases.yaml" }, "target_id": { "pattern": "^(module|unit|workspace)-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "target_type": { "enum": ["module", "unit", "workspace"] }, "type": { "const": "compatibility-alias" } }, "required": ["id", "type", "target_id", "target_type", "path"], "type": "object" }, "conceptRecord": { "additionalProperties": false, "properties": { "aliases": { "items": { "type": "string" }, "type": "array", "uniqueItems": true }, "deprecated": { "type": "boolean" }, "id": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "path": { "minLength": 1, "type": "string" }, "title": { "minLength": 1, "type": "string" }, "type": { "const": "concept" } }, "required": ["id", "type", "title", "path", "aliases", "deprecated"], "type": "object" }, "coordinationRecord": { "additionalProperties": false, "properties": { "id": { "const": "coordination" }, "path": { "const": "work/COORDINATION.md" }, "sections": { "additionalProperties": false, "properties": { "Commitments": { "type": "string" }, "Deferrals": { "type": "string" }, "Dependencies": { "type": "string" }, "Priorities": { "type": "string" } }, "required": ["Commitments", "Priorities", "Dependencies", "Deferrals"], "type": "object" }, "type": { "const": "coordination" } }, "required": ["id", "type", "path", "sections"], "type": "object" }, "counts": { "additionalProperties": false, "properties": { "ai_action_requests": { "minimum": 0, "type": "integer" }, "collections": { "minimum": 0, "type": "integer" }, "concepts": { "minimum": 0, "type": "integer" }, "garden_entries": { "minimum": 0, "type": "integer" }, "inbox_items": { "minimum": 0, "type": "integer" }, "modules": { "minimum": 0, "type": "integer" }, "notes": { "minimum": 0, "type": "integer" }, "notes_reviewed": { "minimum": 0, "type": "integer" }, "notes_with_evidence": { "minimum": 0, "type": "integer" }, "programs": { "minimum": 0, "type": "integer" }, "relations": { "minimum": 0, "type": "integer" }, "source_feedback_records": { "minimum": 0, "type": "integer" }, "sources": { "minimum": 0, "type": "integer" }, "sources_with_topics": { "minimum": 0, "type": "integer" }, "stages": { "minimum": 0, "type": "integer" }, "stages_complete": { "minimum": 0, "type": "integer" }, "study_maps": { "minimum": 0, "type": "integer" }, "thematic_groups": { "minimum": 0, "type": "integer" }, "topic_packs": { "minimum": 0, "type": "integer" }, "topics": { "minimum": 0, "type": "integer" }, "units": { "minimum": 0, "type": "integer" }, "units_needing_map": { "minimum": 0, "type": "integer" }, "workspaces_active": { "minimum": 0, "type": "integer" }, "workspaces_archived": { "minimum": 0, "type": "integer" } }, "required": ["ai_action_requests", "collections", "concepts", "garden_entries", "inbox_items", "modules", "notes", "notes_reviewed", "notes_with_evidence", "programs", "relations", "source_feedback_records", "sources", "sources_with_topics", "stages", "stages_complete", "study_maps", "thematic_groups", "topic_packs", "topics", "units", "units_needing_map", "workspaces_active", "workspaces_archived"], "type": "object" }, "deadlineModule": { "additionalProperties": false, "properties": { "action": { "type": ["string", "null"] }, "module_id": { "pattern": "^module-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "termins": { "items": { "maximum": 3, "minimum": 1, "type": "integer" }, "type": "array", "uniqueItems": true }, "title": { "minLength": 1, "type": "string" } }, "required": ["module_id", "title", "action", "termins"], "type": "object" }, "domainCatalogEntry": { "additionalProperties": false, "properties": { "id": { "minLength": 1, "type": "string" }, "label": { "minLength": 1, "type": "string" }, "order": { "minimum": 1, "type": "integer" } }, "required": ["id", "label", "order"], "type": "object" }, "evidence_binding": { "additionalProperties": false, "properties": { "file_sha256": { "type": "string" }, "material_relpath": { "type": "string" }, "page": { "minimum": 1, "type": "integer" }, "quote": { "type": "string" }, "source_id": { "type": "string" } }, "required": ["source_id", "material_relpath", "file_sha256", "page", "quote"], "type": "object" }, "flatStage": { "allOf": [{ "$ref": "#/$defs/projectedStage" }, { "required": ["study_map_id", "unit_id", "module_id"] }] }, "gardenEntry": { "additionalProperties": false, "properties": { "id": { "type": "string" }, "last_ai_request_id": { "type": ["string", "null"] }, "path": { "type": "string" }, "revision": { "type": "string" }, "state": { "type": "string" }, "tags": { "items": { "type": "string" }, "type": "array" }, "title": { "type": "string" }, "transcription_path": { "type": ["string", "null"] }, "type": { "const": "garden-note" } }, "required": ["id", "last_ai_request_id", "path", "revision", "state", "tags", "title", "transcription_path", "type"], "type": "object" }, "generated": { "additionalProperties": false, "properties": { "closure_sha256": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" }, "contract_version": { "const": 22 }, "generated_at": { "type": "string" }, "generator": { "minLength": 1, "type": "string" }, "schema_sha256": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" }, "snapshot_id": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" }, "source_dirty": { "type": "boolean" }, "source_fingerprint": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "source_revision": { "type": ["string", "null"] }, "warning": { "type": "string" } }, "required": ["closure_sha256", "contract_version", "generated_at", "generator", "schema_sha256", "snapshot_id", "source_dirty", "source_fingerprint", "source_revision", "warning"], "type": "object" }, "indexes": { "additionalProperties": false, "properties": { "component_to_units": { "$ref": "#/$defs/stringArrayMap" }, "concept_to_modules": { "$ref": "#/$defs/stringArrayMap" }, "concept_to_units": { "$ref": "#/$defs/stringArrayMap" }, "module_to_concepts": { "$ref": "#/$defs/stringArrayMap" }, "module_to_units": { "$ref": "#/$defs/stringArrayMap" }, "project_aliases": { "$ref": "#/$defs/stringMap" }, "source_to_modules": { "$ref": "#/$defs/stringArrayMap" }, "source_to_units": { "$ref": "#/$defs/stringArrayMap" }, "unit_to_concepts": { "$ref": "#/$defs/stringArrayMap" }, "unit_to_material_synthesis": { "additionalProperties": { "pattern": "^material-synthesis-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "object" }, "unit_to_study_map": { "$ref": "#/$defs/stringMap" }, "workspace_to_modules": { "$ref": "#/$defs/stringArrayMap" }, "workspace_to_units": { "$ref": "#/$defs/stringArrayMap" } }, "required": ["component_to_units", "concept_to_modules", "concept_to_units", "module_to_concepts", "module_to_units", "project_aliases", "source_to_modules", "source_to_units", "unit_to_concepts", "unit_to_material_synthesis", "unit_to_study_map", "workspace_to_modules", "workspace_to_units"], "type": "object" }, "integerMap": { "additionalProperties": { "minimum": 0, "type": "integer" }, "type": "object" }, "jsonObject": { "additionalProperties": { "$ref": "#/$defs/jsonValue" }, "propertyNames": { "type": "string" }, "type": "object" }, "jsonValue": { "oneOf": [{ "type": "null" }, { "type": "boolean" }, { "type": "number" }, { "type": "string" }, { "items": { "$ref": "#/$defs/jsonValue" }, "type": "array" }, { "$ref": "#/$defs/jsonObject" }] }, "knowledgeNode": { "additionalProperties": false, "properties": { "builds_on": { "items": { "type": "string" }, "type": "array", "uniqueItems": true }, "concept_ids": { "items": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "id": { "pattern": "^knowledge-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "summary": { "minLength": 1, "type": "string" }, "title": { "minLength": 1, "type": "string" } }, "required": ["id", "title", "summary"], "type": "object" }, "knowledgeNodeEvidence": { "additionalProperties": false, "description": "A knowledge-map node's reviewed `concept_ids`. Retains unit and node identity.", "properties": { "kind": { "const": "knowledge-node" }, "node_id": { "pattern": "^knowledge-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "unit_id": { "pattern": "^unit-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" } }, "required": ["kind", "unit_id", "node_id"], "type": "object" }, "moduleConceptEdge": { "additionalProperties": false, "properties": { "concept_id": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "evidence": { "description": "Why this cell is filled. At least one item: an edge with no evidence is an inferred edge, and this projection does not publish those.", "items": { "oneOf": [{ "$ref": "#/$defs/stageConceptEvidence" }, { "$ref": "#/$defs/knowledgeNodeEvidence" }] }, "minItems": 1, "type": "array" }, "module_id": { "pattern": "^module-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" } }, "required": ["module_id", "concept_id", "evidence"], "type": "object" }, "moduleRecord": { "additionalProperties": false, "properties": { "administrative_status": { "enum": ["planned", "enrolled", "awaiting-grade", "completed", "dropped", "archived", null], "type": ["string", "null"] }, "area_id": { "pattern": "^program-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": ["string", "null"] }, "attempts": { "$ref": "https://learningos.local/schema/module.schema.json#/properties/attempts" }, "code": { "type": ["string", "null"] }, "components": { "$ref": "https://learningos.local/schema/module.schema.json#/properties/components" }, "credits": { "minimum": 0, "type": ["number", "null"] }, "examination": { "oneOf": [{ "type": "null" }, { "$ref": "https://learningos.local/schema/module.schema.json#/properties/examination" }] }, "grade": { "maximum": 5, "minimum": 1, "type": ["number", "null"] }, "id": { "pattern": "^module-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "institution": { "type": ["string", "null"] }, "is_actionable": { "type": "boolean" }, "is_retired": { "type": "boolean" }, "is_settled": { "type": "boolean" }, "kind": { "enum": ["academic", "skill", "project", "foundation"] }, "operational_state": { "enum": ["none", "complete", "active", "paused"] }, "path": { "minLength": 1, "type": "string" }, "revision": { "minimum": 0, "type": "integer" }, "semester": { "pattern": "^(sose|wise)-[0-9]{4}$", "type": ["string", "null"] }, "source_map": { "oneOf": [{ "const": "source-map.yaml" }, { "type": "null" }] }, "status": { "enum": ["planned", "enrolled", "active", "paused", "awaiting-grade", "completed", "dropped", "archived"] }, "thematic_group_ids": { "items": { "pattern": "^thematic-group-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "title": { "minLength": 1, "type": "string" }, "type": { "const": "module" }, "unit_order": { "$ref": "https://learningos.local/schema/module.schema.json#/properties/unit_order" } }, "required": ["id", "type", "title", "revision", "path", "kind", "area_id", "thematic_group_ids", "status", "administrative_status", "operational_state", "is_actionable", "is_settled", "is_retired", "institution", "code", "credits", "semester", "components", "examination", "attempts", "grade", "unit_order", "source_map"], "type": "object" }, "moduleSourceMap": { "additionalProperties": false, "properties": { "id": { "pattern": "^source-map-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "module_id": { "pattern": "^module-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "path": { "type": "string" }, "revision": { "minimum": 0, "type": "integer" }, "sources": { "items": { "additionalProperties": false, "properties": { "priority": { "minimum": 0, "type": "integer" }, "role": { "minLength": 1, "type": "string" }, "source_id": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "unit_routes": { "items": { "oneOf": [{ "pattern": "^unit-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, { "$ref": "#/$defs/projectedRoute" }] }, "type": "array" }, "when": { "type": "string" }, "why": { "minLength": 1, "type": "string" } }, "required": ["source_id", "role", "why", "priority", "unit_routes"], "type": "object" }, "type": "array" }, "type": { "const": "module-source-map" } }, "required": ["id", "type", "module_id", "sources", "revision", "path"], "type": "object" }, "noteRecord": { "additionalProperties": false, "properties": { "atlas_question": { "additionalProperties": false, "properties": { "answer_notes": { "items": { "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "state": { "enum": ["open", "resolved"] }, "target": { "oneOf": [{ "additionalProperties": false, "properties": { "concepts": { "items": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "maxItems": 2, "minItems": 1, "type": "array", "uniqueItems": true } }, "required": ["concepts"], "type": "object" }, { "additionalProperties": false, "properties": { "from": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "to": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": { "enum": ["requires", "builds-on", "derives", "generalizes", "contrasts-with", "equivalent-to", "applies-in", "motivates"] } }, "required": ["from", "type", "to"], "type": "object" }] } }, "required": ["state", "target"], "type": ["object", "null"] }, "attachments": { "items": { "type": "string" }, "type": "array" }, "authorship": { "enum": ["user", "mixed", "external", "operator-drafted", null], "type": ["string", "null"] }, "concepts": { "items": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "contexts": { "items": { "pattern": "^workspace-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "domain": { "type": "string" }, "domain_bucket": { "minLength": 1, "type": "string" }, "evidence": { "$ref": "https://learningos.local/schema/note.schema.json#/properties/evidence" }, "id": { "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "material_analysis": { "additionalProperties": false, "allOf": [{ "else": { "not": { "required": ["source_id"] } }, "if": { "properties": { "resolution": { "const": "resolved" } } }, "then": { "required": ["source_id"] } }], "properties": { "anchors": { "items": { "additionalProperties": false, "properties": { "locator": { "minLength": 1, "type": "string" }, "note": { "type": "string" }, "purpose": { "minLength": 1, "type": "string" }, "topic": { "minLength": 1, "type": "string" } }, "required": ["topic", "purpose", "locator"], "type": "object" }, "type": "array" }, "built": { "format": "date", "type": "string" }, "frozen_input_bytes": { "minimum": 1, "type": "integer" }, "frozen_input_sha256": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "inspected_range": { "additionalProperties": false, "properties": { "end": { "minimum": 1, "type": "integer" }, "start": { "minimum": 1, "type": "integer" } }, "required": ["start", "end"], "type": "object" }, "live_source_digest": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "material": { "minLength": 1, "type": "string" }, "model": { "type": "string" }, "recorded_source_digest": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "resolution": { "enum": ["resolved", "unresolved", "unavailable", "stale"] }, "source_id": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" } }, "required": ["resolution", "material", "recorded_source_digest", "inspected_range", "frozen_input_sha256", "frozen_input_bytes"], "type": ["object", "null"] }, "path": { "minLength": 1, "type": "string" }, "reviewed": { "format": "date", "type": ["string", "null"] }, "role": { "enum": ["synthesis", "reference", "derivation", "exercise-bank", "mock-exam", "implementation", "question", "crosswalk"] }, "semantic_review": { "enum": ["unreviewed", "user-reviewed", null], "type": ["string", "null"] }, "sources": { "items": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "state": { "enum": ["rough", "evolving", "mature", "deprecated", null], "type": ["string", "null"] }, "summary": { "type": "string" }, "supersedes": { "items": { "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "title": { "minLength": 1, "type": "string" }, "transcription": { "enum": ["none", "manual", "ai-assisted", null], "type": ["string", "null"] }, "type": { "const": "note" } }, "required": ["id", "type", "title", "path", "domain", "domain_bucket", "summary", "role", "state", "authorship", "concepts", "sources", "contexts", "attachments", "evidence", "supersedes", "reviewed", "transcription", "semantic_review", "atlas_question", "material_analysis"], "type": "object" }, "programRecord": { "additionalProperties": false, "properties": { "boundary_action": { "type": "string" }, "default": { "type": "boolean" }, "description": { "type": "string" }, "id": { "pattern": "^program-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "kind": { "enum": ["academic", "skills", "projects"] }, "path": { "minLength": 1, "type": "string" }, "revision": { "minimum": 0, "type": "integer" }, "semester_bound": { "type": "boolean" }, "semesters": { "items": { "$ref": "#/$defs/programSemester" }, "type": "array" }, "status": { "enum": ["active", "metadata-only", "archived"] }, "title": { "minLength": 1, "type": "string" }, "type": { "const": "program" } }, "required": ["id", "type", "title", "kind", "status", "default", "semester_bound", "revision", "path"], "type": "object" }, "programSemester": { "additionalProperties": false, "properties": { "id": { "pattern": "^semester-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "order": { "minimum": 0, "type": "integer" }, "status": { "enum": ["current", "previous", "future", "archived"] }, "title": { "minLength": 1, "type": "string" } }, "required": ["id", "title", "status", "order"], "type": "object" }, "progress": { "additionalProperties": { "additionalProperties": false, "properties": { "stages_complete": { "minimum": 0, "type": "integer" }, "stages_total": { "minimum": 0, "type": "integer" }, "units_complete": { "minimum": 0, "type": "integer" }, "units_needing_map": { "minimum": 0, "type": "integer" }, "units_total": { "minimum": 0, "type": "integer" } }, "required": ["stages_complete", "stages_total", "units_complete", "units_needing_map", "units_total"], "type": "object" }, "type": "object" }, "projectedRecord": { "oneOf": [{ "$ref": "#/$defs/noteRecord" }, { "$ref": "#/$defs/conceptRecord" }, { "$ref": "#/$defs/sourceRecord" }, { "$ref": "#/$defs/compatibilityAlias" }, { "$ref": "#/$defs/moduleRecord" }, { "$ref": "#/$defs/collectionRecord" }, { "$ref": "#/$defs/workspaceRecord" }, { "$ref": "#/$defs/programRecord" }, { "$ref": "#/$defs/projectedUnit" }, { "$ref": "#/$defs/studyMap" }, { "$ref": "#/$defs/moduleSourceMap" }, { "$ref": "#/$defs/unitMaterialSynthesisProjection" }, { "$ref": "#/$defs/coordinationRecord" }] }, "projectedRoute": { "additionalProperties": false, "properties": { "angle": { "minLength": 1, "type": "string" }, "angle_detail": { "minLength": 1, "type": "string" }, "covers": { "items": { "pattern": "^knowledge-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "minItems": 1, "type": "array", "uniqueItems": true }, "depth": { "minLength": 1, "type": "string" }, "exposes_solutions_for": { "description": "Route ids whose activities this material answers \u2014 a verifiable claim about content, that opening this hands over the worked solutions to those tasks, never a judgment of quality. The session compiler refuses to put such a route in the same proposal as an evidence step it answers: explaining with the answer key and then asking for unaided transfer on that same task measures nothing (audit workbench/audits/synthetic-learner-2026-09-12, F03).", "items": { "pattern": "^route-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "format": { "minLength": 1, "type": "string" }, "id": { "pattern": "^route-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "locator": { "type": "string" }, "material_exists": { "type": "boolean" }, "material_path": { "type": "string" }, "material_uri": { "type": "string" }, "requires_assets": { "description": "Files the activity itself needs before it can be done \u2014 a dataset it analyses, a code template it fills in. Distinct from the material being reachable: `_resource_available` answers 'can he open the worksheet', and this answers 'can he do what the worksheet asks'. Blatt 4 Aufgabe 3(b) needs International_Education_Costs.csv and aufgabe3.py from Moodle, neither registered here, and the session still reported the route ready (audit workbench/audits/synthetic-learner-2026-09-12, F06). An entry with no `material_uri` is by definition unregistered; the session keeps the route and names the parts that cannot be attempted, rather than dropping the runnable work or inventing a substitute dataset.", "items": { "additionalProperties": false, "properties": { "material_uri": { "pattern": "^material://", "type": "string" }, "name": { "minLength": 1, "type": "string" }, "needed_for": { "description": "Which part of the activity, in the sheet's own numbering.", "minLength": 1, "type": "string" }, "obtain_from": { "description": "Where the exact file comes from. Never a substitute.", "minLength": 1, "type": "string" } }, "required": ["name"], "type": "object" }, "minItems": 1, "type": "array" }, "scope": { "minLength": 1, "type": "string" }, "source_id": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "title": { "minLength": 1, "type": "string" }, "unit_id": { "pattern": "^unit-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "url": { "format": "uri", "type": "string" }, "vault_path": { "type": "string" } }, "required": ["id", "unit_id", "source_id", "title", "format", "angle", "covers", "depth", "scope"], "type": "object" }, "projectedStage": { "additionalProperties": false, "properties": { "attachments": { "items": { "$ref": "#/$defs/stageAttachment" }, "type": "array" }, "completed": { "type": "string" }, "concepts": { "items": { "type": "string" }, "type": "array" }, "detour_id": { "type": "string" }, "done_when": { "items": { "type": "string" }, "type": "array" }, "estimate_minutes": { "minimum": 1, "type": "integer" }, "exam_critical": { "type": "boolean" }, "id": { "type": "string" }, "is_open": { "type": "boolean" }, "module_id": { "type": "string" }, "notes_text": { "type": "string" }, "notes_updated": { "type": ["string", "null"] }, "number": { "minimum": 1, "type": "integer" }, "objective": { "type": "string" }, "resources": { "items": { "$ref": "#/$defs/resource" }, "type": "array" }, "scope_triage": { "type": "string" }, "source_feedback": { "items": { "$ref": "#/$defs/sourceFeedback" }, "type": "array" }, "status": { "type": "string" }, "study_map_id": { "type": "string" }, "title": { "type": "string" }, "unit_id": { "type": "string" }, "working_note": { "type": "string" } }, "required": ["id", "title", "status", "is_open", "objective", "done_when", "resources", "working_note", "attachments", "source_feedback", "scope_triage", "notes_text", "notes_updated"], "type": "object" }, "projectedUnit": { "additionalProperties": false, "properties": { "artifacts": { "$ref": "https://learningos.local/schema/unit.schema.json#/properties/artifacts" }, "child_unit_ids": { "items": { "type": "string" }, "type": "array" }, "component_id": { "type": "string" }, "current_study_map": { "type": "string" }, "id": { "pattern": "^unit-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "kind": { "type": "string" }, "knowledge_map": { "additionalProperties": false, "properties": { "nodes": { "items": { "$ref": "#/$defs/knowledgeNode" }, "type": "array" }, "summary": { "type": "string" } }, "required": ["summary", "nodes"], "type": "object" }, "module_id": { "pattern": "^module-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "needs_study_map": { "type": "boolean" }, "note_sections": { "items": { "$ref": "#/$defs/unitNoteSection" }, "type": "array" }, "notes_text": { "type": "string" }, "notes_updated": { "type": ["string", "null"] }, "order": { "minimum": 0, "type": "integer" }, "parent_unit_id": { "type": "string" }, "path": { "type": "string" }, "related_module_ids": { "items": { "type": "string" }, "type": "array" }, "revision": { "minimum": 0, "type": "integer" }, "scope": { "type": "string" }, "scope_sources": { "items": { "additionalProperties": false, "properties": { "authority": { "type": "string" }, "locator": { "type": "string" }, "source_id": { "type": "string" } }, "required": ["source_id", "authority"], "type": "object" }, "type": "array" }, "source_selections": { "items": { "additionalProperties": false, "properties": { "locator": { "type": "string" }, "purpose": { "type": "string" }, "route_id": { "pattern": "^route-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "source_id": { "type": "string" }, "stage_ids": { "items": { "type": "string" }, "type": "array", "uniqueItems": true } }, "required": ["source_id", "locator", "purpose"], "type": "object" }, "type": "array" }, "status": { "type": "string" }, "title": { "type": "string" }, "type": { "const": "unit" }, "working_note": { "type": "string" }, "workspace_ids": { "items": { "type": "string" }, "type": "array" } }, "required": ["id", "type", "module_id", "kind", "title", "order", "scope", "status", "artifacts", "workspace_ids", "source_selections", "scope_sources", "revision", "path", "needs_study_map", "notes_text", "note_sections", "notes_updated"], "type": "object" }, "relation": { "additionalProperties": false, "properties": { "context": { "type": ["string", "null"] }, "evidence": { "items": { "$ref": "#/$defs/evidence_binding" }, "type": "array" }, "evidence_disputed": { "type": "boolean" }, "evidence_state": { "enum": ["disputed", "stale", "missing", "verified"] }, "from": { "type": ["string", "null"] }, "origin": { "enum": ["pilot", "aram"] }, "pinned": { "type": "boolean" }, "source": { "type": ["string", "null"] }, "status": { "enum": ["active", "retracted", "vetoed"] }, "status_reason": { "type": ["string", "null"] }, "to": { "type": ["string", "null"] }, "type": { "type": ["string", "null"] } }, "required": ["context", "evidence", "evidence_disputed", "evidence_state", "from", "origin", "pinned", "source", "status", "to", "type"], "type": "object" }, "resource": { "additionalProperties": false, "properties": { "angle": { "type": "string" }, "angle_detail": { "type": "string" }, "id": { "type": "string" }, "is_entry": { "type": "boolean" }, "kind": { "type": "string" }, "label": { "type": "string" }, "locator": { "type": "string" }, "material_exists": { "type": "boolean" }, "material_path": { "type": "string" }, "material_uri": { "type": "string" }, "route_id": { "pattern": "^route-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "scope_triage": { "type": "string" }, "source_id": { "type": "string" }, "url": { "format": "uri", "type": "string" }, "vault_path": { "type": "string" } }, "required": ["kind", "label", "is_entry"], "type": "object" }, "resumePointer": { "oneOf": [{ "maxProperties": 0, "type": "object" }, { "additionalProperties": false, "properties": { "module_id": { "type": "string" }, "stage_id": { "type": "string" }, "study_map_id": { "type": "string" }, "type": { "const": "resume-pointer" }, "unit_id": { "type": "string" }, "updated": { "type": "string" } }, "required": ["type", "module_id", "unit_id", "study_map_id", "stage_id", "updated"], "type": "object" }] }, "reviewItem": { "additionalProperties": false, "properties": { "category": { "type": "string" }, "context": { "type": "string" }, "id": { "type": "string" }, "reason": { "type": "string" }, "target": { "$ref": "#/$defs/jsonObject" }, "title": { "type": "string" } }, "required": ["category", "context", "id", "reason", "target", "title"], "type": "object" }, "routeId": { "pattern": "^route-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "semester": { "additionalProperties": false, "properties": { "id": { "type": "string" }, "order": { "type": "integer" }, "program_id": { "type": "string" }, "status": { "type": "string" }, "title": { "type": "string" } }, "required": ["id", "order", "program_id", "status", "title"], "type": "object" }, "sourceEvaluation": { "additionalProperties": false, "properties": { "audience": { "items": { "type": "string" }, "type": "array" }, "concepts": { "items": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "level": { "enum": ["introductory", "intermediate", "advanced", "reference", null], "type": ["string", "null"] }, "prerequisites": { "items": { "type": "string" }, "type": "array" }, "reviewed": { "format": "date", "type": ["string", "null"] }, "roles": { "items": { "type": "string" }, "type": "array" }, "strengths": { "items": { "type": "string" }, "type": "array" }, "useful_sections": { "items": { "additionalProperties": false, "properties": { "note": { "type": "string" }, "section": { "type": "string" } }, "required": ["section", "note"], "type": "object" }, "type": "array" }, "weaknesses": { "items": { "type": "string" }, "type": "array" } }, "required": ["roles", "level", "audience", "prerequisites", "strengths", "weaknesses", "reviewed", "concepts", "useful_sections"], "type": "object" }, "sourceExamination": { "additionalProperties": false, "properties": { "approved_analysis_count": { "minimum": 0, "type": "integer" }, "evaluated": { "type": "boolean" }, "metadata_placed": { "type": "boolean" } }, "required": ["evaluated", "approved_analysis_count", "metadata_placed"], "type": "object" }, "sourceFeedback": { "additionalProperties": false, "properties": { "feedback": { "enum": ["helpful", "too-advanced", "wrong-perspective", "useful-for-derivation", "useful-for-review", "skipped"] }, "note": { "type": "string" }, "recorded": { "format": "date", "type": "string" }, "resource_id": { "pattern": "^resource-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "source_id": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" } }, "required": ["source_id", "feedback", "recorded"], "type": "object" }, "sourceRecord": { "additionalProperties": false, "properties": { "authors": { "items": { "type": "string" }, "type": "array" }, "discovery": { "anyOf": [{ "$ref": "https://learningos.local/schema/sources.schema.json#/properties/sources/items/properties/discovery" }, { "type": "null" }] }, "evaluations": { "items": { "$ref": "#/$defs/sourceEvaluation" }, "type": "array" }, "examination": { "$ref": "#/$defs/sourceExamination" }, "id": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "identifiers": { "additionalProperties": { "type": "string" }, "type": "object" }, "material": { "pattern": "^material://.+", "type": ["string", "null"] }, "material_exists": { "type": "boolean" }, "material_path": { "type": ["string", "null"] }, "organization": { "type": ["string", "null"] }, "path": { "minLength": 1, "type": "string" }, "revision": { "minimum": 0, "type": "integer" }, "roles": { "items": { "type": "string" }, "type": "array", "uniqueItems": true }, "source_type": { "enum": ["book", "paper", "lecture", "course", "video", "website", "documentation", "software", "conversation", "other"] }, "thematic_group_ids": { "items": { "pattern": "^thematic-group-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "title": { "minLength": 1, "type": "string" }, "topics": { "items": { "pattern": "^topic-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "type": { "const": "source" }, "url": { "format": "uri", "type": ["string", "null"] }, "year": { "maximum": 2100, "minimum": 1800, "type": ["integer", "null"] } }, "required": ["id", "type", "title", "revision", "path", "source_type", "thematic_group_ids", "topics", "url", "material", "material_path", "material_exists", "authors", "organization", "year", "identifiers", "roles", "evaluations", "discovery", "examination"], "type": "object" }, "stageAttachment": { "additionalProperties": false, "properties": { "label": { "minLength": 1, "type": "string" }, "path": { "minLength": 1, "type": "string" } }, "required": ["path", "label"], "type": "object" }, "stageConceptEvidence": { "additionalProperties": false, "description": "A stage's explicit `concepts` tag. Retains unit, study-map and stage identity, so a filled cell drills into the exact stage.", "properties": { "kind": { "const": "stage-concept" }, "stage_id": { "pattern": "^stage-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "study_map_id": { "pattern": "^study-map-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "unit_id": { "pattern": "^unit-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" } }, "required": ["kind", "unit_id", "study_map_id", "stage_id"], "type": "object" }, "stringArrayMap": { "additionalProperties": { "items": { "type": "string" }, "type": "array", "uniqueItems": true }, "type": "object" }, "stringMap": { "additionalProperties": { "type": "string" }, "type": "object" }, "studyMap": { "additionalProperties": false, "properties": { "current_stage": { "type": "string" }, "detours": { "$ref": "https://learningos.local/schema/study-map.schema.json#/properties/detours" }, "id": { "type": "string" }, "is_study_candidate": { "type": "boolean" }, "module_id": { "type": "string" }, "path": { "type": "string" }, "plan_template_version": { "minimum": 1, "type": "integer" }, "revision": { "minimum": 0, "type": "integer" }, "shelving": { "$ref": "https://learningos.local/schema/study-map.schema.json#/properties/shelving" }, "source_plan": { "$ref": "https://learningos.local/schema/study-map.schema.json#/properties/source_plan" }, "stages": { "items": { "$ref": "#/$defs/projectedStage" }, "type": "array" }, "status": { "type": "string" }, "type": { "const": "study-map" }, "unit_id": { "type": "string" } }, "required": ["id", "type", "unit_id", "module_id", "status", "is_study_candidate", "current_stage", "source_plan", "stages", "shelving", "revision", "path"], "type": "object" }, "thematicGroup": { "additionalProperties": false, "properties": { "description": { "type": "string" }, "id": { "type": "string" }, "order": { "type": "integer" }, "title": { "type": "string" } }, "required": ["id", "title", "description", "order"], "type": "object" }, "topic": { "additionalProperties": false, "properties": { "domain": { "type": "string" }, "id": { "type": "string" }, "title": { "type": "string" } }, "required": ["id", "title", "domain"], "type": "object" }, "unitMaterialSynthesisProjection": { "allOf": [{ "$ref": "https://learningos.local/schema/unit-material-synthesis.schema.json#/$defs/canonicalRecord" }, { "properties": { "completeness": { "additionalProperties": false, "properties": { "assessed_route_count": { "minimum": 0, "type": "integer" }, "complete": { "type": "boolean" }, "current_route_count": { "minimum": 0, "type": "integer" }, "deep_reviewed_count": { "minimum": 0, "type": "integer" }, "duplicate_route_ids": { "items": { "$ref": "#/$defs/routeId" }, "type": "array", "uniqueItems": true }, "missing_route_ids": { "items": { "$ref": "#/$defs/routeId" }, "type": "array", "uniqueItems": true }, "orphaned_route_ids": { "items": { "$ref": "#/$defs/routeId" }, "type": "array", "uniqueItems": true }, "screened_count": { "minimum": 0, "type": "integer" }, "unavailable_count": { "minimum": 0, "type": "integer" }, "unevaluated_count": { "minimum": 0, "type": "integer" } }, "required": ["complete", "current_route_count", "assessed_route_count", "deep_reviewed_count", "screened_count", "unevaluated_count", "unavailable_count", "missing_route_ids", "orphaned_route_ids", "duplicate_route_ids"], "type": "object" }, "freshness": { "additionalProperties": false, "properties": { "reasons": { "items": { "enum": ["source_map_revision", "source_map_checksum", "route_set_checksum", "material_checksums", "policy", "current-basis-unavailable", "analysis-refs-stale"] }, "type": "array", "uniqueItems": true }, "status": { "enum": ["current", "stale"] } }, "required": ["status", "reasons"], "type": "object" } }, "required": ["freshness", "completeness"], "type": "object" }], "unevaluatedProperties": false }, "unitNoteSection": { "additionalProperties": false, "properties": { "attachments": { "items": { "$ref": "#/$defs/stageAttachment" }, "type": "array" }, "recorded_at": { "type": ["string", "null"] }, "stage_ids": { "items": { "type": "string" }, "type": "array" }, "summary": { "type": "string" }, "text": { "type": "string" }, "title": { "minLength": 1, "type": "string" } }, "required": ["recorded_at", "title", "stage_ids", "attachments", "text", "summary"], "type": "object" }, "workspaceRecord": { "additionalProperties": false, "properties": { "archived": { "type": "boolean" }, "concepts": { "items": { "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "deadline": { "format": "date", "type": ["string", "null"] }, "id": { "pattern": "^workspace-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "is_open": { "type": "boolean" }, "module_ids": { "items": { "pattern": "^module-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "next_action": { "type": "string" }, "notes": { "items": { "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "objective": { "type": "string" }, "path": { "minLength": 1, "type": "string" }, "program_ids": { "items": { "pattern": "^program-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "project_id": { "pattern": "^project-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": ["string", "null"] }, "revision": { "minimum": 0, "type": "integer" }, "sources": { "items": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "standing": { "type": "boolean" }, "status": { "enum": ["active", "blocked", "complete"] }, "title": { "minLength": 1, "type": "string" }, "type": { "const": "workspace" }, "unit_ids": { "items": { "pattern": "^unit-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true } }, "required": ["id", "type", "title", "revision", "path", "status", "standing", "archived", "is_open", "deadline", "objective", "next_action", "concepts", "notes", "sources", "program_ids", "module_ids", "unit_ids", "project_id"], "type": "object" } }, "$id": "https://learningos.local/contracts/manifest-v22.schema.json", "$schema": "https://json-schema.org/draft/2020-12/schema", "additionalProperties": false, "properties": { "_generated": { "$ref": "#/$defs/generated" }, "academic_deadlines": { "items": { "$ref": "#/$defs/academicDeadline" }, "type": "array" }, "ai_actions": { "$ref": "#/$defs/aiActions" }, "artifact_revisions": { "$ref": "#/$defs/integerMap" }, "atlas_boards": { "items": { "$ref": "#/$defs/atlas_board" }, "type": "array" }, "backlinks": { "$ref": "#/$defs/backlinks" }, "counts": { "$ref": "#/$defs/counts" }, "domains": { "description": "The ordered domain catalog (D5): the known atlas domains in fixed order, then observed future buckets sorted. Covers every domain id the published notes (domain_bucket) and shelves (domain) reference; 'not yet grouped' is a UI presentation concept and never appears here.", "items": { "$ref": "#/$defs/domainCatalogEntry" }, "type": "array" }, "garden_entries": { "items": { "$ref": "#/$defs/gardenEntry" }, "type": "array" }, "indexes": { "$ref": "#/$defs/indexes" }, "module_concept_edges": { "description": "The Module x Concept crossing. One row per (module, concept) pair for which at least one EXPLICIT authored tag exists - a stage's `concepts` tag or a knowledge-map node's reviewed `concept_ids`. Never inferred from titles, prose, notes, sources, or similarity; absence means not mapped, never that no relationship exists. Ordered by (module_id, concept_id).", "items": { "$ref": "#/$defs/moduleConceptEdge" }, "type": "array" }, "module_source_maps": { "items": { "$ref": "#/$defs/moduleSourceMap" }, "type": "array" }, "modules": { "items": { "$ref": "#/$defs/moduleRecord" }, "type": "array" }, "programs": { "items": { "$ref": "#/$defs/programRecord" }, "type": "array" }, "progress": { "$ref": "#/$defs/progress" }, "project_aliases": { "$ref": "#/$defs/stringMap" }, "records": { "items": { "$ref": "#/$defs/projectedRecord" }, "type": "array" }, "relations": { "items": { "$ref": "#/$defs/relation" }, "type": "array" }, "resume_pointer": { "$ref": "#/$defs/resumePointer" }, "review_items": { "items": { "$ref": "#/$defs/reviewItem" }, "type": "array" }, "semesters": { "items": { "$ref": "#/$defs/semester" }, "type": "array" }, "stages": { "items": { "$ref": "#/$defs/flatStage" }, "type": "array" }, "study_maps": { "items": { "$ref": "#/$defs/studyMap" }, "type": "array" }, "thematic_groups": { "items": { "$ref": "#/$defs/thematicGroup" }, "type": "array" }, "topic_packs": { "items": { "$ref": "#/$defs/collectionRecord" }, "type": "array" }, "topics": { "items": { "$ref": "#/$defs/topic" }, "type": "array" }, "unit_material_syntheses": { "items": { "$ref": "#/$defs/unitMaterialSynthesisProjection" }, "type": "array" }, "units": { "items": { "$ref": "#/$defs/projectedUnit" }, "type": "array" } }, "required": ["_generated", "academic_deadlines", "ai_actions", "artifact_revisions", "atlas_boards", "backlinks", "counts", "domains", "garden_entries", "indexes", "module_concept_edges", "module_source_maps", "modules", "programs", "progress", "project_aliases", "records", "relations", "resume_pointer", "review_items", "semesters", "stages", "study_maps", "thematic_groups", "topic_packs", "topics", "unit_material_syntheses", "units"], "title": "LearningOS atomic manifest v22", "type": "object" };
+    var schema32 = { "additionalProperties": false, "properties": { "closure_sha256": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" }, "contract_version": { "const": 22 }, "generated_at": { "type": "string" }, "generator": { "minLength": 1, "type": "string" }, "schema_sha256": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" }, "snapshot_id": { "pattern": "^sha256:[0-9a-f]{64}$", "type": "string" }, "source_dirty": { "type": "boolean" }, "source_fingerprint": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "source_revision": { "type": ["string", "null"] }, "warning": { "type": "string" } }, "required": ["closure_sha256", "contract_version", "generated_at", "generator", "schema_sha256", "snapshot_id", "source_dirty", "source_fingerprint", "source_revision", "warning"], "type": "object" };
+    var schema40 = { "additionalProperties": false, "properties": { "concept_count": { "minimum": 0, "type": "integer" }, "id": { "type": "string" }, "kind": { "enum": ["global", "domain", "semester", "module", "lecture", "exam"] }, "parent_id": { "type": ["string", "null"] }, "parent_kind": { "type": ["string", "null"] }, "relation_count": { "minimum": 0, "type": "integer" }, "sha256": { "pattern": "^[0-9a-f]{64}$", "type": "string" }, "template_path": { "type": "string" }, "title": { "type": "string" }, "working_path": { "type": "string" } }, "required": ["kind", "id", "title", "parent_kind", "parent_id", "template_path", "working_path", "sha256", "concept_count", "relation_count"], "type": "object" };
     var schema52 = { "additionalProperties": false, "properties": { "ai_action_requests": { "minimum": 0, "type": "integer" }, "collections": { "minimum": 0, "type": "integer" }, "concepts": { "minimum": 0, "type": "integer" }, "garden_entries": { "minimum": 0, "type": "integer" }, "inbox_items": { "minimum": 0, "type": "integer" }, "modules": { "minimum": 0, "type": "integer" }, "notes": { "minimum": 0, "type": "integer" }, "notes_reviewed": { "minimum": 0, "type": "integer" }, "notes_with_evidence": { "minimum": 0, "type": "integer" }, "programs": { "minimum": 0, "type": "integer" }, "relations": { "minimum": 0, "type": "integer" }, "source_feedback_records": { "minimum": 0, "type": "integer" }, "sources": { "minimum": 0, "type": "integer" }, "sources_with_topics": { "minimum": 0, "type": "integer" }, "stages": { "minimum": 0, "type": "integer" }, "stages_complete": { "minimum": 0, "type": "integer" }, "study_maps": { "minimum": 0, "type": "integer" }, "thematic_groups": { "minimum": 0, "type": "integer" }, "topic_packs": { "minimum": 0, "type": "integer" }, "topics": { "minimum": 0, "type": "integer" }, "units": { "minimum": 0, "type": "integer" }, "units_needing_map": { "minimum": 0, "type": "integer" }, "workspaces_active": { "minimum": 0, "type": "integer" }, "workspaces_archived": { "minimum": 0, "type": "integer" } }, "required": ["ai_action_requests", "collections", "concepts", "garden_entries", "inbox_items", "modules", "notes", "notes_reviewed", "notes_with_evidence", "programs", "relations", "source_feedback_records", "sources", "sources_with_topics", "stages", "stages_complete", "study_maps", "thematic_groups", "topic_packs", "topics", "units", "units_needing_map", "workspaces_active", "workspaces_archived"], "type": "object" };
     var schema54 = { "additionalProperties": false, "properties": { "id": { "type": "string" }, "last_ai_request_id": { "type": ["string", "null"] }, "path": { "type": "string" }, "revision": { "type": "string" }, "state": { "type": "string" }, "tags": { "items": { "type": "string" }, "type": "array" }, "title": { "type": "string" }, "transcription_path": { "type": ["string", "null"] }, "type": { "const": "garden-note" } }, "required": ["id", "last_ai_request_id", "path", "revision", "state", "tags", "title", "transcription_path", "type"], "type": "object" };
     var schema94 = { "additionalProperties": false, "properties": { "collection_kind": { "enum": ["catalogue", "topic-pack"] }, "domain": { "minLength": 1, "type": "string" }, "entries": { "items": { "additionalProperties": false, "properties": { "group": { "type": ["string", "null"] }, "source": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "why": { "type": ["string", "null"] } }, "required": ["source", "group", "why"], "type": "object" }, "type": "array" }, "id": { "minLength": 1, "type": "string" }, "path": { "pattern": "^sources/collections/.+\\.yaml$", "type": "string" }, "purpose": { "type": ["string", "null"] }, "revision": { "minimum": 0, "type": "integer" }, "sources": { "items": { "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array" }, "summary": { "type": "string" }, "thematic_group_ids": { "items": { "pattern": "^thematic-group-[a-z0-9]+(?:-[a-z0-9]+)*$", "type": "string" }, "type": "array", "uniqueItems": true }, "title": { "minLength": 1, "type": "string" }, "type": { "enum": ["collection", "topic-pack"] } }, "required": ["id", "type", "revision", "collection_kind", "title", "path", "thematic_group_ids", "purpose", "sources", "summary", "domain", "entries"], "type": "object" };
@@ -16877,8 +16877,8 @@ var require_manifest_validator = __commonJS({
                         if (valid2) {
                           if (data0.contract_version !== void 0) {
                             const _errs8 = errors;
-                            if (21 !== data0.contract_version) {
-                              validate20.errors = [{ instancePath: instancePath + "/_generated/contract_version", schemaPath: "#/$defs/generated/properties/contract_version/const", keyword: "const", params: { allowedValue: 21 }, message: "must be equal to constant" }];
+                            if (22 !== data0.contract_version) {
+                              validate20.errors = [{ instancePath: instancePath + "/_generated/contract_version", schemaPath: "#/$defs/generated/properties/contract_version/const", keyword: "const", params: { allowedValue: 22 }, message: "must be equal to constant" }];
                               return false;
                             }
                             var valid2 = _errs8 === errors;
@@ -17163,7 +17163,7 @@ var require_manifest_validator = __commonJS({
                                           if (data17.kind !== void 0) {
                                             let data20 = data17.kind;
                                             const _errs45 = errors;
-                                            if (!(data20 === "semester" || data20 === "module" || data20 === "lecture" || data20 === "exam")) {
+                                            if (!(data20 === "global" || data20 === "domain" || data20 === "semester" || data20 === "module" || data20 === "lecture" || data20 === "exam")) {
                                               validate20.errors = [{ instancePath: instancePath + "/atlas_boards/" + i1 + "/kind", schemaPath: "#/$defs/atlas_board/properties/kind/enum", keyword: "enum", params: { allowedValues: schema40.properties.kind.enum }, message: "must be equal to one of the allowed values" }];
                                               return false;
                                             }
@@ -36175,12 +36175,12 @@ var fs7 = __toESM(require("node:fs"));
 var nodePath6 = __toESM(require("node:path"));
 
 // src/contracts/generated/manifest.meta.ts
-var MANIFEST_CLOSURE_SHA256 = "sha256:c30fc2f18f391830a8a32107e4389d2dbabc25337aa09052952860f6dbde1543";
+var MANIFEST_CLOSURE_SHA256 = "sha256:decc03ba1965d516a31b0ddb5973159a76cef403df698e97c64ff2e6f2f34c9c";
 
 // src/contracts/manifest.ts
 var import_manifest_validator = __toESM(require_manifest_validator());
-var MANIFEST_CONTRACT_VERSION = 21;
-var MANIFEST_SCHEMA_SHA256 = "sha256:3f7283aa5f85ebc0602f44132247c366c984f85aacbfe10303da8341c06fb1d1";
+var MANIFEST_CONTRACT_VERSION = 22;
+var MANIFEST_SCHEMA_SHA256 = "sha256:58fbc41b0f133965c40cd4abe38ab4db0ccf1c121864417cb6de0c57cf52b4d0";
 function formatAjvErrors(errors) {
   if (!Array.isArray(errors) || errors.length === 0) {
     return "unknown validation error";
@@ -43393,9 +43393,31 @@ function sha256Hex(text4) {
 }
 
 // src/features/atlas/board-merge.ts
-var RESERVED_PREFIXES = ["los-concept-", "los-rel-", "los-evidence-", "los-scope-", "los-group-"];
+var RESERVED_PREFIXES = [
+  "los-concept-",
+  "los-rel-",
+  "los-evidence-",
+  "los-scope-",
+  "los-group-",
+  "los-external-"
+];
+var HEX64_RE = /^[a-f0-9]{64}$/;
+var MEMBER_PAD = 40;
 function isReserved(id) {
   return RESERVED_PREFIXES.some((prefix) => id.startsWith(prefix));
+}
+function isManagedGroupId(id) {
+  return id.startsWith("los-group-") && id !== "los-group-empty";
+}
+function transitionCounterpartId(id) {
+  if (id.startsWith("los-external-overflow--")) return null;
+  if (id.startsWith("los-external-")) {
+    return `los-concept-${id.slice("los-external-".length)}`;
+  }
+  if (id.startsWith("los-concept-") && !id.startsWith("los-concept-knowledge-")) {
+    return `los-external-${id.slice("los-concept-".length)}`;
+  }
+  return null;
 }
 function validGeometry(node) {
   return ["x", "y", "width", "height"].every((key) => {
@@ -43403,16 +43425,79 @@ function validGeometry(node) {
     return typeof value === "number" && Number.isFinite(value);
   }) && node.width > 0 && node.height > 0;
 }
+function toGeometry(node) {
+  return {
+    x: node.x,
+    y: node.y,
+    width: node.width,
+    height: node.height
+  };
+}
+function sameGeometry(a, b) {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+function boxContains(outer, inner) {
+  return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+}
+function boxOverlaps(a, b) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+function findContainingGroup(card, groups) {
+  for (const [gid, gbox] of groups) {
+    if (boxContains(gbox, card)) return gid;
+  }
+  return null;
+}
+function detectLayoutConflicts(working, mergedCanvas, previousManagedIds, customizedIds = /* @__PURE__ */ new Set()) {
+  const previous = new Set(previousManagedIds);
+  const workingById = new Map((working.nodes ?? []).map((n) => [String(n.id), n]));
+  const protectedIds = /* @__PURE__ */ new Set();
+  for (const node of working.nodes ?? []) {
+    const id = String(node.id);
+    if (node.type !== "group" && (!previous.has(id) || customizedIds.has(id))) {
+      protectedIds.add(id);
+    }
+  }
+  const mergedById = new Map((mergedCanvas.nodes ?? []).map((n) => [String(n.id), n]));
+  const conflicts = [];
+  for (const node of mergedCanvas.nodes ?? []) {
+    const id = String(node.id);
+    if (node.type === "group" || protectedIds.has(id)) continue;
+    const before = workingById.get(id);
+    if (before && sameGeometry(toGeometry(node), toGeometry(before))) continue;
+    for (const protectedId of protectedIds) {
+      const mergedProtected = mergedById.get(protectedId);
+      if (!mergedProtected || !boxOverlaps(toGeometry(node), toGeometry(mergedProtected))) continue;
+      const workingProtected = workingById.get(protectedId);
+      if (before && workingProtected && boxOverlaps(toGeometry(before), toGeometry(workingProtected))) continue;
+      conflicts.push({ generatedId: id, protectedId });
+    }
+  }
+  conflicts.sort((a, b) => a.generatedId < b.generatedId ? -1 : a.generatedId > b.generatedId ? 1 : a.protectedId < b.protectedId ? -1 : a.protectedId > b.protectedId ? 1 : 0);
+  return conflicts;
+}
+function extractTemplateGeometry(template) {
+  const entries2 = [];
+  for (const node of template.nodes ?? []) {
+    if (typeof node.id === "string" && isReserved(node.id) && validGeometry(node)) {
+      entries2.push([node.id, toGeometry(node)]);
+    }
+  }
+  entries2.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  return Object.fromEntries(entries2);
+}
 function idsOf(items) {
   const ids = [];
+  const seen = /* @__PURE__ */ new Set();
   for (const item of items ?? []) {
     if (typeof item.id !== "string" || !item.id) return null;
-    if (ids.includes(item.id)) return null;
+    if (seen.has(item.id)) return null;
+    seen.add(item.id);
     ids.push(item.id);
   }
   return ids;
 }
-function mergeBoards(previousManagedIds, working, nextTemplate) {
+function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplateGeometry) {
   const workingNodes = working.nodes ?? [];
   const workingEdges = working.edges ?? [];
   const templateNodes = nextTemplate.nodes ?? [];
@@ -43432,9 +43517,8 @@ function mergeBoards(previousManagedIds, working, nextTemplate) {
   if (templateEdges.some((edge) => typeof edge.fromNode !== "string" || typeof edge.toNode !== "string" || !templateSet.has(edge.fromNode) || !templateSet.has(edge.toNode))) {
     return { ok: false, reason: "Board template contains an edge with a missing endpoint." };
   }
-  const incoming = /* @__PURE__ */ new Set([...templateNodeIds, ...templateEdgeIds]);
   for (const id of [...workingNodeIds, ...workingEdgeIds]) {
-    if (isReserved(id) && !previous.has(id) && !incoming.has(id)) {
+    if (isReserved(id) && !previous.has(id)) {
       return { ok: false, reason: `Board contains an unknown reserved object: ${id}.` };
     }
   }
@@ -43446,15 +43530,117 @@ function mergeBoards(previousManagedIds, working, nextTemplate) {
   const workingById = new Map(workingNodes.map((node) => [node.id, node]));
   const templateById = new Map(templateNodes.map((node) => [node.id, node]));
   const merged = /* @__PURE__ */ new Map();
+  const migratedFrom = /* @__PURE__ */ new Map();
+  const nodeMigrations = [];
+  const nextGroups = /* @__PURE__ */ new Map();
   for (const id of templateNodeIds) {
+    const tNode = templateById.get(id);
+    if (tNode.type === "group" && isManagedGroupId(id)) {
+      nextGroups.set(id, toGeometry(tNode));
+    }
+  }
+  const prevGroups = /* @__PURE__ */ new Map();
+  if (previousTemplateGeometry) {
+    for (const [gid, geom] of Object.entries(previousTemplateGeometry)) {
+      if (isManagedGroupId(gid)) {
+        prevGroups.set(gid, geom);
+      }
+    }
+  }
+  const groupAnchors = /* @__PURE__ */ new Map();
+  for (const [gid, nextBox] of nextGroups) {
+    const tGroup = templateById.get(gid);
+    const wGroup = workingById.get(gid);
+    const prevBox = previousTemplateGeometry?.[gid];
+    const node = { ...tGroup };
+    if (!wGroup) {
+      groupAnchors.set(gid, { x: nextBox.x, y: nextBox.y });
+    } else if (!prevBox) {
+      const wBox = toGeometry(wGroup);
+      node.x = wBox.x;
+      node.y = wBox.y;
+      node.width = Math.max(wBox.width, nextBox.width);
+      node.height = Math.max(wBox.height, nextBox.height);
+      groupAnchors.set(gid, { x: wBox.x, y: wBox.y });
+    } else {
+      const wBox = toGeometry(wGroup);
+      const userMoved = wBox.x !== prevBox.x || wBox.y !== prevBox.y;
+      const userResized = wBox.width !== prevBox.width || wBox.height !== prevBox.height;
+      const anchorX = userMoved ? wBox.x : nextBox.x;
+      const anchorY = userMoved ? wBox.y : nextBox.y;
+      node.x = anchorX;
+      node.y = anchorY;
+      node.width = userResized ? Math.max(wBox.width, nextBox.width) : nextBox.width;
+      node.height = userResized ? Math.max(wBox.height, nextBox.height) : nextBox.height;
+      groupAnchors.set(gid, { x: anchorX, y: anchorY });
+    }
+    merged.set(gid, node);
+  }
+  const customizedMembers = /* @__PURE__ */ new Map();
+  const customizedGeometryIds = /* @__PURE__ */ new Set();
+  for (const id of templateNodeIds) {
+    if (merged.has(id)) continue;
     const template = templateById.get(id);
-    const current = workingById.get(id);
+    const nextBox = toGeometry(template);
+    const nextGroupId = findContainingGroup(nextBox, nextGroups);
+    let sourceId = id;
+    let current = workingById.get(id);
+    let migration = null;
+    if (!current) {
+      const altId = transitionCounterpartId(id);
+      if (altId && previous.has(altId) && !templateById.has(altId) && workingById.has(altId)) {
+        sourceId = altId;
+        current = workingById.get(altId);
+        migratedFrom.set(altId, id);
+        migration = { fromId: altId, toId: id, geometryOutcome: "reflowed" };
+        nodeMigrations.push(migration);
+      }
+    }
     const node = { ...template };
-    if (current) {
-      node.x = current.x;
-      node.y = current.y;
-      node.width = current.width;
-      node.height = current.height;
+    const placeInNextGroup = () => {
+      if (nextGroupId) {
+        const nextG = nextGroups.get(nextGroupId);
+        const anchor = groupAnchors.get(nextGroupId);
+        node.x = anchor.x + (nextBox.x - nextG.x);
+        node.y = anchor.y + (nextBox.y - nextG.y);
+      } else {
+        node.x = nextBox.x;
+        node.y = nextBox.y;
+      }
+      node.width = nextBox.width;
+      node.height = nextBox.height;
+    };
+    if (!current) {
+      placeInNextGroup();
+    } else {
+      const curBox = toGeometry(current);
+      const prevBox = previousTemplateGeometry?.[sourceId];
+      if (!prevBox) {
+        node.x = curBox.x;
+        node.y = curBox.y;
+        node.width = curBox.width;
+        node.height = curBox.height;
+        if (!sameGeometry(curBox, nextBox)) customizedGeometryIds.add(id);
+      } else {
+        const prevGroupId = findContainingGroup(prevBox, prevGroups);
+        const cardUntouched = sameGeometry(curBox, prevBox);
+        let movedOnlyWithPrevGroup = false;
+        if (!cardUntouched && prevGroupId && prevGroups.has(prevGroupId) && workingById.has(prevGroupId)) {
+          const prevG = prevGroups.get(prevGroupId);
+          const workG = toGeometry(workingById.get(prevGroupId));
+          movedOnlyWithPrevGroup = curBox.width === prevBox.width && curBox.height === prevBox.height && curBox.x - prevBox.x === workG.x - prevG.x && curBox.y - prevBox.y === workG.y - prevG.y;
+        }
+        if (cardUntouched || movedOnlyWithPrevGroup) {
+          placeInNextGroup();
+        } else {
+          node.x = curBox.x;
+          node.y = curBox.y;
+          node.width = curBox.width;
+          node.height = curBox.height;
+          customizedGeometryIds.add(id);
+          if (nextGroupId) customizedMembers.set(id, nextGroupId);
+        }
+      }
       if (template.type === "file" && typeof current.file === "string") {
         const scopeMatch = /^los-scope-([a-z]+)--(.+)$/.exec(id);
         const editableTarget = scopeMatch ? `boards/atlas/${scopeMatch[1]}/${scopeMatch[2]}.canvas` : null;
@@ -43464,19 +43650,52 @@ function mergeBoards(previousManagedIds, working, nextTemplate) {
         }
       }
     }
+    if (migration && current) {
+      migration.geometryOutcome = sameGeometry(toGeometry(node), toGeometry(current)) ? "preserved" : "reflowed";
+    }
     merged.set(id, node);
   }
+  for (const [cardId, gid] of customizedMembers) {
+    const group = merged.get(gid);
+    const card = merged.get(cardId);
+    if (!group || !card) continue;
+    const g = toGeometry(group);
+    const c = toGeometry(card);
+    if (!boxOverlaps(g, c) || boxContains(g, c)) continue;
+    const right = Math.max(g.x + g.width, c.x + c.width + MEMBER_PAD);
+    const bottom = Math.max(g.y + g.height, c.y + c.height + MEMBER_PAD);
+    merged.set(gid, { ...group, width: right - g.x, height: bottom - g.y });
+  }
+  const templateEdgeSet = new Set(templateEdgeIds);
   const authoredEdges = workingEdges.filter(
-    (edge) => !previous.has(edge.id) && !templateEdgeIds.includes(edge.id)
+    (edge) => !previous.has(edge.id) && !templateEdgeSet.has(edge.id)
   );
+  const repointedEdgeRecords = [];
+  const rePointedEdges = authoredEdges.map((edge) => {
+    const fromBefore = String(edge.fromNode);
+    const toBefore = String(edge.toNode);
+    const fromAfter = migratedFrom.get(fromBefore) ?? fromBefore;
+    const toAfter = migratedFrom.get(toBefore) ?? toBefore;
+    if (fromAfter === fromBefore && toAfter === toBefore) {
+      return edge;
+    }
+    repointedEdgeRecords.push({
+      edgeId: String(edge.id),
+      fromBefore,
+      fromAfter,
+      toBefore,
+      toAfter
+    });
+    return { ...edge, fromNode: fromAfter, toNode: toAfter };
+  });
   const referenced = /* @__PURE__ */ new Set();
-  for (const edge of authoredEdges) {
+  for (const edge of rePointedEdges) {
     referenced.add(String(edge.fromNode));
     referenced.add(String(edge.toNode));
   }
   for (const node of workingNodes) {
     const id = node.id;
-    if (merged.has(id)) continue;
+    if (merged.has(id) || migratedFrom.has(id)) continue;
     const authored = !previous.has(id);
     const retired = previous.has(id) && referenced.has(id);
     if (authored) {
@@ -43487,19 +43706,54 @@ function mergeBoards(previousManagedIds, working, nextTemplate) {
   }
   const edges = [];
   for (const edge of templateEdges) edges.push({ ...edge });
-  for (const edge of authoredEdges) {
+  for (const edge of rePointedEdges) {
     if (!merged.has(String(edge.fromNode)) || !merged.has(String(edge.toNode))) {
       return { ok: false, reason: `Authored edge ${String(edge.id)} references a missing board object.` };
     }
     edges.push({ ...edge });
   }
+  const isManagedGroupObject = (id, obj) => obj.type === "group" && isManagedGroupId(id) && (templateSet.has(id) || obj.losRetired === true);
+  const placed = /* @__PURE__ */ new Set();
   const nodes = [];
-  for (const node of workingNodes) {
-    const id = node.id;
-    if (merged.has(id)) nodes.push(merged.get(id));
+  for (const wNode of workingNodes) {
+    const rawId = wNode.id;
+    const targetId = migratedFrom.get(rawId) ?? rawId;
+    if (previous.has(rawId) || templateSet.has(targetId)) break;
+    if (wNode.type === "group" && merged.has(targetId) && !placed.has(targetId)) {
+      nodes.push(merged.get(targetId));
+      placed.add(targetId);
+    } else {
+      break;
+    }
+  }
+  for (const wNode of workingNodes) {
+    const rawId = wNode.id;
+    const targetId = migratedFrom.get(rawId) ?? rawId;
+    const obj = merged.get(targetId);
+    if (obj && !placed.has(targetId) && isManagedGroupObject(targetId, obj)) {
+      nodes.push(obj);
+      placed.add(targetId);
+    }
   }
   for (const id of templateNodeIds) {
-    if (!workingById.has(id)) nodes.push(merged.get(id));
+    const obj = merged.get(id);
+    if (!placed.has(id) && isManagedGroupObject(id, obj)) {
+      nodes.push(obj);
+      placed.add(id);
+    }
+  }
+  for (const wNode of workingNodes) {
+    const targetId = migratedFrom.get(wNode.id) ?? wNode.id;
+    if (merged.has(targetId) && !placed.has(targetId)) {
+      nodes.push(merged.get(targetId));
+      placed.add(targetId);
+    }
+  }
+  for (const id of templateNodeIds) {
+    if (!placed.has(id)) {
+      nodes.push(merged.get(id));
+      placed.add(id);
+    }
   }
   const canvas = {
     ...working,
@@ -43508,7 +43762,21 @@ function mergeBoards(previousManagedIds, working, nextTemplate) {
     edges
   };
   const retiredIds = nodes.filter((node) => node.losRetired === true).map((node) => node.id);
-  return { ok: true, canvas, managedIds: [...templateNodeIds, ...templateEdgeIds, ...retiredIds] };
+  return {
+    ok: true,
+    canvas,
+    managedIds: [...templateNodeIds, ...templateEdgeIds, ...retiredIds],
+    migrations: {
+      nodes: nodeMigrations,
+      repointedEdges: repointedEdgeRecords
+    },
+    layoutConflicts: detectLayoutConflicts(
+      working,
+      canvas,
+      previousManagedIds,
+      customizedGeometryIds
+    )
+  };
 }
 function parseBoard(text4) {
   try {
@@ -43524,17 +43792,82 @@ function parseBoard(text4) {
 function serializeBoard(canvas) {
   return JSON.stringify(canvas) + "\n";
 }
-function sidecarFor(templateSha256, managedIds) {
-  return { schema_version: 1, template_sha256: templateSha256, managed_ids: [...managedIds] };
+function sidecarFor(templateSha256, managedIds, templateGeometry, pendingRefresh) {
+  const record7 = {
+    schema_version: 1,
+    template_sha256: templateSha256,
+    managed_ids: [...managedIds]
+  };
+  if (templateGeometry !== void 0) {
+    record7.template_geometry = { ...templateGeometry };
+  }
+  if (pendingRefresh !== void 0) {
+    record7.pending_refresh = pendingRefresh;
+  }
+  return record7;
+}
+function validGeometryMap(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  return Object.entries(raw).every(([id, geom]) => typeof id === "string" && isReserved(id) && Boolean(geom) && typeof geom === "object" && !Array.isArray(geom) && validGeometry(geom) && Object.keys(geom).every((k) => k === "x" || k === "y" || k === "width" || k === "height"));
+}
+function validManagedIds(raw) {
+  return Array.isArray(raw) && raw.every((id) => typeof id === "string" && isReserved(id)) && new Set(raw).size === raw.length;
+}
+function validPendingRefresh(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const p = raw;
+  if (typeof p.before_working_sha256 !== "string" || !HEX64_RE.test(p.before_working_sha256)) return false;
+  if (typeof p.after_working_sha256 !== "string" || !HEX64_RE.test(p.after_working_sha256)) return false;
+  if (typeof p.target_template_sha256 !== "string" || !HEX64_RE.test(p.target_template_sha256)) return false;
+  if (!validManagedIds(p.after_managed_ids)) return false;
+  if (p.after_template_geometry !== void 0 && !validGeometryMap(p.after_template_geometry)) return false;
+  return true;
 }
 function parseSidecar(text4) {
   try {
     const value = JSON.parse(text4);
-    if (!value || value.schema_version !== 1 || typeof value.template_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.template_sha256) || !Array.isArray(value.managed_ids) || !value.managed_ids.every((id) => typeof id === "string" && isReserved(id)) || new Set(value.managed_ids).size !== value.managed_ids.length) return null;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    if (value.schema_version !== 1) return null;
+    if (typeof value.template_sha256 !== "string" || !HEX64_RE.test(value.template_sha256)) return null;
+    if (!validManagedIds(value.managed_ids)) return null;
+    if (value.template_geometry !== void 0 && !validGeometryMap(value.template_geometry)) return null;
+    if (value.pending_refresh !== void 0 && !validPendingRefresh(value.pending_refresh)) return null;
     return value;
   } catch {
     return null;
   }
+}
+function resolveSidecarState(sidecar, workingSha256) {
+  const pending = sidecar.pending_refresh;
+  if (!pending) {
+    return { ok: true, state: "clean", settledSidecar: sidecar };
+  }
+  if (workingSha256 === pending.after_working_sha256) {
+    return {
+      ok: true,
+      state: "promoted-after",
+      settledSidecar: sidecarFor(
+        pending.target_template_sha256,
+        pending.after_managed_ids,
+        pending.after_template_geometry
+      )
+    };
+  }
+  if (workingSha256 === pending.before_working_sha256) {
+    return {
+      ok: true,
+      state: "rolled-back-before",
+      settledSidecar: sidecarFor(
+        sidecar.template_sha256,
+        sidecar.managed_ids,
+        sidecar.template_geometry
+      )
+    };
+  }
+  return {
+    ok: false,
+    reason: "Interrupted board refresh detected and the working board matches neither the pre-refresh nor post-refresh digest. Inspect the board and ownership record before refreshing."
+  };
 }
 
 // src/features/atlas/board-controller.ts
@@ -43562,7 +43895,7 @@ function sidecarPath(entry) {
 function advancedBoardAvailable(settingEnabled, pluginEnabled) {
   return settingEnabled && pluginEnabled;
 }
-var SCOPE_KINDS = /* @__PURE__ */ new Set(["semester", "module", "lecture", "exam"]);
+var SCOPE_KINDS = /* @__PURE__ */ new Set(["global", "domain", "semester", "module", "lecture", "exam"]);
 var SCOPE_ID = /^[a-z0-9][a-z0-9._-]*$/;
 function validPaths(entry) {
   if (!SCOPE_KINDS.has(entry.kind) || !SCOPE_ID.test(entry.id)) return false;
@@ -43574,6 +43907,62 @@ function verifiedTemplate(entry, text4) {
   const template = parseBoard(text4);
   if (!template || !mergeBoards([], {}, template).ok) return null;
   return template;
+}
+function formatPreviewChanges(previousManagedIds, nextManagedIds, working, mergedCanvas, migrations, layoutConflicts = []) {
+  const before = new Map([...working.nodes ?? [], ...working.edges ?? []].map((object) => [String(object.id), object]));
+  const after = new Map([...mergedCanvas.nodes ?? [], ...mergedCanvas.edges ?? []].map((object) => [String(object.id), object]));
+  const migratedOldIds = new Set(migrations.nodes.map((m) => m.fromId));
+  const migratedNewIds = new Set(migrations.nodes.map((m) => m.toId));
+  const coveredAuthoredEdges = /* @__PURE__ */ new Set();
+  const changes = [];
+  for (const mig of migrations.nodes) {
+    const touching = migrations.repointedEdges.filter(
+      (edge) => edge.fromBefore === mig.fromId && edge.fromAfter === mig.toId || edge.toBefore === mig.fromId && edge.toAfter === mig.toId
+    );
+    for (const edge of touching) coveredAuthoredEdges.add(edge.edgeId);
+    const geometryNote = mig.geometryOutcome === "preserved" ? "preserve geometry" : "reflow to the new template position";
+    if (touching.length > 0) {
+      const edgeIds = touching.map((edge) => edge.edgeId).join(", ");
+      changes.push(
+        `Migrate ${mig.fromId} \u2192 ${mig.toId} (${geometryNote}; repoint ${touching.length} authored edge(s): ${edgeIds})`
+      );
+    } else {
+      changes.push(`Migrate ${mig.fromId} \u2192 ${mig.toId} (${geometryNote})`);
+    }
+  }
+  for (const edge of migrations.repointedEdges) {
+    if (!coveredAuthoredEdges.has(edge.edgeId)) {
+      changes.push(
+        `Repoint authored edge ${edge.edgeId} (${edge.fromBefore}\u2192${edge.toBefore} to ${edge.fromAfter}\u2192${edge.toAfter})`
+      );
+    }
+  }
+  for (const id of /* @__PURE__ */ new Set([...previousManagedIds, ...nextManagedIds])) {
+    if (migratedOldIds.has(id) || migratedNewIds.has(id)) continue;
+    if (!before.has(id) && after.has(id)) changes.push(`Add ${id}`);
+    else if (!after.has(id) && before.has(id)) changes.push(`Remove ${id}`);
+    else if (JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id))) changes.push(`Update ${id}`);
+  }
+  const migrationTarget = new Map(migrations.nodes.map((m) => [m.fromId, m.toId]));
+  const afterNodeIds = new Set((mergedCanvas.nodes ?? []).map((n) => String(n.id)));
+  const survivorBefore = (working.nodes ?? []).map((n) => migrationTarget.get(String(n.id)) ?? String(n.id)).filter((id) => afterNodeIds.has(id));
+  const survivorSet = new Set(survivorBefore);
+  const survivorAfter = (mergedCanvas.nodes ?? []).map((n) => String(n.id)).filter((id) => survivorSet.has(id));
+  if (JSON.stringify(survivorBefore) !== JSON.stringify(survivorAfter)) {
+    const beforeIndex = new Map(survivorBefore.map((id, i) => [id, i]));
+    const shifted = survivorAfter.filter((id, i) => beforeIndex.get(id) !== i).length;
+    changes.push(
+      `Adjust stacking order (${shifted} surviving object(s) change relative order; generated groups settle beneath their cards)`
+    );
+  }
+  if (layoutConflicts.length > 0) {
+    const examples = layoutConflicts.slice(0, 3).map((c) => `${c.generatedId} overlaps ${c.protectedId}`).join("; ");
+    const more = layoutConflicts.length > 3 ? `; and ${layoutConflicts.length - 3} more` : "";
+    changes.push(
+      `Layout conflict detected: ${layoutConflicts.length} generated card(s) overlap preserved content (${examples}${more}). Your content will not be moved.`
+    );
+  }
+  return changes;
 }
 var BoardController = class {
   constructor(port) {
@@ -43605,26 +43994,111 @@ var BoardController = class {
       if (!template || !working || !ownership || templateText === null || workingText === null || ownershipText === null) {
         return { ok: false, reason: "The board, template or ownership record is unavailable. Rebuild views and inspect the files." };
       }
-      const merge = mergeBoards(ownership.managed_ids, working, template);
+      const reconciled = resolveSidecarState(ownership, sha256Hex(workingText));
+      if (!reconciled.ok) return reconciled;
+      const effective = reconciled.settledSidecar;
+      const merge = mergeBoards(effective.managed_ids, working, template, effective.template_geometry);
       if (!merge.ok) return merge;
-      const before = new Map([...working.nodes ?? [], ...working.edges ?? []].map((object) => [object.id, object]));
-      const after = new Map([...merge.canvas.nodes ?? [], ...merge.canvas.edges ?? []].map((object) => [object.id, object]));
-      const changes = [];
-      for (const id of /* @__PURE__ */ new Set([...ownership.managed_ids, ...merge.managedIds])) {
-        if (!before.has(id) && after.has(id)) changes.push(`Add ${id}`);
-        else if (!after.has(id) && before.has(id)) changes.push(`Remove ${id}`);
-        else if (JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id))) changes.push(`Update ${id}`);
-      }
+      const changes = formatPreviewChanges(
+        effective.managed_ids,
+        merge.managedIds,
+        working,
+        merge.canvas,
+        merge.migrations,
+        merge.layoutConflicts
+      );
       return { ok: true, workingText, templateText, ownershipText, changes };
     });
   }
   refreshBoard(entry, templateText, previewText, ownershipText) {
     return this.enqueue(() => this.refreshBoardNow(entry, templateText, previewText, ownershipText));
   }
+  /**
+   * Reviewed third-digest reconciliation (R09/RF-1): when the working board
+   * matches neither the pre- nor post-refresh digest, the operator reviews
+   * the current bytes and confirms their digest. Evidence is archived
+   * non-destructively, the working board is left byte-identical, and the
+   * sidecar settles to its pre-refresh ownership (no unowned ids adopted).
+   */
+  reconcileDivergedBoard(entry, reviewedWorkingSha256) {
+    return this.enqueue(async () => {
+      if (!validPaths(entry)) return { ok: false, reason: "Board paths do not match the selected scope." };
+      const statePath = sidecarPath(entry);
+      const [sidecarText, workingText] = await Promise.all([
+        this.port.read(statePath),
+        this.port.read(entry.working_path)
+      ]);
+      if (sidecarText === null || workingText === null) {
+        return { ok: false, reason: "Board or ownership record is unavailable." };
+      }
+      const sidecar = parseSidecar(sidecarText);
+      if (!sidecar?.pending_refresh) {
+        return { ok: false, reason: "There is no interrupted board refresh to reconcile." };
+      }
+      const currentSha = sha256Hex(workingText);
+      if (currentSha !== reviewedWorkingSha256) {
+        return { ok: false, reason: "Board changed since review. Review the current board again." };
+      }
+      const pending = sidecar.pending_refresh;
+      if (currentSha === pending.before_working_sha256 || currentSha === pending.after_working_sha256) {
+        return { ok: false, reason: "Board matches a known refresh digest; reopen it to settle normally." };
+      }
+      const evidencePath = `${statePath}.evidence-${currentSha.slice(0, 12)}.json`;
+      if (await this.port.read(evidencePath) === null) {
+        await this.port.create(evidencePath, JSON.stringify({
+          kind: "atlas-diverged-refresh-evidence",
+          working_path: entry.working_path,
+          working_sha256: currentSha,
+          pending_refresh: pending,
+          template_sha256: sidecar.template_sha256,
+          managed_ids: sidecar.managed_ids
+        }) + "\n");
+      }
+      const settledText = JSON.stringify(sidecarFor(
+        sidecar.template_sha256,
+        sidecar.managed_ids,
+        sidecar.template_geometry
+      )) + "\n";
+      const settled = await this.port.process(statePath, (latest) => latest === sidecarText ? settledText : null);
+      if (!settled) {
+        return { ok: false, reason: "Diverged board ownership could not be settled. Try again." };
+      }
+      const recheck = await this.port.read(entry.working_path);
+      if (recheck === null || sha256Hex(recheck) !== currentSha) {
+        return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
+      }
+      return { ok: true, action: "refreshed" };
+    });
+  }
   async openBoardNow(entry, templateText) {
     if (!validPaths(entry)) return { ok: false, reason: "Board paths do not match the selected scope." };
     const existing = await this.port.read(entry.working_path);
     if (existing !== null) {
+      const statePath = sidecarPath(entry);
+      const ownershipText = await this.port.read(statePath);
+      if (ownershipText !== null) {
+        const sidecar = parseSidecar(ownershipText);
+        if (!sidecar) {
+          return { ok: false, reason: "Board ownership cannot be verified. Inspect the board and ownership record before opening." };
+        }
+        const reconciled = resolveSidecarState(sidecar, sha256Hex(existing));
+        if (!reconciled.ok) return reconciled;
+        if (reconciled.state !== "clean") {
+          const preCheck = await this.port.read(entry.working_path);
+          if (preCheck === null || sha256Hex(preCheck) !== sha256Hex(existing)) {
+            return { ok: false, reason: "Board changed during recovery. Review it before opening." };
+          }
+          const settledText = JSON.stringify(reconciled.settledSidecar) + "\n";
+          const settled = await this.port.process(statePath, (latest) => latest === ownershipText ? settledText : null);
+          if (!settled) {
+            return { ok: false, reason: "Interrupted board ownership could not be reconciled. Try again." };
+          }
+          const recheck = await this.port.read(entry.working_path);
+          if (recheck === null || sha256Hex(recheck) !== sha256Hex(existing)) {
+            return { ok: false, reason: "Board changed during recovery. Review it before opening." };
+          }
+        }
+      }
       await this.port.openLeaf(entry.working_path);
       return { ok: true, action: "opened" };
     }
@@ -43637,7 +44111,8 @@ var BoardController = class {
       return { ok: false, reason: "Board template is unavailable or changed. Rebuild views and try again." };
     }
     const managed = [...template.nodes ?? [], ...template.edges ?? []].map((node) => String(node.id));
-    const ownership = JSON.stringify(sidecarFor(entry.sha256, managed)) + "\n";
+    const geom = extractTemplateGeometry(template);
+    const ownership = JSON.stringify(sidecarFor(entry.sha256, managed, geom)) + "\n";
     const state = sidecarPath(entry);
     if (await this.port.read(state) === null) {
       await this.port.create(state, ownership);
@@ -43664,41 +44139,95 @@ var BoardController = class {
     if (currentTemplate === null || currentTemplate !== templateText) {
       return { ok: false, reason: "Board template changed since the preview. Review it again." };
     }
-    const sidecarText = await this.port.read(sidecarPath(entry));
+    const statePath = sidecarPath(entry);
+    let sidecarText = await this.port.read(statePath);
     if (ownershipText !== void 0 && sidecarText !== ownershipText) {
       return { ok: false, reason: "Board ownership changed since the preview. Review it again." };
     }
     const sidecar = sidecarText ? parseSidecar(sidecarText) : null;
-    if (!sidecar) {
+    if (!sidecar || sidecarText === null) {
       return {
         ok: false,
         reason: "Board ownership cannot be verified. Reopen it and review before refreshing."
       };
     }
+    const currentWorkingText = await this.port.read(entry.working_path);
+    if (currentWorkingText === null) {
+      return { ok: false, reason: "Working board is missing. Reopen the board first." };
+    }
+    const reconciled = resolveSidecarState(sidecar, sha256Hex(currentWorkingText));
+    if (!reconciled.ok) return reconciled;
+    if (currentWorkingText !== previewText) {
+      return { ok: false, reason: "Board changed. Reopen it and review before refreshing." };
+    }
+    const settledBaseline = reconciled.settledSidecar;
+    if (reconciled.state !== "clean") {
+      const recoveredSidecarText = JSON.stringify(settledBaseline) + "\n";
+      const expectedBeforeRecover = sidecarText;
+      const recovered = await this.port.process(statePath, (latest) => latest === expectedBeforeRecover ? recoveredSidecarText : null);
+      if (!recovered) {
+        return { ok: false, reason: "Interrupted board ownership could not be reconciled. Try again." };
+      }
+      sidecarText = recoveredSidecarText;
+    }
+    const previewBoard = parseBoard(previewText);
+    if (!previewBoard) {
+      return { ok: false, reason: "Board is malformed; nothing was written." };
+    }
+    const preMerged = mergeBoards(
+      settledBaseline.managed_ids,
+      previewBoard,
+      template,
+      settledBaseline.template_geometry
+    );
+    if (!preMerged.ok) return { ok: false, reason: preMerged.reason };
+    const afterText = serializeBoard(preMerged.canvas);
+    const beforeSha = sha256Hex(previewText);
+    const afterSha = sha256Hex(afterText);
+    const afterGeom = extractTemplateGeometry(template);
+    const pendingSidecar = sidecarFor(
+      settledBaseline.template_sha256,
+      settledBaseline.managed_ids,
+      settledBaseline.template_geometry,
+      {
+        before_working_sha256: beforeSha,
+        after_working_sha256: afterSha,
+        target_template_sha256: entry.sha256,
+        after_managed_ids: preMerged.managedIds,
+        after_template_geometry: afterGeom
+      }
+    );
+    const pendingSidecarText = JSON.stringify(pendingSidecar) + "\n";
+    const expectedSidecarText = sidecarText;
+    const staged = await this.port.process(statePath, (latest) => latest === expectedSidecarText ? pendingSidecarText : null);
+    if (!staged) {
+      return { ok: false, reason: "Board ownership changed before refresh could stage. Review it again." };
+    }
     let failure = null;
-    let managed = [];
-    let wrote;
+    let abortedBeforeWrite = false;
+    let wrote = false;
+    const rollbackCleanSidecar = async () => {
+      const cleanText = JSON.stringify(settledBaseline) + "\n";
+      try {
+        await this.port.process(statePath, (latest) => latest === pendingSidecarText ? cleanText : null);
+      } catch {
+      }
+    };
     try {
       wrote = await this.port.process(entry.working_path, (latest) => {
-        if (this.port.isManagedCanvasOpenSync()) throw new ManagedCanvasOpenError();
+        if (this.port.isManagedCanvasOpenSync()) {
+          abortedBeforeWrite = true;
+          throw new ManagedCanvasOpenError();
+        }
         if (latest !== previewText) {
+          abortedBeforeWrite = true;
           failure = "Board changed. Reopen it and review before refreshing.";
           return null;
         }
-        const working = parseBoard(latest);
-        if (!working) {
-          failure = "Board is malformed; nothing was written.";
-          return null;
-        }
-        const merged = mergeBoards(sidecar.managed_ids, working, template);
-        if (!merged.ok) {
-          failure = merged.reason;
-          return null;
-        }
-        managed = merged.managedIds;
-        return serializeBoard(merged.canvas);
+        return afterText;
       });
     } catch (error) {
+      if (abortedBeforeWrite) await rollbackCleanSidecar();
       if (error instanceof ManagedCanvasOpenError) {
         return {
           ok: false,
@@ -43707,15 +44236,30 @@ var BoardController = class {
       }
       throw error;
     }
-    if (!wrote) return { ok: false, reason: failure ?? "Board refresh was refused." };
-    const settled = await this.port.process(sidecarPath(entry), (latest) => latest === sidecarText ? JSON.stringify(sidecarFor(entry.sha256, managed)) + "\n" : null);
-    if (!settled) return { ok: false, reason: "Board merged but ownership changed. Review both files before refreshing again." };
+    if (!wrote) {
+      if (abortedBeforeWrite) await rollbackCleanSidecar();
+      return { ok: false, reason: failure ?? "Board refresh was refused." };
+    }
+    const postWriteText = await this.port.read(entry.working_path);
+    if (postWriteText === null || sha256Hex(postWriteText) !== afterSha) {
+      return {
+        ok: false,
+        reason: "Working board post-write digest verification failed; pending refresh state retained for inspection."
+      };
+    }
+    const finalSidecarText = JSON.stringify(sidecarFor(entry.sha256, preMerged.managedIds, afterGeom)) + "\n";
+    const settled = await this.port.process(statePath, (latest) => latest === pendingSidecarText ? finalSidecarText : null);
+    if (!settled) {
+      return {
+        ok: false,
+        reason: "Board merged and verified, but ownership finalization was interrupted. Refresh again to recover."
+      };
+    }
     return { ok: true, action: "refreshed" };
   }
   /**
    * Point a parent board's managed child link at the editable child board
-   * (step 21). The child board must already exist; the same closed-board
-   * guard as refresh applies, and the portal flag is left exactly as found.
+   * (step 21). Refuses if the parent has an unresolved interrupted refresh.
    */
   useEditableChild(parent, child) {
     return this.enqueue(async () => {
@@ -43727,6 +44271,16 @@ var BoardController = class {
           ok: false,
           reason: "Close all managed Atlas boards before changing a portal target."
         };
+      }
+      const parentSidecarText = await this.port.read(sidecarPath(parent));
+      if (parentSidecarText !== null) {
+        const parentSidecar = parseSidecar(parentSidecarText);
+        if (!parentSidecar) {
+          return { ok: false, reason: "Board ownership cannot be verified. Review before changing a portal target." };
+        }
+        if (parentSidecar.pending_refresh) {
+          return { ok: false, reason: "Complete or recover the interrupted board refresh before changing a portal target." };
+        }
       }
       if (await this.port.read(child.working_path) === null) {
         return { ok: false, reason: "Create the editable child board first (Open board on the child scope)." };
@@ -51277,7 +51831,7 @@ var BoardRefreshModal = class extends import_obsidian10.Modal {
       attr: { id: "los-atlas-board-review" }
     });
     this.contentEl.createEl("p", {
-      text: "Working positions and authored objects carry through the merge. Only the listed managed objects change."
+      text: "User-customized positions and authored objects carry through the merge. Only the listed managed objects and identity migrations change."
     });
     if (this.preview.changes.length) {
       const list3 = this.contentEl.createEl("ul");
@@ -59046,10 +59600,10 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:3a7e288fd3af6e743d1dfed9db22622515a0d9036b899fdfb69aba321e288033" : "unavailable";
+  return true ? "sha256:732f521869b83711c1ded799704430a50e25b1752a7f4e0bbfd5cb9e4cfc4ba6" : "unavailable";
 }
 function runtimeContractVersion() {
-  return true ? 21 : 0;
+  return true ? 22 : 0;
 }
 
 // src/infrastructure/los-runtime.ts

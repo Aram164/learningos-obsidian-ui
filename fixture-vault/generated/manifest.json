@@ -1,10 +1,10 @@
 {
   "_generated": {
-    "closure_sha256": "sha256:c30fc2f18f391830a8a32107e4389d2dbabc25337aa09052952860f6dbde1543",
-    "contract_version": 21,
+    "closure_sha256": "sha256:decc03ba1965d516a31b0ddb5973159a76cef403df698e97c64ff2e6f2f34c9c",
+    "contract_version": 22,
     "generated_at": "2099-04-01",
     "generator": "synthetic-fixture-v8",
-    "schema_sha256": "sha256:3f7283aa5f85ebc0602f44132247c366c984f85aacbfe10303da8341c06fb1d1",
+    "schema_sha256": "sha256:58fbc41b0f133965c40cd4abe38ab4db0ccf1c121864417cb6de0c57cf52b4d0",
     "snapshot_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
     "source_dirty": false,
     "source_fingerprint": "2222222222222222222222222222222222222222222222222222222222222222",

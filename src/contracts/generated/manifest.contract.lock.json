@@ -4,11 +4,11 @@
     "Generated companion to contracts/manifest-v<N>.lock.json, rendered from",
     "Core bundle metadata."
   ],
-  "contract_version": 21,
+  "contract_version": 22,
   "mirrors": "../repository/system/contracts/manifest-contract.yaml",
-  "schema_path": "system/contracts/manifest-v21.schema.json",
-  "schema_sha256": "sha256:3f7283aa5f85ebc0602f44132247c366c984f85aacbfe10303da8341c06fb1d1",
-  "closure_sha256": "sha256:c30fc2f18f391830a8a32107e4389d2dbabc25337aa09052952860f6dbde1543",
+  "schema_path": "system/contracts/manifest-v22.schema.json",
+  "schema_sha256": "sha256:58fbc41b0f133965c40cd4abe38ab4db0ccf1c121864417cb6de0c57cf52b4d0",
+  "closure_sha256": "sha256:decc03ba1965d516a31b0ddb5973159a76cef403df698e97c64ff2e6f2f34c9c",
   "top_level_keys": [
     "_generated",
     "academic_deadlines",

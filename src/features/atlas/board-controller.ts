@@ -1,11 +1,12 @@
 /**
- * One serialized lifecycle for editable Atlas boards (P3 steps 19, 21).
+ * One serialized lifecycle for editable Atlas boards (P3 steps 19, 21; ADR-024, ADR-025).
  * The vault port is the only host surface; tests drive a fake port.
  */
 import { sha256Hex } from '../../infrastructure/text-hash';
 import {
-  mergeBoards, parseBoard, parseSidecar, serializeBoard, sidecarFor,
-  type BoardSidecar, type CanvasData,
+  extractTemplateGeometry, mergeBoards, parseBoard, parseSidecar, resolveSidecarState,
+  serializeBoard, sidecarFor,
+  type BoardLayoutConflict, type BoardSidecar, type CanvasData, type MergeMigrations,
 } from './board-merge';
 
 export interface BoardCatalogEntry {
@@ -80,7 +81,7 @@ export function advancedBoardAvailable(settingEnabled: boolean, pluginEnabled: b
   return settingEnabled && pluginEnabled;
 }
 
-const SCOPE_KINDS = new Set(['semester', 'module', 'lecture', 'exam']);
+const SCOPE_KINDS = new Set(['global', 'domain', 'semester', 'module', 'lecture', 'exam']);
 const SCOPE_ID = /^[a-z0-9][a-z0-9._-]*$/;
 
 function validPaths(entry: BoardCatalogEntry): boolean {
@@ -95,6 +96,80 @@ function verifiedTemplate(entry: BoardCatalogEntry, text: string | null): Canvas
   const template = parseBoard(text);
   if (!template || !mergeBoards([], {}, template).ok) return null;
   return template;
+}
+
+function formatPreviewChanges(
+  previousManagedIds: readonly string[],
+  nextManagedIds: readonly string[],
+  working: CanvasData,
+  mergedCanvas: CanvasData,
+  migrations: MergeMigrations,
+  layoutConflicts: readonly BoardLayoutConflict[] = [],
+): string[] {
+  const before = new Map([...(working.nodes ?? []), ...(working.edges ?? [])].map((object) => [String(object.id), object]));
+  const after = new Map([...(mergedCanvas.nodes ?? []), ...(mergedCanvas.edges ?? [])].map((object) => [String(object.id), object]));
+  const migratedOldIds = new Set(migrations.nodes.map((m) => m.fromId));
+  const migratedNewIds = new Set(migrations.nodes.map((m) => m.toId));
+  const coveredAuthoredEdges = new Set<string>();
+  const changes: string[] = [];
+
+  for (const mig of migrations.nodes) {
+    const touching = migrations.repointedEdges.filter(
+      (edge) => (edge.fromBefore === mig.fromId && edge.fromAfter === mig.toId)
+        || (edge.toBefore === mig.fromId && edge.toAfter === mig.toId),
+    );
+    for (const edge of touching) coveredAuthoredEdges.add(edge.edgeId);
+    const geometryNote = mig.geometryOutcome === 'preserved'
+      ? 'preserve geometry' : 'reflow to the new template position';
+    if (touching.length > 0) {
+      const edgeIds = touching.map((edge) => edge.edgeId).join(', ');
+      changes.push(
+        `Migrate ${mig.fromId} → ${mig.toId} (${geometryNote}; repoint ${touching.length} authored edge(s): ${edgeIds})`,
+      );
+    } else {
+      changes.push(`Migrate ${mig.fromId} → ${mig.toId} (${geometryNote})`);
+    }
+  }
+  for (const edge of migrations.repointedEdges) {
+    if (!coveredAuthoredEdges.has(edge.edgeId)) {
+      changes.push(
+        `Repoint authored edge ${edge.edgeId} (${edge.fromBefore}→${edge.toBefore} to ${edge.fromAfter}→${edge.toAfter})`,
+      );
+    }
+  }
+  for (const id of new Set([...previousManagedIds, ...nextManagedIds])) {
+    if (migratedOldIds.has(id) || migratedNewIds.has(id)) continue;
+    if (!before.has(id) && after.has(id)) changes.push(`Add ${id}`);
+    else if (!after.has(id) && before.has(id)) changes.push(`Remove ${id}`);
+    else if (JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id))) changes.push(`Update ${id}`);
+  }
+  // Stacking order lives in the node-array order, not in any single object:
+  // compare the relative order of surviving nodes (migrations applied).
+  const migrationTarget = new Map(migrations.nodes.map((m) => [m.fromId, m.toId]));
+  const afterNodeIds = new Set((mergedCanvas.nodes ?? []).map((n) => String(n.id)));
+  const survivorBefore = (working.nodes ?? [])
+    .map((n) => migrationTarget.get(String(n.id)) ?? String(n.id))
+    .filter((id) => afterNodeIds.has(id));
+  const survivorSet = new Set(survivorBefore);
+  const survivorAfter = (mergedCanvas.nodes ?? [])
+    .map((n) => String(n.id))
+    .filter((id) => survivorSet.has(id));
+  if (JSON.stringify(survivorBefore) !== JSON.stringify(survivorAfter)) {
+    const beforeIndex = new Map(survivorBefore.map((id, i) => [id, i]));
+    const shifted = survivorAfter.filter((id, i) => beforeIndex.get(id) !== i).length;
+    changes.push(
+      `Adjust stacking order (${shifted} surviving object(s) change relative order; generated groups settle beneath their cards)`,
+    );
+  }
+  if (layoutConflicts.length > 0) {
+    const examples = layoutConflicts.slice(0, 3)
+      .map((c) => `${c.generatedId} overlaps ${c.protectedId}`).join('; ');
+    const more = layoutConflicts.length > 3 ? `; and ${layoutConflicts.length - 3} more` : '';
+    changes.push(
+      `Layout conflict detected: ${layoutConflicts.length} generated card(s) overlap preserved content (${examples}${more}). Your content will not be moved.`,
+    );
+  }
+  return changes;
 }
 
 export class BoardController {
@@ -127,16 +202,15 @@ export class BoardController {
       if (!template || !working || !ownership || templateText === null || workingText === null || ownershipText === null) {
         return { ok: false, reason: 'The board, template or ownership record is unavailable. Rebuild views and inspect the files.' };
       }
-      const merge = mergeBoards(ownership.managed_ids, working, template);
+      const reconciled = resolveSidecarState(ownership, sha256Hex(workingText));
+      if (!reconciled.ok) return reconciled;
+      const effective = reconciled.settledSidecar;
+      const merge = mergeBoards(effective.managed_ids, working, template, effective.template_geometry);
       if (!merge.ok) return merge;
-      const before = new Map([...(working.nodes ?? []), ...(working.edges ?? [])].map((object) => [object.id, object]));
-      const after = new Map([...(merge.canvas.nodes ?? []), ...(merge.canvas.edges ?? [])].map((object) => [object.id, object]));
-      const changes: string[] = [];
-      for (const id of new Set([...ownership.managed_ids, ...merge.managedIds])) {
-        if (!before.has(id) && after.has(id)) changes.push(`Add ${id}`);
-        else if (!after.has(id) && before.has(id)) changes.push(`Remove ${id}`);
-        else if (JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id))) changes.push(`Update ${id}`);
-      }
+      const changes = formatPreviewChanges(
+        effective.managed_ids, merge.managedIds, working, merge.canvas, merge.migrations,
+        merge.layoutConflicts,
+      );
       return { ok: true, workingText, templateText, ownershipText, changes };
     });
   }
@@ -147,10 +221,100 @@ export class BoardController {
     return this.enqueue(() => this.refreshBoardNow(entry, templateText, previewText, ownershipText));
   }
 
+  /**
+   * Reviewed third-digest reconciliation (R09/RF-1): when the working board
+   * matches neither the pre- nor post-refresh digest, the operator reviews
+   * the current bytes and confirms their digest. Evidence is archived
+   * non-destructively, the working board is left byte-identical, and the
+   * sidecar settles to its pre-refresh ownership (no unowned ids adopted).
+   */
+  reconcileDivergedBoard(
+    entry: BoardCatalogEntry,
+    reviewedWorkingSha256: string,
+  ): Promise<BoardResult> {
+    return this.enqueue(async () => {
+      if (!validPaths(entry)) return { ok: false, reason: 'Board paths do not match the selected scope.' };
+      const statePath = sidecarPath(entry);
+      const [sidecarText, workingText] = await Promise.all([
+        this.port.read(statePath), this.port.read(entry.working_path),
+      ]);
+      if (sidecarText === null || workingText === null) {
+        return { ok: false, reason: 'Board or ownership record is unavailable.' };
+      }
+      const sidecar = parseSidecar(sidecarText);
+      if (!sidecar?.pending_refresh) {
+        return { ok: false, reason: 'There is no interrupted board refresh to reconcile.' };
+      }
+      const currentSha = sha256Hex(workingText);
+      if (currentSha !== reviewedWorkingSha256) {
+        return { ok: false, reason: 'Board changed since review. Review the current board again.' };
+      }
+      const pending = sidecar.pending_refresh;
+      if (currentSha === pending.before_working_sha256 || currentSha === pending.after_working_sha256) {
+        return { ok: false, reason: 'Board matches a known refresh digest; reopen it to settle normally.' };
+      }
+      const evidencePath = `${statePath}.evidence-${currentSha.slice(0, 12)}.json`;
+      if (await this.port.read(evidencePath) === null) {
+        await this.port.create(evidencePath, JSON.stringify({
+          kind: 'atlas-diverged-refresh-evidence',
+          working_path: entry.working_path,
+          working_sha256: currentSha,
+          pending_refresh: pending,
+          template_sha256: sidecar.template_sha256,
+          managed_ids: sidecar.managed_ids,
+        }) + '\n');
+      }
+      const settledText = JSON.stringify(sidecarFor(
+        sidecar.template_sha256, sidecar.managed_ids, sidecar.template_geometry,
+      )) + '\n';
+      const settled = await this.port.process(statePath, (latest) =>
+        latest === sidecarText ? settledText : null);
+      if (!settled) {
+        return { ok: false, reason: 'Diverged board ownership could not be settled. Try again.' };
+      }
+      const recheck = await this.port.read(entry.working_path);
+      if (recheck === null || sha256Hex(recheck) !== currentSha) {
+        return { ok: false, reason: 'Board changed during reconciliation. Review it before opening.' };
+      }
+      return { ok: true, action: 'refreshed' };
+    });
+  }
+
   private async openBoardNow(entry: BoardCatalogEntry, templateText: string | null): Promise<BoardResult> {
     if (!validPaths(entry)) return { ok: false, reason: 'Board paths do not match the selected scope.' };
     const existing = await this.port.read(entry.working_path);
     if (existing !== null) {
+      // An existing board may carry an interrupted refresh: reconcile its
+      // ownership before exposing it to editing, or refuse to open it.
+      const statePath = sidecarPath(entry);
+      const ownershipText = await this.port.read(statePath);
+      if (ownershipText !== null) {
+        const sidecar = parseSidecar(ownershipText);
+        if (!sidecar) {
+          return { ok: false, reason: 'Board ownership cannot be verified. Inspect the board and ownership record before opening.' };
+        }
+        const reconciled = resolveSidecarState(sidecar, sha256Hex(existing));
+        if (!reconciled.ok) return reconciled;
+        if (reconciled.state !== 'clean') {
+          // Recheck the working digest before clearing the journal: settling
+          // the sidecar first would destroy the pending_refresh evidence if
+          // the board changed underneath us.
+          const preCheck = await this.port.read(entry.working_path);
+          if (preCheck === null || sha256Hex(preCheck) !== sha256Hex(existing)) {
+            return { ok: false, reason: 'Board changed during recovery. Review it before opening.' };
+          }
+          const settledText = JSON.stringify(reconciled.settledSidecar) + '\n';
+          const settled = await this.port.process(statePath, (latest) =>
+            latest === ownershipText ? settledText : null);
+          if (!settled) {
+            return { ok: false, reason: 'Interrupted board ownership could not be reconciled. Try again.' };
+          }
+          const recheck = await this.port.read(entry.working_path);
+          if (recheck === null || sha256Hex(recheck) !== sha256Hex(existing)) {
+            return { ok: false, reason: 'Board changed during recovery. Review it before opening.' };
+          }
+        }
+      }
       await this.port.openLeaf(entry.working_path);
       return { ok: true, action: 'opened' };
     }
@@ -162,13 +326,9 @@ export class BoardController {
     if (currentTemplate === null || currentTemplate !== templateText) {
       return { ok: false, reason: 'Board template is unavailable or changed. Rebuild views and try again.' };
     }
-    // The ownership record is written before the board. An interrupted create
-    // then leaves only a record for a board that does not exist, and the next
-    // open replaces it. A record left behind by a deleted board is replaced
-    // the same way: with no board there is no layout for it to protect, and
-    // the hidden `.state/` folder is not visible in Obsidian's file explorer.
     const managed = [...(template.nodes ?? []), ...(template.edges ?? [])].map((node) => String(node.id));
-    const ownership = JSON.stringify(sidecarFor(entry.sha256, managed)) + '\n';
+    const geom = extractTemplateGeometry(template);
+    const ownership = JSON.stringify(sidecarFor(entry.sha256, managed, geom)) + '\n';
     const state = sidecarPath(entry);
     if (await this.port.read(state) === null) {
       await this.port.create(state, ownership);
@@ -198,37 +358,104 @@ export class BoardController {
     if (currentTemplate === null || currentTemplate !== templateText) {
       return { ok: false, reason: 'Board template changed since the preview. Review it again.' };
     }
-    const sidecarText = await this.port.read(sidecarPath(entry));
+    const statePath = sidecarPath(entry);
+    let sidecarText = await this.port.read(statePath);
     if (ownershipText !== undefined && sidecarText !== ownershipText) {
       return { ok: false, reason: 'Board ownership changed since the preview. Review it again.' };
     }
     const sidecar: BoardSidecar | null = sidecarText ? parseSidecar(sidecarText) : null;
-    if (!sidecar) {
+    if (!sidecar || sidecarText === null) {
       return {
         ok: false,
         reason: 'Board ownership cannot be verified. Reopen it and review before refreshing.',
       };
     }
+
+    // Step 0: Reconcile any interrupted pending_refresh against current working bytes before acting.
+    const currentWorkingText = await this.port.read(entry.working_path);
+    if (currentWorkingText === null) {
+      return { ok: false, reason: 'Working board is missing. Reopen the board first.' };
+    }
+    const reconciled = resolveSidecarState(sidecar, sha256Hex(currentWorkingText));
+    if (!reconciled.ok) return reconciled;
+    if (currentWorkingText !== previewText) {
+      return { ok: false, reason: 'Board changed. Reopen it and review before refreshing.' };
+    }
+    const settledBaseline = reconciled.settledSidecar;
+    if (reconciled.state !== 'clean') {
+      const recoveredSidecarText = JSON.stringify(settledBaseline) + '\n';
+      const expectedBeforeRecover = sidecarText;
+      const recovered = await this.port.process(statePath, (latest) =>
+        latest === expectedBeforeRecover ? recoveredSidecarText : null);
+      if (!recovered) {
+        return { ok: false, reason: 'Interrupted board ownership could not be reconciled. Try again.' };
+      }
+      sidecarText = recoveredSidecarText;
+    }
+
+    const previewBoard = parseBoard(previewText);
+    if (!previewBoard) {
+      return { ok: false, reason: 'Board is malformed; nothing was written.' };
+    }
+    const preMerged = mergeBoards(
+      settledBaseline.managed_ids, previewBoard, template, settledBaseline.template_geometry,
+    );
+    if (!preMerged.ok) return { ok: false, reason: preMerged.reason };
+
+    const afterText = serializeBoard(preMerged.canvas);
+    const beforeSha = sha256Hex(previewText);
+    const afterSha = sha256Hex(afterText);
+    const afterGeom = extractTemplateGeometry(template);
+    const pendingSidecar = sidecarFor(
+      settledBaseline.template_sha256,
+      settledBaseline.managed_ids,
+      settledBaseline.template_geometry,
+      {
+        before_working_sha256: beforeSha,
+        after_working_sha256: afterSha,
+        target_template_sha256: entry.sha256,
+        after_managed_ids: preMerged.managedIds,
+        after_template_geometry: afterGeom,
+      },
+    );
+    const pendingSidecarText = JSON.stringify(pendingSidecar) + '\n';
+
+    // Step 1: Persist pending refresh intent (before/after hashes + ownership) before touching working board.
+    const expectedSidecarText = sidecarText;
+    const staged = await this.port.process(statePath, (latest) =>
+      latest === expectedSidecarText ? pendingSidecarText : null);
+    if (!staged) {
+      return { ok: false, reason: 'Board ownership changed before refresh could stage. Review it again.' };
+    }
+
+    // Step 2: Apply the reviewed working-board update.
     let failure: string | null = null;
-    let managed: string[] = [];
-    let wrote: boolean;
+    let abortedBeforeWrite = false;
+    let wrote = false;
+    const rollbackCleanSidecar = async (): Promise<void> => {
+      const cleanText = JSON.stringify(settledBaseline) + '\n';
+      try {
+        await this.port.process(statePath, (latest) =>
+          latest === pendingSidecarText ? cleanText : null);
+      } catch {
+        // If rollback write fails, pending_refresh still matches beforeSha on next reconciliation.
+      }
+    };
     try {
       wrote = await this.port.process(entry.working_path, (latest) => {
-        // Refuses if a managed Canvas is open when the transform callback runs;
-        // Obsidian writes asynchronously around the callback rather than transactionally.
-        if (this.port.isManagedCanvasOpenSync()) throw new ManagedCanvasOpenError();
+        if (this.port.isManagedCanvasOpenSync()) {
+          abortedBeforeWrite = true;
+          throw new ManagedCanvasOpenError();
+        }
         if (latest !== previewText) {
+          abortedBeforeWrite = true;
           failure = 'Board changed. Reopen it and review before refreshing.';
           return null;
         }
-        const working = parseBoard(latest);
-        if (!working) { failure = 'Board is malformed; nothing was written.'; return null; }
-        const merged = mergeBoards(sidecar.managed_ids, working, template);
-        if (!merged.ok) { failure = merged.reason; return null; }
-        managed = merged.managedIds;
-        return serializeBoard(merged.canvas);
+        return afterText;
       });
     } catch (error) {
+      if (abortedBeforeWrite) await rollbackCleanSidecar();
       if (error instanceof ManagedCanvasOpenError) {
         return {
           ok: false,
@@ -237,17 +464,36 @@ export class BoardController {
       }
       throw error;
     }
-    if (!wrote) return { ok: false, reason: failure ?? 'Board refresh was refused.' };
-    const settled = await this.port.process(sidecarPath(entry), (latest) =>
-      latest === sidecarText ? JSON.stringify(sidecarFor(entry.sha256, managed)) + '\n' : null);
-    if (!settled) return { ok: false, reason: 'Board merged but ownership changed. Review both files before refreshing again.' };
+    if (!wrote) {
+      if (abortedBeforeWrite) await rollbackCleanSidecar();
+      return { ok: false, reason: failure ?? 'Board refresh was refused.' };
+    }
+
+    // Step 3: Verify the resulting working-board hash.
+    const postWriteText = await this.port.read(entry.working_path);
+    if (postWriteText === null || sha256Hex(postWriteText) !== afterSha) {
+      return {
+        ok: false,
+        reason: 'Working board post-write digest verification failed; pending refresh state retained for inspection.',
+      };
+    }
+
+    // Step 4: Finalize the sidecar and clear pending state.
+    const finalSidecarText = JSON.stringify(sidecarFor(entry.sha256, preMerged.managedIds, afterGeom)) + '\n';
+    const settled = await this.port.process(statePath, (latest) =>
+      latest === pendingSidecarText ? finalSidecarText : null);
+    if (!settled) {
+      return {
+        ok: false,
+        reason: 'Board merged and verified, but ownership finalization was interrupted. Refresh again to recover.',
+      };
+    }
     return { ok: true, action: 'refreshed' };
   }
 
   /**
    * Point a parent board's managed child link at the editable child board
-   * (step 21). The child board must already exist; the same closed-board
-   * guard as refresh applies, and the portal flag is left exactly as found.
+   * (step 21). Refuses if the parent has an unresolved interrupted refresh.
    */
   useEditableChild(
     parent: BoardCatalogEntry,
@@ -264,6 +510,16 @@ export class BoardController {
           reason: 'Close all managed Atlas boards before changing a portal target.',
         };
       }
+      const parentSidecarText = await this.port.read(sidecarPath(parent));
+      if (parentSidecarText !== null) {
+        const parentSidecar = parseSidecar(parentSidecarText);
+        if (!parentSidecar) {
+          return { ok: false, reason: 'Board ownership cannot be verified. Review before changing a portal target.' };
+        }
+        if (parentSidecar.pending_refresh) {
+          return { ok: false, reason: 'Complete or recover the interrupted board refresh before changing a portal target.' };
+        }
+      }
       if (await this.port.read(child.working_path) === null) {
         return { ok: false, reason: 'Create the editable child board first (Open board on the child scope).' };
       }
@@ -272,8 +528,6 @@ export class BoardController {
       let wrote: boolean;
       try {
         wrote = await this.port.process(parent.working_path, (latest) => {
-          // Refuses if a managed Canvas is open when the transform callback runs;
-          // Obsidian writes asynchronously around the callback rather than transactionally.
           if (this.port.isManagedCanvasOpenSync()) throw new ManagedCanvasOpenError();
           const board = parseBoard(latest);
           if (!board) { failure = 'Board is malformed; nothing was written.'; return null; }
