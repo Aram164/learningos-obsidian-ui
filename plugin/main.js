@@ -59046,7 +59046,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:7cb31a6ead4213b473977e2ac6ad1a31481ed44a24081d8e518dba30f209a1e6" : "unavailable";
+  return true ? "sha256:7c414fcfa5ead56bd1f4ba320c0bf6787c1c22d20e11bb6f686974d803add541" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -66084,9 +66084,12 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     } catch {
       expectedContractVersion = null;
     }
+    if (expectedContractVersion === null) {
+      throw new Error("Restore requires the restored Core data contract (system/contracts/data-contract.yaml) to verify the staged backup against.");
+    }
     const basePath = adapter.getBasePath();
     if (basePath) {
-      for (const staged of [`${staging}/manifest.json`, `${staging}/data.json`]) {
+      for (const staged of [staging, `${staging}/manifest.json`, `${staging}/data.json`]) {
         const stat = fs7.lstatSync(nodePath7.join(basePath, staged), { throwIfNoEntry: false });
         if (stat?.isSymbolicLink()) {
           throw new Error("Staged restore files must not be symlinks.");

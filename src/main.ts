@@ -257,9 +257,12 @@ export class LearningOSUI extends Plugin implements AppSurface {
       const match = /^contract_version:\s*(\d+)\s*$/m.exec(contractText);
       expectedContractVersion = match ? Number(match[1]) : null;
     } catch { expectedContractVersion = null; }
+    if (expectedContractVersion === null) {
+      throw new Error('Restore requires the restored Core data contract (system/contracts/data-contract.yaml) to verify the staged backup against.');
+    }
     const basePath = adapter.getBasePath();
     if (basePath) {
-      for (const staged of [`${staging}/manifest.json`, `${staging}/data.json`]) {
+      for (const staged of [staging, `${staging}/manifest.json`, `${staging}/data.json`]) {
         const stat = fs.lstatSync(nodePath.join(basePath, staged), { throwIfNoEntry: false });
         if (stat?.isSymbolicLink()) {
           throw new Error('Staged restore files must not be symlinks.');
