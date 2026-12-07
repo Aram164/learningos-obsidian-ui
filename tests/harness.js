@@ -218,6 +218,7 @@ class Plugin {
     this.intervals = [];
     this.settingTabs = [];
     this._data = {};
+    this.writeSettingsAtomically = (relative, text) => this.app.vault.adapter.write(relative, text);
   }
   registerView(type, factory) { this.views[type] = factory; }
   registerObsidianProtocolHandler(action, handler) { (this.protocolHandlers ??= {})[action] = handler; }

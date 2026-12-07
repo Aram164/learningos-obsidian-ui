@@ -4,6 +4,7 @@ import {
   type WorkspaceLeaf,
 } from 'obsidian';
 import * as fs from 'node:fs';
+import { open } from 'node:fs/promises';
 import * as nodePath from 'node:path';
 
 import { APPLICATION_VIEW_TYPES, detachApplication, registerApplication } from './app/registration';
@@ -21,18 +22,26 @@ import {
   type UnitNoteDraft,
 } from './application/draft-store';
 import type { AbilityDraft } from './application/ability-drafts';
-import { createExclusiveFile, projectPluginStateForRestore, RESTORE_STAGING_DIR, verifiedPluginState } from './application/plugin-state-restore';
+import { projectPluginStateForRestore, RESTORE_STAGING_DIR, verifiedPluginState } from './application/plugin-state-restore';
 import { AbilityHorizon } from './application/ability-horizon';
 import { PracticeSessionStore } from './application/practice-state';
 import { ShelvingChoiceStore } from './features/shelving/selection';
 import {
+  createExclusiveFile,
+  ensureSafeVaultPath,
+  replaceFileAtomically,
+} from './infrastructure/exclusive-file';
+import { strictParseJson } from './projection/strict-json';
+import {
   canArchiveStaleRecovery,
   evidenceSha256,
-  normalizeGatewayRecoveryArchive,
+  parseRestoreBlockedRecord,
   SettingsGatewayRecoveryStore,
   projectionSettlement,
+  validateRawGatewayRecoveryArchive,
   type ArchivedRecoveryEntryV1,
   type GatewayRecoveryState,
+  type SettingsSaveMode,
 } from './application/gateway-recovery';
 import type { AppSurface, LearningOSSettings } from './app/surface';
 import {
@@ -75,9 +84,19 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+export type SettingsSaveOutcome = 'persisted' | 'skipped-inactive';
+
+interface VerifiedRecoverySnapshot {
+  version: number;
+  gatewayRecovery: unknown;
+  gatewayRecoveryArchive: unknown;
+}
+
 interface SettingsSaveCoordinator {
   generation: number;
   tail: Promise<void>;
+  recoveryVersion: number;
+  verifiedRecovery: VerifiedRecoverySnapshot | null;
 }
 
 interface LearningOSProcessState {
@@ -98,14 +117,29 @@ processState.__learningosUiSettingsCoordinators = settingsCoordinators;
 
 function settingsCoordinator(vaultRoot: string): SettingsSaveCoordinator {
   const existing = settingsCoordinators.get(vaultRoot);
-  if (existing) return existing;
-  const created = { generation: 0, tail: Promise.resolve() };
+  if (existing) {
+    existing.recoveryVersion ??= 0;
+    if (!('verifiedRecovery' in existing)) {
+      (existing as { verifiedRecovery: VerifiedRecoverySnapshot | null }).verifiedRecovery = null;
+    }
+    return existing;
+  }
+  const created: SettingsSaveCoordinator = {
+    generation: 0,
+    tail: Promise.resolve(),
+    recoveryVersion: 0,
+    verifiedRecovery: null,
+  };
   settingsCoordinators.set(vaultRoot, created);
   return created;
 }
 
+function cloneJsonValue<T>(value: T): T {
+  return value === undefined ? (undefined as T) : (JSON.parse(JSON.stringify(value)) as T);
+}
+
 function cloneSettings(settings: LearningOSSettings): LearningOSSettings {
-  return JSON.parse(JSON.stringify(settings)) as LearningOSSettings;
+  return cloneJsonValue(settings);
 }
 
 /**
@@ -180,27 +214,98 @@ export class LearningOSUI extends Plugin implements AppSurface {
       && this.settingsCoordinator?.generation === this.lifecycleGeneration;
   }
 
-  private enqueueSettingsSave(
-    value: LearningOSSettings,
-    { requireOwner = true }: { requireOwner?: boolean } = {},
+  private desktopVaultBasePath(): string {
+    try {
+      const base = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.();
+      return typeof base === 'string' && base.trim().length > 0 ? base : '';
+    } catch {
+      return '';
+    }
+  }
+
+  private syncVerifiedRecoveryFromDiskSnapshot(coordinator: SettingsSaveCoordinator): void {
+    coordinator.recoveryVersion += 1;
+    coordinator.verifiedRecovery = {
+      version: coordinator.recoveryVersion,
+      gatewayRecovery: cloneJsonValue(this.settings.gatewayRecovery ?? null),
+      gatewayRecoveryArchive: cloneJsonValue(this.settings.gatewayRecoveryArchive ?? []),
+    };
+  }
+
+  private async writePluginSettingsBytes(
+    relative: string,
+    text: string,
+    mode: SettingsSaveMode,
+    payload: LearningOSSettings,
   ): Promise<void> {
+    if (this.writeSettingsAtomically) {
+      await this.writeSettingsAtomically(relative, text);
+      return;
+    }
+    const base = this.desktopVaultBasePath();
+    if (base) {
+      const target = ensureSafeVaultPath(base, relative);
+      await replaceFileAtomically(target, text);
+      return;
+    }
+    const hasRecoveryState = (payload.gatewayRecovery !== null && payload.gatewayRecovery !== undefined)
+      || (Array.isArray(payload.gatewayRecoveryArchive) && payload.gatewayRecoveryArchive.length > 0)
+      || this.settingsCoordinator?.verifiedRecovery?.gatewayRecovery != null;
+    if (mode === 'required-recovery' || hasRecoveryState) {
+      throw new Error(
+        'Atomic plugin settings persistence requires a desktop vault filesystem path; canonical recovery state was not written non-atomically.',
+      );
+    }
+    await this.app.vault.adapter.write(relative, text);
+  }
+
+  private enqueueSettingsSaveWithOutcome(
+    value: LearningOSSettings,
+    { mode = 'best-effort', requireOwner = true }: { mode?: SettingsSaveMode; requireOwner?: boolean } = {},
+  ): Promise<SettingsSaveOutcome> {
     const coordinator = this.settingsCoordinator;
-    if (!coordinator) return Promise.resolve();
+    if (!coordinator) {
+      if (mode === 'required-recovery') {
+        return Promise.reject(new Error('Settings save coordinator is unavailable; required recovery save refused.'));
+      }
+      return Promise.resolve('skipped-inactive');
+    }
+    if (mode === 'required-recovery' && !this.isLifecycleActive()) {
+      return Promise.reject(new Error('Plugin lifecycle is inactive; required recovery settings save refused.'));
+    }
     const generation = this.lifecycleGeneration;
-    const save = () => {
-      if (requireOwner && (!this.lifecycleLive || coordinator.generation !== generation)) {
-        return Promise.resolve();
+    const save = async (): Promise<SettingsSaveOutcome> => {
+      if (mode === 'required-recovery') {
+        if (!this.isLifecycleActive() || coordinator.generation !== generation) {
+          throw new Error('Plugin lifecycle became inactive before required recovery settings save could execute.');
+        }
+      } else if (requireOwner && (!this.lifecycleLive || coordinator.generation !== generation)) {
+        return 'skipped-inactive';
       }
       const { dir: directory } = this.manifest ?? {};
       if (!directory) {
-        return Promise.reject(new Error('Obsidian did not provide the plugin settings directory.'));
+        throw new Error('Obsidian did not provide the plugin settings directory.');
       }
-      // Obsidian's saveData/writeJson catches adapter errors and resolves.
-      // Recovery must await the rejecting write primitive before dispatch.
-      return this.app.vault.adapter.write(
-        `${directory}/data.json`,
-        JSON.stringify(value, null, 2),
-      );
+      const verified = coordinator.verifiedRecovery;
+      const toSerialize: LearningOSSettings = mode === 'required-recovery' || !verified
+        ? cloneSettings(value)
+        : {
+            ...cloneSettings(value),
+            gatewayRecovery: cloneJsonValue(verified.gatewayRecovery),
+            gatewayRecoveryArchive: cloneJsonValue(verified.gatewayRecoveryArchive) as unknown[],
+          };
+      const text = JSON.stringify(toSerialize, null, 2);
+      const relative = `${directory}/data.json`;
+      await this.writePluginSettingsBytes(relative, text, mode, toSerialize);
+      if (mode === 'required-recovery') {
+        coordinator.recoveryVersion += 1;
+        coordinator.verifiedRecovery = {
+          version: coordinator.recoveryVersion,
+          gatewayRecovery: cloneJsonValue(toSerialize.gatewayRecovery ?? null),
+          gatewayRecoveryArchive: cloneJsonValue(toSerialize.gatewayRecoveryArchive ?? []),
+        };
+      }
+      return 'persisted';
     };
     const run = coordinator.tail.then(save, save);
     coordinator.tail = run.then(() => undefined, () => undefined);
@@ -209,6 +314,8 @@ export class LearningOSUI extends Plugin implements AppSurface {
 
   /** Test/port hook for exclusive plugin-state creation; production uses desktop fs O_EXCL. */
   createExclusivePluginState: ((vaultRelativePath: string, text: string) => Promise<void>) | null = null;
+  /** Test/port hook for atomic `data.json` replacement; production uses desktop fs `replaceFileAtomically`. */
+  declare writeSettingsAtomically?: ((vaultRelativePath: string, text: string) => Promise<void>) | null;
 
   /** Atomic create-if-absent publication for restored plugin state (R04). */
   async publishRestoredPluginState(settings: LearningOSSettings): Promise<void> {
@@ -220,22 +327,28 @@ export class LearningOSUI extends Plugin implements AppSurface {
       await this.createExclusivePluginState(relative, text);
       return;
     }
-    const base = this.app.vault.adapter.getBasePath();
+    const base = this.desktopVaultBasePath();
     if (!base) {
       throw new Error('Plugin-state restore requires a local filesystem for atomic creation; refusing non-atomic publication.');
     }
-    const target = nodePath.join(base, relative);
-    if (fs.lstatSync(nodePath.join(base, dir)).isSymbolicLink()) {
-      throw new Error('Plugin directory is a symlink; refusing restore publication.');
-    }
+    const target = ensureSafeVaultPath(base, relative);
     await createExclusiveFile(target, text);
   }
 
-  persistSettings(): Promise<void> {
-    if (!this.isLifecycleActive()) return Promise.resolve();
+  persistSettingsWithOutcome(mode: SettingsSaveMode = 'best-effort'): Promise<SettingsSaveOutcome> {
+    if (!this.isLifecycleActive()) {
+      if (mode === 'required-recovery') {
+        return Promise.reject(new Error('Plugin lifecycle is inactive; required recovery settings save refused.'));
+      }
+      return Promise.resolve('skipped-inactive');
+    }
     // The settings object is deliberately read when this queued task starts,
     // so two rapid saves serialize the newest state instead of old snapshots.
-    return this.enqueueSettingsSave(this.settings);
+    return this.enqueueSettingsSaveWithOutcome(this.settings, { mode });
+  }
+
+  async persistSettings(mode: SettingsSaveMode = 'best-effort'): Promise<void> {
+    await this.persistSettingsWithOutcome(mode);
   }
 
   private async restoreStagedPluginState(): Promise<void> {
@@ -305,6 +418,9 @@ export class LearningOSUI extends Plugin implements AppSurface {
     await this.publishRestoredPluginState(result.settings);
     if (!this.isLifecycleActive()) return;
     Object.assign(this.settings, result.settings);
+    if (this.settingsCoordinator) {
+      this.syncVerifiedRecoveryFromDiskSnapshot(this.settingsCoordinator);
+    }
     const { gatewayAction, restored, normalized, reset, dropped, blocked } = result.report;
     this.notify(`LearningOS restored plugin state. Gateway recovery: ${gatewayAction}. `
       + [restored, normalized, reset, dropped, blocked].map((rows, index) =>
@@ -338,12 +454,15 @@ export class LearningOSUI extends Plugin implements AppSurface {
         ? BASE_VIEWS_DESIGN_ID
         : normalizeInterfaceDesign(savedUiDesign),
       uiDrafts: normalizeUiDrafts(savedSettings.uiDrafts),
-      gatewayRecoveryArchive: normalizeGatewayRecoveryArchive(savedSettings.gatewayRecoveryArchive),
+      gatewayRecoveryArchive: savedSettings.gatewayRecoveryArchive === undefined
+        ? []
+        : (cloneJsonValue(savedSettings.gatewayRecoveryArchive) as unknown[]),
     };
-    this.drafts = new DraftStore(this.settings, () => this.persistSettings());
+    this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
+    this.drafts = new DraftStore(this.settings, () => this.persistSettings('best-effort'));
     this.recovery = new SettingsGatewayRecoveryStore(
       this.settings,
-      () => this.persistSettings(),
+      (mode = 'required-recovery') => this.persistSettings(mode),
     );
     this.store = new ManifestStore(this.app, () => this.isLifecycleActive());
     this.runtime = new LosRuntime(this.app, () => this.settings.pythonPath);
@@ -485,10 +604,11 @@ export class LearningOSUI extends Plugin implements AppSurface {
     this.practiceState?.clear?.();
     this.resources?.clearPendingReturns?.();
     if (this.isLifecycleActive() && this.settings) {
-      // This final snapshot is already ordered before any replacement
-      // instance's load.  It is allowed to finish even if that instance claims
-      // the lease meanwhile; the replacement waits for the shared tail.
-      void this.enqueueSettingsSave(cloneSettings(this.settings), {
+      // This final snapshot preserves non-recovery user/draft fields onto the
+      // coordinator's latest verified recovery fields so unload can never
+      // resurrect cleared requests or drop archived rows.
+      void this.enqueueSettingsSaveWithOutcome(cloneSettings(this.settings), {
+        mode: 'best-effort',
         requireOwner: false,
       }).catch(() => undefined);
     }
@@ -736,28 +856,78 @@ export class LearningOSUI extends Plugin implements AppSurface {
         confirmedReason = verification.reason || storedReason;
       }
 
-      const verifyArchivedOnDisk = async (entry: ArchivedRecoveryEntryV1): Promise<boolean> => {
-        // Fail closed (FIX-04): a missing directory, missing or unreadable
-        // settings file, or malformed JSON is never verified persistence.
+      if (this.recovery.state !== current || !canArchiveStaleRecovery(this.recovery.state)) {
+        throw new Error('The active recovery state changed during Core re-verification.');
+      }
+
+      const readPersistedSettingsText = async (dataPath: string): Promise<string | null> => {
+        if (!this.writeSettingsAtomically) {
+          const base = this.desktopVaultBasePath();
+          if (base) {
+            const target = ensureSafeVaultPath(base, dataPath);
+            const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+            if (!stat) return null;
+            if (stat.isSymbolicLink() || !stat.isFile()) {
+              throw new Error('Refusing archive verification against symlinked or non-regular settings file.');
+            }
+            const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
+            const handle = await open(target, flags);
+            try {
+              const openedStat = await handle.stat();
+              if (!openedStat.isFile()) {
+                throw new Error('Settings target is not a regular file.');
+              }
+              return await handle.readFile('utf8');
+            } finally {
+              await handle.close();
+            }
+          }
+        }
+        const adapter = this.app.vault.adapter;
+        if (!await adapter.exists(dataPath)) return null;
+        return adapter.read(dataPath);
+      };
+
+      const verifyArchivedOnDisk = async (
+        entry: ArchivedRecoveryEntryV1,
+        phase: 'archived' | 'cleared',
+      ): Promise<boolean> => {
+        // Fail closed (G01 / G02): strict RFC 8259 parsing + pre-normalization
+        // raw archive checks + derived metadata + active-slot phase check.
         const dir = this.manifest?.dir;
         if (!dir) return false;
         const dataPath = `${dir}/data.json`;
-        const adapter = this.app.vault.adapter;
         try {
-          if (!await adapter.exists(dataPath)) return false;
-          const raw = await adapter.read(dataPath);
-          const parsed: unknown = JSON.parse(raw);
+          const raw = await readPersistedSettingsText(dataPath);
+          if (raw === null) return false;
+          const parsed = strictParseJson(raw);
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
-          const archived = normalizeGatewayRecoveryArchive(
-            (parsed as { gatewayRecoveryArchive?: unknown }).gatewayRecoveryArchive,
+          const parsedObj = parsed as { gatewayRecoveryArchive?: unknown; gatewayRecovery?: unknown };
+          const rawValidation = validateRawGatewayRecoveryArchive(parsedObj.gatewayRecoveryArchive);
+          if (!rawValidation.ok) return false;
+          const matches = rawValidation.entries.filter(
+            (row) => row.archive_id === entry.archive_id || row.evidence_sha256 === entry.evidence_sha256,
           );
-          const matches = archived.filter((row) => row.archive_id === entry.archive_id);
           if (matches.length !== 1) return false;
           const row = matches[0]!;
-          if (row.evidence_sha256 !== entry.evidence_sha256) return false;
-          if (row.capability !== entry.capability || row.request_id !== entry.request_id) return false;
-          // Recompute the digest of the actual archived evidence bytes.
-          return (await evidenceSha256(row.evidence)) === entry.evidence_sha256;
+          if (row.schema_version !== 1
+            || row.archive_id !== entry.archive_id
+            || row.classification !== 'stale'
+            || row.status !== 'abandoned-not-replayed'
+            || row.capability !== entry.capability
+            || row.request_id !== entry.request_id
+            || row.idempotency_key !== entry.idempotency_key
+            || row.created_at !== entry.created_at
+            || row.evidence_sha256 !== entry.evidence_sha256) {
+            return false;
+          }
+          if ((await evidenceSha256(row.evidence)) !== entry.evidence_sha256) return false;
+          if (phase === 'archived') {
+            const blocked = parseRestoreBlockedRecord(parsedObj.gatewayRecovery);
+            if (!blocked || blocked.restore_blocked !== 'stale') return false;
+            return (await evidenceSha256(blocked.evidence)) === entry.evidence_sha256;
+          }
+          return parsedObj.gatewayRecovery === null;
         } catch {
           return false;
         }
