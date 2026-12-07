@@ -25,7 +25,7 @@ const {
   buildAbilityObservationPayload,
   buildAbilityCandidatePayload,
 } = load('src/application/ability-draft-ownership.ts');
-const { projectPluginStateForRestore, verifiedPluginState, strictParseJson, RESTORE_STAGING_DIR } = load('src/application/plugin-state-restore.ts');
+const { projectPluginStateForRestore, verifiedPluginState, strictParseJson, RESTORE_STAGING_DIR, createExclusiveFile } = load('src/application/plugin-state-restore.ts');
 const {
   MemoryGatewayRecoveryStore,
   SettingsGatewayRecoveryStore,
@@ -4751,6 +4751,27 @@ function routerPlugin(settings = {}) {
     assert.throws(() => strictParseJson('{"a":1,"a":2}'), /malformed/);
     assert.throws(() => strictParseJson('{"a":NaN}'), /malformed/);
     assert.throws(() => strictParseJson('{"gatewayRecovery":{"envelope_json":"{\\"client_secret\\":\\"x\\"}"}}'), /malformed/);
+  });
+
+  await test('R04 createExclusiveFile publishes atomically and preserves competing bytes', async () => {
+    const fsx = require('node:fs');
+    const osx = require('node:os');
+    const pathx = require('node:path');
+    const dirx = fsx.mkdtempSync(pathx.join(osx.tmpdir(), 'los-r04-'));
+    try {
+      const target = pathx.join(dirx, 'data.json');
+      await createExclusiveFile(target, 'restored');
+      assert.equal(fsx.readFileSync(target, 'utf8'), 'restored');
+      await assert.rejects(() => createExclusiveFile(target, 'competitor'), /appeared during restore/);
+      assert.equal(fsx.readFileSync(target, 'utf8'), 'restored', 'competing create must not overwrite');
+      // Concurrent race: exactly one of two parallel creates wins.
+      const race = pathx.join(dirx, 'race.json');
+      const results = await Promise.allSettled([createExclusiveFile(race, 'a'), createExclusiveFile(race, 'b')]);
+      assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+      assert.equal(results.filter((r) => r.status === 'rejected').length, 1);
+    } finally {
+      fsx.rmSync(dirx, { recursive: true, force: true });
+    }
   });
 
   if (failures) {

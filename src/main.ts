@@ -21,7 +21,7 @@ import {
   type UnitNoteDraft,
 } from './application/draft-store';
 import type { AbilityDraft } from './application/ability-drafts';
-import { projectPluginStateForRestore, RESTORE_STAGING_DIR, verifiedPluginState } from './application/plugin-state-restore';
+import { createExclusiveFile, projectPluginStateForRestore, RESTORE_STAGING_DIR, verifiedPluginState } from './application/plugin-state-restore';
 import { AbilityHorizon } from './application/ability-horizon';
 import { PracticeSessionStore } from './application/practice-state';
 import { ShelvingChoiceStore } from './features/shelving/selection';
@@ -206,6 +206,30 @@ export class LearningOSUI extends Plugin implements AppSurface {
     return run;
   }
 
+  /** Test/port hook for exclusive plugin-state creation; production uses desktop fs O_EXCL. */
+  createExclusivePluginState: ((vaultRelativePath: string, text: string) => Promise<void>) | null = null;
+
+  /** Atomic create-if-absent publication for restored plugin state (R04). */
+  async publishRestoredPluginState(settings: LearningOSSettings): Promise<void> {
+    const { dir } = this.manifest ?? {};
+    if (!dir) throw new Error('Obsidian did not provide the plugin settings directory.');
+    const relative = `${dir}/data.json`;
+    const text = JSON.stringify(settings, null, 2);
+    if (this.createExclusivePluginState) {
+      await this.createExclusivePluginState(relative, text);
+      return;
+    }
+    const base = this.app.vault.adapter.getBasePath();
+    if (!base) {
+      throw new Error('Plugin-state restore requires a local filesystem for atomic creation; refusing non-atomic publication.');
+    }
+    const target = nodePath.join(base, relative);
+    if (fs.lstatSync(nodePath.join(base, dir)).isSymbolicLink()) {
+      throw new Error('Plugin directory is a symlink; refusing restore publication.');
+    }
+    await createExclusiveFile(target, text);
+  }
+
   persistSettings(): Promise<void> {
     if (!this.isLifecycleActive()) return Promise.resolve();
     // The settings object is deliberately read when this queued task starts,
@@ -255,7 +279,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
     });
     if (!this.isLifecycleActive()) return;
     if (await adapter.exists(`${dir}/data.json`)) throw new Error('Plugin state appeared during restore.');
-    await this.enqueueSettingsSave(result.settings);
+    await this.publishRestoredPluginState(result.settings);
     if (!this.isLifecycleActive()) return;
     Object.assign(this.settings, result.settings);
     const { gatewayAction, restored, normalized, reset, dropped, blocked } = result.report;

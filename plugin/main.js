@@ -36171,7 +36171,7 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 var import_obsidian28 = require("obsidian");
-var fs6 = __toESM(require("node:fs"));
+var fs7 = __toESM(require("node:fs"));
 var nodePath6 = __toESM(require("node:path"));
 
 // src/contracts/generated/manifest.meta.ts
@@ -38239,23 +38239,23 @@ var PracticeSessionStore = class {
     form.draftBaselineSha256 = nextItem.content_sha256;
     form.draftBaselineStoredRowJson = nextStoredJson;
   }
-  setPractising(noteId, item, open, sourceToken) {
+  setPractising(noteId, item, open2, sourceToken) {
     const form = this.formState(noteId, item);
-    if (form.practising === open) return;
-    form.practising = open;
+    if (form.practising === open2) return;
+    form.practising = open2;
     this.notify(noteId, sourceToken);
   }
-  setSkippedOpen(noteId, open, sourceToken) {
+  setSkippedOpen(noteId, open2, sourceToken) {
     const state = this.noteState(noteId);
-    if (state.skippedOpen === open) return;
-    state.skippedOpen = open;
+    if (state.skippedOpen === open2) return;
+    state.skippedOpen = open2;
     this.notify(noteId, sourceToken);
   }
-  setFormOpen(noteId, item, open, sourceToken) {
+  setFormOpen(noteId, item, open2, sourceToken) {
     const form = this.formState(noteId, item);
-    if (!open && form.phase === "submitting") return false;
-    form.open = open;
-    if (!open) form.draftBannerDismissed = false;
+    if (!open2 && form.phase === "submitting") return false;
+    form.open = open2;
+    if (!open2) form.draftBannerDismissed = false;
     this.notify(noteId, sourceToken);
     return true;
   }
@@ -38890,10 +38890,10 @@ function renderItem(list3, base, focusItemId) {
   const toggle = button(actions, `Verify ${item.label}`, () => {
     if (!form.hidden && formState.phase === "submitting") return;
     form.hidden = !form.hidden;
-    const open = !form.hidden;
-    toggle.setAttribute("aria-expanded", String(open));
-    plugin.practiceState.setFormOpen(noteId, item, open, listenerToken);
-    if (!open) {
+    const open2 = !form.hidden;
+    toggle.setAttribute("aria-expanded", String(open2));
+    plugin.practiceState.setFormOpen(noteId, item, open2, listenerToken);
+    if (!open2) {
       updateDraftMark(false, verification?.hasDraft() ?? hasDraftValues(formState.fields));
       return;
     }
@@ -38991,10 +38991,10 @@ function renderSkipped(parent, plugin, note, noteId, context, state, listenerTok
     const reason = SKIP_REASONS[entry.reason] ?? entry.reason;
     row2.createSpan({ text: entry.label ? `${entry.label}: ${reason}.` : `${capitalized(reason)}.` });
     if (!path) return;
-    const open = button(row2, entry.label ? `Open ${entry.label} in the note` : "Open the note", () => {
-      void plugin.openNoteAt(path, { line: entry.line ?? null, mode: "source" }, open, entry.label ?? "skipped entry");
+    const open2 = button(row2, entry.label ? `Open ${entry.label} in the note` : "Open the note", () => {
+      void plugin.openNoteAt(path, { line: entry.line ?? null, mode: "source" }, open2, entry.label ?? "skipped entry");
     }, "tertiary");
-    open.setAttribute("data-los-focus-id", `practice:${noteId}:skipped:${index}:${entry.label ?? "unlabeled"}`);
+    open2.setAttribute("data-los-focus-id", `practice:${noteId}:skipped:${index}:${entry.label ?? "unlabeled"}`);
   });
 }
 function renderPracticeReview(parent, plugin, note) {
@@ -39327,9 +39327,9 @@ function renderNoteRows(list3, host, domain, notes, selected, redraw) {
     });
     choice.createSpan({ cls: "los-domain-note-meta", text: `${roleLabel(roleOf(note))} \xB7 ${authorLabel(authorOf(note))}` });
     if (note !== selected) {
-      const open = button(row2, "Open", () => host.plugin.nav.openRecord(note), "tertiary");
-      open.addClass("los-domain-row-open");
-      open.setAttr("aria-label", `Open note: ${title(note)}`);
+      const open2 = button(row2, "Open", () => host.plugin.nav.openRecord(note), "tertiary");
+      open2.addClass("los-domain-row-open");
+      open2.setAttr("aria-label", `Open note: ${title(note)}`);
     }
   }
   const footer = list3.createDiv({ cls: "los-domain-list-footer", text: `${Math.min(limit, notes.length)} of ${count(notes.length, "note")} shown` });
@@ -41838,8 +41838,8 @@ function renderInspector(surface, host, plane, brief, abilityId) {
   }
   void brief;
   const footer = panel.createDiv({ cls: "los-ability-inspector-foot" });
-  const open = button(footer, "Open full ability detail \u2192", () => host.go({ detail: true }), "tertiary");
-  open.addClass("los-ability-detail-link");
+  const open2 = button(footer, "Open full ability detail \u2192", () => host.go({ detail: true }), "tertiary");
+  open2.addClass("los-ability-detail-link");
 }
 function renderStatus(parent, row2) {
   const status = parent.createDiv({ cls: `los-ability-status is-${row2.state}` });
@@ -42386,12 +42386,12 @@ function questionDestination(target) {
 }
 
 // src/features/atlas/disclosure.ts
-function disclosure3(parent, label, key, open, onToggle, cls = "") {
+function disclosure3(parent, label, key, open2, onToggle, cls = "") {
   const details = parent.createEl("details", {
     cls: `los-disclosure los-atlas-disclosure ${cls}`.trim()
   });
   details.createEl("summary", { text: label });
-  details.open = open;
+  details.open = open2;
   details.setAttribute("data-atlas-disclosure", key);
   details.addEventListener("toggle", () => {
     if (details.isConnected !== false) onToggle(details.open);
@@ -42404,7 +42404,7 @@ function conceptDisclosure(parent, host, key, label, cls = "") {
     label,
     key,
     host.concepts.disclosures.get(key) === true,
-    (open) => host.concepts.disclosures.set(key, open),
+    (open2) => host.concepts.disclosures.set(key, open2),
     cls
   );
 }
@@ -42414,8 +42414,8 @@ function remainderDisclosure(parent, host, label, cls = "") {
     label,
     "remainder",
     host.remainderOpen,
-    (open) => {
-      host.remainderOpen = open;
+    (open2) => {
+      host.remainderOpen = open2;
     },
     cls
   );
@@ -42968,10 +42968,10 @@ function renderRelationSources(parent, host, graph, conceptId) {
 }
 function renderQuestionNote(parent, host, questions, absenceText) {
   const band = parent.createDiv({ cls: "los-atlas-questions" });
-  const open = questions.filter((question) => question.state === "open");
+  const open2 = questions.filter((question) => question.state === "open");
   band.createDiv({
     cls: "los-micro los-atlas-kicker",
-    text: questions.length ? `My questions \xB7 ${plural2(open.length, "open")} of ${questions.length}` : "My questions"
+    text: questions.length ? `My questions \xB7 ${plural2(open2.length, "open")} of ${questions.length}` : "My questions"
   });
   if (!questions.length) {
     band.createDiv({ cls: "los-atlas-absence los-micro", text: absenceText });
@@ -44005,12 +44005,12 @@ function conceptRow2(parent, host, graph, id, update, recent = false) {
   preview.addClass("los-atlas-concept-select");
   preview.setAttrs({ "data-preview-concept": id, "aria-pressed": String(host.concepts.selected === id), "data-los-tab": `preview:${id}`, "data-row-key": `preview:${id}` });
   preview.createSpan({ cls: "los-micro", text: plural2(notes.length, "linked note") });
-  const open = button(row2, "Open map", () => host.go({
+  const open2 = button(row2, "Open map", () => host.go({
     concept: id,
     lens: host.state.lens === "bridges" || host.state.lens === "diagnostics" ? "prerequisites" : host.state.lens
   }), "tertiary");
-  open.addClass("los-atlas-concept-seed");
-  open.setAttrs({
+  open2.addClass("los-atlas-concept-seed");
+  open2.setAttrs({
     "data-concept-id": id,
     "data-linked-note-count": String(notes.length),
     "aria-label": `Open concept map: ${concept.label}`,
@@ -44254,16 +44254,16 @@ function renderAtlasTools(parent, host, graph) {
   if (!host.state.concept) renderConnectAction(tools, host, null);
 }
 function renderOpenQuestions(parent, host, graph) {
-  const open = openQuestions(collectQuestions(host.plugin.store, graph));
-  if (!open.length) return;
+  const open2 = openQuestions(collectQuestions(host.plugin.store, graph));
+  if (!open2.length) return;
   const group = parent.createDiv({ cls: "los-atlas-entry-group" });
   group.createDiv({
     cls: "los-micro los-atlas-group-head",
-    text: `My open questions \xB7 ${plural2(open.length, "question")}`
+    text: `My open questions \xB7 ${plural2(open2.length, "question")}`
   });
   const list3 = group.createDiv({ cls: "los-atlas-records" });
   enableButtonGroupKeyboardNavigation(list3, "vertical");
-  for (const question of open) renderQuestionRow(list3, host, graph, question);
+  for (const question of open2) renderQuestionRow(list3, host, graph, question);
   group.createDiv({
     cls: "los-micro",
     text: "Recording a question says you have one. It does not add a connection, remove one, or claim anything about what you understand."
@@ -44335,13 +44335,13 @@ function renderBoardControls(root, host) {
   const selected = catalog.find(
     (entry) => `${entry.kind}/${entry.id}` === host.boardScope
   );
-  const open = button(row2, "Open board", () => {
+  const open2 = button(row2, "Open board", () => {
     if (selected) void host.openAtlasBoard(selected);
   }, "quiet");
   const refresh = button(row2, "Refresh board", () => {
     if (selected) void host.refreshAtlasBoard(selected);
   }, "quiet");
-  open.disabled = !selected;
+  open2.disabled = !selected;
   refresh.disabled = !selected;
   if (host.plugin.settings.atlasAdvancedCanvas) {
     const advanced = button(
@@ -44834,12 +44834,12 @@ var AtlasBoardVault = class {
     return match;
   }
   isManagedCanvasOpenSync() {
-    let open = false;
+    let open2 = false;
     this.app.workspace.iterateAllLeaves((leaf) => {
       const view = leaf.view;
-      if (view?.file?.path.startsWith("boards/atlas/") && view.file.path.endsWith(".canvas")) open = true;
+      if (view?.file?.path.startsWith("boards/atlas/") && view.file.path.endsWith(".canvas")) open2 = true;
     });
-    return open;
+    return open2;
   }
   async managedCanvasOpen() {
     return this.isManagedCanvasOpenSync();
@@ -45756,13 +45756,13 @@ function deskHead(parent, crumbs, view) {
   });
   return bar.createDiv({ cls: "sd-toolbar-actions" });
 }
-function deskRow(parent, cls, label, open) {
+function deskRow(parent, cls, label, open2) {
   const row2 = parent.createEl("button", {
     cls: `sd-row is-clickable ${cls}`.trim(),
     attr: { type: "button" }
   });
   labelControl(row2, label);
-  row2.addEventListener("click", () => open());
+  row2.addEventListener("click", () => open2());
   return row2;
 }
 var controlLabelId = 0;
@@ -45782,9 +45782,9 @@ function stageBars(parent, total, done, current = null) {
   }
   return bars;
 }
-function moduleRow(parent, store, module2, open, state = moduleState(store, module2)) {
+function moduleRow(parent, store, module2, open2, state = moduleState(store, module2)) {
   const title2 = asLabel(module2);
-  const row2 = deskRow(parent, "sd-module-row", `Open module: ${title2}${state ? `. ${state}` : ""}`, open);
+  const row2 = deskRow(parent, "sd-module-row", `Open module: ${title2}${state ? `. ${state}` : ""}`, open2);
   row2.setAttrs({ "data-cover": coverOf(module2), "data-record-id": asString(module2.id) ?? "" });
   row2.createSpan({ cls: "sd-spine" });
   const copy = row2.createDiv({ cls: "sd-row-copy" });
@@ -46605,7 +46605,7 @@ function renderModules(view, initial, query = "", onQuery) {
     const count4 = actionable.filter((module2) => areaOf(module2) === key).length;
     return [key, key === "all" ? label : `${label} \xB7 ${count4}`];
   });
-  const open = (module2) => {
+  const open2 = (module2) => {
     const id = asString(module2.id);
     if (!id) return;
     if ("selectedElementId" in view) view.selectedElementId = id;
@@ -46644,7 +46644,7 @@ function renderModules(view, initial, query = "", onQuery) {
     const tracks = active.filter((module2) => !academics.includes(module2) && !projects.includes(module2));
     const append = (parent, rows2) => {
       for (const module2 of rows2) {
-        moduleRow(parent, store, module2, () => open(module2));
+        moduleRow(parent, store, module2, () => open2(module2));
         for (const unit of lectureMatches.get(module2) ?? []) {
           const id = asString(unit.id);
           if (!id) continue;
@@ -50418,12 +50418,12 @@ function setFilter(state, filter) {
   state.folded.clear();
 }
 function openInStage(state, stageId) {
-  let open = state.stageOpen.get(stageId);
-  if (!open) {
-    open = /* @__PURE__ */ new Set();
-    state.stageOpen.set(stageId, open);
+  let open2 = state.stageOpen.get(stageId);
+  if (!open2) {
+    open2 = /* @__PURE__ */ new Set();
+    state.stageOpen.set(stageId, open2);
   }
-  return open;
+  return open2;
 }
 function keepFold(fold, state, key, openNow = false) {
   fold.open = openNow || state.folds.has(key);
@@ -51126,10 +51126,10 @@ function renderSession(context) {
     copy.createEl("strong", { cls: "sd-heading", text: current.label });
     const route2 = routeForResource(current, context.options);
     copy.createDiv({ cls: "sd-row-facts", text: [current.locator, placementAvailability(current, route2).label].filter(Boolean).join(" \xB7 ") });
-    const open = opener(context, current);
-    if (open) {
-      openButton = button(card, openLabelFor(open.record), () => open.go(), "cta");
-      renderPageHint(copy, open.record, (text4) => view.plugin.copyText(text4));
+    const open2 = opener(context, current);
+    if (open2) {
+      openButton = button(card, openLabelFor(open2.record), () => open2.go(), "cta");
+      renderPageHint(copy, open2.record, (text4) => view.plugin.copyText(text4));
     }
   }
   let proofHeading = null;
@@ -51795,7 +51795,7 @@ var AtlasView = class extends import_obsidian11.ItemView {
       this.concepts.selected = restored?.selected ?? this.concept;
       this.concepts.recentsOnly = restored?.recentsOnly ?? false;
       this.concepts.disclosures.clear();
-      for (const [key, open] of restored?.disclosures ?? []) this.concepts.disclosures.set(key, open);
+      for (const [key, open2] of restored?.disclosures ?? []) this.concepts.disclosures.set(key, open2);
       this.edgeId = restored?.edgeId ?? null;
       this.tab = restored?.tab ?? "summary";
       this.semanticOpen = restored?.semanticOpen ?? false;
@@ -53902,7 +53902,7 @@ function renderOrderedCollection(view, detail, collection, title2) {
       const copy = row2.createDiv({
         cls: "los-route-row-copy"
       });
-      const open = copy.createEl(
+      const open2 = copy.createEl(
         "button",
         {
           cls: "los-shelf-entry-title is-clickable",
@@ -53912,7 +53912,7 @@ function renderOrderedCollection(view, detail, collection, title2) {
           text: source?.title ?? entry.sourceId
         }
       );
-      open.addEventListener(
+      open2.addEventListener(
         "click",
         () => {
           if (!source) {
@@ -59046,7 +59046,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:aec5af28556547628eda1a03dc887a6a997f8f79b076b9466a0a586f40b75d50" : "unavailable";
+  return true ? "sha256:3a7e288fd3af6e743d1dfed9db22622515a0d9036b899fdfb69aba321e288033" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -61299,8 +61299,8 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
   disclosureState(key) {
     return {
       open: this.openDisclosures.has(key),
-      onToggle: (open) => {
-        if (open) this.openDisclosures.add(key);
+      onToggle: (open2) => {
+        if (open2) this.openDisclosures.add(key);
         else this.openDisclosures.delete(key);
       }
     };
@@ -62034,13 +62034,13 @@ var ShelvingView = class extends import_obsidian22.ItemView {
     const preview = lines.slice(0, CONTENT_PREVIEW_LINES).join("\n");
     const text4 = parent.createEl("pre", { cls: "los-proposal-content", text: lines.length > CONTENT_PREVIEW_LINES ? preview : content });
     if (lines.length <= CONTENT_PREVIEW_LINES) return;
-    let open = false;
-    const label = () => open ? "Show fewer lines" : `Show all ${lines.length} lines`;
+    let open2 = false;
+    const label = () => open2 ? "Show fewer lines" : `Show all ${lines.length} lines`;
     const toggle = button(parent, label(), () => {
-      open = !open;
-      text4.setText(open ? content : preview);
+      open2 = !open2;
+      text4.setText(open2 ? content : preview);
       toggle.setText(label());
-      toggle.setAttr("aria-expanded", String(open));
+      toggle.setAttr("aria-expanded", String(open2));
     }, "quiet");
     toggle.setAttr("aria-expanded", "false");
   }
@@ -62610,7 +62610,7 @@ var GlobalSearchModal = class extends import_obsidian24.Modal {
   }
   candidates() {
     const rows2 = [];
-    const add = (record7, kind, subtitle, open) => {
+    const add = (record7, kind, subtitle, open2) => {
       if (!record7?.id || !record7?.title) return;
       rows2.push({
         id: record7.id,
@@ -62619,7 +62619,7 @@ var GlobalSearchModal = class extends import_obsidian24.Modal {
         authors: [...record7.authors || []],
         kind,
         subtitle,
-        open
+        open: open2
       });
     };
     const aliasesByTarget = /* @__PURE__ */ new Map();
@@ -63875,6 +63875,34 @@ var UnitNoteModal = class extends import_obsidian26.Modal {
   }
 };
 
+// src/infrastructure/exclusive-file.ts
+var fs3 = __toESM(require("node:fs"));
+var import_promises2 = require("node:fs/promises");
+async function createExclusiveFile(target, text4) {
+  let handle;
+  try {
+    handle = await (0, import_promises2.open)(
+      target,
+      fs3.constants.O_WRONLY | fs3.constants.O_CREAT | fs3.constants.O_EXCL,
+      384
+    );
+  } catch (error) {
+    if (error.code === "EEXIST") {
+      throw new Error("Plugin state appeared during restore.");
+    }
+    throw error;
+  }
+  try {
+    if (fs3.lstatSync(target).isSymbolicLink()) {
+      throw new Error("Plugin state is a symlink; refusing restore publication.");
+    }
+    await handle.writeFile(text4, "utf8");
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
 // src/application/plugin-state-restore.ts
 var PREFERENCE_KEYS = [
   "openHomeOnStartup",
@@ -64897,7 +64925,7 @@ var AIActionClient = class {
 };
 
 // src/infrastructure/build-info.ts
-var fs3 = __toESM(require("node:fs"));
+var fs4 = __toESM(require("node:fs"));
 var nodePath3 = __toESM(require("node:path"));
 function fallbackBuildInfo(uiVersion) {
   return {
@@ -64917,8 +64945,8 @@ function readBuildInfo(options) {
     if (!options.basePath) return fallback;
     const directory = options.pluginDir || nodePath3.join(".obsidian", "plugins", options.pluginId || "learningos-ui");
     const target = nodePath3.join(options.basePath, directory, "build-info.json");
-    if (!fs3.existsSync(target)) return fallback;
-    const parsed = JSON.parse(fs3.readFileSync(target, "utf8"));
+    if (!fs4.existsSync(target)) return fallback;
+    const parsed = JSON.parse(fs4.readFileSync(target, "utf8"));
     if (!isRecord(parsed)) return fallback;
     return {
       ui_version: typeof parsed.ui_version === "string" ? parsed.ui_version : fallback.ui_version,
@@ -64939,12 +64967,12 @@ function readBuildInfo(options) {
 }
 
 // src/infrastructure/vault-identity.ts
-var fs4 = __toESM(require("node:fs"));
+var fs5 = __toESM(require("node:fs"));
 var os = __toESM(require("node:os"));
 var nodePath4 = __toESM(require("node:path"));
 function realOrSame(path) {
   try {
-    return fs4.realpathSync(path);
+    return fs5.realpathSync(path);
   } catch (_) {
     return path;
   }
@@ -64978,7 +65006,7 @@ function vaultIdentity(basePath, setting) {
 
 // src/infrastructure/resource-opener.ts
 var import_electron2 = require("electron");
-var fs5 = __toESM(require("node:fs"));
+var fs6 = __toESM(require("node:fs"));
 var nodePath5 = __toESM(require("node:path"));
 var import_obsidian27 = require("obsidian");
 function pageState(destination) {
@@ -65056,8 +65084,8 @@ function normalizedVaultPath(value) {
 }
 function resolvedWithin(root, candidate2) {
   try {
-    const realRoot = fs5.realpathSync(root);
-    const realCandidate = fs5.realpathSync(candidate2);
+    const realRoot = fs6.realpathSync(root);
+    const realCandidate = fs6.realpathSync(candidate2);
     const relative4 = nodePath5.relative(realRoot, realCandidate);
     return relative4.startsWith("..") || nodePath5.isAbsolute(relative4) ? null : realCandidate;
   } catch (_) {
@@ -65075,9 +65103,9 @@ var ResourceOpener = class {
       return void 0;
     }
     const candidate2 = nodePath5.resolve(this.app.vault.adapter.getBasePath(), target);
-    if (fs5.existsSync(candidate2)) {
+    if (fs6.existsSync(candidate2)) {
       try {
-        fs5.realpathSync(candidate2);
+        fs6.realpathSync(candidate2);
       } catch (_) {
         new import_obsidian27.Notice(`File unavailable: ${target}`);
         return void 0;
@@ -65160,11 +65188,11 @@ var ResourceOpener = class {
   }
   /** Reveal `originLeaf` and focus its matching `data-los-focus-id` target if present. */
   revealLeafFocus(originLeaf, focusId = null) {
-    let open = false;
+    let open2 = false;
     this.app.workspace.iterateAllLeaves((leaf) => {
-      if (leaf === originLeaf) open = true;
+      if (leaf === originLeaf) open2 = true;
     });
-    if (!open) return false;
+    if (!open2) return false;
     this.app.workspace.revealLeaf(originLeaf);
     this.app.workspace.setActiveLeaf?.(originLeaf, { focus: true });
     if (focusId) {
@@ -65187,11 +65215,11 @@ var ResourceOpener = class {
     if (typeof workspace.on !== "function") return;
     let active = true;
     const stillOpen = () => {
-      let open = false;
+      let open2 = false;
       this.app.workspace.iterateAllLeaves((leaf) => {
-        if (leaf === opened) open = true;
+        if (leaf === opened) open2 = true;
       });
-      return open;
+      return open2;
     };
     const clear = () => {
       if (!active) return;
@@ -65248,7 +65276,7 @@ var ResourceOpener = class {
     new import_obsidian27.Notice(`Opened \u2014 go to ${destination.label}.`);
   }
   isCodePath(path) {
-    if (!fs5.existsSync(path)) return false;
+    if (!fs6.existsSync(path)) return false;
     const extension = foldCase(nodePath5.extname(path));
     return !extension || CODE_EXTENSIONS.has(extension);
   }
@@ -65274,7 +65302,7 @@ var ResourceOpener = class {
   openPreferredLocalPath(path, systemMessage) {
     let realPath = "";
     try {
-      realPath = fs5.realpathSync(path);
+      realPath = fs6.realpathSync(path);
     } catch (_) {
       new import_obsidian27.Notice(`File unavailable: ${path || "unknown path"}`);
       return Promise.resolve(false);
@@ -65282,13 +65310,13 @@ var ResourceOpener = class {
     return this.isCodePath(realPath) ? this.openCodePath(realPath) : this.openSystemPath(realPath, systemMessage);
   }
   async openExternalPath(path, successMessage = "Opened in the default app.") {
-    if (!path || !fs5.existsSync(path)) {
+    if (!path || !fs6.existsSync(path)) {
       new import_obsidian27.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
     }
     let realPath = "";
     try {
-      realPath = fs5.realpathSync(path);
+      realPath = fs6.realpathSync(path);
     } catch (_) {
       new import_obsidian27.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
@@ -65305,7 +65333,7 @@ var ResourceOpener = class {
     const aliases = nodePath5.resolve(nodePath5.dirname(vault), "materials", ".flat");
     let hasAliases;
     try {
-      hasAliases = fs5.lstatSync(aliases, { throwIfNoEntry: false })?.isDirectory() === true;
+      hasAliases = fs6.lstatSync(aliases, { throwIfNoEntry: false })?.isDirectory() === true;
     } catch (_) {
       new import_obsidian27.Notice(`Material reference unavailable: ${path}`);
       return false;
@@ -65342,7 +65370,7 @@ var ResourceOpener = class {
       new import_obsidian27.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
       return false;
     }
-    if (!fs5.existsSync(fullPath)) {
+    if (!fs6.existsSync(fullPath)) {
       new import_obsidian27.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
     }
@@ -65994,6 +66022,28 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     coordinator.tail = run.then(() => void 0, () => void 0);
     return run;
   }
+  /** Test/port hook for exclusive plugin-state creation; production uses desktop fs O_EXCL. */
+  createExclusivePluginState = null;
+  /** Atomic create-if-absent publication for restored plugin state (R04). */
+  async publishRestoredPluginState(settings) {
+    const { dir } = this.manifest ?? {};
+    if (!dir) throw new Error("Obsidian did not provide the plugin settings directory.");
+    const relative4 = `${dir}/data.json`;
+    const text4 = JSON.stringify(settings, null, 2);
+    if (this.createExclusivePluginState) {
+      await this.createExclusivePluginState(relative4, text4);
+      return;
+    }
+    const base = this.app.vault.adapter.getBasePath();
+    if (!base) {
+      throw new Error("Plugin-state restore requires a local filesystem for atomic creation; refusing non-atomic publication.");
+    }
+    const target = nodePath6.join(base, relative4);
+    if (fs7.lstatSync(nodePath6.join(base, dir)).isSymbolicLink()) {
+      throw new Error("Plugin directory is a symlink; refusing restore publication.");
+    }
+    await createExclusiveFile(target, text4);
+  }
   persistSettings() {
     if (!this.isLifecycleActive()) return Promise.resolve();
     return this.enqueueSettingsSave(this.settings);
@@ -66021,8 +66071,8 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     const result = await projectPluginStateForRestore(source, {
       executableExists: (path) => {
         try {
-          if (!nodePath6.isAbsolute(path) || !fs6.statSync(path).isFile()) return false;
-          fs6.accessSync(path, fs6.constants.X_OK);
+          if (!nodePath6.isAbsolute(path) || !fs7.statSync(path).isFile()) return false;
+          fs7.accessSync(path, fs7.constants.X_OK);
           return true;
         } catch (_) {
           return false;
@@ -66039,7 +66089,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     });
     if (!this.isLifecycleActive()) return;
     if (await adapter.exists(`${dir}/data.json`)) throw new Error("Plugin state appeared during restore.");
-    await this.enqueueSettingsSave(result.settings);
+    await this.publishRestoredPluginState(result.settings);
     if (!this.isLifecycleActive()) return;
     Object.assign(this.settings, result.settings);
     const { gatewayAction, restored, normalized, reset, dropped, blocked } = result.report;
@@ -66681,8 +66731,8 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     try {
       const base = this.app.vault.adapter.getBasePath();
       const dir = nodePath6.join(base, "operations", "diagnostics");
-      fs6.mkdirSync(dir, { recursive: true });
-      fs6.appendFileSync(
+      fs7.mkdirSync(dir, { recursive: true });
+      fs7.appendFileSync(
         nodePath6.join(dir, "traces.jsonl"),
         `${JSON.stringify(storeEnvelope(event))}
 `,

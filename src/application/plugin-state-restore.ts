@@ -65,6 +65,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+export { createExclusiveFile } from '../infrastructure/exclusive-file';
+
 const BACKUP_STATE_PATH = '.obsidian/plugins/learningos-ui/data.json';
 export const RESTORE_STAGING_DIR = '.obsidian/learningos-ui-restore';
 

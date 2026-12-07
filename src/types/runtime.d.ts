@@ -431,7 +431,12 @@ declare module 'node:child_process' {
 }
 
 declare module 'node:fs' {
-  export const constants: { readonly X_OK: number };
+  export const constants: {
+    readonly X_OK: number;
+    readonly O_WRONLY: number;
+    readonly O_CREAT: number;
+    readonly O_EXCL: number;
+  };
   export function accessSync(path: string, mode: number): void;
   export function existsSync(
     path: string,
@@ -464,7 +469,12 @@ declare module 'node:fs' {
     readonly size: number;
     isDirectory(): boolean;
     isFile(): boolean;
+    isSymbolicLink(): boolean;
   }
+
+  export function lstatSync(
+    path: string,
+  ): Stats;
 
   export function statSync(
     path: string,
@@ -497,6 +507,14 @@ declare module 'node:fs' {
 }
 
 declare module 'node:fs/promises' {
+  export interface FileHandle {
+    writeFile(data: string, encoding: 'utf8'): Promise<void>;
+    sync(): Promise<void>;
+    close(): Promise<void>;
+  }
+
+  export function open(path: string, flags: number, mode?: number): Promise<FileHandle>;
+
   export interface Stats {
     readonly size: number;
     isDirectory(): boolean;

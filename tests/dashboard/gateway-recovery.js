@@ -105,6 +105,7 @@ module.exports = async function run() {
     const start = async () => {
       const app = makeApp(FIXTURE);
       const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test', dir: pluginDir });
+      plugin.createExclusivePluginState = async (target, text) => { if (files.has(target)) throw new Error('Plugin state appeared during restore.'); files.set(target, text); };
       app._plugin = plugin;
       const adapter = app.vault.adapter;
       const { exists, read } = adapter;
@@ -1029,6 +1030,7 @@ module.exports = async function run() {
       const start = async (overrideRunLos = runLosImpl) => {
         const app = makeApp(FIXTURE);
         const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test', dir: pluginDir });
+        plugin.createExclusivePluginState = async (target, text) => { if (files.has(target)) throw new Error('Plugin state appeared during restore.'); files.set(target, text); };
         app._plugin = plugin;
         const adapter = app.vault.adapter;
         const { exists, read } = adapter;
@@ -1318,6 +1320,7 @@ module.exports = async function run() {
       const start = async (overrideFn = runLosOverride) => {
         const app = makeApp(FIXTURE);
         const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test', dir: pluginDir });
+        plugin.createExclusivePluginState = async (target, text) => { if (files.has(target)) throw new Error('Plugin state appeared during restore.'); files.set(target, text); };
         app._plugin = plugin;
         const adapter = app.vault.adapter;
         const { exists, read } = adapter;
