@@ -41,6 +41,7 @@ const {
   gatewayRecoverySummary,
   makeRestoreBlockedRecord,
   validateGatewayRecoveryRecord,
+  validateRawGatewayRecoveryArchive,
 } = load('src/application/gateway-recovery.ts');
 const { isProjectionConflict, GatewayError } = load('src/contracts/gateway-v1.ts');
 const { asHealthReport } = load('src/contracts/health-report.ts');
@@ -4909,6 +4910,143 @@ function routerPlugin(settings = {}) {
     } finally {
       fsx.rmSync(dirx, { recursive: true, force: true });
     }
+  });
+
+  await test('G01/G02 SettingsGatewayRecoveryStore archive integrity, required-recovery mode, and post-verify clearance', async () => {
+    const subject = {
+      schema_version: 2, capability: 'capture.create', channel: 'ui',
+      expected_snapshot: 'sha256:' + '2'.repeat(64), expected_revisions: {}, payload: { text: 'g01-body' },
+    };
+    const subjectSha = await gatewaySubjectSha256(subject);
+    const envelope = {
+      ...subject, request_id: 'req-g01', idempotency_key: 'idem-g01',
+      approval: { kind: 'direct-user-gesture', subject_sha256: subjectSha },
+    };
+    const record = {
+      schema_version: 2, phase: 'prepared', created_at: '2026-12-07T01:00:00.000Z',
+      envelope_json: JSON.stringify(envelope), confirmation: null, last_error: null, draft_owner: null,
+    };
+    const digest = await evidenceSha256(record);
+    const archiveId = `archive-${digest.slice('sha256:'.length, 'sha256:'.length + 16)}`;
+
+    const mkStore = (initialArchive = []) => {
+      const modes = [];
+      const settings = {
+        gatewayRecovery: makeRestoreBlockedRecord('stale', structuredClone(record)),
+        gatewayRecoveryArchive: structuredClone(initialArchive),
+        uiDrafts: emptyUiDrafts(),
+      };
+      const store = new SettingsGatewayRecoveryStore(settings, async (mode) => { modes.push(mode); });
+      return { settings, store, modes };
+    };
+
+    // 1. validateRawGatewayRecoveryArchive rejects non-arrays, malformed items, duplicates, extra keys
+    assert.equal(validateRawGatewayRecoveryArchive('bad').ok, false);
+    assert.equal(validateRawGatewayRecoveryArchive([{ bogus: true }]).ok, false);
+    const validRow = {
+      schema_version: 1,
+      archive_id: archiveId,
+      archived_at: '2026-12-07T01:01:00.000Z',
+      classification: 'stale',
+      status: 'abandoned-not-replayed',
+      capability: 'capture.create',
+      request_id: 'req-g01',
+      idempotency_key: 'idem-g01',
+      created_at: '2026-12-07T01:00:00.000Z',
+      reason: 'stale',
+      evidence_sha256: digest,
+      evidence: structuredClone(record),
+    };
+    assert.equal(validateRawGatewayRecoveryArchive([validRow, validRow]).ok, false);
+    assert.equal(validateRawGatewayRecoveryArchive([{ ...validRow, extra: 1 }]).ok, false);
+
+    // 2. archiveStaleIntent rejects raw corrupted/duplicate archive BEFORE normalization
+    for (const badArchive of [
+      [{ bogus: true }],
+      [validRow, validRow],
+      [{ ...validRow, request_id: 'req-spoofed' }],
+      [{ ...validRow, capability: 'garden.create' }],
+      [{ ...validRow, evidence: { ...record, created_at: '1999-01-01T00:00:00.000Z' } }],
+    ]) {
+      const { settings, store } = mkStore(badArchive);
+      await store.load();
+      await assert.rejects(
+        () => store.archiveStaleIntent(store.status.evidence, 'stale', async () => true),
+        /conflict|disagrees/,
+      );
+      assert.notEqual(settings.gatewayRecovery, null, 'active write block must survive archive conflict');
+      assert.equal(store.unresolved, true);
+    }
+
+    // 3. status MUST remain restore-blocked throughout Phase 1, Phase 2 persist, and verifyArchived('cleared'),
+    // and Phase 2 verify failure restores settings.gatewayRecovery + store.unresolved!
+    {
+      const { settings, store, modes } = mkStore([]);
+      await store.load();
+      const observedStatuses = [];
+      await assert.rejects(
+        () => store.archiveStaleIntent(store.status.evidence, 'stale', async (_entry, phase) => {
+          observedStatuses.push({ phase, statusKind: store.state.kind, unresolved: store.unresolved });
+          return phase === 'archived'; // fail Phase 2 cleared verification!
+        }),
+        /Cleared recovery slot could not be verified/,
+      );
+      assert.deepEqual(modes, ['required-recovery', 'required-recovery']);
+      assert.deepEqual(observedStatuses, [
+        { phase: 'archived', statusKind: 'restore-blocked', unresolved: true },
+        { phase: 'cleared', statusKind: 'restore-blocked', unresolved: true },
+      ]);
+      assert.equal(store.state.kind, 'restore-blocked');
+      assert.equal(store.unresolved, true);
+      assert.notEqual(settings.gatewayRecovery, null, 'failed cleared verification restores active block');
+    }
+
+    // 4. Clean archival clears store.status ONLY AFTER both 'archived' & 'cleared' verifications succeed
+    {
+      const { settings, store, modes } = mkStore([]);
+      await store.load();
+      await store.archiveStaleIntent(store.status.evidence, 'stale', async (_entry, phase) => {
+        assert.equal(store.state.kind, 'restore-blocked', `status must stay blocked during ${phase}`);
+        assert.equal(store.unresolved, true);
+        return true;
+      });
+      assert.deepEqual(modes, ['required-recovery', 'required-recovery']);
+      assert.equal(store.state.kind, 'clear');
+      assert.equal(store.unresolved, false);
+      assert.equal(settings.gatewayRecovery, null);
+    }
+  });
+
+  await test('B03 restore projection retains unique archived Gateway evidence non-executable and deduplicates corruptions', async () => {
+    const validRow = {
+      schema_version: 1,
+      archive_id: 'archive-b03-1',
+      archived_at: '2026-12-07T02:00:00.000Z',
+      classification: 'stale',
+      status: 'abandoned-not-replayed',
+      capability: 'capture.create',
+      request_id: 'req-b03-1',
+      idempotency_key: 'idem-b03-1',
+      created_at: '2026-12-07T01:59:00.000Z',
+      reason: 'Reviewed stale.',
+      evidence_sha256: `sha256:${'b'.repeat(64)}`,
+      evidence: { schema_version: 2, phase: 'prepared' },
+    };
+    const res = await projectPluginStateForRestore({
+      gatewayRecovery: null,
+      gatewayRecoveryArchive: [validRow, validRow, { corrupt: true }],
+    }, {
+      executableExists: () => false,
+      providerIds: new Set(['manual-bundle']),
+      stageCriteria: () => null,
+      verifyGateway: async () => 'current',
+      verifyAiPrepare: async () => 'current',
+    });
+    assert.equal(res.report.gatewayAction, 'clear', 'archived evidence never becomes executable active recovery');
+    assert.equal(res.settings.gatewayRecovery, null);
+    assert.equal(res.settings.gatewayRecoveryArchive.length, 1);
+    assert.equal(res.settings.gatewayRecoveryArchive[0].archive_id, 'archive-b03-1');
+    assert.ok(res.report.normalized.some((line) => line.includes('gatewayRecoveryArchive')));
   });
 
   if (failures) {

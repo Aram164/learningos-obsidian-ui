@@ -1604,5 +1604,219 @@ module.exports = async function run() {
         && !aiCalls.some((a) => a[0] === 'ai-action-prepare'));
       plugin.onunload();
     }
+
+    heading('G01–G03 operational assurance, strict disk verification, coordinator preservation, and POSIX atomicity');
+
+    // G01 strict RFC 8259 + raw disk tamper matrix preserves active block on every failure.
+    {
+      const strictRejectCases = [
+        ['duplicate key in data.json', (raw) => raw.replace('{', '{"uiDrafts": {}, ')],
+        ['non-finite NaN constant', (raw) => raw.replace('"abandoned-not-replayed"', '"abandoned-not-replayed", "nanField": NaN')],
+        ['credential-bearing field injected into data.json', (raw) => raw.replace('{', '{"api_key": "secret", ')],
+        ['malformed sibling archive entry on disk', (raw) => {
+          const obj = JSON.parse(raw);
+          obj.gatewayRecoveryArchive.push({ bogus: true });
+          return JSON.stringify(obj, null, 2);
+        }],
+        ['duplicate archive_id on disk', (raw) => {
+          const obj = JSON.parse(raw);
+          obj.gatewayRecoveryArchive.push(clone(obj.gatewayRecoveryArchive[0]));
+          return JSON.stringify(obj, null, 2);
+        }],
+        ['premature null gatewayRecovery on disk during Phase 1 verification', (raw) => {
+          const obj = JSON.parse(raw);
+          obj.gatewayRecovery = null;
+          return JSON.stringify(obj, null, 2);
+        }],
+      ];
+
+      for (const [label, corrupt] of strictRejectCases) {
+        const h = await mountStaleHarness(clone(prepared));
+        const plugin = await h.start();
+        const origWrite = plugin.app.vault.adapter.write.bind(plugin.app.vault.adapter);
+        let phase1Writes = 0;
+        plugin.app.vault.adapter.write = async (target, value) => {
+          phase1Writes += 1;
+          await origWrite(target, phase1Writes === 1 ? corrupt(value) : value);
+        };
+        let err = null;
+        await plugin.archiveStaleRecovery().catch((e) => { err = e; });
+        check(`G01 verifyArchivedOnDisk rejects ${label} and preserves active write block`,
+          err !== null && plugin.recoveryBlocked === true && plugin.settings.gatewayRecovery !== null);
+        plugin.onunload();
+      }
+    }
+
+    // G01 ordinary best-effort save racing during recovery & archival preserves coordinator's verified recovery state.
+    {
+      const h = await mountStaleHarness(clone(prepared));
+      const plugin = await h.start();
+      plugin.setInboxDraft('Race', 'draft edit while recovery active');
+      await plugin.persistSettings('best-effort');
+      const diskDuringBlocked = JSON.parse(h.files.get(h.statePath));
+      check('G01 ordinary settings save preserves active blocked recovery slot cleanly',
+        diskDuringBlocked.uiDrafts.inbox.text === 'draft edit while recovery active'
+        && diskDuringBlocked.gatewayRecovery?.restore_blocked === 'stale');
+
+      // Simulate Phase 2 verification pause while an ordinary best-effort save runs in queue:
+      let phase2VerifyObservedBlock = false;
+      const origWrite = plugin.app.vault.adapter.write.bind(plugin.app.vault.adapter);
+      let racingDraftPromise = null;
+      let writes = 0;
+      plugin.app.vault.adapter.write = async (target, value) => {
+        writes += 1;
+        await origWrite(target, value);
+        if (writes === 1) {
+          plugin.settings.pinHome = false;
+          racingDraftPromise = plugin.persistSettings('best-effort');
+        }
+      };
+      await plugin.archiveStaleRecovery();
+      await racingDraftPromise;
+      const diskAfter = JSON.parse(h.files.get(h.statePath));
+      check('G01 ordinary save queued across two-phase archival preserves verified archive and cleared slot',
+        diskAfter.pinHome === false
+        && diskAfter.gatewayRecovery === null
+        && Array.isArray(diskAfter.gatewayRecoveryArchive)
+        && diskAfter.gatewayRecoveryArchive.length === 1);
+      void phase2VerifyObservedBlock;
+      plugin.onunload();
+    }
+
+    // G02 stale unload / delayed best-effort snapshot after verified clearance NEVER resurrects cleared request.
+    {
+      const h = await mountStaleHarness(clone(prepared));
+      const plugin = await h.start();
+      const staleUnloadSnapshot = clone(plugin.settings);
+      staleUnloadSnapshot.pinHome = false;
+
+      // Finish archival cleanly first:
+      await plugin.archiveStaleRecovery();
+      check('G02 archival cleared state before delayed unload snapshot executes',
+        plugin.settings.gatewayRecovery === null && plugin.archivedRecovery().length === 1);
+
+      // Force a delayed enqueue using the pre-clearance stale snapshot (`requireOwner: false`, like an unload snapshot):
+      await plugin.enqueueSettingsSaveWithOutcome(staleUnloadSnapshot, {
+        mode: 'best-effort',
+        requireOwner: false,
+      });
+      const disk = JSON.parse(h.files.get(h.statePath));
+      check('G02 stale unload snapshot preserves verified null recovery slot and archived row (no resurrection)',
+        disk.pinHome === false
+        && disk.gatewayRecovery === null
+        && Array.isArray(disk.gatewayRecoveryArchive)
+        && disk.gatewayRecoveryArchive.length === 1);
+      plugin.onunload();
+    }
+
+    // G02 / Amendment 06: SettingsSaveMode distinguishes 'best-effort' skipped-inactive vs 'required-recovery' explicit rejection.
+    {
+      const h = await mountStaleHarness(clone(prepared));
+      const plugin = await h.start();
+      check('G02 persistSettingsWithOutcome returns persisted while active',
+        (await plugin.persistSettingsWithOutcome('best-effort')) === 'persisted');
+      plugin.onunload();
+      check('G02 best-effort save after unload reports skipped-inactive explicitly',
+        (await plugin.persistSettingsWithOutcome('best-effort')) === 'skipped-inactive');
+      let requiredRejected = null;
+      await plugin.persistSettingsWithOutcome('required-recovery').catch((e) => { requiredRejected = e; });
+      check('G02 required-recovery rejects explicitly when plugin lifecycle is inactive',
+        requiredRejected !== null);
+    }
+
+    // G02 / G03 Real POSIX desktop atomic persistence (writeSettingsAtomically disabled) + non-desktop refusal.
+    {
+      const os = require('node:os');
+      const realVaultRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'los-real-settings-vault-'));
+      try {
+        const pluginDir = '.obsidian/plugins/learningos-ui';
+        fs.mkdirSync(path.join(realVaultRoot, pluginDir), { recursive: true });
+        fs.mkdirSync(path.join(realVaultRoot, 'generated'), { recursive: true });
+        fs.copyFileSync(path.join(FIXTURE, 'generated', 'manifest.json'), path.join(realVaultRoot, 'generated', 'manifest.json'));
+        const dataPath = path.join(realVaultRoot, pluginDir, 'data.json');
+        const staleBlocked = { restore_blocked: 'stale', evidence: clone(prepared), reason: 'Core guards are stale.' };
+        const initial = { uiDrafts: { inbox: { title: 'Real', text: 'initial' } }, gatewayRecovery: clone(staleBlocked), gatewayRecoveryArchive: [] };
+        fs.writeFileSync(dataPath, JSON.stringify(initial, null, 2), 'utf8');
+
+        const bootReal = async () => {
+          const app = makeApp(FIXTURE);
+          app.vault.adapter.getBasePath = () => realVaultRoot;
+          app.vault.adapter.exists = async (rel) => fs.existsSync(path.join(realVaultRoot, rel));
+          app.vault.adapter.read = async (rel) => fs.readFileSync(path.join(realVaultRoot, rel), 'utf8');
+          const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test', dir: pluginDir });
+          plugin.writeSettingsAtomically = null; // Exercise real POSIX replaceFileAtomically + ensureSafeVaultPath!
+          plugin.loadData = async () => JSON.parse(fs.readFileSync(dataPath, 'utf8'));
+          plugin.runLos = (args, callback, stdin) => {
+            if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+            if (args[0] === 'health-report') return callback(null, JSON.stringify(HEALTH_REPORT_FIXTURE), '');
+            if (answerProjectionObservation(plugin, args, callback)) return;
+            const req = JSON.parse(stdin);
+            const miss = gatewayRefusal(req, 'UNCONFIRMED', 'guards stale');
+            miss.error.details = { receipt_absent: true, guards_current: false };
+            return callback(Object.assign(new Error('stale'), { code: 2 }), JSON.stringify(miss), '');
+          };
+          app._plugin = plugin;
+          await plugin.onload();
+          return plugin;
+        };
+
+        let realPlugin = await bootReal();
+        realPlugin.settings.pinHome = false;
+        await realPlugin.persistSettings('best-effort');
+        await realPlugin.archiveStaleRecovery();
+        const dirEntries = fs.readdirSync(path.join(realVaultRoot, pluginDir));
+        check('G02 real POSIX atomic replacement leaves zero temp orphans on desktop filesystem',
+          dirEntries.length === 1 && dirEntries[0] === 'data.json');
+        const persisted = JSON.parse(fs.readFileSync(dataPath, 'utf8'));
+        check('G02 real POSIX disk state reflects cleared active slot + archived entry + ordinary preference',
+          persisted.gatewayRecovery === null && persisted.pinHome === false && persisted.gatewayRecoveryArchive.length === 1);
+        realPlugin.onunload();
+
+        // Reload cleanly from POSIX disk:
+        realPlugin = await bootReal();
+        check('G02 restarted instance on POSIX disk sees archive and unblocked state',
+          realPlugin.recoveryBlocked === false && realPlugin.archivedRecovery().length === 1);
+        realPlugin.onunload();
+
+        // Missing desktop getBasePath refuses required-recovery explicitly (never silently falls back to adapter.write):
+        const appNoBase = makeApp(FIXTURE);
+        appNoBase.vault.adapter.getBasePath = () => '';
+        let weakWrites = 0;
+        appNoBase.vault.adapter.write = async () => { weakWrites += 1; };
+        const nonDesktop = new LearningOSUI(appNoBase, { id: 'learningos-ui', version: 'test', dir: pluginDir });
+        nonDesktop.writeSettingsAtomically = null;
+        nonDesktop.loadData = async () => ({ gatewayRecovery: clone(staleBlocked), gatewayRecoveryArchive: [] });
+        nonDesktop.runLos = (args, callback, stdin) => {
+          if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+          const req = JSON.parse(stdin);
+          const miss = gatewayRefusal(req, 'UNCONFIRMED', 'guards stale');
+          miss.error.details = { receipt_absent: true, guards_current: false };
+          return callback(Object.assign(new Error('stale'), { code: 2 }), JSON.stringify(miss), '');
+        };
+        appNoBase._plugin = nonDesktop;
+        await nonDesktop.onload();
+        let noDesktopErr = null;
+        await nonDesktop.archiveStaleRecovery().catch((e) => { noDesktopErr = e; });
+        check('Amendment 06 missing desktop path refuses required-recovery and avoids non-atomic adapter.write',
+          noDesktopErr !== null && weakWrites === 0 && nonDesktop.recoveryBlocked === true);
+        nonDesktop.onunload();
+
+        // G03 uncertain durability failure on writeSettingsAtomically keeps canonical writes blocked:
+        const hG03 = await mountStaleHarness(clone(prepared));
+        const pluginG03 = await hG03.start();
+        pluginG03.writeSettingsAtomically = async () => {
+          const err = new Error('File was published, but directory durability synchronization failed.');
+          err.published = true;
+          throw err;
+        };
+        let g03Err = null;
+        await pluginG03.archiveStaleRecovery().catch((e) => { g03Err = e; });
+        check('G03 uncertain dirSync failure keeps recoveryBlocked active',
+          g03Err !== null && pluginG03.recoveryBlocked === true && pluginG03.settings.gatewayRecovery !== null);
+        pluginG03.onunload();
+      } finally {
+        fs.rmSync(realVaultRoot, { recursive: true, force: true });
+      }
+    }
   }
 };

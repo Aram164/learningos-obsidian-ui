@@ -588,43 +588,92 @@ export async function evidenceSha256(evidence: unknown): Promise<string> {
   return `sha256:${hex}`;
 }
 
+export type SettingsSaveMode = 'best-effort' | 'required-recovery';
+
+export type RawArchiveValidationResult =
+  | { readonly ok: true; readonly entries: ArchivedRecoveryEntryV1[] }
+  | { readonly ok: false; readonly reason: string };
+
+const ARCHIVED_ENTRY_KEYS = new Set([
+  'schema_version',
+  'archive_id',
+  'archived_at',
+  'classification',
+  'status',
+  'capability',
+  'request_id',
+  'idempotency_key',
+  'created_at',
+  'reason',
+  'evidence_sha256',
+  'evidence',
+]);
+
+function parseArchivedRecoveryEntry(item: unknown): ArchivedRecoveryEntryV1 | null {
+  const obj = record(item);
+  if (!obj
+    || !Object.keys(obj).every((k) => ARCHIVED_ENTRY_KEYS.has(k))
+    || obj.schema_version !== 1
+    || !nonEmpty(obj.archive_id)
+    || !nonEmpty(obj.archived_at)
+    || !Number.isFinite(Date.parse(obj.archived_at))
+    || obj.classification !== 'stale'
+    || obj.status !== 'abandoned-not-replayed'
+    || !nonEmpty(obj.capability)
+    || !(obj.request_id === null || nonEmpty(obj.request_id))
+    || !(obj.idempotency_key === null || nonEmpty(obj.idempotency_key))
+    || !(obj.created_at === null || (nonEmpty(obj.created_at) && Number.isFinite(Date.parse(obj.created_at))))
+    || !nonEmpty(obj.reason)
+    || typeof obj.evidence_sha256 !== 'string'
+    || !/^sha256:[0-9a-f]{64}$/.test(obj.evidence_sha256)
+    || !('evidence' in obj)) {
+    return null;
+  }
+  return {
+    schema_version: 1,
+    archive_id: obj.archive_id,
+    archived_at: obj.archived_at,
+    classification: 'stale',
+    status: 'abandoned-not-replayed',
+    capability: obj.capability,
+    request_id: obj.request_id,
+    idempotency_key: obj.idempotency_key,
+    created_at: obj.created_at,
+    reason: obj.reason,
+    evidence_sha256: obj.evidence_sha256,
+    evidence: obj.evidence,
+  };
+}
+
+/** Strict pre-normalization validation of `gatewayRecoveryArchive` (G01). */
+export function validateRawGatewayRecoveryArchive(value: unknown): RawArchiveValidationResult {
+  if (value === undefined) return { ok: true, entries: [] };
+  if (!Array.isArray(value)) {
+    return { ok: false, reason: 'gatewayRecoveryArchive must be an array.' };
+  }
+  const entries: ArchivedRecoveryEntryV1[] = [];
+  const seenArchiveIds = new Set<string>();
+  for (const item of value) {
+    const parsed = parseArchivedRecoveryEntry(item);
+    if (!parsed) {
+      return { ok: false, reason: 'gatewayRecoveryArchive contains a malformed archive entry.' };
+    }
+    if (seenArchiveIds.has(parsed.archive_id)) {
+      return { ok: false, reason: `gatewayRecoveryArchive contains duplicate archive_id: ${parsed.archive_id}.` };
+    }
+    seenArchiveIds.add(parsed.archive_id);
+    entries.push(parsed);
+  }
+  return { ok: true, entries };
+}
+
 /** Validate and return strictly typed non-executable archived entries. */
 export function normalizeGatewayRecoveryArchive(value: unknown): ArchivedRecoveryEntryV1[] {
   if (!Array.isArray(value)) return [];
   const entries: ArchivedRecoveryEntryV1[] = [];
   for (const item of value) {
-    const obj = record(item);
-    if (!obj
-      || obj.schema_version !== 1
-      || !nonEmpty(obj.archive_id)
-      || !nonEmpty(obj.archived_at)
-      || !Number.isFinite(Date.parse(obj.archived_at))
-      || obj.classification !== 'stale'
-      || obj.status !== 'abandoned-not-replayed'
-      || !nonEmpty(obj.capability)
-      || !(obj.request_id === null || nonEmpty(obj.request_id))
-      || !(obj.idempotency_key === null || nonEmpty(obj.idempotency_key))
-      || !(obj.created_at === null || (nonEmpty(obj.created_at) && Number.isFinite(Date.parse(obj.created_at))))
-      || !nonEmpty(obj.reason)
-      || typeof obj.evidence_sha256 !== 'string'
-      || !/^sha256:[0-9a-f]{64}$/.test(obj.evidence_sha256)
-      || !('evidence' in obj)) {
-      continue;
-    }
-    entries.push({
-      schema_version: 1,
-      archive_id: obj.archive_id,
-      archived_at: obj.archived_at,
-      classification: 'stale',
-      status: 'abandoned-not-replayed',
-      capability: obj.capability,
-      request_id: obj.request_id,
-      idempotency_key: obj.idempotency_key,
-      created_at: obj.created_at,
-      reason: obj.reason,
-      evidence_sha256: obj.evidence_sha256,
-      evidence: obj.evidence,
-    });
+    const parsed = parseArchivedRecoveryEntry(item);
+    if (parsed) entries.push(parsed);
   }
   return entries;
 }
@@ -652,7 +701,7 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
 
   constructor(
     private readonly settings: GatewayRecoverySettingsHost,
-    private readonly persist: () => Promise<void>,
+    private readonly persist: (mode?: SettingsSaveMode) => Promise<void>,
     private readonly onDraftDiagnostic?: (diagnostic: DraftOwnershipDiagnostic) => void,
   ) {
     super(true);
@@ -924,14 +973,18 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
   }
 
   /**
-   * Two-phase durable archival for definitively stale unconfirmed intents:
-   * 1) Persist archive entry while active slot remains blocked (and verify durability).
-   * 2) Clear active `gatewayRecovery` slot only after archival is proven durable.
+   * Two-phase durable archival for definitively stale unconfirmed intents (G01, G02):
+   * 1) Validate raw archive BEFORE normalization & derive expected identity strictly from active request.
+   * 2) Persist archive entry while active slot remains blocked and verify archival + active slot on disk.
+   * 3) Persist cleared active slot, verify disk clearance + archive, and ONLY then mark status clear.
    */
   async archiveStaleIntent(
     expectedEvidence: unknown,
     reason: string,
-    verifyArchived: (entry: ArchivedRecoveryEntryV1) => Promise<boolean>,
+    verifyArchived: (
+      entry: ArchivedRecoveryEntryV1,
+      phase: 'archived' | 'cleared',
+    ) => Promise<boolean>,
   ): Promise<ArchivedRecoveryEntryV1> {
     const active = this.status;
     if (active.kind !== 'restore-blocked'
@@ -940,7 +993,16 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
       || (!active.validatedPrepare && (!active.validatedEntry || active.validatedEntry.record.confirmation !== null))) {
       throw new Error('Only a verified stale unconfirmed intent can be archived.');
     }
+    const rawSlot = parseRestoreBlockedRecord(this.settings.gatewayRecovery);
+    if (!rawSlot || rawSlot.restore_blocked !== 'stale' || rawSlot.evidence !== expectedEvidence) {
+      throw new Error('Active persisted restore-blocked evidence does not match archival request.');
+    }
+
+    const startVersion = this.saveVersion;
     const digest = await evidenceSha256(active.evidence);
+    if (this.saveVersion !== startVersion || this.status !== active) {
+      throw new Error('The Gateway recovery state changed while computing archive identity.');
+    }
     const capability = active.validatedEntry
       ? active.validatedEntry.envelope.capability
       : `ai-action-prepare (${active.validatedPrepare!.action_id})`;
@@ -955,19 +1017,45 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
       : active.validatedPrepare!.created_at;
     const archiveId = `archive-${digest.slice('sha256:'.length, 'sha256:'.length + 16)}`;
 
-    const previousArchive = structuredClone(this.settings.gatewayRecoveryArchive ?? []);
-    const normalized = normalizeGatewayRecoveryArchive(previousArchive);
-    const conflicting = normalized.find(
-      (item) => item.archive_id === archiveId && item.evidence_sha256 !== digest,
-    );
-    if (conflicting) {
-      throw new Error('An existing archive entry has the same archive ID but different evidence; integrity conflict, active write block preserved.');
+    const previousArchive = structuredClone(this.settings.gatewayRecoveryArchive);
+    const restorePreviousArchive = (): void => {
+      if (previousArchive === undefined) delete this.settings.gatewayRecoveryArchive;
+      else this.settings.gatewayRecoveryArchive = previousArchive;
+    };
+    const rawArchiveValidation = validateRawGatewayRecoveryArchive(this.settings.gatewayRecoveryArchive);
+    if (!rawArchiveValidation.ok) {
+      throw new Error(`Archive integrity conflict (${rawArchiveValidation.reason}); active write block preserved.`);
     }
-    const duplicates = normalized.filter((item) => item.archive_id === archiveId);
-    if (duplicates.length > 1) {
-      throw new Error('Duplicate archive entries share an archive ID; integrity conflict, active write block preserved.');
+    const rawEntries = rawArchiveValidation.entries;
+    const conflictingById = rawEntries.filter((item) => item.archive_id === archiveId);
+    const conflictingByDigest = rawEntries.filter((item) => item.evidence_sha256 === digest);
+    if (conflictingById.some((item) => item.evidence_sha256 !== digest)
+      || conflictingByDigest.some((item) => item.archive_id !== archiveId)
+      || conflictingByDigest.length > 1
+      || conflictingById.length > 1) {
+      throw new Error('Archive integrity conflict for target entry; active write block preserved.');
     }
-    const existing = normalized.find((item) => item.evidence_sha256 === digest);
+
+    const existing = conflictingById[0];
+    if (existing) {
+      const existingRecomputed = await evidenceSha256(existing.evidence);
+      if (this.saveVersion !== startVersion || this.status !== active) {
+        throw new Error('The Gateway recovery state changed while verifying existing archive row.');
+      }
+      if (existing.schema_version !== 1
+        || existing.archive_id !== archiveId
+        || existing.classification !== 'stale'
+        || existing.status !== 'abandoned-not-replayed'
+        || existing.capability !== capability
+        || existing.request_id !== requestId
+        || existing.idempotency_key !== idempotencyKey
+        || existing.created_at !== createdAt
+        || existing.evidence_sha256 !== digest
+        || existingRecomputed !== digest) {
+        throw new Error('Existing archive entry metadata or evidence disagrees with active stale request; active write block preserved.');
+      }
+    }
+
     const archiveEntry: ArchivedRecoveryEntryV1 = existing ?? {
       schema_version: 1,
       archive_id: archiveId,
@@ -985,22 +1073,26 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
 
     const versionPhase1 = ++this.saveVersion;
     if (!existing) {
-      this.settings.gatewayRecoveryArchive = [...normalized, archiveEntry];
+      this.settings.gatewayRecoveryArchive = [...rawEntries, archiveEntry];
       try {
-        await this.persist();
+        await this.persist('required-recovery');
       } catch (error: unknown) {
         if (this.saveVersion === versionPhase1) {
-          this.settings.gatewayRecoveryArchive = previousArchive;
+          restorePreviousArchive();
         }
         throw error;
       }
-      if (this.saveVersion !== versionPhase1) {
+      if (this.saveVersion !== versionPhase1 || this.status !== active) {
         throw new Error('The Gateway recovery state changed while persisting archive evidence.');
       }
     }
-    if (!(await verifyArchived(archiveEntry))) {
-      if (this.saveVersion === versionPhase1) {
-        this.settings.gatewayRecoveryArchive = previousArchive;
+    const verifiedPhase1 = await verifyArchived(archiveEntry, 'archived');
+    if (this.saveVersion !== versionPhase1 || this.status !== active) {
+      throw new Error('The Gateway recovery state changed during archive verification.');
+    }
+    if (!verifiedPhase1) {
+      if (!existing && this.saveVersion === versionPhase1) {
+        restorePreviousArchive();
       }
       throw new Error('Archive evidence could not be verified on disk; active write block preserved.');
     }
@@ -1011,9 +1103,9 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     const versionPhase2 = ++this.saveVersion;
     this.settings.gatewayRecovery = null;
     this.current = null;
-    this.status = { kind: 'clear' };
+    // Keep `this.status` blocked until disk persistence AND cleared-slot verification both succeed (G02).
     try {
-      await this.persist();
+      await this.persist('required-recovery');
     } catch (error: unknown) {
       if (this.saveVersion === versionPhase2) {
         this.settings.gatewayRecovery = previousSlot;
@@ -1022,9 +1114,20 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
       }
       throw error;
     }
-    if (this.saveVersion !== versionPhase2) {
+    if (this.saveVersion !== versionPhase2 || this.status !== previousStatus) {
       throw new Error('The Gateway recovery state changed while clearing the stale slot.');
     }
+    const verifiedPhase2 = await verifyArchived(archiveEntry, 'cleared');
+    if (this.saveVersion !== versionPhase2 || this.status !== previousStatus) {
+      throw new Error('The Gateway recovery state changed during cleared-slot verification.');
+    }
+    if (!verifiedPhase2) {
+      this.settings.gatewayRecovery = previousSlot;
+      this.current = previousCurrent;
+      this.status = previousStatus;
+      throw new Error('Cleared recovery slot could not be verified on disk; active write block preserved.');
+    }
+    this.status = { kind: 'clear' };
     return archiveEntry;
   }
 
@@ -1050,9 +1153,12 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     const version = ++this.saveVersion;
     this.settings.gatewayRecovery = slot;
     this.current = entry;
-    this.status = status;
+    // Do not expose `{ kind: 'clear' }` until persistence is confirmed durable on disk.
+    if (status.kind !== 'clear') {
+      this.status = status;
+    }
     try {
-      await this.persist();
+      await this.persist('required-recovery');
     } catch (error: unknown) {
       if (this.saveVersion === version) {
         this.settings.gatewayRecovery = previousSlot;
@@ -1064,6 +1170,7 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     if (this.saveVersion !== version) {
       throw new Error('The Gateway recovery state changed during the save; the older transition was ignored.');
     }
+    this.status = status;
   }
 
   /**
@@ -1105,9 +1212,8 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
 
     this.settings.gatewayRecovery = null;
     this.current = null;
-    this.status = { kind: 'clear' };
     try {
-      await this.persist();
+      await this.persist('required-recovery');
     } catch (error: unknown) {
       if (this.saveVersion !== version) throw error;
       this.settings.gatewayRecovery = previousSlot;
@@ -1146,6 +1252,7 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     if (this.saveVersion !== version) {
       throw new Error('The Gateway recovery state changed during settlement; the older result was ignored.');
     }
+    this.status = { kind: 'clear' };
   }
 }
 

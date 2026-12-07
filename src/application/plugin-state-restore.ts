@@ -2,6 +2,11 @@ import { normalizeInterfaceDesign, BASE_VIEWS_DESIGN_ID } from '../app/interface
 import type { LearningOSSettings } from '../app/settings-contract';
 import { DEFAULT_SETTINGS } from '../constants';
 import { sha256Hex } from '../infrastructure/text-hash';
+import {
+  SENSITIVE_PLUGIN_STATE_KEYS,
+  strictParseJson,
+  type StrictJsonOptions,
+} from '../projection/strict-json';
 import { asAbilityDraft } from './ability-drafts';
 import { criterionKeys, emptyUiDrafts, normalizeUiDrafts, type LearningOSUiDrafts } from './draft-store';
 import {
@@ -66,134 +71,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export { createExclusiveFile } from '../infrastructure/exclusive-file';
+export { SENSITIVE_PLUGIN_STATE_KEYS, strictParseJson, type StrictJsonOptions };
 
 const BACKUP_STATE_PATH = '.obsidian/plugins/learningos-ui/data.json';
 export const RESTORE_STAGING_DIR = '.obsidian/learningos-ui-restore';
-
-const SENSITIVE_PLUGIN_STATE_KEYS = new Set([
-  'apikey', 'token', 'accesstoken', 'refreshtoken', 'authtoken', 'bearertoken',
-  'apitoken', 'secret', 'clientsecret', 'apisecret', 'password', 'passphrase',
-  'credential', 'credentials', 'authorization', 'privatekey', 'cookie',
-]);
-const MAX_JSON_DEPTH = 100;
-
-/** Strict RFC 8259 parser: rejects NaN/Infinity, duplicate keys, excess depth. */
-export function strictParseJson(text: string): unknown {
-  let i = 0;
-  const fail = (): never => { throw new Error('malformed JSON'); };
-  const ws = (): void => { while (i < text.length && ' \t\n\r'.includes(text[i]!)) i += 1; };
-  function parseValue(depth: number): unknown {
-    if (depth > MAX_JSON_DEPTH) fail();
-    ws();
-    const c = text[i];
-    if (c === '{') return parseObject(depth);
-    if (c === '[') return parseArray(depth);
-    if (c === '"') return parseString();
-    if (c === 't') { expect('true'); return true; }
-    if (c === 'f') { expect('false'); return false; }
-    if (c === 'n') { expect('null'); return null; }
-    return parseNumber();
-  }
-  function expect(lit: string): void {
-    if (text.slice(i, i + lit.length) !== lit) fail();
-    i += lit.length;
-  }
-  function parseString(): string {
-    if (text[i] !== '"') fail();
-    i += 1;
-    let out = '';
-    while (i < text.length) {
-      const c = text[i]!;
-      if (c === '"') { i += 1; return out; }
-      if (c === '\\') {
-        const e = text[i + 1];
-        if (e === 'u') {
-          const hex = text.slice(i + 2, i + 6);
-          if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail();
-          out += String.fromCharCode(parseInt(hex, 16));
-          i += 6;
-        } else if (e !== undefined && '"\\/bfnrt'.includes(e)) {
-          out += ({ '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' } as Record<string, string>)[e];
-          i += 2;
-        } else fail();
-      } else if (c < ' ') fail();
-      else { out += c; i += 1; }
-    }
-    return fail();
-  }
-  function parseNumber(): number {
-    const m = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text.slice(i));
-    if (!m) return fail();
-    i += m[0]!.length;
-    const n = Number(m[0]);
-    if (!Number.isFinite(n)) fail();
-    return n;
-  }
-  function parseObject(depth: number): Record<string, unknown> {
-    i += 1;
-    const obj: Record<string, unknown> = {};
-    ws();
-    if (text[i] === '}') { i += 1; return obj; }
-    for (;;) {
-      ws();
-      const key = parseString();
-      if (Object.prototype.hasOwnProperty.call(obj, key)) fail();
-      const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (SENSITIVE_PLUGIN_STATE_KEYS.has(normalized)) {
-        throw new Error('plugin state carries a credential-bearing field');
-      }
-      ws();
-      if (text[i] !== ':') fail();
-      i += 1;
-      Object.defineProperty(obj, key, {
-        value: parseValue(depth + 1), enumerable: true, writable: true, configurable: true,
-      });
-      ws();
-      if (text[i] === ',') { i += 1; continue; }
-      if (text[i] === '}') { i += 1; return obj; }
-      fail();
-    }
-  }
-  function parseArray(depth: number): unknown[] {
-    i += 1;
-    const arr: unknown[] = [];
-    ws();
-    if (text[i] === ']') { i += 1; return arr; }
-    for (;;) {
-      arr.push(parseValue(depth + 1));
-      ws();
-      if (text[i] === ',') { i += 1; continue; }
-      if (text[i] === ']') { i += 1; return arr; }
-      fail();
-    }
-  }
-  const value = parseValue(0);
-  ws();
-  if (i !== text.length) fail();
-  validateEnvelopeJson(value);
-  return value;
-}
-
-function validateEnvelopeJson(value: unknown): void {
-  const pending: unknown[] = [value];
-  while (pending.length) {
-    const cur = pending.pop();
-    if (isRecord(cur)) {
-      for (const [k, v] of Object.entries(cur)) {
-        if (k === 'envelope_json') {
-          if (typeof v !== 'string') throw new Error('malformed JSON');
-          const inner = strictParseJsonInner(v);
-          if (!isRecord(inner)) throw new Error('malformed JSON');
-        } else pending.push(v);
-      }
-    } else if (Array.isArray(cur)) pending.push(...cur);
-  }
-}
-function strictParseJsonInner(text: string): unknown {
-  // Reuse strict parser without recursive envelope expansion loops.
-  const saved = text;
-  try { return strictParseJson(saved); } catch { throw new Error('malformed JSON'); }
-}
 
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value) as string;
@@ -436,14 +317,21 @@ export async function projectPluginStateForRestore(
   if ('navigation' in source) report.dropped.push('navigation (derived session state; starts from defaults)');
   settings.atlasRecentConcepts = [];
 
-  // Durable non-executable recovery archive: preserve valid entries without promoting execution.
+  // Durable non-executable recovery archive: preserve unique valid entries without promoting execution.
   const rawArchive = source.gatewayRecoveryArchive;
-  settings.gatewayRecoveryArchive = normalizeGatewayRecoveryArchive(rawArchive);
+  const normalizedArchive = normalizeGatewayRecoveryArchive(rawArchive);
+  const seenArchiveIds = new Set<string>();
+  const dedupedArchive = normalizedArchive.filter((entry) => {
+    if (seenArchiveIds.has(entry.archive_id)) return false;
+    seenArchiveIds.add(entry.archive_id);
+    return true;
+  });
+  settings.gatewayRecoveryArchive = dedupedArchive;
   if (Array.isArray(rawArchive) && rawArchive.length > 0) {
-    if (settings.gatewayRecoveryArchive.length === rawArchive.length) {
+    if (dedupedArchive.length === rawArchive.length) {
       report.restored.push('gatewayRecoveryArchive');
     } else {
-      report.normalized.push('gatewayRecoveryArchive (dropped malformed archive entry)');
+      report.normalized.push('gatewayRecoveryArchive (dropped malformed or duplicate archive entry)');
     }
   } else if (rawArchive !== undefined && !Array.isArray(rawArchive)) {
     report.normalized.push('gatewayRecoveryArchive (not an array; reset to empty)');
