@@ -1458,10 +1458,15 @@ class InstallerSecurityHardeningTests(unittest.TestCase):
                 INSTALLER._validate_filename("sub/main.js")
 
             eco_vault = base / "eco-vault"
-            (eco_vault / ".obsidian" / "plugins" / "omnisearch").mkdir(parents=True)
-            (eco_vault / ".obsidian" / "plugins" / "omnisearch" / "data.json").symlink_to(outside)
-            with self.assertRaises(SystemExit):
-                INSTALLER.install_ecosystem(eco_vault, dry=False)
+            spec = json.loads((ROOT / "ecosystem-plugins.json").read_text(encoding="utf-8"))
+            first_plugin = eco_vault / ".obsidian" / "plugins" / spec["plugins"][0]["id"]
+            first_plugin.mkdir(parents=True)
+            (first_plugin / "data.json").symlink_to(outside)
+            # The refusal must precede any download, regardless of connectivity.
+            with mock.patch.object(INSTALLER.urllib.request, "urlopen") as download:
+                with self.assertRaisesRegex(SystemExit, "refusing ecosystem install"):
+                    INSTALLER.install_ecosystem(eco_vault, dry=False)
+                download.assert_not_called()
 
     def test_install_ecosystem_downloads_checksummed_bytes_atomically(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

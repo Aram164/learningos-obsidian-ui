@@ -98,6 +98,7 @@ async function session(settingsFile, runLos) {
     runLos,
     store: { snapshotId: snapshot },
     recovery,
+    structuralIntentRoot: path.join(workspace, 'structural-intents'),
     notify: (message) => notices.push(message),
   });
   return { gateway, recovery, settings, notices, snapshot };
@@ -171,13 +172,31 @@ scenarios.textCaptureReplay = async () => {
   assert.equal(confirmation.replayed, true,
     'Core must recognise the retry as the write it already performed');
   assert.ok(notices.some((line) => /Replaying the same approved request/.test(line)));
+  const attempts = sent.length;
+  const inspect = await session(path.join(workspace, 'restore-evidence.json'), (args, callback, stdin) => {
+    assert.ok(args.includes('--replay-only'), 'restore only reads Core evidence');
+    const result = spawnCore(args, stdin);
+    callback(result.error, result.stdout, result.stderr);
+  });
+  const entry = (envelope_json) => ({ record: { envelope_json } });
+  assert.equal(await inspect.gateway.inspectRestoredEnvelope(entry(sent[0])), 'committed');
+  const fresh = new GatewayClient({ runLos: () => assert.fail('prepare only'), store: { snapshotId: inspect.snapshot } });
+  const current = await fresh.prepareCapability('capture.create', { text: 'restore evidence only' }, inspect.snapshot, {});
+  assert.equal(await inspect.gateway.inspectRestoredEnvelope(entry(current)), 'current');
+  const oldSnapshot = JSON.parse(sent[0]).expected_snapshot;
+  const old = new GatewayClient({ runLos: () => assert.fail('prepare only'), store: { snapshotId: oldSnapshot } });
+  const stale = await old.prepareCapability('capture.create', { text: 'stale restore evidence only' }, oldSnapshot, {});
+  assert.equal(await inspect.gateway.inspectRestoredEnvelope(entry(stale)), 'stale');
+  const invalid = new GatewayClient({ runLos: () => assert.fail('prepare only'), store: { snapshotId: inspect.snapshot } });
+  const malformed = await invalid.prepareCapability('capture.create', { unexpected: true }, inspect.snapshot, {});
+  assert.equal(await inspect.gateway.inspectRestoredEnvelope(entry(malformed)), 'malformed');
   return {
     capability: 'capture.create',
     transaction_id: confirmation.transaction_id,
     receipt_path: confirmation.receipt_path,
     idempotency_key: JSON.parse(sent[0]).idempotency_key,
     replayed: confirmation.replayed,
-    attempts: sent.length,
+    attempts,
     identical: sent[0] === sent[1],
     result: confirmation.result,
     recovery_after: settings.gatewayRecovery,

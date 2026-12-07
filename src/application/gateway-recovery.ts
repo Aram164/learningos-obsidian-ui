@@ -502,6 +502,15 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
       this.status = { kind: 'clear' };
       return this.status;
     }
+    const restored = record(raw)?.restore_blocked;
+    if (restored === 'stale' || restored === 'malformed') {
+      this.current = null;
+      this.saveVersion += 1;
+      this.status = { kind: 'malformed', error: restored === 'stale'
+        ? 'The restored request has stale Core guards and is retained as non-executable evidence.'
+        : 'Core could not verify the restored request. It is retained as non-executable evidence.' };
+      return this.status;
+    }
     if (record(raw)?.schema_version === 3) {
       const prepare = validateAiPrepareRecord(raw);
       this.saveVersion += 1;

@@ -793,6 +793,19 @@ export class GatewayClient {
     return result;
   }
 
+  /** Classify an imported intent without dispatching its capability handler. */
+  async inspectRestoredEnvelope(entry: GatewayRecoveryEntry): Promise<'committed' | 'current' | 'stale' | 'malformed'> {
+    const result = await this.dispatchPreparedEnvelope(entry.record.envelope_json, { replayOnly: true });
+    if (result.outcome === 'confirmed' && result.confirmation.replayed) return 'committed';
+    if (result.outcome === 'refused' && result.failure.error.code === 'UNCONFIRMED') {
+      const details = result.failure.error.details;
+      if (details?.receipt_absent === true && typeof details.guards_current === 'boolean') {
+        return details.guards_current ? 'current' : 'stale';
+      }
+    }
+    return 'malformed';
+  }
+
   /**
    * The shared write path for every V2 porcelain method.
    *

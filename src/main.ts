@@ -21,6 +21,7 @@ import {
   type UnitNoteDraft,
 } from './application/draft-store';
 import type { AbilityDraft } from './application/ability-drafts';
+import { projectPluginStateForRestore, verifiedPluginState } from './application/plugin-state-restore';
 import { AbilityHorizon } from './application/ability-horizon';
 import { PracticeSessionStore } from './application/practice-state';
 import { ShelvingChoiceStore } from './features/shelving/selection';
@@ -194,6 +195,54 @@ export class LearningOSUI extends Plugin implements AppSurface {
     return this.enqueueSettingsSave(this.settings);
   }
 
+  private async restoreStagedPluginState(): Promise<void> {
+    const { dir } = this.manifest ?? {};
+    if (!dir) return;
+    const adapter = this.app.vault.adapter;
+    const staging = `${dir}/restore-plugin-state`;
+    // The operator stages a verified backup separately from the active file.
+    // An active file always wins, including after a successful first load.
+    if (!await adapter.exists(staging) || await adapter.exists(`${dir}/data.json`)) return;
+    const source = verifiedPluginState(
+      await adapter.read(`${staging}/manifest.json`),
+      await adapter.read(`${staging}/data.json`),
+    );
+    if (!await this.store.load() || this.store.stale || !this.store.snapshotId) {
+      throw new Error('Restore requires a validated Core projection in the restored vault.');
+    }
+    const current = await this.gateway.call(['bootstrap', '--brief', '--json']);
+    if (current.snapshot_id !== this.store.snapshotId) {
+      throw new Error('The restored vault projection needs to be regenerated before plugin-state restore.');
+    }
+    const result = await projectPluginStateForRestore(source, {
+      executableExists: (path) => {
+        try {
+          if (!nodePath.isAbsolute(path) || !fs.statSync(path).isFile()) return false;
+          fs.accessSync(path, fs.constants.X_OK);
+          return true;
+        } catch (_) { return false; }
+      },
+      providerIds: new Set(this.aiActions.providers().filter((row) => row.available === true)
+        .flatMap((row) => typeof row.id === 'string' ? [row.id] : [])),
+      stageCriteria: (unitId, stageId) => {
+        const stage = this.store.stage(stageId);
+        if (!stage || stage.unit_id !== unitId) return null;
+        return Array.isArray(stage.done_when) ? stage.done_when.filter((item): item is string => typeof item === 'string') : [];
+      },
+      verifyGateway: (entry) => this.gateway.inspectRestoredEnvelope(entry),
+      verifyAiPrepare: (record) => this.aiActions.inspectRestoredPrepare(record),
+    });
+    if (!this.isLifecycleActive()) return;
+    if (await adapter.exists(`${dir}/data.json`)) throw new Error('Plugin state appeared during restore.');
+    await this.enqueueSettingsSave(result.settings);
+    if (!this.isLifecycleActive()) return;
+    Object.assign(this.settings, result.settings);
+    const { gatewayAction, restored, normalized, reset, dropped, blocked } = result.report;
+    this.notify(`LearningOS restored plugin state. Gateway recovery: ${gatewayAction}. `
+      + [restored, normalized, reset, dropped, blocked].map((rows, index) =>
+        rows.length ? `${['Restored', 'Normalized', 'Reset', 'Dropped', 'Blocked'][index]}: ${rows.join(', ')}.` : '').filter(Boolean).join(' '));
+  }
+
   async onload(): Promise<void> {
     const coordinator = settingsCoordinator(
       this.app.vault.adapter.getBasePath(),
@@ -227,13 +276,21 @@ export class LearningOSUI extends Plugin implements AppSurface {
       this.settings,
       () => this.persistSettings(),
     );
-    const recoveryState = await this.recovery.load();
-    if (!this.isLifecycleActive()) return;
     this.store = new ManifestStore(this.app, () => this.isLifecycleActive());
     this.runtime = new LosRuntime(this.app, () => this.settings.pythonPath);
     this.resources = new ResourceOpener(this.app);
     this.materials = new MaterialTree(this.app);
     this.gateway = new GatewayClient(this);
+    this.aiActions = new AIActionClient(this);
+    try {
+      if (!loadedSettings) await this.restoreStagedPluginState();
+    } catch (error: unknown) {
+      this.notify(`LearningOS plugin-state restore stopped: ${errorMessage(error)}`);
+      throw error;
+    }
+    if (!this.isLifecycleActive()) return;
+    const recoveryState = await this.recovery.load();
+    if (!this.isLifecycleActive()) return;
     this.shelvingChoices = new ShelvingChoiceStore();
     this.practiceState = new PracticeSessionStore({
       store: this.store,
@@ -250,7 +307,6 @@ export class LearningOSUI extends Plugin implements AppSurface {
       store: this.store,
       horizonChanged: () => this.redrawAbilitySurfaces(),
     });
-    this.aiActions = new AIActionClient(this);
     this.router = new ApplicationRouter(this);
     this.nav = new AppNavigator(
       this.app,

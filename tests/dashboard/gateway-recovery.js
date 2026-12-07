@@ -61,6 +61,78 @@ module.exports = async function run() {
 
   const { prepared, envelopeJson } = await preparedFixture();
 
+  for (const disposition of ['committed', 'current', 'stale', 'malformed']) {
+    const pluginDir = '.obsidian/plugins/learningos-ui';
+    const saved = {
+      uiDrafts: { inbox: { title: 'Recovered', text: 'a thought worth recovering' },
+        garden: { title: 'Other draft', text: 'Still here after restore' } },
+      gatewayRecovery: disposition === 'malformed' ? { ...prepared, envelope_json: '{}' } : prepared,
+      atlasRecentConcepts: ['concept-old'], navigation: { version: 1, history: ['old'] },
+      pythonPath: '/unavailable/python', preferredAiProvider: 'unavailable',
+      pinHome: false,
+    };
+    const source = JSON.stringify(saved);
+    const digest = require('node:crypto').createHash('sha256').update(source).digest('hex');
+    const statePath = `${pluginDir}/data.json`;
+    const files = new Map([
+      [`${pluginDir}/restore-plugin-state`, 'directory'],
+      [`${pluginDir}/restore-plugin-state/data.json`, source],
+      [`${pluginDir}/restore-plugin-state/manifest.json`, JSON.stringify({
+        schema_version: 1, type: 'backup-manifest',
+        plugin_state: { declared: true, present: true, path: statePath },
+        entries: [{ root: 'core', path: statePath, sha256: `sha256:${digest}`, size: Buffer.byteLength(source) }],
+      })],
+    ]);
+    const calls = [];
+    const start = async () => {
+      const app = makeApp(FIXTURE);
+      const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test', dir: pluginDir });
+      app._plugin = plugin;
+      const adapter = app.vault.adapter;
+      const { exists, read } = adapter;
+      adapter.exists = async (target) => files.has(target) || exists.call(adapter, target);
+      adapter.read = async (target) => files.get(target) ?? read.call(adapter, target);
+      adapter.write = async (target, value) => files.set(target, value);
+      plugin.loadData = async () => files.has(statePath) ? JSON.parse(files.get(statePath)) : null;
+      plugin.runLos = (args, callback, stdin) => {
+        calls.push(args);
+        if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: plugin.store.snapshotId }), '');
+        if (!args.includes('--replay-only') || stdin !== envelopeJson) throw new Error('restore dispatched a write');
+        const request = JSON.parse(stdin);
+        if (disposition === 'committed') {
+          return callback(null, JSON.stringify({ ...gatewayConfirmation(request), replayed: true }), '');
+        }
+        const result = gatewayRefusal(request, 'UNCONFIRMED', 'no committed receipt exists');
+        result.error.details = { receipt_absent: true, guards_current: disposition === 'current' };
+        return callback(Object.assign(new Error('miss'), { code: 2 }), JSON.stringify(result), '');
+      };
+      await plugin.onload();
+      return plugin;
+    };
+    let restored = await start();
+    check(`restore ${disposition} saves projected preferences and draft families`,
+      restored.getGardenDraft().text === 'Still here after restore' && restored.settings.pinHome === false
+      && restored.settings.pythonPath === '' && restored.settings.preferredAiProvider === 'manual-bundle'
+      && restored.settings.atlasRecentConcepts.length === 0
+      && restored.getInboxDraft().text === (disposition === 'committed' ? '' : saved.uiDrafts.inbox.text));
+    check(`restore ${disposition} performs only evidence reads`, calls.length === (disposition === 'malformed' ? 1 : 2));
+    restored.onunload();
+    calls.length = 0;
+    restored = await start();
+    if (disposition === 'stale' || disposition === 'malformed') {
+      await restored.retryRecoveredWrite();
+      const direct = await restored.gateway.recoverPreparedEnvelope();
+      check(`restored ${disposition} evidence cannot replay after restart`,
+        direct.outcome === 'ambiguous' && calls.length === 0 && restored.recovery.unresolved
+        && JSON.stringify(restored.settings.gatewayRecovery.evidence) === JSON.stringify(saved.gatewayRecovery));
+    } else {
+      check(`restored ${disposition} never retries on ordinary restart`, calls.length === 0
+        && (disposition === 'committed' ? !restored.recovery.unresolved
+          : restored.recovery.replayable()?.record.phase === 'blocked'));
+    }
+    restored.onunload();
+  }
+
   {
     const newer = `sha256:${'a'.repeat(64)}`;
     let published = null;

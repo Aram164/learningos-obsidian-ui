@@ -171,6 +171,27 @@ export class AIActionClient {
     }
   }
 
+  private matchesPrepare(request: ProjectionRecord, intent: GatewayRecoveryRecordV3): request is ProjectionRecord & { bundle_path: string } {
+    const target = request.target as ProjectionRecord | undefined;
+    return request.action_id === intent.action_id
+      && target?.kind === intent.target_kind && target.id === intent.target_id
+      && request.provider === intent.provider
+      && request.verified_prepare_snapshot === intent.expected_snapshot
+      && typeof request.bundle_path === 'string';
+  }
+
+  async inspectRestoredPrepare(intent: GatewayRecoveryRecordV3): Promise<'committed' | 'current' | 'stale' | 'malformed'> {
+    try {
+      const request = await this.observedPrepare(intent);
+      if (request) return this.matchesPrepare(request, intent) ? 'committed' : 'malformed';
+      const current = await this.plugin.gateway.call(['bootstrap', '--brief', '--json']);
+      if (typeof current.snapshot_id !== 'string') return 'malformed';
+      return current.snapshot_id === intent.expected_snapshot ? 'current' : 'stale';
+    } catch (_) {
+      return 'malformed';
+    }
+  }
+
   /**
    * Status proves a committed prepare or authorizes one retry of an absent id.
    * Persist the attempt before a retry, so restarts can still inspect status
@@ -213,12 +234,7 @@ export class AIActionClient {
       return { kind: 'unknown', error };
     }
 
-    const target = request.target as ProjectionRecord | undefined;
-    if (request.action_id !== stored.action_id
-      || target?.kind !== stored.target_kind || target?.id !== stored.target_id
-      || request.provider !== stored.provider
-      || request.verified_prepare_snapshot !== stored.expected_snapshot
-      || typeof request.bundle_path !== 'string') {
+    if (!this.matchesPrepare(request, stored)) {
       const error = new Error('The recorded AI request has conflicting inputs or an incomplete bundle.');
       await this.plugin.recovery.markAiPrepare(stored, 'blocked', recoveryError(error));
       return { kind: 'blocked', error };

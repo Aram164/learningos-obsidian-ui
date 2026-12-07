@@ -431,6 +431,8 @@ declare module 'node:child_process' {
 }
 
 declare module 'node:fs' {
+  export const constants: { readonly X_OK: number };
+  export function accessSync(path: string, mode: number): void;
   export function existsSync(
     path: string,
   ): boolean;
