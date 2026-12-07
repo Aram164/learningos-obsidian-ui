@@ -116,11 +116,17 @@ export class AtlasView extends ItemView implements AtlasHost {
       const template = await vault.read(entry.template_path);
       const controller = atlasBoardController(this.app);
       const result = await controller.openBoard(entry, template);
-      if (!result.ok && result.reason.includes('matches neither')) {
+      if (!result.ok && result.reconcilable) {
         const preview = await controller.previewReconciliation(entry);
         if (preview.ok) {
-          new BoardReconcileModal(this.app, entry.title ?? entry.id, preview, () => {
-            void controller.applyReconciliation(preview)
+          new BoardReconcileModal(this.app, entry.title ?? entry.id, preview, (selectedAdoptionIds) => {
+            const decision = { approvedAdoptionIds: selectedAdoptionIds };
+            const proposalResult = controller.prepareReconciliationProposal(preview, decision);
+            if (!proposalResult.ok) {
+              new Notice(proposalResult.reason);
+              return;
+            }
+            void controller.applyReconciliation(preview, decision, proposalResult.proposal)
               .then((settled) => new Notice(settled.ok
                 ? 'Board reconciled. You can open it again.'
                 : settled.reason))
@@ -128,6 +134,8 @@ export class AtlasView extends ItemView implements AtlasHost {
           }).open();
           return;
         }
+        new Notice(preview.reason);
+        return;
       }
       if (!result.ok) new Notice(result.reason);
     } catch (error: unknown) {
@@ -158,11 +166,17 @@ export class AtlasView extends ItemView implements AtlasHost {
     try {
       const preview = await controller.previewRefresh(entry);
       if (!preview.ok) {
-        if (preview.reason.includes('matches neither')) {
+        if (preview.reconcilable) {
           const reconciliation = await controller.previewReconciliation(entry);
           if (reconciliation.ok) {
-            new BoardReconcileModal(this.app, entry.title ?? entry.id, reconciliation, () => {
-              void controller.applyReconciliation(reconciliation)
+            new BoardReconcileModal(this.app, entry.title ?? entry.id, reconciliation, (selectedAdoptionIds) => {
+              const decision = { approvedAdoptionIds: selectedAdoptionIds };
+              const proposalResult = controller.prepareReconciliationProposal(reconciliation, decision);
+              if (!proposalResult.ok) {
+                new Notice(proposalResult.reason);
+                return;
+              }
+              void controller.applyReconciliation(reconciliation, decision, proposalResult.proposal)
                 .then((settled) => new Notice(settled.ok
                   ? 'Board reconciled. Refresh again to review the update.'
                   : settled.reason))
@@ -170,6 +184,8 @@ export class AtlasView extends ItemView implements AtlasHost {
             }).open();
             return;
           }
+          new Notice(reconciliation.reason);
+          return;
         }
         new Notice(preview.reason);
         return;

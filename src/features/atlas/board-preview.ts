@@ -1,7 +1,7 @@
 import { Modal, type App } from 'obsidian';
 import { makeModalAccessible } from '../../accessibility/modal';
 import { button } from '../../components';
-import type { BoardRefreshPreview } from './board-controller';
+import type { BoardReconciliationPreview, BoardRefreshPreview } from './board-controller';
 
 export class BoardRefreshModal extends Modal {
   private cleanup: (() => void) | null = null;
@@ -23,6 +23,11 @@ export class BoardRefreshModal extends Modal {
     this.contentEl.createEl('p', {
       text: 'User-customized positions and authored objects carry through the merge. Only the listed managed objects and identity migrations change.',
     });
+    if (this.preview.uncertainGeometryIds.length) {
+      this.contentEl.createEl('p', {
+        text: `Conservative geometry policy active for ${this.preview.uncertainGeometryIds.length} surviving managed object(s); their working positions are preserved across refreshes.`,
+      });
+    }
     if (this.preview.changes.length) {
       const list = this.contentEl.createEl('ul');
       for (const change of this.preview.changes) list.createEl('li', { text: change });
@@ -48,22 +53,18 @@ export class BoardRefreshModal extends Modal {
   }
 }
 
-/** Reviewed third-digest reconciliation (FIX-03): discloses exact ownership decisions. */
+/** Reviewed third-digest reconciliation (A04 / O01): explicit opt-in adoption & geometry disclosure. */
 export class BoardReconcileModal extends Modal {
   private cleanup: (() => void) | null = null;
 
   constructor(
     app: App,
     private readonly title: string,
-    private readonly preview: {
-      readonly workingSha256: string;
-      readonly establishedIds: readonly string[];
-      readonly verifiedNewIds: readonly string[];
-      readonly ambiguousIds: readonly string[];
-      readonly authoredIds: readonly string[];
-      readonly geometryDecision: string;
-    },
-    private readonly apply: () => void,
+    private readonly preview: Pick<
+      BoardReconciliationPreview,
+      'workingSha256' | 'establishedIds' | 'adoptionCandidateIds' | 'ambiguousIds' | 'authoredIds' | 'geometryUncertainIds'
+    >,
+    private readonly apply: (selectedAdoptionIds: string[]) => void,
   ) {
     super(app);
   }
@@ -76,14 +77,39 @@ export class BoardReconcileModal extends Modal {
     const p = this.preview;
     this.contentEl.createEl('p', {
       text: `This board changed while a refresh was interrupted (digest ${p.workingSha256.slice(0, 12)}…). `
-        + 'Your Canvas will not be rewritten. Reconciling archives the recovery evidence and settles ownership exactly as listed below.',
+        + 'Your Canvas will not be rewritten. Reconciling archives the recovery evidence and settles ownership strictly according to your explicit choices below.',
     });
     const list = this.contentEl.createEl('ul');
     list.createEl('li', { text: `Established managed objects: ${p.establishedIds.length}` });
-    list.createEl('li', { text: `Verified newly managed objects (content matches the interrupted refresh): ${p.verifiedNewIds.length}${p.verifiedNewIds.length ? ` — ${p.verifiedNewIds.join(', ')}` : ''}` });
+    list.createEl('li', {
+      text: `Adoption candidates matching staged refresh evidence (unchecked by default): ${p.adoptionCandidateIds.length}${p.adoptionCandidateIds.length ? ` — ${p.adoptionCandidateIds.join(', ')}` : ''}`,
+    });
     list.createEl('li', { text: `Authored objects preserved: ${p.authoredIds.length}` });
-    list.createEl('li', { text: `Geometry baseline: ${p.geometryDecision === 'post-refresh' ? 'post-refresh (verified newly managed objects present)' : 'previous baseline, geometry evidence cleared (ambiguous generation)'}` });
+    list.createEl('li', {
+      text: `Geometry baseline: conservative (pre-existing surviving objects keep uncertain status: ${p.geometryUncertainIds.length})`,
+    });
     list.createEl('li', { text: 'Canvas content changes: none' });
+
+    const selectedAdoptionIds = new Set<string>();
+    if (p.adoptionCandidateIds.length) {
+      const box = this.contentEl.createDiv({ cls: 'los-atlas-reconcile-candidates' });
+      box.createEl('p', {
+        text: 'Select any matching staged object(s) to adopt into managed ownership (unselected objects stay authored):',
+      });
+      for (const candidateId of p.adoptionCandidateIds) {
+        const row = box.createEl('label', { cls: 'los-checkbox-row' });
+        const input = row.createEl('input', {
+          attr: { type: 'checkbox', 'aria-label': `Adopt ${candidateId} into managed ownership` },
+        });
+        input.checked = false;
+        input.addEventListener('change', () => {
+          if (input.checked) selectedAdoptionIds.add(candidateId);
+          else selectedAdoptionIds.delete(candidateId);
+        });
+        row.createSpan({ text: ` Adopt ${candidateId}` });
+      }
+    }
+
     if (p.ambiguousIds.length) {
       this.contentEl.createEl('p', {
         text: `Ambiguous ownership — automatic adoption refused: ${p.ambiguousIds.join(', ')}. `
@@ -93,8 +119,9 @@ export class BoardReconcileModal extends Modal {
     const actions = this.contentEl.createDiv({ cls: 'los-actions' });
     const cancel = button(actions, 'Cancel', () => this.close(), 'quiet');
     button(actions, 'Reconcile board', () => {
+      const chosen = p.adoptionCandidateIds.filter((id) => selectedAdoptionIds.has(id));
       this.close();
-      this.apply();
+      this.apply(chosen);
     }, 'cta');
     this.cleanup = makeModalAccessible(this.contentEl, {
       close: () => this.close(), hostClass: 'los-atlas-board-preview',

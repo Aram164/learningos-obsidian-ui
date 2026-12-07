@@ -1,15 +1,20 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { createSourceModuleLoader } = require('./source-module-loader');
 
 const root = path.dirname(__dirname);
 const load = createSourceModuleLoader(root);
-const { mergeBoards, parseBoard, serializeBoard } = load('src/features/atlas/board-merge.ts');
-const { BoardController, advancedBoardAvailable, sidecarPath } =
-  load('src/features/atlas/board-controller.ts');
+const { mergeBoards, parseBoard, parseSidecar, serializeBoard, sidecarFor, validateCanvasObjectIdentities } =
+  load('src/features/atlas/board-merge.ts');
+const {
+  BoardController, advancedBoardAvailable, sidecarPath,
+  settlementJournalPath, settlementEvidencePath,
+} = load('src/features/atlas/board-controller.ts');
 
 const template = {
   nodes: [
@@ -143,6 +148,24 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
       if (next === null) return false;
       files.set(p, next); return true;
     },
+    createRecoveryEvidence: async (p, text) => {
+      if (files.has(p)) {
+        const err = new Error(`Atlas recovery evidence already exists: ${p}`);
+        err.code = 'EEXIST';
+        throw err;
+      }
+      files.set(p, text);
+    },
+    replaceRecoveryJournal: async (p, expectedText, nextText) => {
+      const current = files.get(p) ?? null;
+      if (expectedText === null) {
+        if (current !== null) return false;
+      } else if (current !== expectedText) {
+        return false;
+      }
+      files.set(p, nextText);
+      return true;
+    },
     openLeaf: async () => {},
     managedCanvasOpen: async () => open,
     isManagedCanvasOpenSync: () => open,
@@ -275,8 +298,16 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
 {
   const hostLoad = createSourceModuleLoader(root, { obsidian: { Notice: class Notice {} } });
   const { AtlasBoardVault, hiddenVaultPath } = hostLoad('src/infrastructure/atlas-board-vault.ts');
-  const { BoardController: HostController, sidecarPath: hostSidecar } =
+  const { BoardController: HostController, sidecarPath: hostSidecar, settlementJournalPath: hostJournal } =
     hostLoad('src/features/atlas/board-controller.ts');
+  const hostBaseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'los-atlas-host-'));
+  const cleanupHost = () => { fs.rmSync(hostBaseDir, { recursive: true, force: true }); };
+  process.once('exit', cleanupHost);
+  const diskTarget = (rel) => {
+    const resolved = path.resolve(hostBaseDir, rel);
+    assert.ok(resolved === hostBaseDir || resolved.startsWith(hostBaseDir + path.sep));
+    return resolved;
+  };
   const files = new Map();
   const folders = new Set(['']);
   const hidden = (p) => p.split('/').some((segment) => segment.startsWith('.'));
@@ -287,6 +318,40 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
   };
   const tfile = (p) => ({ path: p, extension: p.split('.').pop() });
   const enoent = (p) => new Error(`ENOENT: no such file or directory, open '${p}'`);
+  const adapter = {
+    getBasePath: () => hostBaseDir,
+    exists: async (p) => (hidden(p) ? fs.existsSync(diskTarget(p)) : (files.has(p) || folders.has(p))),
+    read: async (p) => {
+      if (hidden(p)) return fs.readFileSync(diskTarget(p), 'utf8');
+      if (!files.has(p)) throw enoent(p);
+      return files.get(p);
+    },
+    write: async (p, text) => {
+      if (hidden(p)) {
+        const dst = diskTarget(p);
+        assert.ok(fs.existsSync(path.dirname(dst)), `missing hidden dir for ${p}`);
+        fs.writeFileSync(dst, text, 'utf8');
+        return;
+      }
+      if (!folders.has(parentOf(p))) throw enoent(p);
+      files.set(p, text);
+    },
+    mkdir: async (p) => {
+      if (hidden(p)) fs.mkdirSync(diskTarget(p), { recursive: true });
+      else addFolders(p);
+    },
+    process: async (p, fn) => {
+      if (hidden(p)) {
+        const dst = diskTarget(p);
+        if (!fs.existsSync(dst)) throw enoent(p);
+        const next = fn(fs.readFileSync(dst, 'utf8'));
+        fs.writeFileSync(dst, next, 'utf8');
+        return next;
+      }
+      if (!files.has(p)) throw enoent(p);
+      const next = fn(files.get(p)); files.set(p, next); return next;
+    },
+  };
   const app = {
     vault: {
       getAbstractFileByPath: (p) => (hidden(p) ? null
@@ -303,16 +368,7 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
         addFolders(p);
       },
       process: async (file, fn) => { const next = fn(files.get(file.path)); files.set(file.path, next); return next; },
-      adapter: {
-        exists: async (p) => files.has(p) || folders.has(p),
-        read: async (p) => { if (!files.has(p)) throw enoent(p); return files.get(p); },
-        write: async (p, text) => { if (!folders.has(parentOf(p))) throw enoent(p); files.set(p, text); },
-        mkdir: async (p) => { addFolders(p); },
-        process: async (p, fn) => {
-          if (!files.has(p)) throw enoent(p);
-          const next = fn(files.get(p)); files.set(p, next); return next;
-        },
-      },
+      adapter,
     },
     workspace: {
       iterateAllLeaves: () => {},
@@ -335,7 +391,7 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
     files.set(second.template_path, text);
     assert.equal((await controller.openBoard(first, text)).action, 'created');
     assert.equal((await controller.openBoard(second, text)).action, 'created');
-    assert.ok(files.has(hostSidecar(first)) && files.has(hostSidecar(second)));
+    assert.ok(fs.existsSync(diskTarget(hostSidecar(first))) && fs.existsSync(diskTarget(hostSidecar(second))));
 
     const moved = parseBoard(files.get(first.working_path));
     moved.nodes[0].x = 77;
@@ -346,15 +402,48 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
       first, preview.templateText, preview.workingText, preview.ownershipText);
     assert.equal(refreshed.ok, true, refreshed.reason);
     assert.equal(parseBoard(files.get(first.working_path)).nodes[0].x, 77);
+    const hostJournalDisk = diskTarget(hostJournal(first));
+    assert.ok(fs.existsSync(hostJournalDisk), 'host settlement journal persisted on POSIX disk');
+    const hostJournalData = JSON.parse(fs.readFileSync(hostJournalDisk, 'utf8'));
+    assert.equal(hostJournalData.phase, 'verified');
+    assert.ok(fs.existsSync(diskTarget(hostJournalData.evidence_path)), 'host recovery evidence persisted on disk');
+
+    // Amendment 01: missing desktop getBasePath refuses recovery persistence explicitly;
+    // planted symlink on hidden recovery journal fails closed on read.
+    {
+      const nonDesktopVault = new AtlasBoardVault({
+        ...app,
+        vault: {
+          ...app.vault,
+          adapter: { ...adapter, getBasePath: undefined },
+        },
+      });
+      await assert.rejects(
+        () => nonDesktopVault.createRecoveryEvidence(
+          'boards/atlas/.state/module/no-base.evidence-' + 'a'.repeat(64) + '.json', '{}\n'),
+        /desktop vault filesystem path/,
+      );
+      await assert.rejects(
+        () => nonDesktopVault.replaceRecoveryJournal(
+          'boards/atlas/.state/module/no-base.settlement.json', null, '{}\n'),
+        /desktop vault filesystem path/,
+      );
+
+      const symPath = 'boards/atlas/.state/module/sym-test.settlement.json';
+      const symTarget = diskTarget(symPath);
+      fs.symlinkSync(hostJournalDisk, symTarget);
+      await assert.rejects(() => new AtlasBoardVault(app).read(symPath), /symlinked/);
+      fs.unlinkSync(symTarget);
+    }
 
     // A board deleted in Obsidian leaves its hidden record behind; opening the
     // scope again recreates the board and replaces the record.
     files.delete(second.working_path);
-    files.set(hostSidecar(second), JSON.stringify({ schema_version: 1, template_sha256: 'c'.repeat(64),
-      managed_ids: ['los-concept-gone'] }) + '\n');
+    fs.writeFileSync(diskTarget(hostSidecar(second)), JSON.stringify({ schema_version: 1, template_sha256: 'c'.repeat(64),
+      managed_ids: ['los-concept-gone'] }) + '\n', 'utf8');
     files.set(second.template_path, text);
     assert.equal((await controller.openBoard(second, text)).action, 'created');
-    assert.deepEqual(JSON.parse(files.get(hostSidecar(second))).managed_ids, managed);
+    assert.deepEqual(JSON.parse(fs.readFileSync(diskTarget(hostSidecar(second)), 'utf8')).managed_ids, managed);
 
     // Stage 4 lifecycle preservation: external <-> internal, domain moves, deprecation, overflow & global/domain scopes.
     {
@@ -635,21 +724,37 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
     assert.deepEqual(ids(lowered.canvas), ['los-group-domain-m', 'los-concept-a', 'los-concept-b']);
   }
 
-  // Sidecar schema: optional fields parse; malformed ones refuse.
+  // Sidecar schema: optional fields parse; malformed ones & invalid collections refuse.
   {
     const ok = v22.sidecarFor('a'.repeat(64), ['los-concept-a'], { 'los-concept-a': { x: 0, y: 0, width: 1, height: 1 } },
       { before_working_sha256: 'b'.repeat(64), after_working_sha256: 'c'.repeat(64),
-        target_template_sha256: 'd'.repeat(64), after_managed_ids: ['los-concept-a'] });
+        target_template_sha256: 'd'.repeat(64), after_managed_ids: ['los-concept-a'],
+        object_evidence: [{ id: 'los-concept-a', kind: 'node', beforeSha256: null, afterSha256: 'e'.repeat(64) }] });
     assert.deepEqual(v22.parseSidecar(JSON.stringify(ok)), ok);
+    const uncertainOk = v22.sidecarFor('a'.repeat(64), ['los-concept-a', 'los-concept-b'],
+      { 'los-concept-a': { x: 0, y: 0, width: 1, height: 1 }, 'los-concept-b': { x: 10, y: 10, width: 1, height: 1 } },
+      undefined, ['los-concept-b']);
+    assert.deepEqual(uncertainOk.geometry_uncertain_ids, ['los-concept-b']);
+    assert.equal(uncertainOk.template_geometry['los-concept-b'], undefined, 'sidecarFor strips uncertain ids from baseline geometry');
+    assert.deepEqual(v22.parseSidecar(JSON.stringify(uncertainOk)), uncertainOk);
+    const ev = { id: 'los-concept-a', kind: 'node', beforeSha256: null, afterSha256: 'e'.repeat(64) };
     const bad = [
       { ...ok, template_geometry: { 'user-x': { x: 0, y: 0, width: 1, height: 1 } } },
       { ...ok, template_geometry: { 'los-concept-a': { x: 0, y: 0, width: 0, height: 1 } } },
       { ...ok, template_geometry: { 'los-concept-a': { x: 0, y: 0, width: 1, height: 1, z: 2 } } },
+      { ...ok, geometry_uncertain_ids: ['los-concept-missing'] },
+      { ...ok, geometry_uncertain_ids: ['los-concept-a'] }, // overlaps template_geometry
       { ...ok, pending_refresh: { ...ok.pending_refresh, after_working_sha256: 'nope' } },
       { ...ok, pending_refresh: { ...ok.pending_refresh, after_managed_ids: ['user-x'] } },
+      { ...ok, pending_refresh: { ...ok.pending_refresh, object_evidence: [ev, ev] } },
+      { ...ok, pending_refresh: { ...ok.pending_refresh, object_evidence: [{ ...ev, id: 'los-concept-not-in-after' }] } },
+      { ...ok, pending_refresh: { ...ok.pending_refresh, object_evidence: [{ ...ev, afterSha256: null }] } },
+      { ...ok, pending_refresh: { ...ok.pending_refresh, after_geometry_uncertain_ids: ['los-concept-missing'] } },
+      { ...ok, pending_refresh: { ...ok.pending_refresh, after_geometry_uncertain_ids: ['los-concept-a'], after_template_geometry: { 'los-concept-a': { x: 0, y: 0, width: 1, height: 1 } } } },
     ];
     for (const record of bad) assert.equal(v22.parseSidecar(JSON.stringify(record)), null);
     assert.equal(v22.resolveSidecarState(ok, 'e'.repeat(64)).ok, false);
+    assert.equal(v22.resolveSidecarState(ok, 'e'.repeat(64)).reconcilable, true);
     assert.equal(v22.resolveSidecarState(ok, 'b'.repeat(64)).state, 'rolled-back-before');
     assert.equal(v22.resolveSidecarState(ok, 'c'.repeat(64)).state, 'promoted-after');
   }
@@ -659,24 +764,64 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
   const makePort = () => {
     const files = new Map();
     const faults = [];
+    const takeFault = (pathTarget, op) => {
+      const at = faults.findIndex((f) => f.path === pathTarget && (!f.op || f.op === op));
+      if (at < 0) return null;
+      if (faults[at].skip > 0) {
+        faults[at].skip -= 1;
+        return null;
+      }
+      return faults.splice(at, 1)[0];
+    };
     const port = {
       files, faults, open: false, lastWritten: new Map(),
       read: async (p) => files.get(p) ?? null,
       create: async (p, text) => { files.set(p, text); },
       process: async (p, fn) => {
         // A fault fires once, on the (skip + 1)-th process() call for its path.
-        let kind = null;
-        const at = faults.findIndex((f) => f.path === p);
-        if (at >= 0) {
-          if (faults[at].skip > 0) faults[at].skip -= 1;
-          else kind = faults.splice(at, 1)[0].kind;
-        }
+        const fault = takeFault(p, 'process');
+        const kind = fault?.kind ?? null;
         if (kind === 'throw-before') throw new Error('disk full');
         if (kind === 'refuse') return false;
         const next = fn(files.get(p) ?? '');
         if (next === null) return false;
         files.set(p, next); port.lastWritten.set(p, next);
         if (kind === 'mutate-after') files.set(p, next.replace('}\n', ',"touched":true}\n'));
+        if (fault?.afterWrite) fault.afterWrite(files, p, next);
+        return true;
+      },
+      createRecoveryEvidence: async (p, text) => {
+        const fault = takeFault(p, 'evidence') ?? takeFault('*', 'evidence');
+        if (fault?.kind === 'throw') throw new Error('evidence I/O failed');
+        if (fault?.kind === 'uncertain-durability') {
+          files.set(p, text);
+          const err = new Error('dirSync failed');
+          err.published = true;
+          throw err;
+        }
+        if (files.has(p) || fault?.kind === 'eexist-conflict') {
+          if (fault?.kind === 'eexist-conflict' && !files.has(p)) {
+            files.set(p, '{"corrupt":"evidence"}\n');
+          }
+          const err = new Error(`Atlas recovery evidence already exists: ${p}`);
+          err.code = 'EEXIST';
+          throw err;
+        }
+        files.set(p, text);
+      },
+      replaceRecoveryJournal: async (p, expectedText, nextText) => {
+        const fault = takeFault(p, 'journal');
+        if (fault?.kind === 'throw') throw new Error('journal I/O failed');
+        if (fault?.kind === 'refuse') return false;
+        const current = files.get(p) ?? null;
+        if (expectedText === null ? current !== null : current !== expectedText) return false;
+        if (fault?.kind === 'uncertain-durability') {
+          files.set(p, nextText);
+          const err = new Error('dirSync failed');
+          err.published = true;
+          throw err;
+        }
+        files.set(p, nextText);
         return true;
       },
       openLeaf: async () => {},
@@ -1041,25 +1186,263 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
         assert.equal(v22.mergeBoards(sc.managed_ids, board, template2).ok, false,
           'unowned reserved ids refuse the next merge instead of being overwritten');
       }
-      // RF-2: working board mutates between openBoard's first read and the
-      // sidecar CAS -> refusal, journal (pending_refresh) retained, no open.
+      // RF-2 (real persistence-boundary fault injection across ALL FOUR paths):
+      // working board mutates INSIDE port.process(sidecarPath) -> post-CAS
+      // verification triggers sidecar rollback AND reverted journal, no open.
       {
-        const { port, controller, entry, opens } = await mkPending('module-open-rf2');
-        const realRead = port.read.bind(port);
-        let reads = 0;
-        port.read = async (p) => {
-          const text = await realRead(p);
-          if (p === entry.working_path && text !== null) {
-            reads += 1;
-            if (reads === 2) return text + ' ';
-          }
-          return text;
-        };
-        const res = await controller.openBoard(entry, null);
-        assert.equal(res.ok, false);
-        assert.equal(opens(), 0);
-        assert.ok(sidecarOf(port, entry).pending_refresh, 'journal retained when board changed during recovery');
+        // Path 1: openBoard (both rolled-back-before and promoted-after)
+        for (const mode of ['before', 'after']) {
+          const { port, controller, entry, opens } = await mkPending(`module-rf2-open-${mode}`,
+            mode === 'after' ? (p, e, { afterText }) => p.files.set(e.working_path, afterText) : undefined);
+          port.faults.push({
+            path: statePathOf(entry),
+            op: 'process',
+            afterWrite: (filesMap, _p) => {
+              filesMap.set(entry.working_path, filesMap.get(entry.working_path) + ' ');
+            },
+          });
+          const res = await controller.openBoard(entry, null);
+          assert.equal(res.ok, false);
+          assert.equal(opens(), 0);
+          assert.ok(sidecarOf(port, entry).pending_refresh, `pending_refresh rolled back & retained (${mode})`);
+          const journal = JSON.parse(port.files.get(settlementJournalPath(entry)));
+          assert.equal(journal.phase, 'reverted');
+        }
+
+        // Path 2 & 3: refreshBoard Step 0 + refreshBoard Step 4 finalization + Step 2 rollback
+        {
+          // Refresh Step 0 RF-2:
+          const { port, controller, entry } = await mkPending('module-rf2-refresh-step0');
+          const t1Preview = await controller.previewRefresh({ ...entryFor(t1, entry.id).entry, sha256: entry.sha256 });
+          // Prepare valid pending_refresh where working == afterText matches promoted-after, then mutate during Step 0 settle:
+          const previewBefore = await controller.previewRefresh({
+            ...entry, template_path: entry.template_path, sha256: entry.sha256,
+          });
+          assert.equal(previewBefore.ok, true);
+          port.faults.push({
+            path: statePathOf(entry),
+            op: 'process',
+            afterWrite: (filesMap) => {
+              filesMap.set(entry.working_path, filesMap.get(entry.working_path) + ' ');
+            },
+          });
+          const step0Res = await controller.refreshBoard(
+            entry, previewBefore.templateText, previewBefore.workingText, previewBefore.ownershipText);
+          assert.equal(step0Res.ok, false);
+          assert.ok(sidecarOf(port, entry).pending_refresh, 'Step 0 RF-2 retained pending_refresh');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'reverted');
+        }
+        {
+          // Refresh Step 4 RF-2 (post-working write mutates before Step 4 settlement finishes):
+          const { port, controller, entry } = await setup('module-rf2-refresh-step4');
+          // skip=1 skips Step 1 staging CAS and fires on Step 4 settlement CAS
+          port.faults.push({
+            path: statePathOf(entry),
+            op: 'process',
+            skip: 1,
+            afterWrite: (filesMap) => {
+              filesMap.set(entry.working_path, filesMap.get(entry.working_path) + ' ');
+            },
+          });
+          const res = await refreshVia(controller, entry);
+          assert.equal(res.ok, false);
+          assert.ok(sidecarOf(port, entry).pending_refresh, 'Step 4 RF-2 rolled back sidecar pending_refresh');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'reverted');
+        }
+        {
+          // Refresh Step 2 rollbackCleanSidecar also traverses settlement journal & evidence:
+          const { port, controller, entry } = await setup('module-rf2-rollback');
+          const preview = await controller.previewRefresh(entry);
+          const realProcess = port.process;
+          port.process = async (p, fn) => {
+            if (p === entry.working_path) { port.open = true; port.process = realProcess; }
+            return realProcess(p, fn);
+          };
+          const refused = await controller.refreshBoard(entry, preview.templateText, preview.workingText, preview.ownershipText);
+          assert.equal(refused.ok, false);
+          port.open = false;
+          const journal = JSON.parse(port.files.get(settlementJournalPath(entry)));
+          assert.equal(journal.settlement_kind, 'rollback-before');
+          assert.equal(journal.phase, 'verified');
+          assert.ok(port.files.has(journal.evidence_path));
+        }
+
+        // Path 4: applyReconciliation RF-2
+        {
+          const { port, controller, entry } = await mkPending('module-rf2-reconcile',
+            (p, e) => p.files.set(e.working_path, p.files.get(e.working_path) + ' '));
+          const preview = await controller.previewReconciliation(entry);
+          assert.equal(preview.ok, true);
+          port.faults.push({
+            path: statePathOf(entry),
+            op: 'process',
+            afterWrite: (filesMap) => {
+              filesMap.set(entry.working_path, filesMap.get(entry.working_path) + ' ');
+            },
+          });
+          const prepRf2 = controller.prepareReconciliationProposal(preview, { approvedAdoptionIds: [] });
+          assert.equal(prepRf2.ok, true);
+          const res = await controller.applyReconciliation(preview, { approvedAdoptionIds: [] }, prepRf2.proposal);
+          assert.equal(res.ok, false);
+          assert.ok(sidecarOf(port, entry).pending_refresh, 'applyReconciliation RF-2 rolled back pending_refresh');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'reverted');
+        }
       }
+
+      // Journal & crash-recovery matrix J01–J06 + N09 rollback failure:
+      {
+        // J01: Existing evidence path contains different bytes -> integrity refusal, no overwrite
+        {
+          const { port, controller, entry } = await mkPending('module-j01');
+          port.faults.push({ path: '*', op: 'evidence', kind: 'eexist-conflict' });
+          const res = await controller.openBoard(entry, null);
+          assert.equal(res.ok, false);
+          assert.equal(res.reasonCode, 'evidence-integrity-conflict');
+          assert.equal(port.files.get(settlementJournalPath(entry)), undefined, 'J01 refused before writing journal');
+        }
+
+        // J02: Crash after publishing 'prepared' journal (before sidecar CAS commits) -> restart recovers
+        {
+          const { port, controller, entry, opens } = await mkPending('module-j02',
+            (p, e, { afterText }) => p.files.set(e.working_path, afterText));
+          // Sidecar CAS throws simulating process crash right after journal 'prepared' write:
+          port.faults.push({ path: statePathOf(entry), op: 'process', kind: 'throw-before' });
+          await assert.rejects(() => controller.openBoard(entry, null), /disk full/);
+          assert.equal(opens(), 0);
+          assert.ok(sidecarOf(port, entry).pending_refresh, 'sidecar still pending before recovery');
+          // Fresh Controller instance ("restart"):
+          const restarted = new Controller(port);
+          const insp = await restarted.inspectBoardRecovery(entry);
+          assert.equal(insp.kind, 'needs-recovery');
+          assert.equal(insp.action, 'complete-prepared');
+          assert.equal((await restarted.openBoard(entry, null)).action, 'opened');
+          assert.equal(sidecarOf(port, entry).pending_refresh, undefined);
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'verified');
+        }
+
+        // J03: Crash during journal finalization (sidecar CAS committed, journal still 'prepared') -> restart recovers
+        {
+          const { port, controller, entry } = await setup('module-j03');
+          // skip=1 skips Step 3 'prepared' publication and fails on Step 7 'verified' finalization
+          port.faults.push({ path: settlementJournalPath(entry), op: 'journal', kind: 'refuse', skip: 1 });
+          const mid = await refreshVia(controller, entry);
+          assert.equal(mid.ok, false);
+          assert.equal(mid.reasonCode, 'active-settlement-journal');
+          assert.equal(sidecarOf(port, entry).pending_refresh, undefined, 'sidecar already committed');
+          const restarted = new Controller(port);
+          const insp = await restarted.inspectBoardRecovery(entry);
+          assert.equal(insp.kind, 'needs-recovery');
+          assert.equal(insp.action, 'finalize-verified');
+          // Preview refuses read-only without mutating until recovery executes (J05):
+          const preRefuse = await restarted.previewRefresh(entry);
+          assert.equal(preRefuse.ok, false);
+          assert.equal(preRefuse.reasonCode, 'active-settlement-journal');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'prepared');
+          // Opening executes recovery and transitions journal -> 'verified':
+          assert.equal((await restarted.openBoard(entry, null)).action, 'opened');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'verified');
+        }
+
+        // N09: Rollback failure after post-CAS working change leaves discoverable active 'prepared' journal
+        {
+          const { port, controller, entry, opens } = await mkPending('module-n09');
+          port.faults.push({
+            path: statePathOf(entry),
+            op: 'process',
+            afterWrite: (filesMap) => {
+              filesMap.set(entry.working_path, filesMap.get(entry.working_path) + ' ');
+            },
+          });
+          // Rollback CAS attempt ALSO fails -> leaves journal 'prepared':
+          port.faults.push({ path: statePathOf(entry), op: 'process', kind: 'refuse' });
+          const firstFail = await controller.openBoard(entry, null);
+          assert.equal(firstFail.ok, false);
+          assert.equal(firstFail.reasonCode, 'active-settlement-journal');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'prepared');
+
+          // Across restart while rollback continues failing: still discovered, refuses open & previewRefresh:
+          const restarted = new Controller(port);
+          const insp = await restarted.inspectBoardRecovery(entry);
+          assert.equal(insp.kind, 'needs-recovery');
+          assert.equal(insp.action, 'rollback-sidecar');
+          port.faults.push({ path: statePathOf(entry), op: 'process', kind: 'refuse' });
+          const secondFail = await restarted.openBoard(entry, null);
+          assert.equal(secondFail.ok, false);
+          assert.equal(opens(), 0);
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'prepared');
+          const blockedPreview = await restarted.previewRefresh(entry);
+          assert.equal(blockedPreview.ok, false);
+          assert.equal(blockedPreview.reasonCode, 'active-settlement-journal');
+
+          // Once transient fault clears, recovery rolls sidecar back -> 'reverted' & surfaces reconcilable divergence:
+          const diverged = await restarted.openBoard(entry, null);
+          assert.equal(diverged.ok, false);
+          assert.equal(diverged.reconcilable, true);
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'reverted');
+        }
+
+        // J04: Sequential settlements retain earlier immutable .evidence-<sha>.json history
+        {
+          const { port, controller, entry } = await setup('module-j04');
+          assert.equal((await refreshVia(controller, entry)).ok, true);
+          const firstEvidenceKeys = [...port.files.keys()].filter((k) => k.includes('.evidence-'));
+          assert.equal(firstEvidenceKeys.length, 1);
+          const firstEvidenceBytes = port.files.get(firstEvidenceKeys[0]);
+          const t3 = structuredClone(t2);
+          t3.nodes.push(card('los-concept-d', 560, 240));
+          t3.nodes[0].height = 640;
+          const nextEntry = entryFor(t3, entry.id).entry;
+          port.files.set(nextEntry.template_path, serializeBoard(t3));
+          assert.equal((await refreshVia(controller, nextEntry)).ok, true);
+          const allEvidenceKeys = [...port.files.keys()].filter((k) => k.includes('.evidence-'));
+          assert.equal(allEvidenceKeys.length, 2, 'historical evidence preserved on disk alongside new settlement');
+          assert.equal(port.files.get(firstEvidenceKeys[0]), firstEvidenceBytes);
+        }
+
+        // J05: Previews and cancellations perform zero filesystem mutations
+        {
+          const { port, controller, entry } = await mkPending('module-j05',
+            (p, e) => p.files.set(e.working_path, p.files.get(e.working_path) + ' '));
+          const before = snapshot(port);
+          const insp = await controller.inspectBoardRecovery(entry);
+          assert.equal(insp.kind, 'none');
+          const rPrev = await controller.previewReconciliation(entry);
+          assert.equal(rPrev.ok, true);
+          const mPrev = await controller.previewRefresh(entry);
+          assert.equal(mPrev.ok, false);
+          assert.equal(mPrev.reconcilable, true);
+          assert.equal(snapshot(port), before, 'read-only inspection and previews never mutate files');
+        }
+
+        // J06: Persisted journal with invalid path, settlement_id mismatch, or missing evidence fails closed
+        {
+          const { port, controller, entry } = await setup('module-j06');
+          assert.equal((await refreshVia(controller, entry)).ok, true);
+          const jPath = settlementJournalPath(entry);
+          const validJournal = JSON.parse(port.files.get(jPath));
+          // Case 1: path traversal in evidence_path
+          port.files.set(jPath, JSON.stringify({ ...validJournal, evidence_path: '../escape.json' }) + '\n');
+          assert.equal((await controller.inspectBoardRecovery(entry)).kind, 'refused');
+          assert.equal((await controller.openBoard(entry, null)).ok, false);
+          // Case 2: tampered evidence content & mismatched settlement_id / missing evidence
+          port.files.set(jPath, JSON.stringify(validJournal) + '\n');
+          const origEvText = port.files.get(validJournal.evidence_path);
+          const origEvObj = JSON.parse(origEvText);
+          port.files.set(validJournal.evidence_path, JSON.stringify({
+            ...origEvObj,
+            expected_sidecar_text: origEvObj.expected_sidecar_text + ' ',
+          }) + '\n');
+          assert.equal((await controller.inspectBoardRecovery(entry)).kind, 'refused');
+          assert.equal((await controller.openBoard(entry, null)).ok, false);
+          port.files.set(validJournal.evidence_path, origEvText);
+          port.files.set(jPath, JSON.stringify({ ...validJournal, settlement_id: 'f'.repeat(64) }) + '\n');
+          assert.equal((await controller.inspectBoardRecovery(entry)).kind, 'refused');
+          port.files.delete(validJournal.evidence_path);
+          port.files.set(jPath, JSON.stringify(validJournal) + '\n');
+          assert.equal((await controller.inspectBoardRecovery(entry)).kind, 'refused');
+        }
+      }
+
       // R09c: pre-write crash (board still at before ids + edit) must not
       // stamp the target template over before coordinates.
       {
@@ -1080,30 +1463,215 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
         assert.equal(res.ok, false);
         assert.ok(sidecarOf(port, entry).pending_refresh);
       }
-      // A03/A08 (FIX-01): independently introduced reserved id matching the
-      // intended after set is ambiguous without object evidence — never
-      // adopted, and a later refresh must not overwrite it as managed.
+
+      // A03 (Mixed-generation 4-object two-refresh witness):
+      // Legacy board (no template_geometry) refreshes across T2 -> T3:
+      // 1) old-gen moved card stays preserved;
+      // 2) old-gen card sitting at T2's default coords stays in geometry_uncertain_ids so T3 never snaps it;
+      // 3) newly added T2 card left untouched reflows on T3;
+      // 4) newly added T2 card moved by user before T3 stays preserved.
       {
-        const { port, controller, entry } = await mkPending('module-open-a03',
-          (port, e, { afterText }) => {
-            const board = v22.parseBoard(afterText);
-            // External edit: keep only before board + the intended new node, altered.
-            const intended = board.nodes.find((n) => !sidecarOf(port, e).managed_ids.includes(n.id));
-            const before = v22.parseBoard(port.files.get(e.working_path));
-            if (intended) {
-              const forged = { ...intended, text: 'externally authored' };
-              port.files.set(e.working_path, v22.serializeBoard({ ...before, nodes: [...before.nodes, forged] }));
-            }
-          });
-        const preview = await controller.previewReconciliation(entry);
-        assert.equal(preview.ok, true);
-        assert.equal(preview.verifiedNewIds.length, 0, 'presence alone must not verify ownership');
-        assert.ok(preview.ambiguousIds.length >= 0);
-        const done = await controller.reconcileDivergedBoard(entry, preview.workingSha256);
-        assert.equal(done.ok, true);
-        const sc = sidecarOf(port, entry);
-        const forgedId = preview.ambiguousIds[0];
-        if (forgedId) assert.equal(sc.managed_ids.includes(forgedId), false, 'ambiguous id not adopted');
+        const port = makePort();
+        const controller = new Controller(port);
+        const g1 = {
+          nodes: [
+            group('los-group-domain-m', 0, 0, 920, 440),
+            card('los-concept-moved', 40, 40),
+            card('los-concept-coincident', 40, 240),
+          ],
+          edges: [],
+        };
+        const g2 = {
+          nodes: [
+            group('los-group-domain-m', 0, 0, 920, 440),
+            card('los-concept-moved', 40, 40),
+            card('los-concept-coincident', 40, 240), // matches legacy working coords!
+            card('los-concept-untouched', 560, 40),
+            card('los-concept-custom', 560, 240),
+          ],
+          edges: [],
+        };
+        const g3 = {
+          nodes: [
+            group('los-group-domain-m', 0, 0, 920, 740),
+            card('los-concept-moved', 40, 40),
+            card('los-concept-coincident', 200, 500), // moved in T3!
+            card('los-concept-untouched', 560, 500), // moved in T3!
+            card('los-concept-custom', 560, 240),
+          ],
+          edges: [],
+        };
+        const e1 = entryFor(g1, 'module-mixed-gen');
+        port.files.set(e1.entry.template_path, e1.text);
+        assert.equal((await controller.openBoard(e1.entry, e1.text)).action, 'created');
+        // Downgrade to legacy sidecar (no template_geometry) & move one old-gen card:
+        const legacyWorking = parseBoard(port.files.get(e1.entry.working_path));
+        Object.assign(node(legacyWorking, 'los-concept-moved'), { x: 900, y: 900 });
+        port.files.set(e1.entry.working_path, serializeBoard(legacyWorking));
+        port.files.set(statePathOf(e1.entry), JSON.stringify({
+          schema_version: 1,
+          template_sha256: e1.entry.sha256,
+          managed_ids: managedOf(g1),
+        }) + '\n');
+
+        // Refresh 1 against g2:
+        const e2 = entryFor(g2, 'module-mixed-gen');
+        port.files.set(e2.entry.template_path, e2.text);
+        assert.equal((await refreshVia(controller, e2.entry)).ok, true);
+        const sc1 = sidecarOf(port, e2.entry);
+        assert.ok(sc1.geometry_uncertain_ids.includes('los-concept-moved'));
+        assert.ok(sc1.geometry_uncertain_ids.includes('los-concept-coincident'));
+        assert.equal(sc1.template_geometry['los-concept-coincident'], undefined, 'coincident old-gen stripped from template_geometry');
+        assert.ok(sc1.template_geometry['los-concept-untouched'], 'new card receives measured baseline');
+        assert.ok(sc1.template_geometry['los-concept-custom'], 'new card receives measured baseline');
+
+        // Before Refresh 2, user customizes los-concept-custom while leaving los-concept-untouched untouched:
+        const afterR1 = parseBoard(port.files.get(e2.entry.working_path));
+        Object.assign(node(afterR1, 'los-concept-custom'), { x: 800, y: 300 });
+        port.files.set(e2.entry.working_path, serializeBoard(afterR1));
+
+        // Refresh 2 against g3:
+        const e3 = entryFor(g3, 'module-mixed-gen');
+        port.files.set(e3.entry.template_path, e3.text);
+        assert.equal((await refreshVia(controller, e3.entry)).ok, true);
+        const finalBoard = parseBoard(port.files.get(e3.entry.working_path));
+        assert.deepEqual(box(node(finalBoard, 'los-concept-moved')), [900, 900, 320, 160]);
+        assert.deepEqual(box(node(finalBoard, 'los-concept-coincident')), [40, 240, 320, 160],
+          'old-gen card at T2 default coords must stay protected in T3');
+        assert.deepEqual(box(node(finalBoard, 'los-concept-untouched')), [560, 500, 320, 160],
+          'untouched T2 card reflows cleanly to T3');
+        assert.deepEqual(box(node(finalBoard, 'los-concept-custom')), [800, 300, 320, 160],
+          'user-customized T2 card stays at user coordinates');
+      }
+
+      // A04 + O01 + O02 + Canvas uniqueness: production object_evidence flow,
+      // explicit opt-in adoption, forged/ambiguous refusal, and proposal tampering invalidation.
+      {
+        // Case A: Forged reserved node with modified text -> ambiguousIds non-empty, refused adoption
+        {
+          const { port, controller, entry } = await mkPending('module-open-a03',
+            (port, e, { afterText }) => {
+              const board = v22.parseBoard(afterText);
+              const intended = board.nodes.find((n) => !sidecarOf(port, e).managed_ids.includes(n.id));
+              const before = v22.parseBoard(port.files.get(e.working_path));
+              if (intended) {
+                const forged = { ...intended, text: 'externally authored' };
+                port.files.set(e.working_path, v22.serializeBoard({ ...before, nodes: [...before.nodes, forged] }));
+              }
+            });
+          const preview = await controller.previewReconciliation(entry);
+          assert.equal(preview.ok, true);
+          assert.equal(preview.adoptionCandidateIds.length, 0, 'presence alone must not verify ownership');
+          assert.deepEqual(preview.ambiguousIds, ['los-concept-c'], 'non-vacuous ambiguous detection');
+          const badAdopt = await controller.reconcileDivergedBoard(
+            entry, preview.workingSha256, { approvedAdoptionIds: ['los-concept-c'] });
+          assert.equal(badAdopt.ok, false, 'approving ambiguous id must refuse');
+          const done = await controller.reconcileDivergedBoard(entry, preview.workingSha256);
+          assert.equal(done.ok, true);
+          assert.equal(sidecarOf(port, entry).managed_ids.includes('los-concept-c'), false);
+        }
+
+        // Case B: Production refreshBoard creates real object_evidence; interrupted at Step 3, user adds
+        // a harmless note so workingSha is third digest while los-concept-c matches object_evidence.
+        // O01: Unchecked (approvedAdoptionIds: []) -> stays unadopted even though object_evidence matches!
+        {
+          const { port, controller, entry } = await setup('module-o01');
+          port.faults.push({ path: entry.working_path, op: 'process', kind: 'mutate-after' });
+          assert.equal((await refreshVia(controller, entry)).ok, false);
+          // Clean Canvas mutation to produce valid diverged JSON keeping los-concept-c identical to production write:
+          const writtenBoard = v22.parseBoard(port.lastWritten.get(entry.working_path));
+          writtenBoard.nodes.push(card('user-divergence-note', 99, 99));
+          port.files.set(entry.working_path, serializeBoard(writtenBoard));
+
+          const preview = await controller.previewReconciliation(entry);
+          assert.equal(preview.ok, true, preview.reason);
+          assert.deepEqual(preview.adoptionCandidateIds, ['los-concept-c']);
+          assert.deepEqual(preview.ambiguousIds, []);
+          assert.equal(preview.defaultPlan.settledSidecar.managed_ids.includes('los-concept-c'), false,
+            'O01 default plan must not auto-adopt candidates');
+          const noAdoptPrep = controller.prepareReconciliationProposal(preview, { approvedAdoptionIds: [] });
+          assert.equal(noAdoptPrep.ok, true);
+          const doneNoAdopt = await controller.applyReconciliation(
+            preview, { approvedAdoptionIds: [] }, noAdoptPrep.proposal);
+          assert.equal(doneNoAdopt.ok, true, doneNoAdopt.reason);
+          assert.equal(sidecarOf(port, entry).managed_ids.includes('los-concept-c'), false,
+            'O01 matching staged object without explicit approval stays unadopted');
+        }
+
+        // Case C: Explicit candidate approval + O02 proposal/external modification invalidation + N04
+        {
+          const { port, controller, entry } = await setup('module-o02');
+          port.faults.push({ path: entry.working_path, op: 'process', kind: 'mutate-after' });
+          assert.equal((await refreshVia(controller, entry)).ok, false);
+          const writtenBoard = v22.parseBoard(port.lastWritten.get(entry.working_path));
+          writtenBoard.nodes.push(card('user-note-o02', 55, 55));
+          port.files.set(entry.working_path, serializeBoard(writtenBoard));
+
+          const preview = await controller.previewReconciliation(entry);
+          assert.equal(preview.ok, true);
+          const approvedPrep = controller.prepareReconciliationProposal(
+            preview, { approvedAdoptionIds: ['los-concept-c'] });
+          assert.equal(approvedPrep.ok, true);
+
+          // O02a: Mutated proposedSidecarSha256 invalidates approval
+          const tamperedProposal = { ...approvedPrep.proposal, proposedSidecarSha256: 'f'.repeat(64) };
+          const rejectedTamper = await controller.applyReconciliation(
+            preview, { approvedAdoptionIds: ['los-concept-c'] }, tamperedProposal);
+          assert.equal(rejectedTamper.ok, false, 'O02 mutated proposed ownership must be rejected');
+
+          // O02b: Mutated preview.defaultPlan invalidates approval
+          const mutatedPreview = {
+            ...preview,
+            defaultPlan: { ...preview.defaultPlan, settledSidecarSha256: 'e'.repeat(64) },
+          };
+          const rejectedPreviewTamper = await controller.applyReconciliation(
+            mutatedPreview, { approvedAdoptionIds: ['los-concept-c'] }, approvedPrep.proposal);
+          assert.equal(rejectedPreviewTamper.ok, false, 'O02 mutated preview ownership must be rejected');
+
+          // N04: External Canvas edit after opening modal invalidates stale approval
+          const preEditWorking = port.files.get(entry.working_path);
+          const editedBoard = v22.parseBoard(preEditWorking);
+          editedBoard.nodes.push(card('user-late-edit', 10, 10));
+          port.files.set(entry.working_path, serializeBoard(editedBoard));
+          const staleApply = await controller.applyReconciliation(
+            preview, { approvedAdoptionIds: ['los-concept-c'] }, approvedPrep.proposal);
+          assert.equal(staleApply.ok, false, 'N04 external canvas edit after modal preview must refuse');
+          port.files.set(entry.working_path, preEditWorking);
+
+          // Valid apply succeeds & keeps surviving pre-existing nodes in geometry_uncertain_ids:
+          const applied = await controller.applyReconciliation(
+            preview, { approvedAdoptionIds: ['los-concept-c'] }, approvedPrep.proposal);
+          assert.equal(applied.ok, true, applied.reason);
+          const finalSc = sidecarOf(port, entry);
+          assert.equal(finalSc.managed_ids.includes('los-concept-c'), true);
+          assert.ok(finalSc.geometry_uncertain_ids.includes('los-concept-b'),
+            'surviving pre-existing card kept in geometry_uncertain_ids instead of global after_template_geometry promotion');
+          assert.equal(finalSc.template_geometry['los-concept-b'], undefined);
+          assert.ok(finalSc.template_geometry['los-concept-c'], 'explicitly adopted new card retains template geometry');
+        }
+
+        // Case D: Duplicate working Canvas node IDs & kind mismatch (node vs edge) fail closed in previewReconciliation
+        {
+          const { port, controller, entry } = await setup('module-dup-canvas');
+          port.faults.push({ path: entry.working_path, op: 'process', kind: 'mutate-after' });
+          assert.equal((await refreshVia(controller, entry)).ok, false);
+          const writtenBoard = v22.parseBoard(port.lastWritten.get(entry.working_path));
+          const dupBoard = structuredClone(writtenBoard);
+          dupBoard.nodes.push(structuredClone(dupBoard.nodes[0]));
+          port.files.set(entry.working_path, serializeBoard(dupBoard));
+          const dupPreview = await controller.previewReconciliation(entry);
+          assert.equal(dupPreview.ok, false, 'duplicate Canvas ids must refuse before lookup map overwrite');
+
+          // Kind mismatch: replace los-concept-c node with an edge sharing the same id -> classified ambiguous, not candidate
+          const edgeSpoof = structuredClone(writtenBoard);
+          edgeSpoof.nodes = edgeSpoof.nodes.filter((n) => n.id !== 'los-concept-c');
+          edgeSpoof.edges.push({ id: 'los-concept-c', fromNode: 'los-concept-a', toNode: 'los-concept-b' });
+          port.files.set(entry.working_path, serializeBoard(edgeSpoof));
+          const kindPreview = await controller.previewReconciliation(entry);
+          assert.equal(kindPreview.ok, true);
+          assert.deepEqual(kindPreview.adoptionCandidateIds, []);
+          assert.deepEqual(kindPreview.ambiguousIds, ['los-concept-c']);
+        }
       }
       // R05: sidecar changes during recovery (CAS refusal) -> no open.
       {

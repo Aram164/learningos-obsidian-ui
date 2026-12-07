@@ -31,6 +31,7 @@ export interface PendingBoardRefresh {
   target_template_sha256: string;
   after_managed_ids: string[];
   after_template_geometry?: Record<string, NodeGeometry>;
+  after_geometry_uncertain_ids?: string[];
   object_evidence?: PendingObjectEvidence[];
 }
 
@@ -39,6 +40,7 @@ export interface BoardSidecar {
   template_sha256: string;
   managed_ids: string[];
   template_geometry?: Record<string, NodeGeometry>;
+  geometry_uncertain_ids?: string[];
   pending_refresh?: PendingBoardRefresh;
 }
 
@@ -71,6 +73,7 @@ export type MergeResult =
       ok: true;
       canvas: CanvasData;
       managedIds: string[];
+      uncertainGeometryIds: string[];
       migrations: MergeMigrations;
       layoutConflicts: readonly BoardLayoutConflict[];
     }
@@ -82,7 +85,12 @@ export type ReconciledSidecarResult =
       state: 'clean' | 'rolled-back-before' | 'promoted-after';
       settledSidecar: BoardSidecar;
     }
-  | { ok: false; reason: string };
+  | {
+      ok: false;
+      reason: string;
+      reasonCode: 'diverged-pending-refresh';
+      reconcilable: true;
+    };
 
 const RESERVED_PREFIXES = [
   'los-concept-', 'los-rel-', 'los-evidence-', 'los-scope-', 'los-group-', 'los-external-',
@@ -91,8 +99,12 @@ const HEX64_RE = /^[a-f0-9]{64}$/;
 /** Core's GROUP_PAD (atlas_boards.py): the margin a grown group keeps around a member. */
 const MEMBER_PAD = 40;
 
-function isReserved(id: string): boolean {
+export function isReservedBoardId(id: string): boolean {
   return RESERVED_PREFIXES.some((prefix) => id.startsWith(prefix));
+}
+
+function isReserved(id: string): boolean {
+  return isReservedBoardId(id);
 }
 
 function isManagedGroupId(id: string): boolean {
@@ -225,6 +237,20 @@ function idsOf(items: CanvasObject[] | undefined): string[] | null {
   return ids;
 }
 
+export function validateCanvasObjectIdentities(
+  board: CanvasData,
+): { ok: true; nodeIds: string[]; edgeIds: string[] } | { ok: false; reason: string } {
+  const nodeIds = idsOf(board.nodes ?? []);
+  const edgeIds = idsOf(board.edges ?? []);
+  if (!nodeIds || !edgeIds) {
+    return { ok: false, reason: 'Board contains duplicate or missing object ids.' };
+  }
+  if (new Set([...nodeIds, ...edgeIds]).size !== nodeIds.length + edgeIds.length) {
+    return { ok: false, reason: 'Board node and edge ids overlap.' };
+  }
+  return { ok: true, nodeIds, edgeIds };
+}
+
 /**
  * Merge `nextTemplate` into the working board.
  *
@@ -246,6 +272,7 @@ export function mergeBoards(
   working: CanvasData,
   nextTemplate: CanvasData,
   previousTemplateGeometry?: Readonly<Record<string, NodeGeometry>>,
+  uncertainGeometryIds: readonly string[] = [],
 ): MergeResult {
   const workingNodes = working.nodes ?? [];
   const workingEdges = working.edges ?? [];
@@ -302,18 +329,22 @@ export function mergeBoards(
     }
   }
 
+  const uncertain = new Set(uncertainGeometryIds);
+  const nextUncertainGeometryIds = new Set<string>();
+
   // First pass: resolve managed group boxes and anchors so member cards know their target group anchor.
   const groupAnchors = new Map<string, { x: number; y: number }>();
   for (const [gid, nextBox] of nextGroups) {
     const tGroup = templateById.get(gid)!;
     const wGroup = workingById.get(gid);
-    const prevBox = previousTemplateGeometry?.[gid];
+    const prevBox = uncertain.has(gid) ? undefined : previousTemplateGeometry?.[gid];
     const node: CanvasObject = { ...tGroup };
     if (!wGroup) {
       groupAnchors.set(gid, { x: nextBox.x, y: nextBox.y });
     } else if (!prevBox) {
-      // Conservative policy when historical template geometry is unavailable:
-      // keep working anchor and never shrink user-enlarged or grown template bounds.
+      // Conservative policy when historical template geometry is unavailable or uncertain:
+      // keep working anchor, propagate uncertain status, and never shrink user-enlarged or grown template bounds.
+      nextUncertainGeometryIds.add(gid);
       const wBox = toGeometry(wGroup);
       node.x = wBox.x;
       node.y = wBox.y;
@@ -380,14 +411,18 @@ export function mergeBoards(
       placeInNextGroup();
     } else {
       const curBox = toGeometry(current);
-      const prevBox = previousTemplateGeometry?.[sourceId];
+      const isUncertain = uncertain.has(id) || uncertain.has(sourceId);
+      const prevBox = isUncertain ? undefined : previousTemplateGeometry?.[sourceId];
       if (!prevBox) {
-        // Conservative policy when historical template geometry is unavailable.
+        // Conservative policy when historical template geometry is unavailable or uncertain:
+        // preserve working geometry verbatim and keep geometry protection on subsequent refreshes.
+        nextUncertainGeometryIds.add(id);
         node.x = curBox.x;
         node.y = curBox.y;
         node.width = curBox.width;
         node.height = curBox.height;
-        if (!sameGeometry(curBox, nextBox)) customizedGeometryIds.add(id);
+        customizedGeometryIds.add(id);
+        if (nextGroupId) customizedMembers.set(id, nextGroupId);
       } else {
         const prevGroupId = findContainingGroup(prevBox, prevGroups);
         const cardUntouched = sameGeometry(curBox, prevBox);
@@ -482,6 +517,9 @@ export function mergeBoards(
       merged.set(id, { ...node });
     } else if (retired) {
       merged.set(id, { ...node, losRetired: true });
+      if (uncertain.has(id) || !previousTemplateGeometry?.[id]) {
+        nextUncertainGeometryIds.add(id);
+      }
     }
   }
 
@@ -564,6 +602,7 @@ export function mergeBoards(
     ok: true,
     canvas,
     managedIds: [...templateNodeIds, ...templateEdgeIds, ...retiredIds],
+    uncertainGeometryIds: [...nextUncertainGeometryIds].sort(),
     migrations: {
       nodes: nodeMigrations,
       repointedEdges: repointedEdgeRecords,
@@ -595,20 +634,59 @@ export function sidecarFor(
   managedIds: readonly string[],
   templateGeometry?: Readonly<Record<string, NodeGeometry>>,
   pendingRefresh?: PendingBoardRefresh,
+  geometryUncertainIds?: readonly string[],
 ): BoardSidecar {
+  const uncertain = geometryUncertainIds
+    ? [...new Set(geometryUncertainIds)].sort()
+    : undefined;
+  const uncertainSet = new Set(uncertain ?? []);
+  const filteredGeometry = templateGeometry
+    ? Object.fromEntries(
+        Object.entries(templateGeometry).filter(([id]) => !uncertainSet.has(id)),
+      )
+    : undefined;
   const record: BoardSidecar = {
     schema_version: 1,
     template_sha256: templateSha256,
     managed_ids: [...managedIds],
   };
-  if (templateGeometry !== undefined) {
-    record.template_geometry = { ...templateGeometry };
+  if (filteredGeometry !== undefined) {
+    record.template_geometry = filteredGeometry;
+  }
+  if (uncertain && uncertain.length > 0) {
+    record.geometry_uncertain_ids = uncertain;
   }
   if (pendingRefresh !== undefined) {
     record.pending_refresh = pendingRefresh;
   }
   return record;
 }
+
+const SIDECAR_KEYS = new Set([
+  'schema_version',
+  'template_sha256',
+  'managed_ids',
+  'template_geometry',
+  'geometry_uncertain_ids',
+  'pending_refresh',
+]);
+
+const PENDING_REFRESH_KEYS = new Set([
+  'before_working_sha256',
+  'after_working_sha256',
+  'target_template_sha256',
+  'after_managed_ids',
+  'after_template_geometry',
+  'after_geometry_uncertain_ids',
+  'object_evidence',
+]);
+
+const OBJECT_EVIDENCE_KEYS = new Set([
+  'id',
+  'kind',
+  'beforeSha256',
+  'afterSha256',
+]);
 
 function validGeometryMap(raw: unknown): raw is Record<string, NodeGeometry> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
@@ -632,18 +710,34 @@ function validManagedIds(raw: unknown): raw is string[] {
 function validPendingRefresh(raw: unknown): raw is PendingBoardRefresh {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
   const p = raw as Record<string, unknown>;
+  if (!Object.keys(p).every((k) => PENDING_REFRESH_KEYS.has(k))) return false;
   if (typeof p.before_working_sha256 !== 'string' || !HEX64_RE.test(p.before_working_sha256)) return false;
   if (typeof p.after_working_sha256 !== 'string' || !HEX64_RE.test(p.after_working_sha256)) return false;
   if (typeof p.target_template_sha256 !== 'string' || !HEX64_RE.test(p.target_template_sha256)) return false;
   if (!validManagedIds(p.after_managed_ids)) return false;
+  const afterManagedSet = new Set(p.after_managed_ids);
   if (p.after_template_geometry !== undefined && !validGeometryMap(p.after_template_geometry)) return false;
+  if (p.after_geometry_uncertain_ids !== undefined) {
+    if (!validManagedIds(p.after_geometry_uncertain_ids)) return false;
+    const uncertainSet = new Set(p.after_geometry_uncertain_ids);
+    if ([...uncertainSet].some((id) => !afterManagedSet.has(id))) return false;
+    if (p.after_template_geometry !== undefined
+        && Object.keys(p.after_template_geometry as Record<string, unknown>).some((id) => uncertainSet.has(id))) {
+      return false;
+    }
+  }
   if (p.object_evidence !== undefined) {
     if (!Array.isArray(p.object_evidence)) return false;
+    const seenEvidenceIds = new Set<string>();
     for (const row of p.object_evidence as Array<Record<string, unknown>>) {
-      if (!row || typeof row !== 'object' || typeof row.id !== 'string' || !isReserved(row.id)) return false;
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
+      if (!Object.keys(row).every((k) => OBJECT_EVIDENCE_KEYS.has(k))) return false;
+      if (typeof row.id !== 'string' || !isReserved(row.id) || !afterManagedSet.has(row.id)) return false;
+      if (seenEvidenceIds.has(row.id)) return false;
+      seenEvidenceIds.add(row.id);
       if (row.kind !== 'node' && row.kind !== 'edge') return false;
       if (row.beforeSha256 !== null && (typeof row.beforeSha256 !== 'string' || !HEX64_RE.test(row.beforeSha256))) return false;
-      if (row.afterSha256 !== null && (typeof row.afterSha256 !== 'string' || !HEX64_RE.test(row.afterSha256))) return false;
+      if (typeof row.afterSha256 !== 'string' || !HEX64_RE.test(row.afterSha256)) return false;
     }
   }
   return true;
@@ -653,10 +747,21 @@ export function parseSidecar(text: string): BoardSidecar | null {
   try {
     const value = JSON.parse(text) as Record<string, unknown>;
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    if (!Object.keys(value).every((k) => SIDECAR_KEYS.has(k))) return null;
     if (value.schema_version !== 1) return null;
     if (typeof value.template_sha256 !== 'string' || !HEX64_RE.test(value.template_sha256)) return null;
     if (!validManagedIds(value.managed_ids)) return null;
+    const managedSet = new Set(value.managed_ids);
     if (value.template_geometry !== undefined && !validGeometryMap(value.template_geometry)) return null;
+    if (value.geometry_uncertain_ids !== undefined) {
+      if (!validManagedIds(value.geometry_uncertain_ids)) return null;
+      const uncertainSet = new Set(value.geometry_uncertain_ids);
+      if ([...uncertainSet].some((id) => !managedSet.has(id))) return null;
+      if (value.template_geometry !== undefined
+          && Object.keys(value.template_geometry as Record<string, unknown>).some((id) => uncertainSet.has(id))) {
+        return null;
+      }
+    }
     if (value.pending_refresh !== undefined && !validPendingRefresh(value.pending_refresh)) return null;
     return value as unknown as BoardSidecar;
   } catch {
@@ -685,6 +790,8 @@ export function resolveSidecarState(
         pending.target_template_sha256,
         pending.after_managed_ids,
         pending.after_template_geometry,
+        undefined,
+        pending.after_geometry_uncertain_ids,
       ),
     };
   }
@@ -696,11 +803,15 @@ export function resolveSidecarState(
         sidecar.template_sha256,
         sidecar.managed_ids,
         sidecar.template_geometry,
+        undefined,
+        sidecar.geometry_uncertain_ids,
       ),
     };
   }
   return {
     ok: false,
     reason: 'Interrupted board refresh detected and the working board matches neither the pre-refresh nor post-refresh digest. Inspect the board and ownership record before refreshing.',
+    reasonCode: 'diverged-pending-refresh',
+    reconcilable: true,
   };
 }
