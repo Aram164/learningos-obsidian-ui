@@ -2,12 +2,11 @@ import * as crypto from 'node:crypto';
 import {
   constants as fsConstants,
   lstatSync,
-  mkdirSync,
   realpathSync,
 } from 'node:fs';
 import * as nodePath from 'node:path';
 import process from 'node:process';
-import { link, open, rename, unlink } from 'node:fs/promises';
+import { link, mkdir, open, rename, unlink } from 'node:fs/promises';
 
 export class ExclusiveFileExistsError extends Error {
   readonly code = 'EEXIST';
@@ -90,7 +89,7 @@ async function cleanupOwnedTemporaryFile(tempPath: string, ownsTemporaryFile: bo
  * Safely resolve and create missing parent directories inside `basePath` without
  * traversing or replacing any symlinked directory or target.
  */
-export function ensureSafeVaultPath(basePath: string, relativeFilePath: string): string {
+export async function ensureSafeVaultPath(basePath: string, relativeFilePath: string): Promise<string> {
   const baseStat = lstatSync(basePath);
   if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
     throw new Error('Vault base path is a symlink or not a directory.');
@@ -108,7 +107,7 @@ export function ensureSafeVaultPath(basePath: string, relativeFilePath: string):
     cursor = nodePath.join(cursor, dirSegment);
     const existing = lstatSync(cursor, { throwIfNoEntry: false });
     if (!existing) {
-      mkdirSync(cursor, { mode: 0o700 });
+      await mkdir(cursor, { mode: 0o700 });
     } else if (existing.isSymbolicLink() || !existing.isDirectory()) {
       throw new Error(`Refusing persistence through symlinked or non-directory segment: ${dirSegment}`);
     }

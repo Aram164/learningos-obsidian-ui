@@ -4880,7 +4880,7 @@ function routerPlugin(settings = {}) {
     const pathx = require('node:path');
     const dirx = fsx.mkdtempSync(pathx.join(osx.tmpdir(), 'los-atomic-'));
     try {
-      const target = ensureSafeVaultPath(dirx, 'boards/atlas/.state/domain/ml.settlement.json');
+      const target = await ensureSafeVaultPath(dirx, 'boards/atlas/.state/domain/ml.settlement.json');
       assert.equal(await compareAndReplaceFileAtomically(target, null, '{"phase":"prepared"}\n'), true);
       assert.equal(await compareAndReplaceFileAtomically(target, null, '{"phase":"prepared2"}\n'), false);
       assert.equal(await compareAndReplaceFileAtomically(target, '{"phase":"wrong"}\n', '{"phase":"verified"}\n'), false);
@@ -4906,7 +4906,7 @@ function routerPlugin(settings = {}) {
       assert.equal(fsx.readFileSync(outside, 'utf8'), 'outside');
       const linkDir = pathx.join(dirx, 'linked-dir');
       fsx.symlinkSync(dirx, linkDir);
-      assert.throws(() => ensureSafeVaultPath(dirx, 'linked-dir/sub/file.json'), /symlink/);
+      await assert.rejects(() => ensureSafeVaultPath(dirx, 'linked-dir/sub/file.json'), /symlink/);
     } finally {
       fsx.rmSync(dirx, { recursive: true, force: true });
     }

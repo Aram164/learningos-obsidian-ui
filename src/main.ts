@@ -244,7 +244,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
     }
     const base = this.desktopVaultBasePath();
     if (base) {
-      const target = ensureSafeVaultPath(base, relative);
+      const target = await ensureSafeVaultPath(base, relative);
       await replaceFileAtomically(target, text);
       return;
     }
@@ -331,7 +331,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
     if (!base) {
       throw new Error('Plugin-state restore requires a local filesystem for atomic creation; refusing non-atomic publication.');
     }
-    const target = ensureSafeVaultPath(base, relative);
+    const target = await ensureSafeVaultPath(base, relative);
     await createExclusiveFile(target, text);
   }
 
@@ -864,7 +864,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
         if (!this.writeSettingsAtomically) {
           const base = this.desktopVaultBasePath();
           if (base) {
-            const target = ensureSafeVaultPath(base, dataPath);
+            const target = await ensureSafeVaultPath(base, dataPath);
             const stat = fs.lstatSync(target, { throwIfNoEntry: false });
             if (!stat) return null;
             if (stat.isSymbolicLink() || !stat.isFile()) {

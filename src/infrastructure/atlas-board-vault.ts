@@ -125,7 +125,7 @@ export class AtlasBoardVault implements BoardVaultPort {
       throw new Error(`Refusing invalid Atlas recovery evidence path: ${path}`);
     }
     const basePath = this.desktopBasePath();
-    const target = ensureSafeVaultPath(basePath, path);
+    const target = await ensureSafeVaultPath(basePath, path);
     await createExclusiveFile(target, text, {
       existsMessage: `Atlas recovery evidence already exists: ${path}`,
     });
@@ -140,7 +140,7 @@ export class AtlasBoardVault implements BoardVaultPort {
       throw new Error(`Refusing invalid Atlas recovery journal path: ${path}`);
     }
     const basePath = this.desktopBasePath();
-    const target = ensureSafeVaultPath(basePath, path);
+    const target = await ensureSafeVaultPath(basePath, path);
     return compareAndReplaceFileAtomically(target, expectedText, nextText);
   }
 
