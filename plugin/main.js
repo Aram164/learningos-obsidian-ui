@@ -61105,7 +61105,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:7a2d5eaeeb03089166c112f9f239a047476ab6063f1b920b34df17e9d8d4c5a9" : "unavailable";
+  return true ? "sha256:319e8e03f208cecb23195746afd34f93a3b6b7eec5f974f1e40462ac1b4f7f03" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
@@ -68941,7 +68941,8 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
    */
   diagnostics(event) {
     try {
-      const base = this.app.vault.adapter.getBasePath();
+      const base = this.app.vault.adapter.getBasePath?.();
+      if (typeof base !== "string" || !base.trim()) return;
       const dir = nodePath8.join(base, "operations", "diagnostics");
       fs7.mkdirSync(dir, { recursive: true });
       fs7.appendFileSync(
