@@ -46342,7 +46342,7 @@ async function cleanupOwnedTemporaryFile(tempPath, ownsTemporaryFile) {
   if (!ownsTemporaryFile) return;
   await (0, import_promises.unlink)(tempPath).catch(() => void 0);
 }
-function ensureSafeVaultPath(basePath, relativeFilePath) {
+async function ensureSafeVaultPath(basePath, relativeFilePath) {
   const baseStat = (0, import_node_fs.lstatSync)(basePath);
   if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
     throw new Error("Vault base path is a symlink or not a directory.");
@@ -46357,7 +46357,7 @@ function ensureSafeVaultPath(basePath, relativeFilePath) {
     cursor = nodePath.join(cursor, dirSegment);
     const existing = (0, import_node_fs.lstatSync)(cursor, { throwIfNoEntry: false });
     if (!existing) {
-      (0, import_node_fs.mkdirSync)(cursor, { mode: 448 });
+      await (0, import_promises.mkdir)(cursor, { mode: 448 });
     } else if (existing.isSymbolicLink() || !existing.isDirectory()) {
       throw new Error(`Refusing persistence through symlinked or non-directory segment: ${dirSegment}`);
     }
@@ -46624,7 +46624,7 @@ var AtlasBoardVault = class {
       throw new Error(`Refusing invalid Atlas recovery evidence path: ${path}`);
     }
     const basePath = this.desktopBasePath();
-    const target = ensureSafeVaultPath(basePath, path);
+    const target = await ensureSafeVaultPath(basePath, path);
     await createExclusiveFile(target, text4, {
       existsMessage: `Atlas recovery evidence already exists: ${path}`
     });
@@ -46634,7 +46634,7 @@ var AtlasBoardVault = class {
       throw new Error(`Refusing invalid Atlas recovery journal path: ${path}`);
     }
     const basePath = this.desktopBasePath();
-    const target = ensureSafeVaultPath(basePath, path);
+    const target = await ensureSafeVaultPath(basePath, path);
     return compareAndReplaceFileAtomically(target, expectedText, nextText);
   }
   async create(path, text4) {
@@ -61105,7 +61105,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:319e8e03f208cecb23195746afd34f93a3b6b7eec5f974f1e40462ac1b4f7f03" : "unavailable";
+  return true ? "sha256:792862c6e2d998f74442d86e8d656992d6a56c5d31aab7a4299138e67473ae23" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
@@ -68099,7 +68099,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     }
     const base = this.desktopVaultBasePath();
     if (base) {
-      const target = ensureSafeVaultPath(base, relative4);
+      const target = await ensureSafeVaultPath(base, relative4);
       await replaceFileAtomically(target, text4);
       return;
     }
@@ -68174,7 +68174,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     if (!base) {
       throw new Error("Plugin-state restore requires a local filesystem for atomic creation; refusing non-atomic publication.");
     }
-    const target = ensureSafeVaultPath(base, relative4);
+    const target = await ensureSafeVaultPath(base, relative4);
     await createExclusiveFile(target, text4);
   }
   persistSettingsWithOutcome(mode = "best-effort") {
@@ -68642,7 +68642,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
         if (!this.writeSettingsAtomically) {
           const base = this.desktopVaultBasePath();
           if (base) {
-            const target = ensureSafeVaultPath(base, dataPath);
+            const target = await ensureSafeVaultPath(base, dataPath);
             const stat = fs7.lstatSync(target, { throwIfNoEntry: false });
             if (!stat) return null;
             if (stat.isSymbolicLink() || !stat.isFile()) {
