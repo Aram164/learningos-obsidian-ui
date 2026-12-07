@@ -43,7 +43,6 @@ import {
 } from '../features/atlas/graph';
 import type { RelationActionState } from '../features/atlas/ports';
 import { BoardReconcileModal, BoardRefreshModal } from '../features/atlas/board-preview';
-import { sha256Hex } from '../infrastructure/text-hash';
 import { openEvidenceBinding } from '../features/atlas/evidence';
 
 /** The artifact every relation change is guarded against, as Core names it. */
@@ -118,11 +117,10 @@ export class AtlasView extends ItemView implements AtlasHost {
       const controller = atlasBoardController(this.app);
       const result = await controller.openBoard(entry, template);
       if (!result.ok && result.reason.includes('matches neither')) {
-        const workingText = await vault.read(entry.working_path);
-        if (workingText !== null) {
-          const digest = sha256Hex(workingText);
-          new BoardReconcileModal(this.app, entry.title ?? entry.id, digest, () => {
-            void controller.reconcileDivergedBoard(entry, digest)
+        const preview = await controller.previewReconciliation(entry);
+        if (preview.ok) {
+          new BoardReconcileModal(this.app, entry.title ?? entry.id, preview, () => {
+            void controller.applyReconciliation(preview)
               .then((settled) => new Notice(settled.ok
                 ? 'Board reconciled. You can open it again.'
                 : settled.reason))
@@ -161,12 +159,10 @@ export class AtlasView extends ItemView implements AtlasHost {
       const preview = await controller.previewRefresh(entry);
       if (!preview.ok) {
         if (preview.reason.includes('matches neither')) {
-          const vault = new AtlasBoardVault(this.app);
-          const workingText = await vault.read(entry.working_path);
-          if (workingText !== null) {
-            const digest = sha256Hex(workingText);
-            new BoardReconcileModal(this.app, entry.title ?? entry.id, digest, () => {
-              void controller.reconcileDivergedBoard(entry, digest)
+          const reconciliation = await controller.previewReconciliation(entry);
+          if (reconciliation.ok) {
+            new BoardReconcileModal(this.app, entry.title ?? entry.id, reconciliation, () => {
+              void controller.applyReconciliation(reconciliation)
                 .then((settled) => new Notice(settled.ok
                   ? 'Board reconciled. Refresh again to review the update.'
                   : settled.reason))

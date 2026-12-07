@@ -43824,6 +43824,15 @@ function validPendingRefresh(raw) {
   if (typeof p.target_template_sha256 !== "string" || !HEX64_RE.test(p.target_template_sha256)) return false;
   if (!validManagedIds(p.after_managed_ids)) return false;
   if (p.after_template_geometry !== void 0 && !validGeometryMap(p.after_template_geometry)) return false;
+  if (p.object_evidence !== void 0) {
+    if (!Array.isArray(p.object_evidence)) return false;
+    for (const row2 of p.object_evidence) {
+      if (!row2 || typeof row2 !== "object" || typeof row2.id !== "string" || !isReserved(row2.id)) return false;
+      if (row2.kind !== "node" && row2.kind !== "edge") return false;
+      if (row2.beforeSha256 !== null && (typeof row2.beforeSha256 !== "string" || !HEX64_RE.test(row2.beforeSha256))) return false;
+      if (row2.afterSha256 !== null && (typeof row2.afterSha256 !== "string" || !HEX64_RE.test(row2.afterSha256))) return false;
+    }
+  }
   return true;
 }
 function parseSidecar(text4) {
@@ -43910,6 +43919,15 @@ function verifiedTemplate(entry, text4) {
   const template = parseBoard(text4);
   if (!template || !mergeBoards([], {}, template).ok) return null;
   return template;
+}
+function boardObjectSha256(object) {
+  const canonical3 = (value) => {
+    if (value === null || typeof value !== "object") return JSON.stringify(value);
+    if (Array.isArray(value)) return `[${value.map(canonical3).join(",")}]`;
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical3(value[k])}`).join(",")}}`;
+  };
+  return sha256Hex(canonical3(object));
 }
 function formatPreviewChanges(previousManagedIds, nextManagedIds, working, mergedCanvas, migrations, layoutConflicts = []) {
   const before = new Map([...working.nodes ?? [], ...working.edges ?? []].map((object) => [String(object.id), object]));
@@ -44023,70 +44041,139 @@ var BoardController = class {
    * non-destructively, the working board is left byte-identical, and the
    * sidecar settles to its pre-refresh ownership (no unowned ids adopted).
    */
+  /**
+   * Centralized pending-refresh settlement (FIX-02): evidence is archived
+   * before settlement, settlement is CAS-conditional on the expected sidecar,
+   * and the working digest is verified before and after. If the board changes
+   * during settlement, the original journal is reinstated so recovery
+   * evidence is never silently lost.
+   */
+  async settlePendingRefresh(args) {
+    const statePath = sidecarPath(args.entry);
+    const pre = await this.port.read(args.entry.working_path);
+    if (pre === null || sha256Hex(pre) !== args.expectedWorkingSha256) {
+      return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
+    }
+    const settled = await this.port.process(statePath, (latest) => latest === args.expectedSidecarText ? args.settledSidecarText : null);
+    if (!settled) {
+      return { ok: false, reason: "Diverged board ownership could not be settled. Try again." };
+    }
+    const post = await this.port.read(args.entry.working_path);
+    if (post === null || sha256Hex(post) !== args.expectedWorkingSha256) {
+      await this.port.process(statePath, (latest) => latest === args.settledSidecarText ? args.expectedSidecarText : null).catch(() => false);
+      return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
+    }
+    return { ok: true };
+  }
+  /** Preview a third-digest reconciliation without writing anything (FIX-01/FIX-03). */
+  previewReconciliation(entry) {
+    return this.enqueue(() => this.previewReconciliationBody(entry));
+  }
+  async previewReconciliationBody(entry) {
+    if (!validPaths(entry)) return { ok: false, reason: "Board paths do not match the selected scope." };
+    const statePath = sidecarPath(entry);
+    const [sidecarText, workingText] = await Promise.all([
+      this.port.read(statePath),
+      this.port.read(entry.working_path)
+    ]);
+    if (sidecarText === null || workingText === null) {
+      return { ok: false, reason: "Board or ownership record is unavailable." };
+    }
+    const sidecar = parseSidecar(sidecarText);
+    if (!sidecar?.pending_refresh) {
+      return { ok: false, reason: "There is no interrupted board refresh to reconcile." };
+    }
+    const pending = sidecar.pending_refresh;
+    const workingSha256 = sha256Hex(workingText);
+    if (workingSha256 === pending.before_working_sha256 || workingSha256 === pending.after_working_sha256) {
+      return { ok: false, reason: "Board matches a known refresh digest; reopen it to settle normally." };
+    }
+    const workingBoard = parseBoard(workingText);
+    if (!workingBoard) {
+      return { ok: false, reason: "Board is malformed; nothing was settled. Inspect the board file before reconciling." };
+    }
+    const objects = [...workingBoard.nodes ?? [], ...workingBoard.edges ?? []];
+    const presentIds = new Set(objects.map((o) => String(o.id)));
+    const beforeIds = new Set(sidecar.managed_ids);
+    const evidenceById = new Map((pending.object_evidence ?? []).map((row2) => [row2.id, row2]));
+    const objectsById = new Map(objects.map((o) => [String(o.id), o]));
+    const verifiedNewIds = [];
+    const ambiguousIds = [];
+    for (const id of pending.after_managed_ids) {
+      if (beforeIds.has(id) || !presentIds.has(id)) continue;
+      const evidence2 = evidenceById.get(id);
+      const object = objectsById.get(id);
+      if (evidence2?.afterSha256 && object && boardObjectSha256(object) === evidence2.afterSha256) {
+        verifiedNewIds.push(id);
+      } else {
+        ambiguousIds.push(id);
+      }
+    }
+    const authoredIds = [...presentIds].filter((id) => !beforeIds.has(id) && !pending.after_managed_ids.includes(id));
+    const postWrite = verifiedNewIds.length > 0;
+    const settledManagedIds = postWrite ? [.../* @__PURE__ */ new Set([...sidecar.managed_ids, ...verifiedNewIds])] : sidecar.managed_ids;
+    const settledSidecar = sidecarFor(
+      postWrite ? pending.target_template_sha256 : sidecar.template_sha256,
+      settledManagedIds,
+      postWrite ? pending.after_template_geometry : void 0
+    );
+    return {
+      ok: true,
+      entry,
+      workingSha256,
+      sidecarText,
+      establishedIds: sidecar.managed_ids.filter((id) => presentIds.has(id)),
+      verifiedNewIds,
+      ambiguousIds,
+      authoredIds,
+      geometryDecision: postWrite ? "post-refresh" : "before-cleared",
+      settledSidecar
+    };
+  }
+  /** Apply exactly the reviewed reconciliation preview (FIX-03). */
+  applyReconciliation(preview) {
+    return this.enqueue(() => this.applyReconciliationBody(preview));
+  }
   reconcileDivergedBoard(entry, reviewedWorkingSha256) {
     return this.enqueue(async () => {
-      if (!validPaths(entry)) return { ok: false, reason: "Board paths do not match the selected scope." };
-      const statePath = sidecarPath(entry);
-      const [sidecarText, workingText] = await Promise.all([
-        this.port.read(statePath),
-        this.port.read(entry.working_path)
-      ]);
-      if (sidecarText === null || workingText === null) {
-        return { ok: false, reason: "Board or ownership record is unavailable." };
-      }
-      const sidecar = parseSidecar(sidecarText);
-      if (!sidecar?.pending_refresh) {
-        return { ok: false, reason: "There is no interrupted board refresh to reconcile." };
-      }
-      const currentSha = sha256Hex(workingText);
-      if (currentSha !== reviewedWorkingSha256) {
+      const preview = await this.previewReconciliationBody(entry);
+      if (!preview.ok) return preview;
+      if (preview.workingSha256 !== reviewedWorkingSha256) {
         return { ok: false, reason: "Board changed since review. Review the current board again." };
       }
-      const pending = sidecar.pending_refresh;
-      if (currentSha === pending.before_working_sha256 || currentSha === pending.after_working_sha256) {
-        return { ok: false, reason: "Board matches a known refresh digest; reopen it to settle normally." };
-      }
-      const evidencePath = `${statePath}.evidence-${currentSha.slice(0, 12)}.json`;
-      if (await this.port.read(evidencePath) === null) {
-        await this.port.create(evidencePath, JSON.stringify({
-          kind: "atlas-diverged-refresh-evidence",
-          working_path: entry.working_path,
-          working_sha256: currentSha,
-          pending_refresh: pending,
-          template_sha256: sidecar.template_sha256,
-          managed_ids: sidecar.managed_ids
-        }) + "\n");
-      }
-      const preCas = await this.port.read(entry.working_path);
-      if (preCas === null || sha256Hex(preCas) !== currentSha) {
-        return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
-      }
-      const workingBoard = parseBoard(workingText);
-      if (!workingBoard) {
-        return { ok: false, reason: "Board is malformed; nothing was settled. Inspect the board file before reconciling." };
-      }
-      const presentIds = new Set(
-        [...workingBoard.nodes ?? [], ...workingBoard.edges ?? []].map((o) => String(o.id))
-      );
-      const beforeIds = new Set(sidecar.managed_ids);
-      const adoptedAfterIds = pending.after_managed_ids.filter((id) => presentIds.has(id));
-      const postWriteIds = adoptedAfterIds.filter((id) => !beforeIds.has(id));
-      const settledManagedIds = postWriteIds.length ? [.../* @__PURE__ */ new Set([...sidecar.managed_ids, ...adoptedAfterIds])] : sidecar.managed_ids;
-      const settledText = JSON.stringify(sidecarFor(
-        postWriteIds.length ? pending.target_template_sha256 : sidecar.template_sha256,
-        settledManagedIds,
-        postWriteIds.length ? pending.after_template_geometry : void 0
-      )) + "\n";
-      const settled = await this.port.process(statePath, (latest) => latest === sidecarText ? settledText : null);
-      if (!settled) {
-        return { ok: false, reason: "Diverged board ownership could not be settled. Try again." };
-      }
-      const recheck = await this.port.read(entry.working_path);
-      if (recheck === null || sha256Hex(recheck) !== currentSha) {
-        return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
-      }
-      return { ok: true, action: "refreshed" };
+      return this.applyReconciliationBody(preview);
     });
+  }
+  async applyReconciliationBody(preview) {
+    const { entry } = preview;
+    const statePath = sidecarPath(entry);
+    const [sidecarText, workingText] = await Promise.all([
+      this.port.read(statePath),
+      this.port.read(entry.working_path)
+    ]);
+    if (sidecarText === null || workingText === null || sidecarText !== preview.sidecarText || sha256Hex(workingText) !== preview.workingSha256) {
+      return { ok: false, reason: "Board or ownership changed since review. Review the reconciliation again." };
+    }
+    const evidencePath = `${statePath}.evidence-${preview.workingSha256.slice(0, 12)}.json`;
+    if (await this.port.read(evidencePath) === null) {
+      const sidecar = parseSidecar(sidecarText);
+      await this.port.create(evidencePath, JSON.stringify({
+        kind: "atlas-diverged-refresh-evidence",
+        working_path: entry.working_path,
+        working_sha256: preview.workingSha256,
+        pending_refresh: sidecar?.pending_refresh ?? null,
+        verified_new_ids: preview.verifiedNewIds,
+        ambiguous_ids: preview.ambiguousIds
+      }) + "\n");
+    }
+    const settled = await this.settlePendingRefresh({
+      entry,
+      expectedWorkingSha256: preview.workingSha256,
+      expectedSidecarText: preview.sidecarText,
+      settledSidecarText: JSON.stringify(preview.settledSidecar) + "\n"
+    });
+    if (!settled.ok) return settled;
+    return { ok: true, action: "refreshed" };
   }
   async openBoardNow(entry, templateText) {
     if (!validPaths(entry)) return { ok: false, reason: "Board paths do not match the selected scope." };
@@ -44203,6 +44290,24 @@ var BoardController = class {
     const beforeSha = sha256Hex(previewText);
     const afterSha = sha256Hex(afterText);
     const afterGeom = extractTemplateGeometry(template);
+    const beforeIdSet = new Set(settledBaseline.managed_ids);
+    const afterObjects = new Map(
+      [...preMerged.canvas.nodes ?? [], ...preMerged.canvas.edges ?? []].map((o) => [String(o.id), o])
+    );
+    const beforeObjects = new Map(
+      [...previewBoard.nodes ?? [], ...previewBoard.edges ?? []].map((o) => [String(o.id), o])
+    );
+    const objectEvidence = preMerged.managedIds.filter((id) => !beforeIdSet.has(id)).flatMap((id) => {
+      const afterObj = afterObjects.get(id);
+      if (!afterObj) return [];
+      const beforeObj = beforeObjects.get(id);
+      return [{
+        id,
+        kind: "fromNode" in afterObj ? "edge" : "node",
+        beforeSha256: beforeObj ? boardObjectSha256(beforeObj) : null,
+        afterSha256: boardObjectSha256(afterObj)
+      }];
+    });
     const pendingSidecar = sidecarFor(
       settledBaseline.template_sha256,
       settledBaseline.managed_ids,
@@ -44212,7 +44317,8 @@ var BoardController = class {
         after_working_sha256: afterSha,
         target_template_sha256: entry.sha256,
         after_managed_ids: preMerged.managedIds,
-        after_template_geometry: afterGeom
+        after_template_geometry: afterGeom,
+        object_evidence: objectEvidence
       }
     );
     const pendingSidecarText = JSON.stringify(pendingSidecar) + "\n";
@@ -51877,10 +51983,10 @@ var BoardRefreshModal = class extends import_obsidian10.Modal {
   }
 };
 var BoardReconcileModal = class extends import_obsidian10.Modal {
-  constructor(app, title2, workingSha256, apply) {
+  constructor(app, title2, preview, apply) {
     super(app);
     this.title = title2;
-    this.workingSha256 = workingSha256;
+    this.preview = preview;
     this.apply = apply;
   }
   cleanup = null;
@@ -51889,9 +51995,21 @@ var BoardReconcileModal = class extends import_obsidian10.Modal {
       text: `Reconcile ${this.title}`,
       attr: { id: "los-atlas-board-reconcile" }
     });
+    const p = this.preview;
     this.contentEl.createEl("p", {
-      text: `This board changed while a refresh was interrupted, so it matches neither the pre-refresh nor post-refresh state (digest ${this.workingSha256.slice(0, 12)}\u2026). Reconciling archives that evidence, keeps the board exactly as it is, and settles ownership to what the board contains. Nothing is rewritten.`
+      text: `This board changed while a refresh was interrupted (digest ${p.workingSha256.slice(0, 12)}\u2026). Your Canvas will not be rewritten. Reconciling archives the recovery evidence and settles ownership exactly as listed below.`
     });
+    const list3 = this.contentEl.createEl("ul");
+    list3.createEl("li", { text: `Established managed objects: ${p.establishedIds.length}` });
+    list3.createEl("li", { text: `Verified newly managed objects (content matches the interrupted refresh): ${p.verifiedNewIds.length}${p.verifiedNewIds.length ? ` \u2014 ${p.verifiedNewIds.join(", ")}` : ""}` });
+    list3.createEl("li", { text: `Authored objects preserved: ${p.authoredIds.length}` });
+    list3.createEl("li", { text: `Geometry baseline: ${p.geometryDecision === "post-refresh" ? "post-refresh (verified newly managed objects present)" : "previous baseline, geometry evidence cleared (ambiguous generation)"}` });
+    list3.createEl("li", { text: "Canvas content changes: none" });
+    if (p.ambiguousIds.length) {
+      this.contentEl.createEl("p", {
+        text: `Ambiguous ownership \u2014 automatic adoption refused: ${p.ambiguousIds.join(", ")}. These objects match intended generated IDs, but their provenance cannot be established from the available evidence; they stay authored until you resolve them.`
+      });
+    }
     const actions = this.contentEl.createDiv({ cls: "los-actions" });
     const cancel = button(actions, "Cancel", () => this.close(), "quiet");
     button(actions, "Reconcile board", () => {
@@ -51961,11 +52079,10 @@ var AtlasView = class extends import_obsidian11.ItemView {
       const controller = atlasBoardController(this.app);
       const result = await controller.openBoard(entry, template);
       if (!result.ok && result.reason.includes("matches neither")) {
-        const workingText = await vault.read(entry.working_path);
-        if (workingText !== null) {
-          const digest = sha256Hex(workingText);
-          new BoardReconcileModal(this.app, entry.title ?? entry.id, digest, () => {
-            void controller.reconcileDivergedBoard(entry, digest).then((settled) => new import_obsidian11.Notice(settled.ok ? "Board reconciled. You can open it again." : settled.reason)).catch((error) => new import_obsidian11.Notice(errorMessage(error)));
+        const preview = await controller.previewReconciliation(entry);
+        if (preview.ok) {
+          new BoardReconcileModal(this.app, entry.title ?? entry.id, preview, () => {
+            void controller.applyReconciliation(preview).then((settled) => new import_obsidian11.Notice(settled.ok ? "Board reconciled. You can open it again." : settled.reason)).catch((error) => new import_obsidian11.Notice(errorMessage(error)));
           }).open();
           return;
         }
@@ -51997,12 +52114,10 @@ var AtlasView = class extends import_obsidian11.ItemView {
       const preview = await controller.previewRefresh(entry);
       if (!preview.ok) {
         if (preview.reason.includes("matches neither")) {
-          const vault = new AtlasBoardVault(this.app);
-          const workingText = await vault.read(entry.working_path);
-          if (workingText !== null) {
-            const digest = sha256Hex(workingText);
-            new BoardReconcileModal(this.app, entry.title ?? entry.id, digest, () => {
-              void controller.reconcileDivergedBoard(entry, digest).then((settled) => new import_obsidian11.Notice(settled.ok ? "Board reconciled. Refresh again to review the update." : settled.reason)).catch((error) => new import_obsidian11.Notice(errorMessage(error)));
+          const reconciliation = await controller.previewReconciliation(entry);
+          if (reconciliation.ok) {
+            new BoardReconcileModal(this.app, entry.title ?? entry.id, reconciliation, () => {
+              void controller.applyReconciliation(reconciliation).then((settled) => new import_obsidian11.Notice(settled.ok ? "Board reconciled. Refresh again to review the update." : settled.reason)).catch((error) => new import_obsidian11.Notice(errorMessage(error)));
             }).open();
             return;
           }
@@ -59685,7 +59800,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:4e74ca9aba82843d87dde1129f8d29890252e90e0c896fb4ba7c25fa6abf6a0a" : "unavailable";
+  return true ? "sha256:206203c4a3b40979ddfba50e82904d93d410659ed363bfbbc99153befc7a1218" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;

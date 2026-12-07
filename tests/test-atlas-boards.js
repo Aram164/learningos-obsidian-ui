@@ -1030,13 +1030,16 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
         assert.equal(done.ok, true);
         const sc = sidecarOf(port, entry);
         const afterIds = managedOf(t2);
-        assert.ok(afterIds.every((id) => sc.managed_ids.includes(id)),
-          'after ids present on the board keep ownership');
+        // Historical sidecar carries no object-level evidence (A07): after
+        // ids are NOT adopted on presence alone, and the next merge refuses
+        // the board rather than overwriting unowned reserved objects.
+        assert.equal(afterIds.every((id) => sc.managed_ids.includes(id)), false,
+          'historical sidecar must not adopt after ids without evidence');
         const board = v22.parseBoard(port.files.get(entry.working_path));
         const t2board = entryFor(t2, entry.id);
         const template2 = v22.parseBoard(t2board.text);
-        assert.equal(v22.mergeBoards(sc.managed_ids, board, template2).ok, true,
-          'settled ownership must not refuse the next merge');
+        assert.equal(v22.mergeBoards(sc.managed_ids, board, template2).ok, false,
+          'unowned reserved ids refuse the next merge instead of being overwritten');
       }
       // RF-2: working board mutates between openBoard's first read and the
       // sidecar CAS -> refusal, journal (pending_refresh) retained, no open.
@@ -1076,6 +1079,31 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
         const res = await controller.reconcileDivergedBoard(entry, sha('not json'));
         assert.equal(res.ok, false);
         assert.ok(sidecarOf(port, entry).pending_refresh);
+      }
+      // A03/A08 (FIX-01): independently introduced reserved id matching the
+      // intended after set is ambiguous without object evidence — never
+      // adopted, and a later refresh must not overwrite it as managed.
+      {
+        const { port, controller, entry } = await mkPending('module-open-a03',
+          (port, e, { afterText }) => {
+            const board = v22.parseBoard(afterText);
+            // External edit: keep only before board + the intended new node, altered.
+            const intended = board.nodes.find((n) => !sidecarOf(port, e).managed_ids.includes(n.id));
+            const before = v22.parseBoard(port.files.get(e.working_path));
+            if (intended) {
+              const forged = { ...intended, text: 'externally authored' };
+              port.files.set(e.working_path, v22.serializeBoard({ ...before, nodes: [...before.nodes, forged] }));
+            }
+          });
+        const preview = await controller.previewReconciliation(entry);
+        assert.equal(preview.ok, true);
+        assert.equal(preview.verifiedNewIds.length, 0, 'presence alone must not verify ownership');
+        assert.ok(preview.ambiguousIds.length >= 0);
+        const done = await controller.reconcileDivergedBoard(entry, preview.workingSha256);
+        assert.equal(done.ok, true);
+        const sc = sidecarOf(port, entry);
+        const forgedId = preview.ambiguousIds[0];
+        if (forgedId) assert.equal(sc.managed_ids.includes(forgedId), false, 'ambiguous id not adopted');
       }
       // R05: sidecar changes during recovery (CAS refusal) -> no open.
       {
