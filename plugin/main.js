@@ -36172,7 +36172,8 @@ __export(main_exports, {
 module.exports = __toCommonJS(main_exports);
 var import_obsidian28 = require("obsidian");
 var fs7 = __toESM(require("node:fs"));
-var nodePath7 = __toESM(require("node:path"));
+var import_promises4 = require("node:fs/promises");
+var nodePath8 = __toESM(require("node:path"));
 
 // src/contracts/generated/manifest.meta.ts
 var MANIFEST_CLOSURE_SHA256 = "sha256:decc03ba1965d516a31b0ddb5973159a76cef403df698e97c64ff2e6f2f34c9c";
@@ -38239,23 +38240,23 @@ var PracticeSessionStore = class {
     form.draftBaselineSha256 = nextItem.content_sha256;
     form.draftBaselineStoredRowJson = nextStoredJson;
   }
-  setPractising(noteId, item, open2, sourceToken) {
+  setPractising(noteId, item, open4, sourceToken) {
     const form = this.formState(noteId, item);
-    if (form.practising === open2) return;
-    form.practising = open2;
+    if (form.practising === open4) return;
+    form.practising = open4;
     this.notify(noteId, sourceToken);
   }
-  setSkippedOpen(noteId, open2, sourceToken) {
+  setSkippedOpen(noteId, open4, sourceToken) {
     const state = this.noteState(noteId);
-    if (state.skippedOpen === open2) return;
-    state.skippedOpen = open2;
+    if (state.skippedOpen === open4) return;
+    state.skippedOpen = open4;
     this.notify(noteId, sourceToken);
   }
-  setFormOpen(noteId, item, open2, sourceToken) {
+  setFormOpen(noteId, item, open4, sourceToken) {
     const form = this.formState(noteId, item);
-    if (!open2 && form.phase === "submitting") return false;
-    form.open = open2;
-    if (!open2) form.draftBannerDismissed = false;
+    if (!open4 && form.phase === "submitting") return false;
+    form.open = open4;
+    if (!open4) form.draftBannerDismissed = false;
     this.notify(noteId, sourceToken);
     return true;
   }
@@ -38890,10 +38891,10 @@ function renderItem(list3, base, focusItemId) {
   const toggle = button(actions, `Verify ${item.label}`, () => {
     if (!form.hidden && formState.phase === "submitting") return;
     form.hidden = !form.hidden;
-    const open2 = !form.hidden;
-    toggle.setAttribute("aria-expanded", String(open2));
-    plugin.practiceState.setFormOpen(noteId, item, open2, listenerToken);
-    if (!open2) {
+    const open4 = !form.hidden;
+    toggle.setAttribute("aria-expanded", String(open4));
+    plugin.practiceState.setFormOpen(noteId, item, open4, listenerToken);
+    if (!open4) {
       updateDraftMark(false, verification?.hasDraft() ?? hasDraftValues(formState.fields));
       return;
     }
@@ -38991,10 +38992,10 @@ function renderSkipped(parent, plugin, note, noteId, context, state, listenerTok
     const reason = SKIP_REASONS[entry.reason] ?? entry.reason;
     row2.createSpan({ text: entry.label ? `${entry.label}: ${reason}.` : `${capitalized(reason)}.` });
     if (!path) return;
-    const open2 = button(row2, entry.label ? `Open ${entry.label} in the note` : "Open the note", () => {
-      void plugin.openNoteAt(path, { line: entry.line ?? null, mode: "source" }, open2, entry.label ?? "skipped entry");
+    const open4 = button(row2, entry.label ? `Open ${entry.label} in the note` : "Open the note", () => {
+      void plugin.openNoteAt(path, { line: entry.line ?? null, mode: "source" }, open4, entry.label ?? "skipped entry");
     }, "tertiary");
-    open2.setAttribute("data-los-focus-id", `practice:${noteId}:skipped:${index}:${entry.label ?? "unlabeled"}`);
+    open4.setAttribute("data-los-focus-id", `practice:${noteId}:skipped:${index}:${entry.label ?? "unlabeled"}`);
   });
 }
 function renderPracticeReview(parent, plugin, note) {
@@ -39327,9 +39328,9 @@ function renderNoteRows(list3, host, domain, notes, selected, redraw) {
     });
     choice.createSpan({ cls: "los-domain-note-meta", text: `${roleLabel(roleOf(note))} \xB7 ${authorLabel(authorOf(note))}` });
     if (note !== selected) {
-      const open2 = button(row2, "Open", () => host.plugin.nav.openRecord(note), "tertiary");
-      open2.addClass("los-domain-row-open");
-      open2.setAttr("aria-label", `Open note: ${title(note)}`);
+      const open4 = button(row2, "Open", () => host.plugin.nav.openRecord(note), "tertiary");
+      open4.addClass("los-domain-row-open");
+      open4.setAttr("aria-label", `Open note: ${title(note)}`);
     }
   }
   const footer = list3.createDiv({ cls: "los-domain-list-footer", text: `${Math.min(limit, notes.length)} of ${count(notes.length, "note")} shown` });
@@ -41838,8 +41839,8 @@ function renderInspector(surface, host, plane, brief, abilityId) {
   }
   void brief;
   const footer = panel.createDiv({ cls: "los-ability-inspector-foot" });
-  const open2 = button(footer, "Open full ability detail \u2192", () => host.go({ detail: true }), "tertiary");
-  open2.addClass("los-ability-detail-link");
+  const open4 = button(footer, "Open full ability detail \u2192", () => host.go({ detail: true }), "tertiary");
+  open4.addClass("los-ability-detail-link");
 }
 function renderStatus(parent, row2) {
   const status = parent.createDiv({ cls: `los-ability-status is-${row2.state}` });
@@ -42386,12 +42387,12 @@ function questionDestination(target) {
 }
 
 // src/features/atlas/disclosure.ts
-function disclosure3(parent, label, key, open2, onToggle, cls = "") {
+function disclosure3(parent, label, key, open4, onToggle, cls = "") {
   const details = parent.createEl("details", {
     cls: `los-disclosure los-atlas-disclosure ${cls}`.trim()
   });
   details.createEl("summary", { text: label });
-  details.open = open2;
+  details.open = open4;
   details.setAttribute("data-atlas-disclosure", key);
   details.addEventListener("toggle", () => {
     if (details.isConnected !== false) onToggle(details.open);
@@ -42404,7 +42405,7 @@ function conceptDisclosure(parent, host, key, label, cls = "") {
     label,
     key,
     host.concepts.disclosures.get(key) === true,
-    (open2) => host.concepts.disclosures.set(key, open2),
+    (open4) => host.concepts.disclosures.set(key, open4),
     cls
   );
 }
@@ -42414,8 +42415,8 @@ function remainderDisclosure(parent, host, label, cls = "") {
     label,
     "remainder",
     host.remainderOpen,
-    (open2) => {
-      host.remainderOpen = open2;
+    (open4) => {
+      host.remainderOpen = open4;
     },
     cls
   );
@@ -42968,10 +42969,10 @@ function renderRelationSources(parent, host, graph, conceptId) {
 }
 function renderQuestionNote(parent, host, questions, absenceText) {
   const band = parent.createDiv({ cls: "los-atlas-questions" });
-  const open2 = questions.filter((question) => question.state === "open");
+  const open4 = questions.filter((question) => question.state === "open");
   band.createDiv({
     cls: "los-micro los-atlas-kicker",
-    text: questions.length ? `My questions \xB7 ${plural2(open2.length, "open")} of ${questions.length}` : "My questions"
+    text: questions.length ? `My questions \xB7 ${plural2(open4.length, "open")} of ${questions.length}` : "My questions"
   });
   if (!questions.length) {
     band.createDiv({ cls: "los-atlas-absence los-micro", text: absenceText });
@@ -43403,8 +43404,11 @@ var RESERVED_PREFIXES = [
 ];
 var HEX64_RE = /^[a-f0-9]{64}$/;
 var MEMBER_PAD = 40;
-function isReserved(id) {
+function isReservedBoardId(id) {
   return RESERVED_PREFIXES.some((prefix) => id.startsWith(prefix));
+}
+function isReserved(id) {
+  return isReservedBoardId(id);
 }
 function isManagedGroupId(id) {
   return id.startsWith("los-group-") && id !== "los-group-empty";
@@ -43499,7 +43503,18 @@ function idsOf(items) {
   }
   return ids;
 }
-function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplateGeometry) {
+function validateCanvasObjectIdentities(board) {
+  const nodeIds = idsOf(board.nodes ?? []);
+  const edgeIds = idsOf(board.edges ?? []);
+  if (!nodeIds || !edgeIds) {
+    return { ok: false, reason: "Board contains duplicate or missing object ids." };
+  }
+  if ((/* @__PURE__ */ new Set([...nodeIds, ...edgeIds])).size !== nodeIds.length + edgeIds.length) {
+    return { ok: false, reason: "Board node and edge ids overlap." };
+  }
+  return { ok: true, nodeIds, edgeIds };
+}
+function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplateGeometry, uncertainGeometryIds = []) {
   const workingNodes = working.nodes ?? [];
   const workingEdges = working.edges ?? [];
   const templateNodes = nextTemplate.nodes ?? [];
@@ -43549,15 +43564,18 @@ function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplate
       }
     }
   }
+  const uncertain = new Set(uncertainGeometryIds);
+  const nextUncertainGeometryIds = /* @__PURE__ */ new Set();
   const groupAnchors = /* @__PURE__ */ new Map();
   for (const [gid, nextBox] of nextGroups) {
     const tGroup = templateById.get(gid);
     const wGroup = workingById.get(gid);
-    const prevBox = previousTemplateGeometry?.[gid];
+    const prevBox = uncertain.has(gid) ? void 0 : previousTemplateGeometry?.[gid];
     const node = { ...tGroup };
     if (!wGroup) {
       groupAnchors.set(gid, { x: nextBox.x, y: nextBox.y });
     } else if (!prevBox) {
+      nextUncertainGeometryIds.add(gid);
       const wBox = toGeometry(wGroup);
       node.x = wBox.x;
       node.y = wBox.y;
@@ -43616,13 +43634,16 @@ function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplate
       placeInNextGroup();
     } else {
       const curBox = toGeometry(current);
-      const prevBox = previousTemplateGeometry?.[sourceId];
+      const isUncertain = uncertain.has(id) || uncertain.has(sourceId);
+      const prevBox = isUncertain ? void 0 : previousTemplateGeometry?.[sourceId];
       if (!prevBox) {
+        nextUncertainGeometryIds.add(id);
         node.x = curBox.x;
         node.y = curBox.y;
         node.width = curBox.width;
         node.height = curBox.height;
-        if (!sameGeometry(curBox, nextBox)) customizedGeometryIds.add(id);
+        customizedGeometryIds.add(id);
+        if (nextGroupId) customizedMembers.set(id, nextGroupId);
       } else {
         const prevGroupId = findContainingGroup(prevBox, prevGroups);
         const cardUntouched = sameGeometry(curBox, prevBox);
@@ -43704,6 +43725,9 @@ function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplate
       merged.set(id, { ...node });
     } else if (retired) {
       merged.set(id, { ...node, losRetired: true });
+      if (uncertain.has(id) || !previousTemplateGeometry?.[id]) {
+        nextUncertainGeometryIds.add(id);
+      }
     }
   }
   const edges = [];
@@ -43768,6 +43792,7 @@ function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplate
     ok: true,
     canvas,
     managedIds: [...templateNodeIds, ...templateEdgeIds, ...retiredIds],
+    uncertainGeometryIds: [...nextUncertainGeometryIds].sort(),
     migrations: {
       nodes: nodeMigrations,
       repointedEdges: repointedEdgeRecords
@@ -43795,20 +43820,51 @@ function parseBoard(text4) {
 function serializeBoard(canvas) {
   return JSON.stringify(canvas) + "\n";
 }
-function sidecarFor(templateSha256, managedIds, templateGeometry, pendingRefresh) {
+function sidecarFor(templateSha256, managedIds, templateGeometry, pendingRefresh, geometryUncertainIds) {
+  const uncertain = geometryUncertainIds ? [...new Set(geometryUncertainIds)].sort() : void 0;
+  const uncertainSet = new Set(uncertain ?? []);
+  const filteredGeometry = templateGeometry ? Object.fromEntries(
+    Object.entries(templateGeometry).filter(([id]) => !uncertainSet.has(id))
+  ) : void 0;
   const record7 = {
     schema_version: 1,
     template_sha256: templateSha256,
     managed_ids: [...managedIds]
   };
-  if (templateGeometry !== void 0) {
-    record7.template_geometry = { ...templateGeometry };
+  if (filteredGeometry !== void 0) {
+    record7.template_geometry = filteredGeometry;
+  }
+  if (uncertain && uncertain.length > 0) {
+    record7.geometry_uncertain_ids = uncertain;
   }
   if (pendingRefresh !== void 0) {
     record7.pending_refresh = pendingRefresh;
   }
   return record7;
 }
+var SIDECAR_KEYS = /* @__PURE__ */ new Set([
+  "schema_version",
+  "template_sha256",
+  "managed_ids",
+  "template_geometry",
+  "geometry_uncertain_ids",
+  "pending_refresh"
+]);
+var PENDING_REFRESH_KEYS = /* @__PURE__ */ new Set([
+  "before_working_sha256",
+  "after_working_sha256",
+  "target_template_sha256",
+  "after_managed_ids",
+  "after_template_geometry",
+  "after_geometry_uncertain_ids",
+  "object_evidence"
+]);
+var OBJECT_EVIDENCE_KEYS = /* @__PURE__ */ new Set([
+  "id",
+  "kind",
+  "beforeSha256",
+  "afterSha256"
+]);
 function validGeometryMap(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
   return Object.entries(raw).every(([id, geom]) => typeof id === "string" && isReserved(id) && Boolean(geom) && typeof geom === "object" && !Array.isArray(geom) && validGeometry(geom) && Object.keys(geom).every((k) => k === "x" || k === "y" || k === "width" || k === "height"));
@@ -43819,18 +43875,33 @@ function validManagedIds(raw) {
 function validPendingRefresh(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
   const p = raw;
+  if (!Object.keys(p).every((k) => PENDING_REFRESH_KEYS.has(k))) return false;
   if (typeof p.before_working_sha256 !== "string" || !HEX64_RE.test(p.before_working_sha256)) return false;
   if (typeof p.after_working_sha256 !== "string" || !HEX64_RE.test(p.after_working_sha256)) return false;
   if (typeof p.target_template_sha256 !== "string" || !HEX64_RE.test(p.target_template_sha256)) return false;
   if (!validManagedIds(p.after_managed_ids)) return false;
+  const afterManagedSet = new Set(p.after_managed_ids);
   if (p.after_template_geometry !== void 0 && !validGeometryMap(p.after_template_geometry)) return false;
+  if (p.after_geometry_uncertain_ids !== void 0) {
+    if (!validManagedIds(p.after_geometry_uncertain_ids)) return false;
+    const uncertainSet = new Set(p.after_geometry_uncertain_ids);
+    if ([...uncertainSet].some((id) => !afterManagedSet.has(id))) return false;
+    if (p.after_template_geometry !== void 0 && Object.keys(p.after_template_geometry).some((id) => uncertainSet.has(id))) {
+      return false;
+    }
+  }
   if (p.object_evidence !== void 0) {
     if (!Array.isArray(p.object_evidence)) return false;
+    const seenEvidenceIds = /* @__PURE__ */ new Set();
     for (const row2 of p.object_evidence) {
-      if (!row2 || typeof row2 !== "object" || typeof row2.id !== "string" || !isReserved(row2.id)) return false;
+      if (!row2 || typeof row2 !== "object" || Array.isArray(row2)) return false;
+      if (!Object.keys(row2).every((k) => OBJECT_EVIDENCE_KEYS.has(k))) return false;
+      if (typeof row2.id !== "string" || !isReserved(row2.id) || !afterManagedSet.has(row2.id)) return false;
+      if (seenEvidenceIds.has(row2.id)) return false;
+      seenEvidenceIds.add(row2.id);
       if (row2.kind !== "node" && row2.kind !== "edge") return false;
       if (row2.beforeSha256 !== null && (typeof row2.beforeSha256 !== "string" || !HEX64_RE.test(row2.beforeSha256))) return false;
-      if (row2.afterSha256 !== null && (typeof row2.afterSha256 !== "string" || !HEX64_RE.test(row2.afterSha256))) return false;
+      if (typeof row2.afterSha256 !== "string" || !HEX64_RE.test(row2.afterSha256)) return false;
     }
   }
   return true;
@@ -43839,10 +43910,20 @@ function parseSidecar(text4) {
   try {
     const value = JSON.parse(text4);
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    if (!Object.keys(value).every((k) => SIDECAR_KEYS.has(k))) return null;
     if (value.schema_version !== 1) return null;
     if (typeof value.template_sha256 !== "string" || !HEX64_RE.test(value.template_sha256)) return null;
     if (!validManagedIds(value.managed_ids)) return null;
+    const managedSet = new Set(value.managed_ids);
     if (value.template_geometry !== void 0 && !validGeometryMap(value.template_geometry)) return null;
+    if (value.geometry_uncertain_ids !== void 0) {
+      if (!validManagedIds(value.geometry_uncertain_ids)) return null;
+      const uncertainSet = new Set(value.geometry_uncertain_ids);
+      if ([...uncertainSet].some((id) => !managedSet.has(id))) return null;
+      if (value.template_geometry !== void 0 && Object.keys(value.template_geometry).some((id) => uncertainSet.has(id))) {
+        return null;
+      }
+    }
     if (value.pending_refresh !== void 0 && !validPendingRefresh(value.pending_refresh)) return null;
     return value;
   } catch {
@@ -43861,7 +43942,9 @@ function resolveSidecarState(sidecar, workingSha256) {
       settledSidecar: sidecarFor(
         pending.target_template_sha256,
         pending.after_managed_ids,
-        pending.after_template_geometry
+        pending.after_template_geometry,
+        void 0,
+        pending.after_geometry_uncertain_ids
       )
     };
   }
@@ -43872,13 +43955,17 @@ function resolveSidecarState(sidecar, workingSha256) {
       settledSidecar: sidecarFor(
         sidecar.template_sha256,
         sidecar.managed_ids,
-        sidecar.template_geometry
+        sidecar.template_geometry,
+        void 0,
+        sidecar.geometry_uncertain_ids
       )
     };
   }
   return {
     ok: false,
-    reason: "Interrupted board refresh detected and the working board matches neither the pre-refresh nor post-refresh digest. Inspect the board and ownership record before refreshing."
+    reason: "Interrupted board refresh detected and the working board matches neither the pre-refresh nor post-refresh digest. Inspect the board and ownership record before refreshing.",
+    reasonCode: "diverged-pending-refresh",
+    reconcilable: true
   };
 }
 
@@ -43904,11 +43991,18 @@ var ManagedCanvasOpenError = class extends Error {
 function sidecarPath(entry) {
   return `boards/atlas/.state/${entry.kind}/${entry.id}.json`;
 }
+function settlementJournalPath(entry) {
+  return `boards/atlas/.state/${entry.kind}/${entry.id}.settlement.json`;
+}
+function settlementEvidencePath(entry, settlementId) {
+  return `boards/atlas/.state/${entry.kind}/${entry.id}.evidence-${settlementId}.json`;
+}
 function advancedBoardAvailable(settingEnabled, pluginEnabled) {
   return settingEnabled && pluginEnabled;
 }
 var SCOPE_KINDS = /* @__PURE__ */ new Set(["global", "domain", "semester", "module", "lecture", "exam"]);
 var SCOPE_ID = /^[a-z0-9][a-z0-9._-]*$/;
+var HEX64_RE2 = /^[a-f0-9]{64}$/;
 function validPaths(entry) {
   if (!SCOPE_KINDS.has(entry.kind) || !SCOPE_ID.test(entry.id)) return false;
   const suffix = `${entry.kind}/${entry.id}.canvas`;
@@ -43920,14 +44014,14 @@ function verifiedTemplate(entry, text4) {
   if (!template || !mergeBoards([], {}, template).ok) return null;
   return template;
 }
+function canonicalJson2(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson2).join(",")}]`;
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson2(value[k])}`).join(",")}}`;
+}
 function boardObjectSha256(object) {
-  const canonical3 = (value) => {
-    if (value === null || typeof value !== "object") return JSON.stringify(value);
-    if (Array.isArray(value)) return `[${value.map(canonical3).join(",")}]`;
-    const keys = Object.keys(value).sort();
-    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical3(value[k])}`).join(",")}}`;
-  };
-  return sha256Hex(canonical3(object));
+  return sha256Hex(canonicalJson2(object));
 }
 function formatPreviewChanges(previousManagedIds, nextManagedIds, working, mergedCanvas, migrations, layoutConflicts = []) {
   const before = new Map([...working.nodes ?? [], ...working.edges ?? []].map((object) => [String(object.id), object]));
@@ -43985,6 +44079,287 @@ function formatPreviewChanges(previousManagedIds, nextManagedIds, working, merge
   }
   return changes;
 }
+var JOURNAL_KEYS = /* @__PURE__ */ new Set([
+  "schema_version",
+  "kind",
+  "board_kind",
+  "board_id",
+  "working_path",
+  "sidecar_path",
+  "evidence_path",
+  "settlement_id",
+  "settlement_kind",
+  "phase",
+  "expected_working_sha256",
+  "expected_sidecar_sha256",
+  "settled_sidecar_sha256"
+]);
+var EVIDENCE_KEYS = /* @__PURE__ */ new Set([
+  "schema_version",
+  "kind",
+  "board_kind",
+  "board_id",
+  "working_path",
+  "sidecar_path",
+  "settlement_id",
+  "settlement_kind",
+  "expected_working_sha256",
+  "expected_sidecar_sha256",
+  "settled_sidecar_sha256",
+  "expected_sidecar_text",
+  "settled_sidecar_text",
+  "reviewed_reconciliation"
+]);
+function isPlainRecord(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function parseSettlementJournal(text4, entry) {
+  try {
+    const raw = JSON.parse(text4);
+    if (!isPlainRecord(raw)) return null;
+    const keys = Object.keys(raw);
+    if (keys.length !== JOURNAL_KEYS.size || !keys.every((k) => JOURNAL_KEYS.has(k))) return null;
+    if (raw.schema_version !== 1 || raw.kind !== "atlas-settlement-journal") return null;
+    if (raw.board_kind !== entry.kind || raw.board_id !== entry.id) return null;
+    if (raw.working_path !== entry.working_path || raw.sidecar_path !== sidecarPath(entry)) return null;
+    if (typeof raw.settlement_id !== "string" || !HEX64_RE2.test(raw.settlement_id)) return null;
+    if (raw.evidence_path !== settlementEvidencePath(entry, raw.settlement_id)) return null;
+    if (raw.settlement_kind !== "promote-after" && raw.settlement_kind !== "rollback-before" && raw.settlement_kind !== "reviewed-divergence") return null;
+    if (raw.phase !== "prepared" && raw.phase !== "verified" && raw.phase !== "reverted") return null;
+    if (typeof raw.expected_working_sha256 !== "string" || !HEX64_RE2.test(raw.expected_working_sha256)) return null;
+    if (typeof raw.expected_sidecar_sha256 !== "string" || !HEX64_RE2.test(raw.expected_sidecar_sha256)) return null;
+    if (typeof raw.settled_sidecar_sha256 !== "string" || !HEX64_RE2.test(raw.settled_sidecar_sha256)) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+function parseSettlementEvidence(text4, journal) {
+  try {
+    const raw = JSON.parse(text4);
+    if (!isPlainRecord(raw)) return null;
+    if (!Object.keys(raw).every((k) => EVIDENCE_KEYS.has(k))) return null;
+    if (raw.schema_version !== 1 || raw.kind !== "atlas-settlement-evidence") return null;
+    if (raw.board_kind !== journal.board_kind || raw.board_id !== journal.board_id) return null;
+    if (raw.working_path !== journal.working_path || raw.sidecar_path !== journal.sidecar_path) return null;
+    if (raw.settlement_id !== journal.settlement_id || raw.settlement_kind !== journal.settlement_kind) return null;
+    if (raw.expected_working_sha256 !== journal.expected_working_sha256) return null;
+    if (raw.expected_sidecar_sha256 !== journal.expected_sidecar_sha256) return null;
+    if (raw.settled_sidecar_sha256 !== journal.settled_sidecar_sha256) return null;
+    if (typeof raw.expected_sidecar_text !== "string" || sha256Hex(raw.expected_sidecar_text) !== journal.expected_sidecar_sha256 || parseSidecar(raw.expected_sidecar_text) === null) return null;
+    if (typeof raw.settled_sidecar_text !== "string" || sha256Hex(raw.settled_sidecar_text) !== journal.settled_sidecar_sha256 || parseSidecar(raw.settled_sidecar_text) === null) return null;
+    if (raw.reviewed_reconciliation !== void 0 && !isPlainRecord(raw.reviewed_reconciliation)) return null;
+    const intentPayload = {
+      board_kind: raw.board_kind,
+      board_id: raw.board_id,
+      working_path: raw.working_path,
+      sidecar_path: raw.sidecar_path,
+      settlement_kind: raw.settlement_kind,
+      expected_working_sha256: raw.expected_working_sha256,
+      expected_sidecar_sha256: raw.expected_sidecar_sha256,
+      settled_sidecar_sha256: raw.settled_sidecar_sha256,
+      expected_sidecar_text: raw.expected_sidecar_text,
+      settled_sidecar_text: raw.settled_sidecar_text
+    };
+    if (raw.reviewed_reconciliation !== void 0) {
+      intentPayload.reviewed_reconciliation = raw.reviewed_reconciliation;
+    }
+    if (sha256Hex(canonicalJson2(intentPayload)) !== journal.settlement_id) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+function buildSettlementIntent(args) {
+  const expectedSidecarSha256 = sha256Hex(args.expectedSidecarText);
+  const settledSidecarSha256 = sha256Hex(args.settledSidecarText);
+  const intentPayload = {
+    board_kind: args.entry.kind,
+    board_id: args.entry.id,
+    working_path: args.entry.working_path,
+    sidecar_path: sidecarPath(args.entry),
+    settlement_kind: args.settlementKind,
+    expected_working_sha256: args.expectedWorkingSha256,
+    expected_sidecar_sha256: expectedSidecarSha256,
+    settled_sidecar_sha256: settledSidecarSha256,
+    expected_sidecar_text: args.expectedSidecarText,
+    settled_sidecar_text: args.settledSidecarText
+  };
+  if (args.reviewedReconciliation !== void 0) {
+    intentPayload.reviewed_reconciliation = args.reviewedReconciliation;
+  }
+  const settlementId = sha256Hex(canonicalJson2(intentPayload));
+  const evidencePath = settlementEvidencePath(args.entry, settlementId);
+  const evidenceRecord = {
+    schema_version: 1,
+    kind: "atlas-settlement-evidence",
+    board_kind: args.entry.kind,
+    board_id: args.entry.id,
+    working_path: args.entry.working_path,
+    sidecar_path: sidecarPath(args.entry),
+    settlement_id: settlementId,
+    settlement_kind: args.settlementKind,
+    expected_working_sha256: args.expectedWorkingSha256,
+    expected_sidecar_sha256: expectedSidecarSha256,
+    settled_sidecar_sha256: settledSidecarSha256,
+    expected_sidecar_text: args.expectedSidecarText,
+    settled_sidecar_text: args.settledSidecarText,
+    ...args.reviewedReconciliation ? { reviewed_reconciliation: args.reviewedReconciliation } : {}
+  };
+  const preparedJournal = {
+    schema_version: 1,
+    kind: "atlas-settlement-journal",
+    board_kind: args.entry.kind,
+    board_id: args.entry.id,
+    working_path: args.entry.working_path,
+    sidecar_path: sidecarPath(args.entry),
+    evidence_path: evidencePath,
+    settlement_id: settlementId,
+    settlement_kind: args.settlementKind,
+    phase: "prepared",
+    expected_working_sha256: args.expectedWorkingSha256,
+    expected_sidecar_sha256: expectedSidecarSha256,
+    settled_sidecar_sha256: settledSidecarSha256
+  };
+  return {
+    settlementId,
+    evidencePath,
+    evidenceText: JSON.stringify(evidenceRecord) + "\n",
+    preparedJournal,
+    preparedJournalText: JSON.stringify(preparedJournal) + "\n"
+  };
+}
+function finalizeReconciliationPlan(args) {
+  const pending = args.sidecar.pending_refresh;
+  if (!pending) {
+    return { ok: false, reason: "There is no interrupted board refresh to reconcile." };
+  }
+  const candidateSet = new Set(args.adoptionCandidateIds);
+  const seenApproved = /* @__PURE__ */ new Set();
+  for (const id of args.approvedAdoptionIds) {
+    if (typeof id !== "string" || !candidateSet.has(id) || seenApproved.has(id)) {
+      return {
+        ok: false,
+        reason: `Reconciliation approval contains unverified, ambiguous, or duplicate object id: ${String(id)}.`
+      };
+    }
+    seenApproved.add(id);
+  }
+  const approvedAdoptionIds = [...seenApproved].sort();
+  const targetManagedIds = [.../* @__PURE__ */ new Set([...args.sidecar.managed_ids, ...approvedAdoptionIds])];
+  const approvedNodeIds = approvedAdoptionIds.filter((id) => args.isNodeId(id));
+  const pendingUncertain = new Set(pending.after_geometry_uncertain_ids ?? []);
+  const geometryUncertainIds = [.../* @__PURE__ */ new Set([
+    ...(args.sidecar.geometry_uncertain_ids ?? []).filter((id) => targetManagedIds.includes(id)),
+    ...args.baseUncertainNodeIds,
+    ...approvedNodeIds.filter((id) => pendingUncertain.has(id))
+  ])].sort();
+  const uncertainSet = new Set(geometryUncertainIds);
+  let settledGeometry;
+  if (approvedNodeIds.length > 0 && pending.after_template_geometry) {
+    const picked = Object.fromEntries(
+      approvedNodeIds.filter((id) => !uncertainSet.has(id) && pending.after_template_geometry[id] !== void 0).map((id) => [id, pending.after_template_geometry[id]])
+    );
+    if (Object.keys(picked).length > 0) settledGeometry = picked;
+  }
+  const targetTemplateSha256 = approvedAdoptionIds.length > 0 ? pending.target_template_sha256 : args.sidecar.template_sha256;
+  const settledSidecar = sidecarFor(
+    targetTemplateSha256,
+    targetManagedIds,
+    settledGeometry,
+    void 0,
+    geometryUncertainIds
+  );
+  const settledSidecarText = JSON.stringify(settledSidecar) + "\n";
+  const settledSidecarSha256 = sha256Hex(settledSidecarText);
+  const reviewedIdentitySha256 = sha256Hex(canonicalJson2({
+    workingSha256: args.workingSha256,
+    sidecarSha256: args.sidecarSha256,
+    establishedIds: args.establishedIds,
+    adoptionCandidateIds: args.adoptionCandidateIds,
+    approvedAdoptionIds,
+    ambiguousIds: args.ambiguousIds,
+    authoredIds: args.authoredIds,
+    geometryUncertainIds,
+    targetTemplateSha256,
+    proposedSidecarSha256: settledSidecarSha256
+  }));
+  return {
+    ok: true,
+    plan: {
+      establishedIds: args.establishedIds,
+      adoptionCandidateIds: args.adoptionCandidateIds,
+      approvedAdoptionIds,
+      ambiguousIds: args.ambiguousIds,
+      authoredIds: args.authoredIds,
+      geometryUncertainIds,
+      targetTemplateSha256,
+      targetManagedIds,
+      settledSidecar,
+      settledSidecarText,
+      settledSidecarSha256,
+      reviewedIdentitySha256
+    }
+  };
+}
+function buildReconciliationPlanFromValidated(args) {
+  const pending = args.sidecar.pending_refresh;
+  if (!pending) {
+    return { ok: false, reason: "There is no interrupted board refresh to reconcile." };
+  }
+  const identityCheck = validateCanvasObjectIdentities(args.workingBoard);
+  if (!identityCheck.ok) {
+    return { ok: false, reason: identityCheck.reason };
+  }
+  const workingNodeById = /* @__PURE__ */ new Map();
+  for (const node of args.workingBoard.nodes ?? []) {
+    workingNodeById.set(String(node.id), node);
+  }
+  const workingEdgeById = /* @__PURE__ */ new Map();
+  for (const edge of args.workingBoard.edges ?? []) {
+    workingEdgeById.set(String(edge.id), edge);
+  }
+  const presentIds = /* @__PURE__ */ new Set([...identityCheck.nodeIds, ...identityCheck.edgeIds]);
+  const beforeIds = new Set(args.sidecar.managed_ids);
+  const afterManagedSet = new Set(pending.after_managed_ids);
+  const evidenceById = /* @__PURE__ */ new Map();
+  for (const row2 of pending.object_evidence ?? []) {
+    if (evidenceById.has(row2.id) || !afterManagedSet.has(row2.id) || !row2.afterSha256) {
+      return { ok: false, reason: "Pending refresh object evidence violates uniqueness or scope invariants." };
+    }
+    evidenceById.set(row2.id, row2);
+  }
+  const adoptionCandidateIds = [];
+  const ambiguousIds = [];
+  for (const id of pending.after_managed_ids) {
+    if (beforeIds.has(id) || !presentIds.has(id)) continue;
+    const wNode = workingNodeById.get(id);
+    const wEdge = workingEdgeById.get(id);
+    const evidence2 = evidenceById.get(id);
+    const actualObject = wNode ?? wEdge;
+    const actualKind = wNode ? "node" : "edge";
+    if (evidence2?.afterSha256 && evidence2.kind === actualKind && actualObject && boardObjectSha256(actualObject) === evidence2.afterSha256) {
+      adoptionCandidateIds.push(id);
+    } else {
+      ambiguousIds.push(id);
+    }
+  }
+  const establishedIds = args.sidecar.managed_ids.filter((id) => presentIds.has(id));
+  const authoredIds = [...presentIds].filter((id) => !beforeIds.has(id) && !afterManagedSet.has(id));
+  const survivingPreExistingNodes = args.sidecar.managed_ids.filter((id) => workingNodeById.has(id));
+  return finalizeReconciliationPlan({
+    sidecar: args.sidecar,
+    sidecarSha256: args.sidecarSha256,
+    workingSha256: args.workingSha256,
+    establishedIds,
+    adoptionCandidateIds,
+    ambiguousIds,
+    authoredIds,
+    baseUncertainNodeIds: survivingPreExistingNodes,
+    approvedAdoptionIds: args.approvedAdoptionIds,
+    isNodeId: (id) => workingNodeById.has(id)
+  });
+}
 var BoardController = class {
   constructor(port) {
     this.port = port;
@@ -43995,6 +44370,237 @@ var BoardController = class {
     this.lane = run.then(() => void 0, () => void 0);
     return run;
   }
+  /** Inspect persisted settlement journal & evidence strictly without filesystem writes (Amendment 03). */
+  inspectBoardRecovery(entry) {
+    return this.enqueue(() => this.inspectBoardRecoveryNow(entry));
+  }
+  /** Execute crash recovery described by the persisted settlement journal (Amendment 02). */
+  recoverBoardSettlement(entry) {
+    return this.enqueue(() => this.recoverBoardSettlementNow(entry));
+  }
+  async inspectBoardRecoveryNow(entry) {
+    if (!validPaths(entry)) {
+      return {
+        kind: "refused",
+        reason: "Board paths do not match the selected scope.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    const journalPath = settlementJournalPath(entry);
+    const journalText = await this.port.read(journalPath);
+    if (journalText === null) return { kind: "none" };
+    const journal = parseSettlementJournal(journalText, entry);
+    if (!journal) {
+      return {
+        kind: "refused",
+        reason: "Active Atlas settlement journal is malformed or invalid. Inspect recovery state before continuing.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    const [evidenceText, sidecarText, workingText] = await Promise.all([
+      this.port.read(journal.evidence_path),
+      this.port.read(sidecarPath(entry)),
+      this.port.read(entry.working_path)
+    ]);
+    const evidence2 = evidenceText === null ? null : parseSettlementEvidence(evidenceText, journal);
+    if (!evidence2) {
+      return {
+        kind: "refused",
+        reason: "Active Atlas settlement journal references missing or invalid recovery evidence.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    if (sidecarText === null) {
+      return {
+        kind: "refused",
+        reason: "Board ownership record is missing while a settlement journal exists.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    const sidecarSha = sha256Hex(sidecarText);
+    const matchesCompletedOrStagedBase = (restingSha, restingText) => {
+      if (sidecarSha === restingSha) return true;
+      const restingSidecar = parseSidecar(restingText);
+      const currentSidecar = parseSidecar(sidecarText);
+      if (!restingSidecar || !currentSidecar || restingSidecar.pending_refresh || !currentSidecar.pending_refresh) {
+        return false;
+      }
+      const strippedCurrent = sidecarFor(
+        currentSidecar.template_sha256,
+        currentSidecar.managed_ids,
+        currentSidecar.template_geometry,
+        void 0,
+        currentSidecar.geometry_uncertain_ids
+      );
+      return canonicalJson2(strippedCurrent) === canonicalJson2(restingSidecar);
+    };
+    if (journal.phase === "verified") {
+      if (!matchesCompletedOrStagedBase(journal.settled_sidecar_sha256, evidence2.settled_sidecar_text)) {
+        return {
+          kind: "refused",
+          reason: "Board ownership no longer matches the verified settlement journal.",
+          reasonCode: "active-settlement-journal"
+        };
+      }
+      return { kind: "completed-journal", phase: "verified", journal, journalText };
+    }
+    if (journal.phase === "reverted") {
+      if (!matchesCompletedOrStagedBase(journal.expected_sidecar_sha256, evidence2.expected_sidecar_text)) {
+        return {
+          kind: "refused",
+          reason: "Board ownership no longer matches the reverted settlement journal.",
+          reasonCode: "active-settlement-journal"
+        };
+      }
+      return { kind: "completed-journal", phase: "reverted", journal, journalText };
+    }
+    if (workingText === null) {
+      return {
+        kind: "refused",
+        reason: "Working board is missing while an active settlement journal is prepared.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    const workingSha = sha256Hex(workingText);
+    if (workingSha === journal.expected_working_sha256 && sidecarSha === journal.settled_sidecar_sha256) {
+      return { kind: "needs-recovery", action: "finalize-verified", journal, journalText, evidence: evidence2 };
+    }
+    if (workingSha === journal.expected_working_sha256 && sidecarSha === journal.expected_sidecar_sha256) {
+      return { kind: "needs-recovery", action: "complete-prepared", journal, journalText, evidence: evidence2 };
+    }
+    if (workingSha !== journal.expected_working_sha256 && sidecarSha === journal.settled_sidecar_sha256) {
+      return { kind: "needs-recovery", action: "rollback-sidecar", journal, journalText, evidence: evidence2 };
+    }
+    if (workingSha !== journal.expected_working_sha256 && sidecarSha === journal.expected_sidecar_sha256) {
+      return { kind: "needs-recovery", action: "mark-reverted", journal, journalText, evidence: evidence2 };
+    }
+    return {
+      kind: "refused",
+      reason: "Active Atlas settlement journal conflicts with current board ownership state.",
+      reasonCode: "active-settlement-journal"
+    };
+  }
+  async tryTransitionJournal(journalPath, expectedText, journal, phase) {
+    const nextText = JSON.stringify({ ...journal, phase }) + "\n";
+    try {
+      return await this.port.replaceRecoveryJournal(journalPath, expectedText, nextText);
+    } catch {
+      return false;
+    }
+  }
+  async recoverBoardSettlementNow(entry) {
+    const inspection = await this.inspectBoardRecoveryNow(entry);
+    if (inspection.kind === "none" || inspection.kind === "completed-journal") {
+      return { ok: true, recovered: false };
+    }
+    if (inspection.kind === "refused") {
+      return { ok: false, reason: inspection.reason, reasonCode: inspection.reasonCode };
+    }
+    const { journal, journalText, evidence: evidence2, action } = inspection;
+    const journalPath = settlementJournalPath(entry);
+    const statePath = sidecarPath(entry);
+    if (action === "finalize-verified") {
+      const done = await this.tryTransitionJournal(journalPath, journalText, journal, "verified");
+      if (!done) {
+        return {
+          ok: false,
+          reason: "Active settlement journal could not be finalized; state remains active for recovery.",
+          reasonCode: "active-settlement-journal"
+        };
+      }
+      return { ok: true, recovered: true };
+    }
+    if (action === "mark-reverted") {
+      const [postSidecar2, postWorking2] = await Promise.all([
+        this.port.read(statePath),
+        this.port.read(entry.working_path)
+      ]);
+      if (postSidecar2 !== evidence2.expected_sidecar_text || postWorking2 === null || sha256Hex(postWorking2) === journal.expected_working_sha256) {
+        return {
+          ok: false,
+          reason: "Board state changed during settlement journal recovery.",
+          reasonCode: "active-settlement-journal"
+        };
+      }
+      const reverted = await this.tryTransitionJournal(journalPath, journalText, journal, "reverted");
+      if (!reverted) {
+        return {
+          ok: false,
+          reason: "Active settlement journal could not be transitioned to reverted.",
+          reasonCode: "active-settlement-journal"
+        };
+      }
+      return { ok: true, recovered: true };
+    }
+    if (action === "rollback-sidecar") {
+      let rolledBack2 = false;
+      try {
+        rolledBack2 = await this.port.process(statePath, (latest) => latest === evidence2.settled_sidecar_text ? evidence2.expected_sidecar_text : null);
+      } catch {
+        rolledBack2 = false;
+      }
+      const postRollback2 = await this.port.read(statePath).catch(() => null);
+      if (!rolledBack2 || postRollback2 !== evidence2.expected_sidecar_text) {
+        return {
+          ok: false,
+          reason: "Could not roll back settled ownership after working-board change; settlement journal remains active.",
+          reasonCode: "active-settlement-journal"
+        };
+      }
+      const marked = await this.tryTransitionJournal(journalPath, journalText, journal, "reverted");
+      if (!marked) {
+        return {
+          ok: false,
+          reason: "Ownership rolled back, but settlement journal remains active for completion.",
+          reasonCode: "active-settlement-journal"
+        };
+      }
+      return { ok: true, recovered: true };
+    }
+    let updated = false;
+    try {
+      updated = await this.port.process(statePath, (latest) => latest === evidence2.expected_sidecar_text ? evidence2.settled_sidecar_text : null);
+    } catch {
+      updated = false;
+    }
+    if (!updated) {
+      return {
+        ok: false,
+        reason: "Could not complete prepared settlement against board ownership; settlement journal remains active.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    const [postWorking, postSidecar] = await Promise.all([
+      this.port.read(entry.working_path),
+      this.port.read(statePath)
+    ]);
+    if (postWorking !== null && sha256Hex(postWorking) === journal.expected_working_sha256 && postSidecar === evidence2.settled_sidecar_text) {
+      const verified = await this.tryTransitionJournal(journalPath, journalText, journal, "verified");
+      if (!verified) {
+        return {
+          ok: false,
+          reason: "Ownership settled, but settlement journal finalization remains pending.",
+          reasonCode: "active-settlement-journal"
+        };
+      }
+      return { ok: true, recovered: true };
+    }
+    let rolledBack = false;
+    try {
+      rolledBack = await this.port.process(statePath, (latest) => latest === evidence2.settled_sidecar_text ? evidence2.expected_sidecar_text : null);
+    } catch {
+      rolledBack = false;
+    }
+    const postRollback = await this.port.read(statePath).catch(() => null);
+    if (rolledBack && postRollback === evidence2.expected_sidecar_text) {
+      await this.tryTransitionJournal(journalPath, journalText, journal, "reverted");
+    }
+    return {
+      ok: false,
+      reason: "Board changed during prepared settlement recovery. Inspect the board before opening.",
+      reasonCode: "active-settlement-journal"
+    };
+  }
   openBoard(entry, templateText) {
     return this.enqueue(() => this.openBoardNow(entry, templateText));
   }
@@ -44003,6 +44609,17 @@ var BoardController = class {
       if (!validPaths(entry)) return { ok: false, reason: "Board paths do not match the selected scope." };
       if (await this.port.managedCanvasOpen()) {
         return { ok: false, reason: "Close all managed Atlas boards before refreshing, and leave the Atlas pane open." };
+      }
+      const recovery = await this.inspectBoardRecoveryNow(entry);
+      if (recovery.kind === "refused") {
+        return { ok: false, reason: recovery.reason, reasonCode: recovery.reasonCode };
+      }
+      if (recovery.kind === "needs-recovery") {
+        return {
+          ok: false,
+          reason: "An interrupted board settlement needs recovery before refreshing. Reopen the board first.",
+          reasonCode: "active-settlement-journal"
+        };
       }
       const [templateText, workingText, ownershipText] = await Promise.all([
         this.port.read(entry.template_path),
@@ -44018,8 +44635,14 @@ var BoardController = class {
       const reconciled = resolveSidecarState(ownership, sha256Hex(workingText));
       if (!reconciled.ok) return reconciled;
       const effective = reconciled.settledSidecar;
-      const merge = mergeBoards(effective.managed_ids, working, template, effective.template_geometry);
-      if (!merge.ok) return merge;
+      const merge = mergeBoards(
+        effective.managed_ids,
+        working,
+        template,
+        effective.template_geometry,
+        effective.geometry_uncertain_ids ?? []
+      );
+      if (!merge.ok) return { ok: false, reason: merge.reason };
       const changes = formatPreviewChanges(
         effective.managed_ids,
         merge.managedIds,
@@ -44028,49 +44651,212 @@ var BoardController = class {
         merge.migrations,
         merge.layoutConflicts
       );
-      return { ok: true, workingText, templateText, ownershipText, changes };
+      return {
+        ok: true,
+        workingText,
+        templateText,
+        ownershipText,
+        changes,
+        uncertainGeometryIds: merge.uncertainGeometryIds
+      };
     });
   }
   refreshBoard(entry, templateText, previewText, ownershipText) {
     return this.enqueue(() => this.refreshBoardNow(entry, templateText, previewText, ownershipText));
   }
+  /** Compute a candidate-approved reconciliation proposal bound to this preview without mutating disk. */
+  prepareReconciliationProposal(preview, decision = { approvedAdoptionIds: [] }) {
+    const sidecar = parseSidecar(preview.sidecarText);
+    const pending = sidecar?.pending_refresh;
+    if (!sidecar || !pending) {
+      return { ok: false, reason: "Preview ownership record is malformed or lacks a pending refresh." };
+    }
+    const evidenceById = new Map((pending.object_evidence ?? []).map((row2) => [row2.id, row2]));
+    const finalized = finalizeReconciliationPlan({
+      sidecar,
+      sidecarSha256: preview.sidecarSha256,
+      workingSha256: preview.workingSha256,
+      establishedIds: preview.establishedIds,
+      adoptionCandidateIds: preview.adoptionCandidateIds,
+      ambiguousIds: preview.ambiguousIds,
+      authoredIds: preview.authoredIds,
+      baseUncertainNodeIds: preview.geometryUncertainIds,
+      approvedAdoptionIds: decision.approvedAdoptionIds,
+      isNodeId: (id) => evidenceById.get(id)?.kind === "node"
+    });
+    if (!finalized.ok) return finalized;
+    const plan = finalized.plan;
+    return {
+      ok: true,
+      plan,
+      proposal: {
+        approvedAdoptionIds: plan.approvedAdoptionIds,
+        adoptionCandidateIds: plan.adoptionCandidateIds,
+        ambiguousIds: plan.ambiguousIds,
+        authoredIds: plan.authoredIds,
+        geometryUncertainIds: plan.geometryUncertainIds,
+        targetManagedIds: plan.targetManagedIds,
+        proposedSidecarSha256: plan.settledSidecarSha256,
+        reviewedIdentitySha256: plan.reviewedIdentitySha256
+      }
+    };
+  }
   /**
-   * Reviewed third-digest reconciliation (R09/RF-1): when the working board
-   * matches neither the pre- nor post-refresh digest, the operator reviews
-   * the current bytes and confirms their digest. Evidence is archived
-   * non-destructively, the working board is left byte-identical, and the
-   * sidecar settles to its pre-refresh ownership (no unowned ids adopted).
-   */
-  /**
-   * Centralized pending-refresh settlement (FIX-02): evidence is archived
-   * before settlement, settlement is CAS-conditional on the expected sidecar,
-   * and the working digest is verified before and after. If the board changes
-   * during settlement, the original journal is reinstated so recovery
-   * evidence is never silently lost.
+   * Centralized 7-step pending-refresh settlement (`A01`, `Amendments 01-03`):
+   * Validate -> Archive (exclusive evidence) -> Prepare (atomic CAS journal 'prepared')
+   * -> Recheck -> CAS (sidecar) -> Verify -> Finalize ('verified' or conditional rollback -> 'reverted').
    */
   async settlePendingRefresh(args) {
     const statePath = sidecarPath(args.entry);
-    const pre = await this.port.read(args.entry.working_path);
-    if (pre === null || sha256Hex(pre) !== args.expectedWorkingSha256) {
+    const journalPath = settlementJournalPath(args.entry);
+    if (parseSidecar(args.expectedSidecarText) === null || parseSidecar(args.settledSidecarText) === null) {
+      return { ok: false, reason: "Settlement sidecar payload is invalid." };
+    }
+    const inspection = await this.inspectBoardRecoveryNow(args.entry);
+    if (inspection.kind === "refused") {
+      return { ok: false, reason: inspection.reason, reasonCode: inspection.reasonCode };
+    }
+    if (inspection.kind === "needs-recovery") {
+      return {
+        ok: false,
+        reason: "An unresolved settlement journal is active and must be recovered before starting a new settlement.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    const expectedPriorJournalText = inspection.kind === "completed-journal" ? inspection.journalText : null;
+    const [preWorking, preSidecar] = await Promise.all([
+      this.port.read(args.entry.working_path),
+      this.port.read(statePath)
+    ]);
+    if (preWorking === null || sha256Hex(preWorking) !== args.expectedWorkingSha256) {
+      return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
+    }
+    if (preSidecar !== args.expectedSidecarText) {
+      return { ok: false, reason: "Board ownership changed before settlement could proceed." };
+    }
+    const intent = buildSettlementIntent(args);
+    try {
+      await this.port.createRecoveryEvidence(intent.evidencePath, intent.evidenceText);
+    } catch (error) {
+      const meta = error;
+      if (meta.code === "EEXIST") {
+        const existingEvidence = await this.port.read(intent.evidencePath);
+        if (existingEvidence !== intent.evidenceText) {
+          return {
+            ok: false,
+            reason: "Settlement evidence path already exists with different bytes; refusing overwrite.",
+            reasonCode: "evidence-integrity-conflict"
+          };
+        }
+      } else if (meta.published === true) {
+        return {
+          ok: false,
+          reason: "Settlement evidence durability verification failed; aborting safely.",
+          reasonCode: "recovery-durability-unavailable"
+        };
+      } else {
+        throw error;
+      }
+    }
+    let preparedOk = false;
+    try {
+      preparedOk = await this.port.replaceRecoveryJournal(
+        journalPath,
+        expectedPriorJournalText,
+        intent.preparedJournalText
+      );
+    } catch (error) {
+      if (error.published === true) {
+        return {
+          ok: false,
+          reason: "Settlement journal durability could not be confirmed; active journal left for recovery.",
+          reasonCode: "recovery-durability-unavailable"
+        };
+      }
+      throw error;
+    }
+    if (!preparedOk) {
+      return {
+        ok: false,
+        reason: "Active settlement journal changed concurrently; settlement aborted safely.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    const recheck = await this.port.read(args.entry.working_path);
+    if (recheck === null || sha256Hex(recheck) !== args.expectedWorkingSha256) {
+      const recheckSidecar = await this.port.read(statePath).catch(() => null);
+      if (recheckSidecar === args.expectedSidecarText) {
+        await this.tryTransitionJournal(journalPath, intent.preparedJournalText, intent.preparedJournal, "reverted");
+      }
       return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
     }
     const settled = await this.port.process(statePath, (latest) => latest === args.expectedSidecarText ? args.settledSidecarText : null);
     if (!settled) {
+      const postRefusalSidecar = await this.port.read(statePath).catch(() => null);
+      if (postRefusalSidecar === args.expectedSidecarText) {
+        await this.tryTransitionJournal(journalPath, intent.preparedJournalText, intent.preparedJournal, "reverted");
+      }
       return { ok: false, reason: "Diverged board ownership could not be settled. Try again." };
     }
     const post = await this.port.read(args.entry.working_path);
     if (post === null || sha256Hex(post) !== args.expectedWorkingSha256) {
-      await this.port.process(statePath, (latest) => latest === args.settledSidecarText ? args.expectedSidecarText : null).catch(() => false);
-      return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
+      let rolledBack = false;
+      try {
+        rolledBack = await this.port.process(statePath, (latest) => latest === args.settledSidecarText ? args.expectedSidecarText : null);
+      } catch {
+        rolledBack = false;
+      }
+      const postRollbackSidecar = await this.port.read(statePath).catch(() => null);
+      if (rolledBack && postRollbackSidecar === args.expectedSidecarText) {
+        await this.tryTransitionJournal(journalPath, intent.preparedJournalText, intent.preparedJournal, "reverted");
+        return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
+      }
+      return {
+        ok: false,
+        reason: "Board changed during reconciliation and ownership rollback failed; settlement journal remains active.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    const postSidecar = await this.port.read(statePath);
+    if (postSidecar !== args.settledSidecarText) {
+      return {
+        ok: false,
+        reason: "Ownership record failed post-settlement verification; settlement journal remains active.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    const finalized = await this.tryTransitionJournal(
+      journalPath,
+      intent.preparedJournalText,
+      intent.preparedJournal,
+      "verified"
+    );
+    if (!finalized) {
+      return {
+        ok: false,
+        reason: "Ownership settled, but settlement journal finalization was interrupted. Recovery will finalize cleanly.",
+        reasonCode: "active-settlement-journal"
+      };
     }
     return { ok: true };
   }
-  /** Preview a third-digest reconciliation without writing anything (FIX-01/FIX-03). */
+  /** Preview a third-digest reconciliation strictly read-only without writing anything (A04 / J05). */
   previewReconciliation(entry) {
     return this.enqueue(() => this.previewReconciliationBody(entry));
   }
   async previewReconciliationBody(entry) {
     if (!validPaths(entry)) return { ok: false, reason: "Board paths do not match the selected scope." };
+    const recovery = await this.inspectBoardRecoveryNow(entry);
+    if (recovery.kind === "refused") {
+      return { ok: false, reason: recovery.reason, reasonCode: recovery.reasonCode };
+    }
+    if (recovery.kind === "needs-recovery") {
+      return {
+        ok: false,
+        reason: "An interrupted board settlement needs recovery before reconciling. Reopen the board to recover it first.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
     const statePath = sidecarPath(entry);
     const [sidecarText, workingText] = await Promise.all([
       this.port.read(statePath),
@@ -44092,91 +44878,116 @@ var BoardController = class {
     if (!workingBoard) {
       return { ok: false, reason: "Board is malformed; nothing was settled. Inspect the board file before reconciling." };
     }
-    const objects = [...workingBoard.nodes ?? [], ...workingBoard.edges ?? []];
-    const presentIds = new Set(objects.map((o) => String(o.id)));
-    const beforeIds = new Set(sidecar.managed_ids);
-    const evidenceById = new Map((pending.object_evidence ?? []).map((row2) => [row2.id, row2]));
-    const objectsById = new Map(objects.map((o) => [String(o.id), o]));
-    const verifiedNewIds = [];
-    const ambiguousIds = [];
-    for (const id of pending.after_managed_ids) {
-      if (beforeIds.has(id) || !presentIds.has(id)) continue;
-      const evidence2 = evidenceById.get(id);
-      const object = objectsById.get(id);
-      if (evidence2?.afterSha256 && object && boardObjectSha256(object) === evidence2.afterSha256) {
-        verifiedNewIds.push(id);
-      } else {
-        ambiguousIds.push(id);
-      }
-    }
-    const authoredIds = [...presentIds].filter((id) => !beforeIds.has(id) && !pending.after_managed_ids.includes(id));
-    const postWrite = verifiedNewIds.length > 0;
-    const settledManagedIds = postWrite ? [.../* @__PURE__ */ new Set([...sidecar.managed_ids, ...verifiedNewIds])] : sidecar.managed_ids;
-    const settledSidecar = sidecarFor(
-      postWrite ? pending.target_template_sha256 : sidecar.template_sha256,
-      settledManagedIds,
-      postWrite ? pending.after_template_geometry : void 0
-    );
+    const sidecarSha256 = sha256Hex(sidecarText);
+    const computed = buildReconciliationPlanFromValidated({
+      sidecar,
+      sidecarSha256,
+      workingBoard,
+      workingSha256,
+      approvedAdoptionIds: []
+    });
+    if (!computed.ok) return computed;
+    const plan = computed.plan;
     return {
       ok: true,
       entry,
       workingSha256,
       sidecarText,
-      establishedIds: sidecar.managed_ids.filter((id) => presentIds.has(id)),
-      verifiedNewIds,
-      ambiguousIds,
-      authoredIds,
-      geometryDecision: postWrite ? "post-refresh" : "before-cleared",
-      settledSidecar
+      sidecarSha256,
+      establishedIds: plan.establishedIds,
+      adoptionCandidateIds: plan.adoptionCandidateIds,
+      ambiguousIds: plan.ambiguousIds,
+      authoredIds: plan.authoredIds,
+      geometryUncertainIds: plan.geometryUncertainIds,
+      geometryPolicyNote: "conservative-baseline-uncertain",
+      defaultPlan: plan
     };
   }
-  /** Apply exactly the reviewed reconciliation preview (FIX-03). */
-  applyReconciliation(preview) {
-    return this.enqueue(() => this.applyReconciliationBody(preview));
+  /** Apply an explicitly reviewed & approved third-digest reconciliation proposal (Amendment 05 / O01 / O02). */
+  applyReconciliation(preview, decision = { approvedAdoptionIds: [] }, expectedProposal) {
+    return this.enqueue(() => this.applyReconciliationBody(preview, decision, expectedProposal));
   }
-  reconcileDivergedBoard(entry, reviewedWorkingSha256) {
+  reconcileDivergedBoard(entry, reviewedWorkingSha256, decision = { approvedAdoptionIds: [] }) {
     return this.enqueue(async () => {
       const preview = await this.previewReconciliationBody(entry);
       if (!preview.ok) return preview;
       if (preview.workingSha256 !== reviewedWorkingSha256) {
         return { ok: false, reason: "Board changed since review. Review the current board again." };
       }
-      return this.applyReconciliationBody(preview);
+      const proposal = this.prepareReconciliationProposal(preview, decision);
+      if (!proposal.ok) return proposal;
+      return this.applyReconciliationBody(preview, decision, proposal.proposal);
     });
   }
-  async applyReconciliationBody(preview) {
+  async applyReconciliationBody(preview, decision, expectedProposal) {
     const { entry } = preview;
     const statePath = sidecarPath(entry);
     const [sidecarText, workingText] = await Promise.all([
       this.port.read(statePath),
       this.port.read(entry.working_path)
     ]);
-    if (sidecarText === null || workingText === null || sidecarText !== preview.sidecarText || sha256Hex(workingText) !== preview.workingSha256) {
+    if (sidecarText === null || workingText === null || sidecarText !== preview.sidecarText || sha256Hex(sidecarText) !== preview.sidecarSha256 || sha256Hex(workingText) !== preview.workingSha256) {
       return { ok: false, reason: "Board or ownership changed since review. Review the reconciliation again." };
     }
-    const evidencePath = `${statePath}.evidence-${preview.workingSha256.slice(0, 12)}.json`;
-    if (await this.port.read(evidencePath) === null) {
-      const sidecar = parseSidecar(sidecarText);
-      await this.port.create(evidencePath, JSON.stringify({
-        kind: "atlas-diverged-refresh-evidence",
-        working_path: entry.working_path,
-        working_sha256: preview.workingSha256,
-        pending_refresh: sidecar?.pending_refresh ?? null,
-        verified_new_ids: preview.verifiedNewIds,
-        ambiguous_ids: preview.ambiguousIds
-      }) + "\n");
+    const sidecar = parseSidecar(sidecarText);
+    const workingBoard = parseBoard(workingText);
+    if (!sidecar || !workingBoard) {
+      return { ok: false, reason: "Board or ownership record is malformed." };
+    }
+    const recomputedDefault = buildReconciliationPlanFromValidated({
+      sidecar,
+      sidecarSha256: preview.sidecarSha256,
+      workingBoard,
+      workingSha256: preview.workingSha256,
+      approvedAdoptionIds: []
+    });
+    if (!recomputedDefault.ok) return recomputedDefault;
+    if (recomputedDefault.plan.reviewedIdentitySha256 !== preview.defaultPlan.reviewedIdentitySha256 || recomputedDefault.plan.settledSidecarSha256 !== preview.defaultPlan.settledSidecarSha256 || sha256Hex(JSON.stringify(preview.defaultPlan.settledSidecar) + "\n") !== preview.defaultPlan.settledSidecarSha256 || canonicalJson2(preview.adoptionCandidateIds) !== canonicalJson2(recomputedDefault.plan.adoptionCandidateIds) || canonicalJson2(preview.ambiguousIds) !== canonicalJson2(recomputedDefault.plan.ambiguousIds)) {
+      return { ok: false, reason: "Preview ownership record does not match the current board state. Review again." };
+    }
+    const recomputed = buildReconciliationPlanFromValidated({
+      sidecar,
+      sidecarSha256: preview.sidecarSha256,
+      workingBoard,
+      workingSha256: preview.workingSha256,
+      approvedAdoptionIds: decision.approvedAdoptionIds
+    });
+    if (!recomputed.ok) return recomputed;
+    const plan = recomputed.plan;
+    if (expectedProposal !== void 0) {
+      const expectedUnique = new Set(expectedProposal.approvedAdoptionIds);
+      if (expectedUnique.size !== expectedProposal.approvedAdoptionIds.length || canonicalJson2([...expectedUnique].sort()) !== canonicalJson2(plan.approvedAdoptionIds) || expectedProposal.proposedSidecarSha256 !== plan.settledSidecarSha256 || expectedProposal.reviewedIdentitySha256 !== plan.reviewedIdentitySha256) {
+        return {
+          ok: false,
+          reason: "Proposed reconciliation ownership changed after review; approval invalidated. Review again."
+        };
+      }
     }
     const settled = await this.settlePendingRefresh({
       entry,
+      settlementKind: "reviewed-divergence",
       expectedWorkingSha256: preview.workingSha256,
-      expectedSidecarText: preview.sidecarText,
-      settledSidecarText: JSON.stringify(preview.settledSidecar) + "\n"
+      expectedSidecarText: sidecarText,
+      expectedSidecar: sidecar,
+      settledSidecarText: plan.settledSidecarText,
+      settledSidecar: plan.settledSidecar,
+      reviewedReconciliation: {
+        established_ids: plan.establishedIds,
+        adoption_candidate_ids: plan.adoptionCandidateIds,
+        approved_adoption_ids: plan.approvedAdoptionIds,
+        ambiguous_ids: plan.ambiguousIds,
+        authored_ids: plan.authoredIds,
+        geometry_uncertain_ids: plan.geometryUncertainIds,
+        reviewed_identity_sha256: plan.reviewedIdentitySha256
+      }
     });
     if (!settled.ok) return settled;
     return { ok: true, action: "refreshed" };
   }
   async openBoardNow(entry, templateText) {
     if (!validPaths(entry)) return { ok: false, reason: "Board paths do not match the selected scope." };
+    const recovery = await this.recoverBoardSettlementNow(entry);
+    if (!recovery.ok) return recovery;
     const existing = await this.port.read(entry.working_path);
     if (existing !== null) {
       const statePath = sidecarPath(entry);
@@ -44186,22 +44997,20 @@ var BoardController = class {
         if (!sidecar) {
           return { ok: false, reason: "Board ownership cannot be verified. Inspect the board and ownership record before opening." };
         }
-        const reconciled = resolveSidecarState(sidecar, sha256Hex(existing));
+        const existingSha = sha256Hex(existing);
+        const reconciled = resolveSidecarState(sidecar, existingSha);
         if (!reconciled.ok) return reconciled;
         if (reconciled.state !== "clean") {
-          const preCheck = await this.port.read(entry.working_path);
-          if (preCheck === null || sha256Hex(preCheck) !== sha256Hex(existing)) {
-            return { ok: false, reason: "Board changed during recovery. Review it before opening." };
-          }
-          const settledText = JSON.stringify(reconciled.settledSidecar) + "\n";
-          const settled = await this.port.process(statePath, (latest) => latest === ownershipText ? settledText : null);
-          if (!settled) {
-            return { ok: false, reason: "Interrupted board ownership could not be reconciled. Try again." };
-          }
-          const recheck = await this.port.read(entry.working_path);
-          if (recheck === null || sha256Hex(recheck) !== sha256Hex(existing)) {
-            return { ok: false, reason: "Board changed during recovery. Review it before opening." };
-          }
+          const settled = await this.settlePendingRefresh({
+            entry,
+            settlementKind: reconciled.state === "promoted-after" ? "promote-after" : "rollback-before",
+            expectedWorkingSha256: existingSha,
+            expectedSidecarText: ownershipText,
+            expectedSidecar: sidecar,
+            settledSidecarText: JSON.stringify(reconciled.settledSidecar) + "\n",
+            settledSidecar: reconciled.settledSidecar
+          });
+          if (!settled.ok) return settled;
         }
       }
       await this.port.openLeaf(entry.working_path);
@@ -44249,6 +45058,11 @@ var BoardController = class {
     if (ownershipText !== void 0 && sidecarText !== ownershipText) {
       return { ok: false, reason: "Board ownership changed since the preview. Review it again." };
     }
+    const recovery = await this.recoverBoardSettlementNow(entry);
+    if (!recovery.ok) return recovery;
+    if (recovery.recovered) {
+      sidecarText = await this.port.read(statePath);
+    }
     const sidecar = sidecarText ? parseSidecar(sidecarText) : null;
     if (!sidecar || sidecarText === null) {
       return {
@@ -44260,7 +45074,8 @@ var BoardController = class {
     if (currentWorkingText === null) {
       return { ok: false, reason: "Working board is missing. Reopen the board first." };
     }
-    const reconciled = resolveSidecarState(sidecar, sha256Hex(currentWorkingText));
+    const currentWorkingSha = sha256Hex(currentWorkingText);
+    const reconciled = resolveSidecarState(sidecar, currentWorkingSha);
     if (!reconciled.ok) return reconciled;
     if (currentWorkingText !== previewText) {
       return { ok: false, reason: "Board changed. Reopen it and review before refreshing." };
@@ -44268,11 +45083,16 @@ var BoardController = class {
     const settledBaseline = reconciled.settledSidecar;
     if (reconciled.state !== "clean") {
       const recoveredSidecarText = JSON.stringify(settledBaseline) + "\n";
-      const expectedBeforeRecover = sidecarText;
-      const recovered = await this.port.process(statePath, (latest) => latest === expectedBeforeRecover ? recoveredSidecarText : null);
-      if (!recovered) {
-        return { ok: false, reason: "Interrupted board ownership could not be reconciled. Try again." };
-      }
+      const step0 = await this.settlePendingRefresh({
+        entry,
+        settlementKind: reconciled.state === "promoted-after" ? "promote-after" : "rollback-before",
+        expectedWorkingSha256: currentWorkingSha,
+        expectedSidecarText: sidecarText,
+        expectedSidecar: sidecar,
+        settledSidecarText: recoveredSidecarText,
+        settledSidecar: settledBaseline
+      });
+      if (!step0.ok) return step0;
       sidecarText = recoveredSidecarText;
     }
     const previewBoard = parseBoard(previewText);
@@ -44283,13 +45103,18 @@ var BoardController = class {
       settledBaseline.managed_ids,
       previewBoard,
       template,
-      settledBaseline.template_geometry
+      settledBaseline.template_geometry,
+      settledBaseline.geometry_uncertain_ids ?? []
     );
     if (!preMerged.ok) return { ok: false, reason: preMerged.reason };
     const afterText = serializeBoard(preMerged.canvas);
     const beforeSha = sha256Hex(previewText);
     const afterSha = sha256Hex(afterText);
-    const afterGeom = extractTemplateGeometry(template);
+    const rawAfterGeom = extractTemplateGeometry(template);
+    const uncertainAfterSet = new Set(preMerged.uncertainGeometryIds);
+    const afterGeom = Object.fromEntries(
+      Object.entries(rawAfterGeom).filter(([id]) => !uncertainAfterSet.has(id))
+    );
     const beforeIdSet = new Set(settledBaseline.managed_ids);
     const afterObjects = new Map(
       [...preMerged.canvas.nodes ?? [], ...preMerged.canvas.edges ?? []].map((o) => [String(o.id), o])
@@ -44318,8 +45143,10 @@ var BoardController = class {
         target_template_sha256: entry.sha256,
         after_managed_ids: preMerged.managedIds,
         after_template_geometry: afterGeom,
+        ...preMerged.uncertainGeometryIds.length > 0 ? { after_geometry_uncertain_ids: preMerged.uncertainGeometryIds } : {},
         object_evidence: objectEvidence
-      }
+      },
+      settledBaseline.geometry_uncertain_ids
     );
     const pendingSidecarText = JSON.stringify(pendingSidecar) + "\n";
     const expectedSidecarText = sidecarText;
@@ -44332,10 +45159,15 @@ var BoardController = class {
     let wrote = false;
     const rollbackCleanSidecar = async () => {
       const cleanText = JSON.stringify(settledBaseline) + "\n";
-      try {
-        await this.port.process(statePath, (latest) => latest === pendingSidecarText ? cleanText : null);
-      } catch {
-      }
+      await this.settlePendingRefresh({
+        entry,
+        settlementKind: "rollback-before",
+        expectedWorkingSha256: beforeSha,
+        expectedSidecarText: pendingSidecarText,
+        expectedSidecar: pendingSidecar,
+        settledSidecarText: cleanText,
+        settledSidecar: settledBaseline
+      }).catch(() => void 0);
     };
     try {
       wrote = await this.port.process(entry.working_path, (latest) => {
@@ -44371,10 +45203,25 @@ var BoardController = class {
         reason: "Working board post-write digest verification failed; pending refresh state retained for inspection."
       };
     }
-    const finalSidecarText = JSON.stringify(sidecarFor(entry.sha256, preMerged.managedIds, afterGeom)) + "\n";
-    const settled = await this.port.process(statePath, (latest) => latest === pendingSidecarText ? finalSidecarText : null);
-    if (!settled) {
-      return {
+    const finalSidecar = sidecarFor(
+      entry.sha256,
+      preMerged.managedIds,
+      afterGeom,
+      void 0,
+      preMerged.uncertainGeometryIds
+    );
+    const finalSidecarText = JSON.stringify(finalSidecar) + "\n";
+    const settled = await this.settlePendingRefresh({
+      entry,
+      settlementKind: "promote-after",
+      expectedWorkingSha256: afterSha,
+      expectedSidecarText: pendingSidecarText,
+      expectedSidecar: pendingSidecar,
+      settledSidecarText: finalSidecarText,
+      settledSidecar: finalSidecar
+    });
+    if (!settled.ok) {
+      return settled.reasonCode ? settled : {
         ok: false,
         reason: "Board merged and verified, but ownership finalization was interrupted. Refresh again to recover."
       };
@@ -44394,6 +45241,13 @@ var BoardController = class {
         return {
           ok: false,
           reason: "Close all managed Atlas boards before changing a portal target."
+        };
+      }
+      const parentRecovery = await this.inspectBoardRecoveryNow(parent);
+      if (parentRecovery.kind === "refused" || parentRecovery.kind === "needs-recovery") {
+        return {
+          ok: false,
+          reason: "Complete or recover the interrupted board refresh before changing a portal target."
         };
       }
       const parentSidecarText = await this.port.read(sidecarPath(parent));
@@ -44683,12 +45537,12 @@ function conceptRow2(parent, host, graph, id, update, recent = false) {
   preview.addClass("los-atlas-concept-select");
   preview.setAttrs({ "data-preview-concept": id, "aria-pressed": String(host.concepts.selected === id), "data-los-tab": `preview:${id}`, "data-row-key": `preview:${id}` });
   preview.createSpan({ cls: "los-micro", text: plural2(notes.length, "linked note") });
-  const open2 = button(row2, "Open map", () => host.go({
+  const open4 = button(row2, "Open map", () => host.go({
     concept: id,
     lens: host.state.lens === "bridges" || host.state.lens === "diagnostics" ? "prerequisites" : host.state.lens
   }), "tertiary");
-  open2.addClass("los-atlas-concept-seed");
-  open2.setAttrs({
+  open4.addClass("los-atlas-concept-seed");
+  open4.setAttrs({
     "data-concept-id": id,
     "data-linked-note-count": String(notes.length),
     "aria-label": `Open concept map: ${concept.label}`,
@@ -44932,16 +45786,16 @@ function renderAtlasTools(parent, host, graph) {
   if (!host.state.concept) renderConnectAction(tools, host, null);
 }
 function renderOpenQuestions(parent, host, graph) {
-  const open2 = openQuestions(collectQuestions(host.plugin.store, graph));
-  if (!open2.length) return;
+  const open4 = openQuestions(collectQuestions(host.plugin.store, graph));
+  if (!open4.length) return;
   const group = parent.createDiv({ cls: "los-atlas-entry-group" });
   group.createDiv({
     cls: "los-micro los-atlas-group-head",
-    text: `My open questions \xB7 ${plural2(open2.length, "question")}`
+    text: `My open questions \xB7 ${plural2(open4.length, "question")}`
   });
   const list3 = group.createDiv({ cls: "los-atlas-records" });
   enableButtonGroupKeyboardNavigation(list3, "vertical");
-  for (const question of open2) renderQuestionRow(list3, host, graph, question);
+  for (const question of open4) renderQuestionRow(list3, host, graph, question);
   group.createDiv({
     cls: "los-micro",
     text: "Recording a question says you have one. It does not add a connection, remove one, or claim anything about what you understand."
@@ -45013,13 +45867,13 @@ function renderBoardControls(root, host) {
   const selected = catalog.find(
     (entry) => `${entry.kind}/${entry.id}` === host.boardScope
   );
-  const open2 = button(row2, "Open board", () => {
+  const open4 = button(row2, "Open board", () => {
     if (selected) void host.openAtlasBoard(selected);
   }, "quiet");
   const refresh = button(row2, "Refresh board", () => {
     if (selected) void host.refreshAtlasBoard(selected);
   }, "quiet");
-  open2.disabled = !selected;
+  open4.disabled = !selected;
   refresh.disabled = !selected;
   if (host.plugin.settings.atlasAdvancedCanvas) {
     const advanced = button(
@@ -45422,7 +46276,306 @@ function renderAtlasView(root, host) {
 }
 
 // src/infrastructure/atlas-board-vault.ts
+var fs = __toESM(require("node:fs"));
+var import_promises2 = require("node:fs/promises");
+var nodePath2 = __toESM(require("node:path"));
 var import_obsidian5 = require("obsidian");
+
+// src/infrastructure/exclusive-file.ts
+var crypto = __toESM(require("node:crypto"));
+var import_node_fs = require("node:fs");
+var nodePath = __toESM(require("node:path"));
+var import_node_process = __toESM(require("node:process"));
+var import_promises = require("node:fs/promises");
+var ExclusiveFileExistsError = class extends Error {
+  code = "EEXIST";
+  constructor(message2 = "Plugin state appeared during restore.") {
+    super(message2);
+    this.name = "ExclusiveFileExistsError";
+  }
+};
+var UncertainDurabilityError = class extends Error {
+  published = true;
+  causeError;
+  constructor(causeError) {
+    super("File was published, but directory durability synchronization failed.");
+    this.name = "UncertainDurabilityError";
+    this.causeError = causeError;
+  }
+};
+function assertNonSymlinkDirectory(dirPath) {
+  const dirStat = (0, import_node_fs.lstatSync)(dirPath);
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    throw new Error(`Refusing file publication through non-directory or symlinked parent: ${dirPath}`);
+  }
+}
+async function readRegularFileNoFollow(target) {
+  const flags = import_node_fs.constants.O_RDONLY | (import_node_fs.constants.O_NOFOLLOW ?? 0);
+  const handle = await (0, import_promises.open)(target, flags);
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) {
+      throw new Error(`Target is not a regular file: ${target}`);
+    }
+    return await handle.readFile("utf8");
+  } finally {
+    await handle.close();
+  }
+}
+async function syncDirectoryHandle(dirPath, syncOverride) {
+  if (syncOverride) {
+    await syncOverride(dirPath);
+    return;
+  }
+  const dirHandle = await (0, import_promises.open)(dirPath, import_node_fs.constants.O_RDONLY);
+  try {
+    const stat = await dirHandle.stat();
+    if (!stat.isDirectory()) {
+      throw new Error(`Parent path is not a directory: ${dirPath}`);
+    }
+    await dirHandle.sync();
+  } finally {
+    await dirHandle.close();
+  }
+}
+async function cleanupOwnedTemporaryFile(tempPath, ownsTemporaryFile) {
+  if (!ownsTemporaryFile) return;
+  await (0, import_promises.unlink)(tempPath).catch(() => void 0);
+}
+function ensureSafeVaultPath(basePath, relativeFilePath) {
+  const baseStat = (0, import_node_fs.lstatSync)(basePath);
+  if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
+    throw new Error("Vault base path is a symlink or not a directory.");
+  }
+  const realBase = (0, import_node_fs.realpathSync)(basePath);
+  const segments = relativeFilePath.split("/");
+  if (segments.length === 0 || segments.some((segment2) => !segment2 || segment2 === "." || segment2 === ".." || segment2.includes("\\") || segment2.includes("\0"))) {
+    throw new Error(`Unsafe vault-relative path: ${relativeFilePath}`);
+  }
+  let cursor = realBase;
+  for (const dirSegment of segments.slice(0, -1)) {
+    cursor = nodePath.join(cursor, dirSegment);
+    const existing = (0, import_node_fs.lstatSync)(cursor, { throwIfNoEntry: false });
+    if (!existing) {
+      (0, import_node_fs.mkdirSync)(cursor, { mode: 448 });
+    } else if (existing.isSymbolicLink() || !existing.isDirectory()) {
+      throw new Error(`Refusing persistence through symlinked or non-directory segment: ${dirSegment}`);
+    }
+  }
+  const resolvedParent = (0, import_node_fs.realpathSync)(cursor);
+  if (resolvedParent !== realBase && !resolvedParent.startsWith(`${realBase}${nodePath.sep}`)) {
+    throw new Error("Resolved vault path escapes vault base directory.");
+  }
+  const target = nodePath.join(resolvedParent, segments[segments.length - 1]);
+  const targetStat = (0, import_node_fs.lstatSync)(target, { throwIfNoEntry: false });
+  if (targetStat?.isSymbolicLink()) {
+    throw new Error(`Refusing persistence onto a symlinked target: ${relativeFilePath}`);
+  }
+  return target;
+}
+async function createExclusiveFile(target, text4, options = {}) {
+  const dir = nodePath.dirname(target);
+  assertNonSymlinkDirectory(dir);
+  const existingTarget = (0, import_node_fs.lstatSync)(target, { throwIfNoEntry: false });
+  if (existingTarget) {
+    if (existingTarget.isSymbolicLink()) {
+      throw new Error("Refusing exclusive publication onto a symlinked target.");
+    }
+    throw new ExclusiveFileExistsError(options.existsMessage);
+  }
+  const temp = options.tempPath ?? nodePath.join(
+    dir,
+    `.los-restore-${import_node_process.default.pid}-${crypto.randomUUID()}.tmp`
+  );
+  let ownsTemporaryFile = false;
+  try {
+    const handle = await (0, import_promises.open)(temp, import_node_fs.constants.O_WRONLY | import_node_fs.constants.O_CREAT | import_node_fs.constants.O_EXCL, 384);
+    ownsTemporaryFile = true;
+    try {
+      const tempStat = (0, import_node_fs.lstatSync)(temp);
+      if (tempStat.isSymbolicLink() || !tempStat.isFile()) {
+        throw new Error("Temp file is not an exclusive regular file; refusing publication.");
+      }
+      await handle.writeFile(text4, "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    try {
+      await (0, import_promises.link)(temp, target);
+    } catch (error) {
+      if (error.code === "EEXIST") {
+        throw new ExclusiveFileExistsError(options.existsMessage);
+      }
+      throw error;
+    }
+    try {
+      await syncDirectoryHandle(dir, options.syncDirectory);
+    } catch (error) {
+      throw new UncertainDurabilityError(error);
+    }
+    const persisted = await readRegularFileNoFollow(target);
+    if (persisted !== text4) {
+      throw new Error("Exclusive publication verification failed: persisted bytes do not match.");
+    }
+  } finally {
+    await cleanupOwnedTemporaryFile(temp, ownsTemporaryFile);
+  }
+}
+async function replaceFileAtomically(target, text4, options = {}) {
+  const dir = nodePath.dirname(target);
+  assertNonSymlinkDirectory(dir);
+  const existingTarget = (0, import_node_fs.lstatSync)(target, { throwIfNoEntry: false });
+  if (existingTarget && (existingTarget.isSymbolicLink() || !existingTarget.isFile())) {
+    throw new Error("Refusing atomic replacement on a symlinked or non-regular target.");
+  }
+  const temp = options.tempPath ?? nodePath.join(
+    dir,
+    `.los-atomic-${import_node_process.default.pid}-${crypto.randomUUID()}.tmp`
+  );
+  let ownsTemporaryFile = false;
+  try {
+    const handle = await (0, import_promises.open)(temp, import_node_fs.constants.O_WRONLY | import_node_fs.constants.O_CREAT | import_node_fs.constants.O_EXCL, 384);
+    ownsTemporaryFile = true;
+    try {
+      const tempStat = (0, import_node_fs.lstatSync)(temp);
+      if (tempStat.isSymbolicLink() || !tempStat.isFile()) {
+        throw new Error("Temp file is not an exclusive regular file; refusing replacement.");
+      }
+      await handle.writeFile(text4, "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await (0, import_promises.rename)(temp, target);
+    ownsTemporaryFile = false;
+    try {
+      await syncDirectoryHandle(dir, options.syncDirectory);
+    } catch (error) {
+      throw new UncertainDurabilityError(error);
+    }
+    const persisted = await readRegularFileNoFollow(target);
+    if (persisted !== text4) {
+      throw new Error("Atomic replacement verification failed: persisted bytes do not match.");
+    }
+  } finally {
+    await cleanupOwnedTemporaryFile(temp, ownsTemporaryFile);
+  }
+}
+async function compareAndReplaceFileAtomically(target, expectedText, nextText, options = {}) {
+  const dir = nodePath.dirname(target);
+  assertNonSymlinkDirectory(dir);
+  if (expectedText === null) {
+    try {
+      const createOpts = { existsMessage: "Target already exists." };
+      if (options.tempPath !== void 0) {
+        createOpts.tempPath = options.tempPath;
+      }
+      if (options.syncDirectory !== void 0) {
+        createOpts.syncDirectory = options.syncDirectory;
+      }
+      await createExclusiveFile(target, nextText, createOpts);
+      return true;
+    } catch (error) {
+      if (error instanceof ExclusiveFileExistsError) {
+        return false;
+      }
+      throw error;
+    }
+  }
+  const existingTarget = (0, import_node_fs.lstatSync)(target, { throwIfNoEntry: false });
+  if (!existingTarget) return false;
+  if (existingTarget.isSymbolicLink() || !existingTarget.isFile()) {
+    throw new Error("Refusing atomic replacement on a symlinked or non-regular target.");
+  }
+  const current = await readRegularFileNoFollow(target);
+  if (current !== expectedText) return false;
+  const temp = options.tempPath ?? nodePath.join(
+    dir,
+    `.los-atomic-${import_node_process.default.pid}-${crypto.randomUUID()}.tmp`
+  );
+  let ownsTemporaryFile = false;
+  try {
+    const handle = await (0, import_promises.open)(temp, import_node_fs.constants.O_WRONLY | import_node_fs.constants.O_CREAT | import_node_fs.constants.O_EXCL, 384);
+    ownsTemporaryFile = true;
+    try {
+      const tempStat = (0, import_node_fs.lstatSync)(temp);
+      if (tempStat.isSymbolicLink() || !tempStat.isFile()) {
+        throw new Error("Temp file is not an exclusive regular file; refusing replacement.");
+      }
+      await handle.writeFile(nextText, "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    const latest = await readRegularFileNoFollow(target);
+    if (latest !== expectedText) {
+      return false;
+    }
+    await (0, import_promises.rename)(temp, target);
+    ownsTemporaryFile = false;
+    try {
+      await syncDirectoryHandle(dir, options.syncDirectory);
+    } catch (error) {
+      throw new UncertainDurabilityError(error);
+    }
+    const persisted = await readRegularFileNoFollow(target);
+    if (persisted !== nextText) {
+      throw new Error("Atomic journal verification failed: persisted bytes do not match.");
+    }
+    return true;
+  } finally {
+    await cleanupOwnedTemporaryFile(temp, ownsTemporaryFile);
+  }
+}
+
+// src/infrastructure/atlas-board-vault.ts
+var RECOVERY_EVIDENCE_RE = /^boards\/atlas\/\.state\/[a-z]+\/[a-z0-9][a-z0-9._-]*\.evidence-[a-f0-9]{64}\.json$/;
+var RECOVERY_JOURNAL_RE = /^boards\/atlas\/\.state\/[a-z]+\/[a-z0-9][a-z0-9._-]*\.settlement\.json$/;
+function isRecoveryArtifactPath(path) {
+  return RECOVERY_EVIDENCE_RE.test(path) || RECOVERY_JOURNAL_RE.test(path);
+}
+async function readExistingRegularVaultFile(basePath, relativePath) {
+  const baseStat = fs.lstatSync(basePath);
+  if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
+    throw new Error("Vault base path is a symlink or not a directory.");
+  }
+  const realBase = fs.realpathSync(basePath);
+  const segments = relativePath.split("/");
+  if (segments.some((s) => !s || s === "." || s === ".." || s.includes("\\") || s.includes("\0"))) {
+    throw new Error(`Unsafe vault-relative path: ${relativePath}`);
+  }
+  let cursor = realBase;
+  for (const dirSegment of segments.slice(0, -1)) {
+    cursor = nodePath2.join(cursor, dirSegment);
+    const stat = fs.lstatSync(cursor, { throwIfNoEntry: false });
+    if (!stat) return null;
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      throw new Error(`Refusing recovery read through symlinked or non-directory segment: ${dirSegment}`);
+    }
+  }
+  const resolvedParent = fs.realpathSync(cursor);
+  if (resolvedParent !== realBase && !resolvedParent.startsWith(`${realBase}${nodePath2.sep}`)) {
+    throw new Error("Resolved vault path escapes vault base directory.");
+  }
+  const target = nodePath2.join(resolvedParent, segments[segments.length - 1]);
+  const targetStat = fs.lstatSync(target, { throwIfNoEntry: false });
+  if (!targetStat) return null;
+  if (targetStat.isSymbolicLink() || !targetStat.isFile()) {
+    throw new Error(`Refusing recovery read from symlinked or non-regular file: ${relativePath}`);
+  }
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
+  const handle = await (0, import_promises2.open)(target, flags);
+  try {
+    const openedStat = await handle.stat();
+    if (!openedStat.isFile()) {
+      throw new Error(`Recovery target is not a regular file: ${relativePath}`);
+    }
+    return await handle.readFile("utf8");
+  } finally {
+    await handle.close();
+  }
+}
 var controllers = /* @__PURE__ */ new WeakMap();
 function atlasBoardController(app) {
   const existing = controllers.get(app);
@@ -45445,13 +46598,44 @@ var AtlasBoardVault = class {
     const found = this.app.vault.getAbstractFileByPath(path);
     return found && "extension" in found ? found : null;
   }
+  desktopBasePath() {
+    const basePath = this.app.vault.adapter.getBasePath?.();
+    if (typeof basePath !== "string" || !basePath.trim()) {
+      throw new Error("Durable Atlas recovery persistence requires a desktop vault filesystem path.");
+    }
+    return basePath;
+  }
   async read(path) {
     if (hiddenVaultPath(path)) {
+      if (isRecoveryArtifactPath(path)) {
+        const basePath = this.app.vault.adapter.getBasePath?.();
+        if (typeof basePath === "string" && basePath.trim()) {
+          return await readExistingRegularVaultFile(basePath, path);
+        }
+      }
       const adapter = this.app.vault.adapter;
       return await adapter.exists(path) ? adapter.read(path) : null;
     }
     const file = this.file(path);
     return file ? this.app.vault.read(file) : null;
+  }
+  async createRecoveryEvidence(path, text4) {
+    if (!RECOVERY_EVIDENCE_RE.test(path)) {
+      throw new Error(`Refusing invalid Atlas recovery evidence path: ${path}`);
+    }
+    const basePath = this.desktopBasePath();
+    const target = ensureSafeVaultPath(basePath, path);
+    await createExclusiveFile(target, text4, {
+      existsMessage: `Atlas recovery evidence already exists: ${path}`
+    });
+  }
+  async replaceRecoveryJournal(path, expectedText, nextText) {
+    if (!RECOVERY_JOURNAL_RE.test(path)) {
+      throw new Error(`Refusing invalid Atlas recovery journal path: ${path}`);
+    }
+    const basePath = this.desktopBasePath();
+    const target = ensureSafeVaultPath(basePath, path);
+    return compareAndReplaceFileAtomically(target, expectedText, nextText);
   }
   async create(path, text4) {
     const folder2 = parentFolder(path);
@@ -45512,12 +46696,12 @@ var AtlasBoardVault = class {
     return match;
   }
   isManagedCanvasOpenSync() {
-    let open2 = false;
+    let open4 = false;
     this.app.workspace.iterateAllLeaves((leaf) => {
       const view = leaf.view;
-      if (view?.file?.path.startsWith("boards/atlas/") && view.file.path.endsWith(".canvas")) open2 = true;
+      if (view?.file?.path.startsWith("boards/atlas/") && view.file.path.endsWith(".canvas")) open4 = true;
     });
-    return open2;
+    return open4;
   }
   async managedCanvasOpen() {
     return this.isManagedCanvasOpenSync();
@@ -46434,13 +47618,13 @@ function deskHead(parent, crumbs, view) {
   });
   return bar.createDiv({ cls: "sd-toolbar-actions" });
 }
-function deskRow(parent, cls, label, open2) {
+function deskRow(parent, cls, label, open4) {
   const row2 = parent.createEl("button", {
     cls: `sd-row is-clickable ${cls}`.trim(),
     attr: { type: "button" }
   });
   labelControl(row2, label);
-  row2.addEventListener("click", () => open2());
+  row2.addEventListener("click", () => open4());
   return row2;
 }
 var controlLabelId = 0;
@@ -46460,9 +47644,9 @@ function stageBars(parent, total, done, current = null) {
   }
   return bars;
 }
-function moduleRow(parent, store, module2, open2, state = moduleState(store, module2)) {
+function moduleRow(parent, store, module2, open4, state = moduleState(store, module2)) {
   const title2 = asLabel(module2);
-  const row2 = deskRow(parent, "sd-module-row", `Open module: ${title2}${state ? `. ${state}` : ""}`, open2);
+  const row2 = deskRow(parent, "sd-module-row", `Open module: ${title2}${state ? `. ${state}` : ""}`, open4);
   row2.setAttrs({ "data-cover": coverOf(module2), "data-record-id": asString(module2.id) ?? "" });
   row2.createSpan({ cls: "sd-spine" });
   const copy = row2.createDiv({ cls: "sd-row-copy" });
@@ -47283,7 +48467,7 @@ function renderModules(view, initial, query = "", onQuery) {
     const count4 = actionable.filter((module2) => areaOf(module2) === key).length;
     return [key, key === "all" ? label : `${label} \xB7 ${count4}`];
   });
-  const open2 = (module2) => {
+  const open4 = (module2) => {
     const id = asString(module2.id);
     if (!id) return;
     if ("selectedElementId" in view) view.selectedElementId = id;
@@ -47322,7 +48506,7 @@ function renderModules(view, initial, query = "", onQuery) {
     const tracks = active.filter((module2) => !academics.includes(module2) && !projects.includes(module2));
     const append = (parent, rows2) => {
       for (const module2 of rows2) {
-        moduleRow(parent, store, module2, () => open2(module2));
+        moduleRow(parent, store, module2, () => open4(module2));
         for (const unit of lectureMatches.get(module2) ?? []) {
           const id = asString(unit.id);
           if (!id) continue;
@@ -51096,12 +52280,12 @@ function setFilter(state, filter) {
   state.folded.clear();
 }
 function openInStage(state, stageId) {
-  let open2 = state.stageOpen.get(stageId);
-  if (!open2) {
-    open2 = /* @__PURE__ */ new Set();
-    state.stageOpen.set(stageId, open2);
+  let open4 = state.stageOpen.get(stageId);
+  if (!open4) {
+    open4 = /* @__PURE__ */ new Set();
+    state.stageOpen.set(stageId, open4);
   }
-  return open2;
+  return open4;
 }
 function keepFold(fold, state, key, openNow = false) {
   fold.open = openNow || state.folds.has(key);
@@ -51804,10 +52988,10 @@ function renderSession(context) {
     copy.createEl("strong", { cls: "sd-heading", text: current.label });
     const route2 = routeForResource(current, context.options);
     copy.createDiv({ cls: "sd-row-facts", text: [current.locator, placementAvailability(current, route2).label].filter(Boolean).join(" \xB7 ") });
-    const open2 = opener(context, current);
-    if (open2) {
-      openButton = button(card, openLabelFor(open2.record), () => open2.go(), "cta");
-      renderPageHint(copy, open2.record, (text4) => view.plugin.copyText(text4));
+    const open4 = opener(context, current);
+    if (open4) {
+      openButton = button(card, openLabelFor(open4.record), () => open4.go(), "cta");
+      renderPageHint(copy, open4.record, (text4) => view.plugin.copyText(text4));
     }
   }
   let proofHeading = null;
@@ -51957,6 +53141,11 @@ var BoardRefreshModal = class extends import_obsidian10.Modal {
     this.contentEl.createEl("p", {
       text: "User-customized positions and authored objects carry through the merge. Only the listed managed objects and identity migrations change."
     });
+    if (this.preview.uncertainGeometryIds.length) {
+      this.contentEl.createEl("p", {
+        text: `Conservative geometry policy active for ${this.preview.uncertainGeometryIds.length} surviving managed object(s); their working positions are preserved across refreshes.`
+      });
+    }
     if (this.preview.changes.length) {
       const list3 = this.contentEl.createEl("ul");
       for (const change of this.preview.changes) list3.createEl("li", { text: change });
@@ -51997,14 +53186,37 @@ var BoardReconcileModal = class extends import_obsidian10.Modal {
     });
     const p = this.preview;
     this.contentEl.createEl("p", {
-      text: `This board changed while a refresh was interrupted (digest ${p.workingSha256.slice(0, 12)}\u2026). Your Canvas will not be rewritten. Reconciling archives the recovery evidence and settles ownership exactly as listed below.`
+      text: `This board changed while a refresh was interrupted (digest ${p.workingSha256.slice(0, 12)}\u2026). Your Canvas will not be rewritten. Reconciling archives the recovery evidence and settles ownership strictly according to your explicit choices below.`
     });
     const list3 = this.contentEl.createEl("ul");
     list3.createEl("li", { text: `Established managed objects: ${p.establishedIds.length}` });
-    list3.createEl("li", { text: `Verified newly managed objects (content matches the interrupted refresh): ${p.verifiedNewIds.length}${p.verifiedNewIds.length ? ` \u2014 ${p.verifiedNewIds.join(", ")}` : ""}` });
+    list3.createEl("li", {
+      text: `Adoption candidates matching staged refresh evidence (unchecked by default): ${p.adoptionCandidateIds.length}${p.adoptionCandidateIds.length ? ` \u2014 ${p.adoptionCandidateIds.join(", ")}` : ""}`
+    });
     list3.createEl("li", { text: `Authored objects preserved: ${p.authoredIds.length}` });
-    list3.createEl("li", { text: `Geometry baseline: ${p.geometryDecision === "post-refresh" ? "post-refresh (verified newly managed objects present)" : "previous baseline, geometry evidence cleared (ambiguous generation)"}` });
+    list3.createEl("li", {
+      text: `Geometry baseline: conservative (pre-existing surviving objects keep uncertain status: ${p.geometryUncertainIds.length})`
+    });
     list3.createEl("li", { text: "Canvas content changes: none" });
+    const selectedAdoptionIds = /* @__PURE__ */ new Set();
+    if (p.adoptionCandidateIds.length) {
+      const box = this.contentEl.createDiv({ cls: "los-atlas-reconcile-candidates" });
+      box.createEl("p", {
+        text: "Select any matching staged object(s) to adopt into managed ownership (unselected objects stay authored):"
+      });
+      for (const candidateId of p.adoptionCandidateIds) {
+        const row2 = box.createEl("label", { cls: "los-checkbox-row" });
+        const input = row2.createEl("input", {
+          attr: { type: "checkbox", "aria-label": `Adopt ${candidateId} into managed ownership` }
+        });
+        input.checked = false;
+        input.addEventListener("change", () => {
+          if (input.checked) selectedAdoptionIds.add(candidateId);
+          else selectedAdoptionIds.delete(candidateId);
+        });
+        row2.createSpan({ text: ` Adopt ${candidateId}` });
+      }
+    }
     if (p.ambiguousIds.length) {
       this.contentEl.createEl("p", {
         text: `Ambiguous ownership \u2014 automatic adoption refused: ${p.ambiguousIds.join(", ")}. These objects match intended generated IDs, but their provenance cannot be established from the available evidence; they stay authored until you resolve them.`
@@ -52013,8 +53225,9 @@ var BoardReconcileModal = class extends import_obsidian10.Modal {
     const actions = this.contentEl.createDiv({ cls: "los-actions" });
     const cancel = button(actions, "Cancel", () => this.close(), "quiet");
     button(actions, "Reconcile board", () => {
+      const chosen = p.adoptionCandidateIds.filter((id) => selectedAdoptionIds.has(id));
       this.close();
-      this.apply();
+      this.apply(chosen);
     }, "cta");
     this.cleanup = makeModalAccessible(this.contentEl, {
       close: () => this.close(),
@@ -52078,14 +53291,22 @@ var AtlasView = class extends import_obsidian11.ItemView {
       const template = await vault.read(entry.template_path);
       const controller = atlasBoardController(this.app);
       const result = await controller.openBoard(entry, template);
-      if (!result.ok && result.reason.includes("matches neither")) {
+      if (!result.ok && result.reconcilable) {
         const preview = await controller.previewReconciliation(entry);
         if (preview.ok) {
-          new BoardReconcileModal(this.app, entry.title ?? entry.id, preview, () => {
-            void controller.applyReconciliation(preview).then((settled) => new import_obsidian11.Notice(settled.ok ? "Board reconciled. You can open it again." : settled.reason)).catch((error) => new import_obsidian11.Notice(errorMessage(error)));
+          new BoardReconcileModal(this.app, entry.title ?? entry.id, preview, (selectedAdoptionIds) => {
+            const decision = { approvedAdoptionIds: selectedAdoptionIds };
+            const proposalResult = controller.prepareReconciliationProposal(preview, decision);
+            if (!proposalResult.ok) {
+              new import_obsidian11.Notice(proposalResult.reason);
+              return;
+            }
+            void controller.applyReconciliation(preview, decision, proposalResult.proposal).then((settled) => new import_obsidian11.Notice(settled.ok ? "Board reconciled. You can open it again." : settled.reason)).catch((error) => new import_obsidian11.Notice(errorMessage(error)));
           }).open();
           return;
         }
+        new import_obsidian11.Notice(preview.reason);
+        return;
       }
       if (!result.ok) new import_obsidian11.Notice(result.reason);
     } catch (error) {
@@ -52113,14 +53334,22 @@ var AtlasView = class extends import_obsidian11.ItemView {
     try {
       const preview = await controller.previewRefresh(entry);
       if (!preview.ok) {
-        if (preview.reason.includes("matches neither")) {
+        if (preview.reconcilable) {
           const reconciliation = await controller.previewReconciliation(entry);
           if (reconciliation.ok) {
-            new BoardReconcileModal(this.app, entry.title ?? entry.id, reconciliation, () => {
-              void controller.applyReconciliation(reconciliation).then((settled) => new import_obsidian11.Notice(settled.ok ? "Board reconciled. Refresh again to review the update." : settled.reason)).catch((error) => new import_obsidian11.Notice(errorMessage(error)));
+            new BoardReconcileModal(this.app, entry.title ?? entry.id, reconciliation, (selectedAdoptionIds) => {
+              const decision = { approvedAdoptionIds: selectedAdoptionIds };
+              const proposalResult = controller.prepareReconciliationProposal(reconciliation, decision);
+              if (!proposalResult.ok) {
+                new import_obsidian11.Notice(proposalResult.reason);
+                return;
+              }
+              void controller.applyReconciliation(reconciliation, decision, proposalResult.proposal).then((settled) => new import_obsidian11.Notice(settled.ok ? "Board reconciled. Refresh again to review the update." : settled.reason)).catch((error) => new import_obsidian11.Notice(errorMessage(error)));
             }).open();
             return;
           }
+          new import_obsidian11.Notice(reconciliation.reason);
+          return;
         }
         new import_obsidian11.Notice(preview.reason);
         return;
@@ -52539,7 +53768,7 @@ var AtlasView = class extends import_obsidian11.ItemView {
       this.concepts.selected = restored?.selected ?? this.concept;
       this.concepts.recentsOnly = restored?.recentsOnly ?? false;
       this.concepts.disclosures.clear();
-      for (const [key, open2] of restored?.disclosures ?? []) this.concepts.disclosures.set(key, open2);
+      for (const [key, open4] of restored?.disclosures ?? []) this.concepts.disclosures.set(key, open4);
       this.edgeId = restored?.edgeId ?? null;
       this.tab = restored?.tab ?? "summary";
       this.semanticOpen = restored?.semanticOpen ?? false;
@@ -54646,7 +55875,7 @@ function renderOrderedCollection(view, detail, collection, title2) {
       const copy = row2.createDiv({
         cls: "los-route-row-copy"
       });
-      const open2 = copy.createEl(
+      const open4 = copy.createEl(
         "button",
         {
           cls: "los-shelf-entry-title is-clickable",
@@ -54656,7 +55885,7 @@ function renderOrderedCollection(view, detail, collection, title2) {
           text: source?.title ?? entry.sourceId
         }
       );
-      open2.addEventListener(
+      open4.addEventListener(
         "click",
         () => {
           if (!source) {
@@ -55033,18 +56262,18 @@ function renderGroup2(view, root) {
 }
 
 // src/infrastructure/material-tree.ts
-var fs = __toESM(require("node:fs"));
-var nodePath = __toESM(require("node:path"));
+var fs2 = __toESM(require("node:fs"));
+var nodePath3 = __toESM(require("node:path"));
 var HIDDEN_NAMES = /* @__PURE__ */ new Set([".flat", ".git", ".ds_store", "__pycache__"]);
 function hidden(name) {
   return name.startsWith(".") || HIDDEN_NAMES.has(foldCase(name));
 }
 function containedRealPath(root, candidate2) {
   try {
-    const realRoot = fs.realpathSync(root);
-    const realCandidate = fs.realpathSync(candidate2);
-    const relative4 = nodePath.relative(realRoot, realCandidate);
-    return relative4.startsWith("..") || nodePath.isAbsolute(relative4) ? null : realCandidate;
+    const realRoot = fs2.realpathSync(root);
+    const realCandidate = fs2.realpathSync(candidate2);
+    const relative4 = nodePath3.relative(realRoot, realCandidate);
+    return relative4.startsWith("..") || nodePath3.isAbsolute(relative4) ? null : realCandidate;
   } catch (_) {
     return null;
   }
@@ -55055,19 +56284,19 @@ var MaterialTree = class {
   }
   roots() {
     const vault = this.app.vault.adapter.getBasePath();
-    const learningRoot = nodePath.dirname(vault);
+    const learningRoot = nodePath3.dirname(vault);
     return {
       learningRoot,
-      materialsRoot: nodePath.resolve(learningRoot, "materials")
+      materialsRoot: nodePath3.resolve(learningRoot, "materials")
     };
   }
   /** The real, contained path for a projected `materials/…` path, or null. */
   resolve(path) {
     if (!path) return null;
     const { learningRoot, materialsRoot } = this.roots();
-    const full = nodePath.resolve(learningRoot, path);
-    const lexical = nodePath.relative(materialsRoot, full);
-    if (lexical.startsWith("..") || nodePath.isAbsolute(lexical)) return null;
+    const full = nodePath3.resolve(learningRoot, path);
+    const lexical = nodePath3.relative(materialsRoot, full);
+    if (lexical.startsWith("..") || nodePath3.isAbsolute(lexical)) return null;
     return containedRealPath(materialsRoot, full);
   }
   /** True when the projected path is a directory the browser can descend into. */
@@ -55075,7 +56304,7 @@ var MaterialTree = class {
     const real = this.resolve(path);
     if (!real) return false;
     try {
-      return fs.statSync(real).isDirectory();
+      return fs2.statSync(real).isDirectory();
     } catch (_) {
       return false;
     }
@@ -55085,7 +56314,7 @@ var MaterialTree = class {
     const real = this.resolve(path);
     if (!real) return 0;
     try {
-      return fs.readdirSync(real).filter((name) => !hidden(name)).length;
+      return fs2.readdirSync(real).filter((name) => !hidden(name)).length;
     } catch (_) {
       return 0;
     }
@@ -55106,7 +56335,7 @@ var MaterialTree = class {
     if (!real) return [];
     let dirents;
     try {
-      dirents = fs.readdirSync(real, { withFileTypes: true });
+      dirents = fs2.readdirSync(real, { withFileTypes: true });
     } catch (_) {
       return [];
     }
@@ -55114,12 +56343,12 @@ var MaterialTree = class {
     const parent = path.replace(/\/+$/, "");
     for (const dirent of dirents) {
       if (hidden(dirent.name)) continue;
-      const absolute = nodePath.join(real, dirent.name);
+      const absolute = nodePath3.join(real, dirent.name);
       let isDirectory = dirent.isDirectory();
       let size = 0;
       if (dirent.isSymbolicLink() || !isDirectory) {
         try {
-          const stat = fs.statSync(absolute);
+          const stat = fs2.statSync(absolute);
           isDirectory = stat.isDirectory();
           size = isDirectory ? 0 : stat.size;
         } catch (_) {
@@ -55142,7 +56371,7 @@ var MaterialTree = class {
   /** Item count for an already-resolved absolute directory. */
   countAt(absolute) {
     try {
-      return fs.readdirSync(absolute).filter((name) => !hidden(name)).length;
+      return fs2.readdirSync(absolute).filter((name) => !hidden(name)).length;
     } catch (_) {
       return 0;
     }
@@ -58350,10 +59579,10 @@ var import_obsidian20 = require("obsidian");
 // src/gateway-client.ts
 var import_responses_validator4 = __toESM(require_responses_validator());
 var import_node_crypto3 = require("node:crypto");
-var import_promises = require("node:fs/promises");
+var import_promises3 = require("node:fs/promises");
 var import_node_os = require("node:os");
 var import_node_path = require("node:path");
-var import_node_process2 = __toESM(require("node:process"));
+var import_node_process3 = __toESM(require("node:process"));
 
 // src/contracts/gateway-v2.ts
 var import_responses_validator3 = __toESM(require_responses_validator());
@@ -59101,28 +60330,66 @@ async function evidenceSha256(evidence2) {
   const hex2 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
   return `sha256:${hex2}`;
 }
+var ARCHIVED_ENTRY_KEYS = /* @__PURE__ */ new Set([
+  "schema_version",
+  "archive_id",
+  "archived_at",
+  "classification",
+  "status",
+  "capability",
+  "request_id",
+  "idempotency_key",
+  "created_at",
+  "reason",
+  "evidence_sha256",
+  "evidence"
+]);
+function parseArchivedRecoveryEntry(item) {
+  const obj = record4(item);
+  if (!obj || !Object.keys(obj).every((k) => ARCHIVED_ENTRY_KEYS.has(k)) || obj.schema_version !== 1 || !nonEmpty2(obj.archive_id) || !nonEmpty2(obj.archived_at) || !Number.isFinite(Date.parse(obj.archived_at)) || obj.classification !== "stale" || obj.status !== "abandoned-not-replayed" || !nonEmpty2(obj.capability) || !(obj.request_id === null || nonEmpty2(obj.request_id)) || !(obj.idempotency_key === null || nonEmpty2(obj.idempotency_key)) || !(obj.created_at === null || nonEmpty2(obj.created_at) && Number.isFinite(Date.parse(obj.created_at))) || !nonEmpty2(obj.reason) || typeof obj.evidence_sha256 !== "string" || !/^sha256:[0-9a-f]{64}$/.test(obj.evidence_sha256) || !("evidence" in obj)) {
+    return null;
+  }
+  return {
+    schema_version: 1,
+    archive_id: obj.archive_id,
+    archived_at: obj.archived_at,
+    classification: "stale",
+    status: "abandoned-not-replayed",
+    capability: obj.capability,
+    request_id: obj.request_id,
+    idempotency_key: obj.idempotency_key,
+    created_at: obj.created_at,
+    reason: obj.reason,
+    evidence_sha256: obj.evidence_sha256,
+    evidence: obj.evidence
+  };
+}
+function validateRawGatewayRecoveryArchive(value) {
+  if (value === void 0) return { ok: true, entries: [] };
+  if (!Array.isArray(value)) {
+    return { ok: false, reason: "gatewayRecoveryArchive must be an array." };
+  }
+  const entries2 = [];
+  const seenArchiveIds = /* @__PURE__ */ new Set();
+  for (const item of value) {
+    const parsed = parseArchivedRecoveryEntry(item);
+    if (!parsed) {
+      return { ok: false, reason: "gatewayRecoveryArchive contains a malformed archive entry." };
+    }
+    if (seenArchiveIds.has(parsed.archive_id)) {
+      return { ok: false, reason: `gatewayRecoveryArchive contains duplicate archive_id: ${parsed.archive_id}.` };
+    }
+    seenArchiveIds.add(parsed.archive_id);
+    entries2.push(parsed);
+  }
+  return { ok: true, entries: entries2 };
+}
 function normalizeGatewayRecoveryArchive(value) {
   if (!Array.isArray(value)) return [];
   const entries2 = [];
   for (const item of value) {
-    const obj = record4(item);
-    if (!obj || obj.schema_version !== 1 || !nonEmpty2(obj.archive_id) || !nonEmpty2(obj.archived_at) || !Number.isFinite(Date.parse(obj.archived_at)) || obj.classification !== "stale" || obj.status !== "abandoned-not-replayed" || !nonEmpty2(obj.capability) || !(obj.request_id === null || nonEmpty2(obj.request_id)) || !(obj.idempotency_key === null || nonEmpty2(obj.idempotency_key)) || !(obj.created_at === null || nonEmpty2(obj.created_at) && Number.isFinite(Date.parse(obj.created_at))) || !nonEmpty2(obj.reason) || typeof obj.evidence_sha256 !== "string" || !/^sha256:[0-9a-f]{64}$/.test(obj.evidence_sha256) || !("evidence" in obj)) {
-      continue;
-    }
-    entries2.push({
-      schema_version: 1,
-      archive_id: obj.archive_id,
-      archived_at: obj.archived_at,
-      classification: "stale",
-      status: "abandoned-not-replayed",
-      capability: obj.capability,
-      request_id: obj.request_id,
-      idempotency_key: obj.idempotency_key,
-      created_at: obj.created_at,
-      reason: obj.reason,
-      evidence_sha256: obj.evidence_sha256,
-      evidence: obj.evidence
-    });
+    const parsed = parseArchivedRecoveryEntry(item);
+    if (parsed) entries2.push(parsed);
   }
   return entries2;
 }
@@ -59356,34 +60623,55 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     return next;
   }
   /**
-   * Two-phase durable archival for definitively stale unconfirmed intents:
-   * 1) Persist archive entry while active slot remains blocked (and verify durability).
-   * 2) Clear active `gatewayRecovery` slot only after archival is proven durable.
+   * Two-phase durable archival for definitively stale unconfirmed intents (G01, G02):
+   * 1) Validate raw archive BEFORE normalization & derive expected identity strictly from active request.
+   * 2) Persist archive entry while active slot remains blocked and verify archival + active slot on disk.
+   * 3) Persist cleared active slot, verify disk clearance + archive, and ONLY then mark status clear.
    */
   async archiveStaleIntent(expectedEvidence, reason, verifyArchived) {
     const active = this.status;
     if (active.kind !== "restore-blocked" || active.classification !== "stale" || active.evidence !== expectedEvidence || !active.validatedPrepare && (!active.validatedEntry || active.validatedEntry.record.confirmation !== null)) {
       throw new Error("Only a verified stale unconfirmed intent can be archived.");
     }
+    const rawSlot = parseRestoreBlockedRecord(this.settings.gatewayRecovery);
+    if (!rawSlot || rawSlot.restore_blocked !== "stale" || rawSlot.evidence !== expectedEvidence) {
+      throw new Error("Active persisted restore-blocked evidence does not match archival request.");
+    }
+    const startVersion = this.saveVersion;
     const digest = await evidenceSha256(active.evidence);
+    if (this.saveVersion !== startVersion || this.status !== active) {
+      throw new Error("The Gateway recovery state changed while computing archive identity.");
+    }
     const capability = active.validatedEntry ? active.validatedEntry.envelope.capability : `ai-action-prepare (${active.validatedPrepare.action_id})`;
     const requestId = active.validatedEntry ? active.validatedEntry.envelope.request_id : active.validatedPrepare.request_id;
     const idempotencyKey = active.validatedEntry ? active.validatedEntry.envelope.idempotency_key : null;
     const createdAt = active.validatedEntry ? active.validatedEntry.record.created_at : active.validatedPrepare.created_at;
     const archiveId = `archive-${digest.slice("sha256:".length, "sha256:".length + 16)}`;
-    const previousArchive = structuredClone(this.settings.gatewayRecoveryArchive ?? []);
-    const normalized = normalizeGatewayRecoveryArchive(previousArchive);
-    const conflicting = normalized.find(
-      (item) => item.archive_id === archiveId && item.evidence_sha256 !== digest
-    );
-    if (conflicting) {
-      throw new Error("An existing archive entry has the same archive ID but different evidence; integrity conflict, active write block preserved.");
+    const previousArchive = structuredClone(this.settings.gatewayRecoveryArchive);
+    const restorePreviousArchive = () => {
+      if (previousArchive === void 0) delete this.settings.gatewayRecoveryArchive;
+      else this.settings.gatewayRecoveryArchive = previousArchive;
+    };
+    const rawArchiveValidation = validateRawGatewayRecoveryArchive(this.settings.gatewayRecoveryArchive);
+    if (!rawArchiveValidation.ok) {
+      throw new Error(`Archive integrity conflict (${rawArchiveValidation.reason}); active write block preserved.`);
     }
-    const duplicates = normalized.filter((item) => item.archive_id === archiveId);
-    if (duplicates.length > 1) {
-      throw new Error("Duplicate archive entries share an archive ID; integrity conflict, active write block preserved.");
+    const rawEntries = rawArchiveValidation.entries;
+    const conflictingById = rawEntries.filter((item) => item.archive_id === archiveId);
+    const conflictingByDigest = rawEntries.filter((item) => item.evidence_sha256 === digest);
+    if (conflictingById.some((item) => item.evidence_sha256 !== digest) || conflictingByDigest.some((item) => item.archive_id !== archiveId) || conflictingByDigest.length > 1 || conflictingById.length > 1) {
+      throw new Error("Archive integrity conflict for target entry; active write block preserved.");
     }
-    const existing = normalized.find((item) => item.evidence_sha256 === digest);
+    const existing = conflictingById[0];
+    if (existing) {
+      const existingRecomputed = await evidenceSha256(existing.evidence);
+      if (this.saveVersion !== startVersion || this.status !== active) {
+        throw new Error("The Gateway recovery state changed while verifying existing archive row.");
+      }
+      if (existing.schema_version !== 1 || existing.archive_id !== archiveId || existing.classification !== "stale" || existing.status !== "abandoned-not-replayed" || existing.capability !== capability || existing.request_id !== requestId || existing.idempotency_key !== idempotencyKey || existing.created_at !== createdAt || existing.evidence_sha256 !== digest || existingRecomputed !== digest) {
+        throw new Error("Existing archive entry metadata or evidence disagrees with active stale request; active write block preserved.");
+      }
+    }
     const archiveEntry = existing ?? {
       schema_version: 1,
       archive_id: archiveId,
@@ -59400,22 +60688,26 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     };
     const versionPhase1 = ++this.saveVersion;
     if (!existing) {
-      this.settings.gatewayRecoveryArchive = [...normalized, archiveEntry];
+      this.settings.gatewayRecoveryArchive = [...rawEntries, archiveEntry];
       try {
-        await this.persist();
+        await this.persist("required-recovery");
       } catch (error) {
         if (this.saveVersion === versionPhase1) {
-          this.settings.gatewayRecoveryArchive = previousArchive;
+          restorePreviousArchive();
         }
         throw error;
       }
-      if (this.saveVersion !== versionPhase1) {
+      if (this.saveVersion !== versionPhase1 || this.status !== active) {
         throw new Error("The Gateway recovery state changed while persisting archive evidence.");
       }
     }
-    if (!await verifyArchived(archiveEntry)) {
-      if (this.saveVersion === versionPhase1) {
-        this.settings.gatewayRecoveryArchive = previousArchive;
+    const verifiedPhase1 = await verifyArchived(archiveEntry, "archived");
+    if (this.saveVersion !== versionPhase1 || this.status !== active) {
+      throw new Error("The Gateway recovery state changed during archive verification.");
+    }
+    if (!verifiedPhase1) {
+      if (!existing && this.saveVersion === versionPhase1) {
+        restorePreviousArchive();
       }
       throw new Error("Archive evidence could not be verified on disk; active write block preserved.");
     }
@@ -59425,9 +60717,8 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     const versionPhase2 = ++this.saveVersion;
     this.settings.gatewayRecovery = null;
     this.current = null;
-    this.status = { kind: "clear" };
     try {
-      await this.persist();
+      await this.persist("required-recovery");
     } catch (error) {
       if (this.saveVersion === versionPhase2) {
         this.settings.gatewayRecovery = previousSlot;
@@ -59436,9 +60727,20 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
       }
       throw error;
     }
-    if (this.saveVersion !== versionPhase2) {
+    if (this.saveVersion !== versionPhase2 || this.status !== previousStatus) {
       throw new Error("The Gateway recovery state changed while clearing the stale slot.");
     }
+    const verifiedPhase2 = await verifyArchived(archiveEntry, "cleared");
+    if (this.saveVersion !== versionPhase2 || this.status !== previousStatus) {
+      throw new Error("The Gateway recovery state changed during cleared-slot verification.");
+    }
+    if (!verifiedPhase2) {
+      this.settings.gatewayRecovery = previousSlot;
+      this.current = previousCurrent;
+      this.status = previousStatus;
+      throw new Error("Cleared recovery slot could not be verified on disk; active write block preserved.");
+    }
+    this.status = { kind: "clear" };
     return archiveEntry;
   }
   async writeSlot(slot, status, entry) {
@@ -59454,9 +60756,11 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     const version = ++this.saveVersion;
     this.settings.gatewayRecovery = slot;
     this.current = entry;
-    this.status = status;
+    if (status.kind !== "clear") {
+      this.status = status;
+    }
     try {
-      await this.persist();
+      await this.persist("required-recovery");
     } catch (error) {
       if (this.saveVersion === version) {
         this.settings.gatewayRecovery = previousSlot;
@@ -59468,6 +60772,7 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     if (this.saveVersion !== version) {
       throw new Error("The Gateway recovery state changed during the save; the older transition was ignored.");
     }
+    this.status = status;
   }
   /**
    * The only path that clears a confirmed write, and it clears the matching
@@ -59506,9 +60811,8 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     const postCleanupDrafts = structuredClone(this.settings.uiDrafts);
     this.settings.gatewayRecovery = null;
     this.current = null;
-    this.status = { kind: "clear" };
     try {
-      await this.persist();
+      await this.persist("required-recovery");
     } catch (error) {
       if (this.saveVersion !== version) throw error;
       this.settings.gatewayRecovery = previousSlot;
@@ -59541,6 +60845,7 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     if (this.saveVersion !== version) {
       throw new Error("The Gateway recovery state changed during settlement; the older result was ignored.");
     }
+    this.status = { kind: "clear" };
   }
 };
 function findUnambiguousLegacyAbilityDraftId(drafts, envelope, recordCreatedAt, onDiagnostic) {
@@ -59794,13 +61099,13 @@ function parseTraceparent(value) {
 
 // src/infrastructure/los-runtime.ts
 var import_node_child_process = require("node:child_process");
-var fs2 = __toESM(require("node:fs"));
-var nodePath2 = __toESM(require("node:path"));
-var import_node_process = __toESM(require("node:process"));
+var fs3 = __toESM(require("node:fs"));
+var nodePath4 = __toESM(require("node:path"));
+var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:206203c4a3b40979ddfba50e82904d93d410659ed363bfbbc99153befc7a1218" : "unavailable";
+  return true ? "sha256:7a2d5eaeeb03089166c112f9f239a047476ab6063f1b920b34df17e9d8d4c5a9" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
@@ -59889,15 +61194,15 @@ var LosRuntime = class {
     const configured = this.configuredPython().trim();
     const searchOrder = [
       [configured, "configured in settings"],
-      [nodePath2.join(base, ".venv", "bin", "python"), "project virtual environment"],
-      [nodePath2.join(base, ".venv", "Scripts", "python.exe"), "project virtual environment (Windows)"]
+      [nodePath4.join(base, ".venv", "bin", "python"), "project virtual environment"],
+      [nodePath4.join(base, ".venv", "Scripts", "python.exe"), "project virtual environment (Windows)"]
     ];
     const candidates = searchOrder.filter(([path]) => path);
     const attempted = candidates.map(([path]) => path);
     for (const [path, origin] of candidates) {
-      if (fs2.existsSync(path)) return { path, origin, attempted };
+      if (fs3.existsSync(path)) return { path, origin, attempted };
     }
-    const fallback = import_node_process.default.platform === "win32" ? "python" : "python3";
+    const fallback = import_node_process2.default.platform === "win32" ? "python" : "python3";
     return { path: fallback, origin: "PATH fallback", attempted: [...attempted, fallback] };
   }
   /**
@@ -59912,7 +61217,7 @@ var LosRuntime = class {
    */
   run(args, callback, stdin, traceParent) {
     const base = this.app.vault.adapter.getBasePath();
-    const script = nodePath2.join(base, "tools", "los.py");
+    const script = nodePath4.join(base, "tools", "los.py");
     const child = (0, import_node_child_process.execFile)(
       this.resolvePython().path,
       [script, ...args],
@@ -59920,7 +61225,7 @@ var LosRuntime = class {
         cwd: base,
         timeout: 18e4,
         maxBuffer: 8 * 1024 * 1024,
-        env: buildCoreChildEnv(import_node_process.default.env, traceParent)
+        env: buildCoreChildEnv(import_node_process2.default.env, traceParent)
       },
       callback
     );
@@ -59954,7 +61259,7 @@ function expandedLocalPath(filePath) {
   return filePath;
 }
 async function fileSha256(filePath) {
-  const bytes = await (0, import_promises.readFile)(expandedLocalPath(filePath));
+  const bytes = await (0, import_promises3.readFile)(expandedLocalPath(filePath));
   return `sha256:${(0, import_node_crypto3.createHash)("sha256").update(bytes).digest("hex")}`;
 }
 function gatewayErrorDetails(value) {
@@ -60913,9 +62218,9 @@ Last response: ${result.error.message}`,
     }
   }
   structuralIntentsRoot() {
-    const configured = this.plugin.structuralIntentRoot?.trim() || import_node_process2.default.env.LOS_UI_STRUCTURAL_INTENTS_DIR?.trim();
+    const configured = this.plugin.structuralIntentRoot?.trim() || import_node_process3.default.env.LOS_UI_STRUCTURAL_INTENTS_DIR?.trim();
     if (configured) return configured;
-    const xdgState = import_node_process2.default.env.XDG_STATE_HOME?.trim();
+    const xdgState = import_node_process3.default.env.XDG_STATE_HOME?.trim();
     return (0, import_node_path.join)(xdgState || (0, import_node_path.join)((0, import_node_os.homedir)(), ".local", "state"), "learningos", "ui-structural-intents");
   }
   /**
@@ -60927,16 +62232,16 @@ Last response: ${result.error.message}`,
   async discardStructuralReview(review2) {
     if ((0, import_node_path.basename)(review2.file) !== "intent.json") return;
     const dir = (0, import_node_path.dirname)(review2.file);
-    const dirStat = await (0, import_promises.lstat)(dir).catch(() => null);
+    const dirStat = await (0, import_promises3.lstat)(dir).catch(() => null);
     if (!dirStat || !dirStat.isDirectory() || dirStat.isSymbolicLink()) return;
-    const fileStat = await (0, import_promises.lstat)(review2.file).catch(() => null);
+    const fileStat = await (0, import_promises3.lstat)(review2.file).catch(() => null);
     if (fileStat?.isSymbolicLink()) return;
     const markerPath = (0, import_node_path.join)(dir, STRUCTURAL_INTENT_MARKER);
-    const markerStat = await (0, import_promises.lstat)(markerPath).catch(() => null);
+    const markerStat = await (0, import_promises3.lstat)(markerPath).catch(() => null);
     if (!markerStat || !markerStat.isFile() || markerStat.isSymbolicLink()) return;
     let marker;
     try {
-      marker = JSON.parse(new TextDecoder().decode(await (0, import_promises.readFile)(markerPath)));
+      marker = JSON.parse(new TextDecoder().decode(await (0, import_promises3.readFile)(markerPath)));
     } catch {
       return;
     }
@@ -60948,10 +62253,10 @@ Last response: ${result.error.message}`,
       const actualSha = await fileSha256(review2.file).catch(() => null);
       if (actualSha !== marker.file_sha256) return;
     }
-    const realRoot = await (0, import_promises.realpath)(this.structuralIntentsRoot()).catch(() => null);
-    const realDir = await (0, import_promises.realpath)(dir).catch(() => null);
+    const realRoot = await (0, import_promises3.realpath)(this.structuralIntentsRoot()).catch(() => null);
+    const realDir = await (0, import_promises3.realpath)(dir).catch(() => null);
     if (!realRoot || !realDir || (0, import_node_path.dirname)(realDir) !== realRoot) return;
-    await (0, import_promises.rm)(realDir, { recursive: true, force: true });
+    await (0, import_promises3.rm)(realDir, { recursive: true, force: true });
   }
   /**
    * Read-only study-map replacement discovery (`unit-map-import-preview`).
@@ -61042,15 +62347,15 @@ Last response: ${result.error.message}`,
    * It contains no copied learner notes or unchanged plan records. */
   async checkStructuralEdit(unitId, edit) {
     const root = this.structuralIntentsRoot();
-    await (0, import_promises.mkdir)(root, { recursive: true, mode: 448 });
-    const directory = await (0, import_promises.mkdtemp)((0, import_node_path.join)(root, "intent-"));
+    await (0, import_promises3.mkdir)(root, { recursive: true, mode: 448 });
+    const directory = await (0, import_promises3.mkdtemp)((0, import_node_path.join)(root, "intent-"));
     const file = (0, import_node_path.join)(directory, "intent.json");
     const markerPath = (0, import_node_path.join)(directory, STRUCTURAL_INTENT_MARKER);
     try {
       const payloadText = JSON.stringify({ unit_id: unitId, structural_edit: edit });
       const digest = `sha256:${(0, import_node_crypto3.createHash)("sha256").update(new TextEncoder().encode(payloadText)).digest("hex")}`;
-      await (0, import_promises.writeFile)(file, payloadText, { mode: 384 });
-      await (0, import_promises.writeFile)(
+      await (0, import_promises3.writeFile)(file, payloadText, { mode: 384 });
+      await (0, import_promises3.writeFile)(
         markerPath,
         JSON.stringify({
           owner: STRUCTURAL_INTENT_OWNER,
@@ -61065,7 +62370,7 @@ Last response: ${result.error.message}`,
     } catch (error) {
       await this.discardStructuralReview({ file }).catch(() => {
       });
-      await (0, import_promises.rm)(directory, { recursive: true, force: true }).catch(() => {
+      await (0, import_promises3.rm)(directory, { recursive: true, force: true }).catch(() => {
       });
       throw error;
     }
@@ -62053,8 +63358,8 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
   disclosureState(key) {
     return {
       open: this.openDisclosures.has(key),
-      onToggle: (open2) => {
-        if (open2) this.openDisclosures.add(key);
+      onToggle: (open4) => {
+        if (open4) this.openDisclosures.add(key);
         else this.openDisclosures.delete(key);
       }
     };
@@ -62788,13 +64093,13 @@ var ShelvingView = class extends import_obsidian22.ItemView {
     const preview = lines.slice(0, CONTENT_PREVIEW_LINES).join("\n");
     const text4 = parent.createEl("pre", { cls: "los-proposal-content", text: lines.length > CONTENT_PREVIEW_LINES ? preview : content });
     if (lines.length <= CONTENT_PREVIEW_LINES) return;
-    let open2 = false;
-    const label = () => open2 ? "Show fewer lines" : `Show all ${lines.length} lines`;
+    let open4 = false;
+    const label = () => open4 ? "Show fewer lines" : `Show all ${lines.length} lines`;
     const toggle = button(parent, label(), () => {
-      open2 = !open2;
-      text4.setText(open2 ? content : preview);
+      open4 = !open4;
+      text4.setText(open4 ? content : preview);
       toggle.setText(label());
-      toggle.setAttr("aria-expanded", String(open2));
+      toggle.setAttr("aria-expanded", String(open4));
     }, "quiet");
     toggle.setAttr("aria-expanded", "false");
   }
@@ -63364,7 +64669,7 @@ var GlobalSearchModal = class extends import_obsidian24.Modal {
   }
   candidates() {
     const rows2 = [];
-    const add = (record7, kind, subtitle, open2) => {
+    const add = (record7, kind, subtitle, open4) => {
       if (!record7?.id || !record7?.title) return;
       rows2.push({
         id: record7.id,
@@ -63373,7 +64678,7 @@ var GlobalSearchModal = class extends import_obsidian24.Modal {
         authors: [...record7.authors || []],
         kind,
         subtitle,
-        open: open2
+        open: open4
       });
     };
     const aliasesByTarget = /* @__PURE__ */ new Map();
@@ -64629,63 +65934,7 @@ var UnitNoteModal = class extends import_obsidian26.Modal {
   }
 };
 
-// src/infrastructure/exclusive-file.ts
-var fs3 = __toESM(require("node:fs"));
-var nodePath3 = __toESM(require("node:path"));
-var import_promises2 = require("node:fs/promises");
-async function createExclusiveFile(target, text4) {
-  const temp = nodePath3.join(
-    nodePath3.dirname(target),
-    `.los-restore-${Date.now()}-${Math.floor(Math.random() * 1e9)}.tmp`
-  );
-  let published = false;
-  try {
-    const handle = await (0, import_promises2.open)(temp, fs3.constants.O_WRONLY | fs3.constants.O_CREAT | fs3.constants.O_EXCL, 384);
-    try {
-      if (fs3.lstatSync(temp).isSymbolicLink()) {
-        throw new Error("Plugin state temp file is a symlink; refusing restore publication.");
-      }
-      await handle.writeFile(text4, "utf8");
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    try {
-      await (0, import_promises2.link)(temp, target);
-      published = true;
-    } catch (error) {
-      if (error.code === "EEXIST") {
-        throw new Error("Plugin state appeared during restore.");
-      }
-      throw error;
-    }
-    const dirHandle = await (0, import_promises2.open)(nodePath3.dirname(target), fs3.constants.O_RDONLY);
-    try {
-      await dirHandle.sync();
-    } finally {
-      await dirHandle.close();
-    }
-  } finally {
-    void published;
-    await (0, import_promises2.unlink)(temp).catch(() => void 0);
-  }
-}
-
-// src/application/plugin-state-restore.ts
-var PREFERENCE_KEYS = [
-  "openHomeOnStartup",
-  "pinHome",
-  "collapseSidebars",
-  "collapseNavigatorWhenNarrow",
-  "showAiRecommendation",
-  "navMoreOpen",
-  "atlasAdvancedCanvas"
-];
-function isRecord2(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-var BACKUP_STATE_PATH = ".obsidian/plugins/learningos-ui/data.json";
-var RESTORE_STAGING_DIR = ".obsidian/learningos-ui-restore";
+// src/projection/strict-json.ts
 var SENSITIVE_PLUGIN_STATE_KEYS = /* @__PURE__ */ new Set([
   "apikey",
   "token",
@@ -64706,7 +65955,39 @@ var SENSITIVE_PLUGIN_STATE_KEYS = /* @__PURE__ */ new Set([
   "cookie"
 ]);
 var MAX_JSON_DEPTH = 100;
-function strictParseJson(text4) {
+function isPlainJsonRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function validateEnvelopeJsonTree(value, forbiddenNormalizedKeys) {
+  const pending = [value];
+  while (pending.length) {
+    const cur = pending.pop();
+    if (isPlainJsonRecord(cur)) {
+      for (const [k, v] of Object.entries(cur)) {
+        if (k === "envelope_json") {
+          if (typeof v !== "string") throw new Error("malformed JSON");
+          let inner;
+          try {
+            inner = strictParseJson(v, {
+              forbiddenNormalizedKeys,
+              validateEnvelopeJson: true
+            });
+          } catch {
+            throw new Error("malformed JSON");
+          }
+          if (!isPlainJsonRecord(inner)) throw new Error("malformed JSON");
+        } else {
+          pending.push(v);
+        }
+      }
+    } else if (Array.isArray(cur)) {
+      pending.push(...cur);
+    }
+  }
+}
+function strictParseJson(text4, options = {}) {
+  const forbiddenNormalizedKeys = options.forbiddenNormalizedKeys === void 0 ? SENSITIVE_PLUGIN_STATE_KEYS : options.forbiddenNormalizedKeys;
+  const validateEnvelope = options.validateEnvelopeJson ?? true;
   let i = 0;
   const fail = () => {
     throw new Error("malformed JSON");
@@ -64714,27 +65995,6 @@ function strictParseJson(text4) {
   const ws = () => {
     while (i < text4.length && " 	\n\r".includes(text4[i])) i += 1;
   };
-  function parseValue(depth) {
-    if (depth > MAX_JSON_DEPTH) fail();
-    ws();
-    const c = text4[i];
-    if (c === "{") return parseObject(depth);
-    if (c === "[") return parseArray(depth);
-    if (c === '"') return parseString();
-    if (c === "t") {
-      expect("true");
-      return true;
-    }
-    if (c === "f") {
-      expect("false");
-      return false;
-    }
-    if (c === "n") {
-      expect("null");
-      return null;
-    }
-    return parseNumber();
-  }
   function expect(lit) {
     if (text4.slice(i, i + lit.length) !== lit) fail();
     i += lit.length;
@@ -64759,9 +66019,12 @@ function strictParseJson(text4) {
         } else if (e !== void 0 && '"\\/bfnrt'.includes(e)) {
           out += { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "	" }[e];
           i += 2;
-        } else fail();
-      } else if (c < " ") fail();
-      else {
+        } else {
+          fail();
+        }
+      } else if (c < " ") {
+        fail();
+      } else {
         out += c;
         i += 1;
       }
@@ -64788,9 +66051,11 @@ function strictParseJson(text4) {
       ws();
       const key = parseString();
       if (Object.prototype.hasOwnProperty.call(obj, key)) fail();
-      const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
-      if (SENSITIVE_PLUGIN_STATE_KEYS.has(normalized)) {
-        throw new Error("plugin state carries a credential-bearing field");
+      if (forbiddenNormalizedKeys) {
+        const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+        if (forbiddenNormalizedKeys.has(normalized)) {
+          throw new Error("plugin state carries a credential-bearing field");
+        }
       }
       ws();
       if (text4[i] !== ":") fail();
@@ -64835,40 +66100,56 @@ function strictParseJson(text4) {
       fail();
     }
   }
+  function parseValue(depth) {
+    if (depth > MAX_JSON_DEPTH) fail();
+    ws();
+    const c = text4[i];
+    if (c === "{") return parseObject(depth);
+    if (c === "[") return parseArray(depth);
+    if (c === '"') return parseString();
+    if (c === "t") {
+      expect("true");
+      return true;
+    }
+    if (c === "f") {
+      expect("false");
+      return false;
+    }
+    if (c === "n") {
+      expect("null");
+      return null;
+    }
+    return parseNumber();
+  }
   const value = parseValue(0);
   ws();
   if (i !== text4.length) fail();
-  validateEnvelopeJson(value);
+  if (validateEnvelope) {
+    validateEnvelopeJsonTree(value, forbiddenNormalizedKeys);
+  }
   return value;
 }
-function validateEnvelopeJson(value) {
-  const pending = [value];
-  while (pending.length) {
-    const cur = pending.pop();
-    if (isRecord2(cur)) {
-      for (const [k, v] of Object.entries(cur)) {
-        if (k === "envelope_json") {
-          if (typeof v !== "string") throw new Error("malformed JSON");
-          const inner = strictParseJsonInner(v);
-          if (!isRecord2(inner)) throw new Error("malformed JSON");
-        } else pending.push(v);
-      }
-    } else if (Array.isArray(cur)) pending.push(...cur);
-  }
+
+// src/application/plugin-state-restore.ts
+var PREFERENCE_KEYS = [
+  "openHomeOnStartup",
+  "pinHome",
+  "collapseSidebars",
+  "collapseNavigatorWhenNarrow",
+  "showAiRecommendation",
+  "navMoreOpen",
+  "atlasAdvancedCanvas"
+];
+function isRecord2(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function strictParseJsonInner(text4) {
-  const saved = text4;
-  try {
-    return strictParseJson(saved);
-  } catch {
-    throw new Error("malformed JSON");
-  }
-}
-function canonicalJson2(value) {
+var BACKUP_STATE_PATH = ".obsidian/plugins/learningos-ui/data.json";
+var RESTORE_STAGING_DIR = ".obsidian/learningos-ui-restore";
+function canonicalJson3(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson2).join(",")}]`;
+  if (Array.isArray(value)) return `[${value.map(canonicalJson3).join(",")}]`;
   const keys = Object.keys(value).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson2(value[k])}`).join(",")}}`;
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson3(value[k])}`).join(",")}}`;
 }
 function verifiedPluginState(manifestText, stateText, options = {}) {
   let inventory;
@@ -64905,7 +66186,7 @@ ${row2.path}`;
     if (seen.has(id)) throw new Error("The backup inventory contains duplicate entries.");
     seen.add(id);
   }
-  if (typeof inventory.aggregate_sha256 !== "string" || inventory.aggregate_sha256 !== `sha256:${sha256Hex(canonicalJson2(inventory.entries))}`) {
+  if (typeof inventory.aggregate_sha256 !== "string" || inventory.aggregate_sha256 !== `sha256:${sha256Hex(canonicalJson3(inventory.entries))}`) {
     throw new Error("The backup inventory aggregate digest does not match its entries.");
   }
   const rows2 = inventory.entries.filter((row2) => row2.root === "core" && row2.path === BACKUP_STATE_PATH);
@@ -65049,12 +66330,19 @@ async function projectPluginStateForRestore(saved, env) {
   if ("navigation" in source) report.dropped.push("navigation (derived session state; starts from defaults)");
   settings.atlasRecentConcepts = [];
   const rawArchive = source.gatewayRecoveryArchive;
-  settings.gatewayRecoveryArchive = normalizeGatewayRecoveryArchive(rawArchive);
+  const normalizedArchive = normalizeGatewayRecoveryArchive(rawArchive);
+  const seenArchiveIds = /* @__PURE__ */ new Set();
+  const dedupedArchive = normalizedArchive.filter((entry) => {
+    if (seenArchiveIds.has(entry.archive_id)) return false;
+    seenArchiveIds.add(entry.archive_id);
+    return true;
+  });
+  settings.gatewayRecoveryArchive = dedupedArchive;
   if (Array.isArray(rawArchive) && rawArchive.length > 0) {
-    if (settings.gatewayRecoveryArchive.length === rawArchive.length) {
+    if (dedupedArchive.length === rawArchive.length) {
       report.restored.push("gatewayRecoveryArchive");
     } else {
-      report.normalized.push("gatewayRecoveryArchive (dropped malformed archive entry)");
+      report.normalized.push("gatewayRecoveryArchive (dropped malformed or duplicate archive entry)");
     }
   } else if (rawArchive !== void 0 && !Array.isArray(rawArchive)) {
     report.normalized.push("gatewayRecoveryArchive (not an array; reset to empty)");
@@ -65699,7 +66987,7 @@ var AIActionClient = class {
 
 // src/infrastructure/build-info.ts
 var fs4 = __toESM(require("node:fs"));
-var nodePath4 = __toESM(require("node:path"));
+var nodePath5 = __toESM(require("node:path"));
 function fallbackBuildInfo(uiVersion) {
   return {
     ui_version: uiVersion,
@@ -65716,8 +67004,8 @@ function readBuildInfo(options) {
   const fallback = fallbackBuildInfo(options.uiVersion);
   try {
     if (!options.basePath) return fallback;
-    const directory = options.pluginDir || nodePath4.join(".obsidian", "plugins", options.pluginId || "learningos-ui");
-    const target = nodePath4.join(options.basePath, directory, "build-info.json");
+    const directory = options.pluginDir || nodePath5.join(".obsidian", "plugins", options.pluginId || "learningos-ui");
+    const target = nodePath5.join(options.basePath, directory, "build-info.json");
     if (!fs4.existsSync(target)) return fallback;
     const parsed = JSON.parse(fs4.readFileSync(target, "utf8"));
     if (!isRecord(parsed)) return fallback;
@@ -65742,7 +67030,7 @@ function readBuildInfo(options) {
 // src/infrastructure/vault-identity.ts
 var fs5 = __toESM(require("node:fs"));
 var os = __toESM(require("node:os"));
-var nodePath5 = __toESM(require("node:path"));
+var nodePath6 = __toESM(require("node:path"));
 function realOrSame(path) {
   try {
     return fs5.realpathSync(path);
@@ -65755,8 +67043,8 @@ function temporaryRoots() {
   return [...new Set(roots.flatMap((root) => [root, realOrSame(root)]))];
 }
 function isInside(root, path) {
-  const relative4 = nodePath5.relative(root, path);
-  return relative4 !== "" && !relative4.startsWith("..") && !nodePath5.isAbsolute(relative4);
+  const relative4 = nodePath6.relative(root, path);
+  return relative4 !== "" && !relative4.startsWith("..") && !nodePath6.isAbsolute(relative4);
 }
 function isTemporary(path) {
   try {
@@ -65780,7 +67068,7 @@ function vaultIdentity(basePath, setting) {
 // src/infrastructure/resource-opener.ts
 var import_electron2 = require("electron");
 var fs6 = __toESM(require("node:fs"));
-var nodePath6 = __toESM(require("node:path"));
+var nodePath7 = __toESM(require("node:path"));
 var import_obsidian27 = require("obsidian");
 function pageState(destination) {
   return { page: destination.page, subpath: `#page=${destination.page}` };
@@ -65859,8 +67147,8 @@ function resolvedWithin(root, candidate2) {
   try {
     const realRoot = fs6.realpathSync(root);
     const realCandidate = fs6.realpathSync(candidate2);
-    const relative4 = nodePath6.relative(realRoot, realCandidate);
-    return relative4.startsWith("..") || nodePath6.isAbsolute(relative4) ? null : realCandidate;
+    const relative4 = nodePath7.relative(realRoot, realCandidate);
+    return relative4.startsWith("..") || nodePath7.isAbsolute(relative4) ? null : realCandidate;
   } catch (_) {
     return null;
   }
@@ -65875,7 +67163,7 @@ var ResourceOpener = class {
       new import_obsidian27.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
       return void 0;
     }
-    const candidate2 = nodePath6.resolve(this.app.vault.adapter.getBasePath(), target);
+    const candidate2 = nodePath7.resolve(this.app.vault.adapter.getBasePath(), target);
     if (fs6.existsSync(candidate2)) {
       try {
         fs6.realpathSync(candidate2);
@@ -65961,11 +67249,11 @@ var ResourceOpener = class {
   }
   /** Reveal `originLeaf` and focus its matching `data-los-focus-id` target if present. */
   revealLeafFocus(originLeaf, focusId = null) {
-    let open2 = false;
+    let open4 = false;
     this.app.workspace.iterateAllLeaves((leaf) => {
-      if (leaf === originLeaf) open2 = true;
+      if (leaf === originLeaf) open4 = true;
     });
-    if (!open2) return false;
+    if (!open4) return false;
     this.app.workspace.revealLeaf(originLeaf);
     this.app.workspace.setActiveLeaf?.(originLeaf, { focus: true });
     if (focusId) {
@@ -65988,11 +67276,11 @@ var ResourceOpener = class {
     if (typeof workspace.on !== "function") return;
     let active = true;
     const stillOpen = () => {
-      let open2 = false;
+      let open4 = false;
       this.app.workspace.iterateAllLeaves((leaf) => {
-        if (leaf === opened) open2 = true;
+        if (leaf === opened) open4 = true;
       });
-      return open2;
+      return open4;
     };
     const clear = () => {
       if (!active) return;
@@ -66050,7 +67338,7 @@ var ResourceOpener = class {
   }
   isCodePath(path) {
     if (!fs6.existsSync(path)) return false;
-    const extension = foldCase(nodePath6.extname(path));
+    const extension = foldCase(nodePath7.extname(path));
     return !extension || CODE_EXTENSIONS.has(extension);
   }
   async openSystemPath(path, successMessage) {
@@ -66103,7 +67391,7 @@ var ResourceOpener = class {
       return false;
     }
     const vault = this.app.vault.adapter.getBasePath();
-    const aliases = nodePath6.resolve(nodePath6.dirname(vault), "materials", ".flat");
+    const aliases = nodePath7.resolve(nodePath7.dirname(vault), "materials", ".flat");
     let hasAliases;
     try {
       hasAliases = fs6.lstatSync(aliases, { throwIfNoEntry: false })?.isDirectory() === true;
@@ -66111,15 +67399,15 @@ var ResourceOpener = class {
       new import_obsidian27.Notice(`Material reference unavailable: ${path}`);
       return false;
     }
-    return this.openMaterialPath(nodePath6.join(hasAliases ? "materials/.flat" : "materials", path), destination);
+    return this.openMaterialPath(nodePath7.join(hasAliases ? "materials/.flat" : "materials", path), destination);
   }
   openMaterialPath(path, destination = null) {
     const vault = this.app.vault.adapter.getBasePath();
-    const learningRoot = nodePath6.dirname(vault);
-    const materialsRoot = nodePath6.resolve(learningRoot, "materials");
-    const fullPath = nodePath6.resolve(learningRoot, path || "");
-    const relative4 = nodePath6.relative(materialsRoot, fullPath);
-    if (!path || relative4.startsWith("..") || nodePath6.isAbsolute(relative4)) {
+    const learningRoot = nodePath7.dirname(vault);
+    const materialsRoot = nodePath7.resolve(learningRoot, "materials");
+    const fullPath = nodePath7.resolve(learningRoot, path || "");
+    const relative4 = nodePath7.relative(materialsRoot, fullPath);
+    if (!path || relative4.startsWith("..") || nodePath7.isAbsolute(relative4)) {
       new import_obsidian27.Notice(`Unsafe material path refused: ${path || "unknown path"}`);
       return false;
     }
@@ -66134,12 +67422,12 @@ var ResourceOpener = class {
     );
   }
   openAuthoredPath(path) {
-    const extension = foldCase(nodePath6.extname(path || ""));
+    const extension = foldCase(nodePath7.extname(path || ""));
     if ([".md", ".pdf", ".canvas", ".base"].includes(extension)) return this.openVaultPath(path);
     const base = this.app.vault.adapter.getBasePath();
-    const fullPath = nodePath6.resolve(base, path || "");
-    const relative4 = nodePath6.relative(base, fullPath);
-    if (!path || relative4.startsWith("..") || nodePath6.isAbsolute(relative4)) {
+    const fullPath = nodePath7.resolve(base, path || "");
+    const relative4 = nodePath7.relative(base, fullPath);
+    if (!path || relative4.startsWith("..") || nodePath7.isAbsolute(relative4)) {
       new import_obsidian27.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
       return false;
     }
@@ -66723,13 +68011,27 @@ var settingsCoordinators = processState.__learningosUiSettingsCoordinators ?? /*
 processState.__learningosUiSettingsCoordinators = settingsCoordinators;
 function settingsCoordinator(vaultRoot) {
   const existing = settingsCoordinators.get(vaultRoot);
-  if (existing) return existing;
-  const created = { generation: 0, tail: Promise.resolve() };
+  if (existing) {
+    existing.recoveryVersion ??= 0;
+    if (!("verifiedRecovery" in existing)) {
+      existing.verifiedRecovery = null;
+    }
+    return existing;
+  }
+  const created = {
+    generation: 0,
+    tail: Promise.resolve(),
+    recoveryVersion: 0,
+    verifiedRecovery: null
+  };
   settingsCoordinators.set(vaultRoot, created);
   return created;
 }
+function cloneJsonValue(value) {
+  return value === void 0 ? void 0 : JSON.parse(JSON.stringify(value));
+}
 function cloneSettings(settings) {
-  return JSON.parse(JSON.stringify(settings));
+  return cloneJsonValue(settings);
 }
 function restoreBlockedNotice(classification) {
   switch (classification) {
@@ -66774,22 +68076,83 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
   isLifecycleActive() {
     return this.lifecycleLive && this.settingsCoordinator?.generation === this.lifecycleGeneration;
   }
-  enqueueSettingsSave(value, { requireOwner = true } = {}) {
+  desktopVaultBasePath() {
+    try {
+      const base = this.app.vault.adapter.getBasePath?.();
+      return typeof base === "string" && base.trim().length > 0 ? base : "";
+    } catch {
+      return "";
+    }
+  }
+  syncVerifiedRecoveryFromDiskSnapshot(coordinator) {
+    coordinator.recoveryVersion += 1;
+    coordinator.verifiedRecovery = {
+      version: coordinator.recoveryVersion,
+      gatewayRecovery: cloneJsonValue(this.settings.gatewayRecovery ?? null),
+      gatewayRecoveryArchive: cloneJsonValue(this.settings.gatewayRecoveryArchive ?? [])
+    };
+  }
+  async writePluginSettingsBytes(relative4, text4, mode, payload) {
+    if (this.writeSettingsAtomically) {
+      await this.writeSettingsAtomically(relative4, text4);
+      return;
+    }
+    const base = this.desktopVaultBasePath();
+    if (base) {
+      const target = ensureSafeVaultPath(base, relative4);
+      await replaceFileAtomically(target, text4);
+      return;
+    }
+    const hasRecoveryState = payload.gatewayRecovery !== null && payload.gatewayRecovery !== void 0 || Array.isArray(payload.gatewayRecoveryArchive) && payload.gatewayRecoveryArchive.length > 0 || this.settingsCoordinator?.verifiedRecovery?.gatewayRecovery != null;
+    if (mode === "required-recovery" || hasRecoveryState) {
+      throw new Error(
+        "Atomic plugin settings persistence requires a desktop vault filesystem path; canonical recovery state was not written non-atomically."
+      );
+    }
+    await this.app.vault.adapter.write(relative4, text4);
+  }
+  enqueueSettingsSaveWithOutcome(value, { mode = "best-effort", requireOwner = true } = {}) {
     const coordinator = this.settingsCoordinator;
-    if (!coordinator) return Promise.resolve();
+    if (!coordinator) {
+      if (mode === "required-recovery") {
+        return Promise.reject(new Error("Settings save coordinator is unavailable; required recovery save refused."));
+      }
+      return Promise.resolve("skipped-inactive");
+    }
+    if (mode === "required-recovery" && !this.isLifecycleActive()) {
+      return Promise.reject(new Error("Plugin lifecycle is inactive; required recovery settings save refused."));
+    }
     const generation = this.lifecycleGeneration;
-    const save = () => {
-      if (requireOwner && (!this.lifecycleLive || coordinator.generation !== generation)) {
-        return Promise.resolve();
+    const save = async () => {
+      if (mode === "required-recovery") {
+        if (!this.isLifecycleActive() || coordinator.generation !== generation) {
+          throw new Error("Plugin lifecycle became inactive before required recovery settings save could execute.");
+        }
+      } else if (requireOwner && (!this.lifecycleLive || coordinator.generation !== generation)) {
+        return "skipped-inactive";
       }
       const { dir: directory } = this.manifest ?? {};
       if (!directory) {
-        return Promise.reject(new Error("Obsidian did not provide the plugin settings directory."));
+        throw new Error("Obsidian did not provide the plugin settings directory.");
       }
-      return this.app.vault.adapter.write(
-        `${directory}/data.json`,
-        JSON.stringify(value, null, 2)
-      );
+      const verified = coordinator.verifiedRecovery;
+      const toSerialize = mode === "required-recovery" || !verified ? cloneSettings(value) : {
+        ...cloneSettings(value),
+        gatewayRecovery: cloneJsonValue(verified.gatewayRecovery),
+        gatewayRecoveryArchive: cloneJsonValue(verified.gatewayRecoveryArchive)
+      };
+      const text4 = JSON.stringify(toSerialize, null, 2);
+      const relative4 = `${directory}/data.json`;
+      await this.writePluginSettingsBytes(relative4, text4, mode, toSerialize);
+      if (mode === "required-recovery") {
+        coordinator.recoveryVersion += 1;
+        coordinator.verifiedRecovery = {
+          version: coordinator.recoveryVersion,
+          gatewayRecovery: cloneJsonValue(toSerialize.gatewayRecovery ?? null),
+          gatewayRecoveryArchive: cloneJsonValue(toSerialize.gatewayRecoveryArchive ?? [])
+        };
+      }
+      return "persisted";
     };
     const run = coordinator.tail.then(save, save);
     coordinator.tail = run.then(() => void 0, () => void 0);
@@ -66807,19 +68170,24 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       await this.createExclusivePluginState(relative4, text4);
       return;
     }
-    const base = this.app.vault.adapter.getBasePath();
+    const base = this.desktopVaultBasePath();
     if (!base) {
       throw new Error("Plugin-state restore requires a local filesystem for atomic creation; refusing non-atomic publication.");
     }
-    const target = nodePath7.join(base, relative4);
-    if (fs7.lstatSync(nodePath7.join(base, dir)).isSymbolicLink()) {
-      throw new Error("Plugin directory is a symlink; refusing restore publication.");
-    }
+    const target = ensureSafeVaultPath(base, relative4);
     await createExclusiveFile(target, text4);
   }
-  persistSettings() {
-    if (!this.isLifecycleActive()) return Promise.resolve();
-    return this.enqueueSettingsSave(this.settings);
+  persistSettingsWithOutcome(mode = "best-effort") {
+    if (!this.isLifecycleActive()) {
+      if (mode === "required-recovery") {
+        return Promise.reject(new Error("Plugin lifecycle is inactive; required recovery settings save refused."));
+      }
+      return Promise.resolve("skipped-inactive");
+    }
+    return this.enqueueSettingsSaveWithOutcome(this.settings, { mode });
+  }
+  async persistSettings(mode = "best-effort") {
+    await this.persistSettingsWithOutcome(mode);
   }
   async restoreStagedPluginState() {
     const { dir } = this.manifest ?? {};
@@ -66844,7 +68212,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     const basePath = adapter.getBasePath();
     if (basePath) {
       for (const staged of [staging, `${staging}/manifest.json`, `${staging}/data.json`]) {
-        const stat = fs7.lstatSync(nodePath7.join(basePath, staged), { throwIfNoEntry: false });
+        const stat = fs7.lstatSync(nodePath8.join(basePath, staged), { throwIfNoEntry: false });
         if (stat?.isSymbolicLink()) {
           throw new Error("Staged restore files must not be symlinks.");
         }
@@ -66865,7 +68233,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     const result = await projectPluginStateForRestore(source, {
       executableExists: (path) => {
         try {
-          if (!nodePath7.isAbsolute(path) || !fs7.statSync(path).isFile()) return false;
+          if (!nodePath8.isAbsolute(path) || !fs7.statSync(path).isFile()) return false;
           fs7.accessSync(path, fs7.constants.X_OK);
           return true;
         } catch (_) {
@@ -66886,6 +68254,9 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     await this.publishRestoredPluginState(result.settings);
     if (!this.isLifecycleActive()) return;
     Object.assign(this.settings, result.settings);
+    if (this.settingsCoordinator) {
+      this.syncVerifiedRecoveryFromDiskSnapshot(this.settingsCoordinator);
+    }
     const { gatewayAction, restored, normalized, reset, dropped, blocked } = result.report;
     this.notify(`LearningOS restored plugin state. Gateway recovery: ${gatewayAction}. ` + [restored, normalized, reset, dropped, blocked].map((rows2, index) => rows2.length ? `${["Restored", "Normalized", "Reset", "Dropped", "Blocked"][index]}: ${rows2.join(", ")}.` : "").filter(Boolean).join(" "));
   }
@@ -66908,12 +68279,13 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       ...savedSettings,
       uiDesign: savedUiDesign === BASE_VIEWS_DESIGN_ID ? BASE_VIEWS_DESIGN_ID : normalizeInterfaceDesign(savedUiDesign),
       uiDrafts: normalizeUiDrafts(savedSettings.uiDrafts),
-      gatewayRecoveryArchive: normalizeGatewayRecoveryArchive(savedSettings.gatewayRecoveryArchive)
+      gatewayRecoveryArchive: savedSettings.gatewayRecoveryArchive === void 0 ? [] : cloneJsonValue(savedSettings.gatewayRecoveryArchive)
     };
-    this.drafts = new DraftStore(this.settings, () => this.persistSettings());
+    this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
+    this.drafts = new DraftStore(this.settings, () => this.persistSettings("best-effort"));
     this.recovery = new SettingsGatewayRecoveryStore(
       this.settings,
-      () => this.persistSettings()
+      (mode = "required-recovery") => this.persistSettings(mode)
     );
     this.store = new ManifestStore(this.app, () => this.isLifecycleActive());
     this.runtime = new LosRuntime(this.app, () => this.settings.pythonPath);
@@ -67041,7 +68413,8 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     this.practiceState?.clear?.();
     this.resources?.clearPendingReturns?.();
     if (this.isLifecycleActive() && this.settings) {
-      void this.enqueueSettingsSave(cloneSettings(this.settings), {
+      void this.enqueueSettingsSaveWithOutcome(cloneSettings(this.settings), {
+        mode: "best-effort",
         requireOwner: false
       }).catch(() => void 0);
     }
@@ -67262,25 +68635,63 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
         }
         confirmedReason = verification.reason || storedReason;
       }
-      const verifyArchivedOnDisk = async (entry) => {
+      if (this.recovery.state !== current || !canArchiveStaleRecovery(this.recovery.state)) {
+        throw new Error("The active recovery state changed during Core re-verification.");
+      }
+      const readPersistedSettingsText = async (dataPath) => {
+        if (!this.writeSettingsAtomically) {
+          const base = this.desktopVaultBasePath();
+          if (base) {
+            const target = ensureSafeVaultPath(base, dataPath);
+            const stat = fs7.lstatSync(target, { throwIfNoEntry: false });
+            if (!stat) return null;
+            if (stat.isSymbolicLink() || !stat.isFile()) {
+              throw new Error("Refusing archive verification against symlinked or non-regular settings file.");
+            }
+            const flags = fs7.constants.O_RDONLY | (fs7.constants.O_NOFOLLOW ?? 0);
+            const handle = await (0, import_promises4.open)(target, flags);
+            try {
+              const openedStat = await handle.stat();
+              if (!openedStat.isFile()) {
+                throw new Error("Settings target is not a regular file.");
+              }
+              return await handle.readFile("utf8");
+            } finally {
+              await handle.close();
+            }
+          }
+        }
+        const adapter = this.app.vault.adapter;
+        if (!await adapter.exists(dataPath)) return null;
+        return adapter.read(dataPath);
+      };
+      const verifyArchivedOnDisk = async (entry, phase) => {
         const dir = this.manifest?.dir;
         if (!dir) return false;
         const dataPath = `${dir}/data.json`;
-        const adapter = this.app.vault.adapter;
         try {
-          if (!await adapter.exists(dataPath)) return false;
-          const raw = await adapter.read(dataPath);
-          const parsed = JSON.parse(raw);
+          const raw = await readPersistedSettingsText(dataPath);
+          if (raw === null) return false;
+          const parsed = strictParseJson(raw);
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
-          const archived = normalizeGatewayRecoveryArchive(
-            parsed.gatewayRecoveryArchive
+          const parsedObj = parsed;
+          const rawValidation = validateRawGatewayRecoveryArchive(parsedObj.gatewayRecoveryArchive);
+          if (!rawValidation.ok) return false;
+          const matches3 = rawValidation.entries.filter(
+            (row3) => row3.archive_id === entry.archive_id || row3.evidence_sha256 === entry.evidence_sha256
           );
-          const matches3 = archived.filter((row3) => row3.archive_id === entry.archive_id);
           if (matches3.length !== 1) return false;
           const row2 = matches3[0];
-          if (row2.evidence_sha256 !== entry.evidence_sha256) return false;
-          if (row2.capability !== entry.capability || row2.request_id !== entry.request_id) return false;
-          return await evidenceSha256(row2.evidence) === entry.evidence_sha256;
+          if (row2.schema_version !== 1 || row2.archive_id !== entry.archive_id || row2.classification !== "stale" || row2.status !== "abandoned-not-replayed" || row2.capability !== entry.capability || row2.request_id !== entry.request_id || row2.idempotency_key !== entry.idempotency_key || row2.created_at !== entry.created_at || row2.evidence_sha256 !== entry.evidence_sha256) {
+            return false;
+          }
+          if (await evidenceSha256(row2.evidence) !== entry.evidence_sha256) return false;
+          if (phase === "archived") {
+            const blocked = parseRestoreBlockedRecord(parsedObj.gatewayRecovery);
+            if (!blocked || blocked.restore_blocked !== "stale") return false;
+            return await evidenceSha256(blocked.evidence) === entry.evidence_sha256;
+          }
+          return parsedObj.gatewayRecovery === null;
         } catch {
           return false;
         }
@@ -67531,10 +68942,10 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
   diagnostics(event) {
     try {
       const base = this.app.vault.adapter.getBasePath();
-      const dir = nodePath7.join(base, "operations", "diagnostics");
+      const dir = nodePath8.join(base, "operations", "diagnostics");
       fs7.mkdirSync(dir, { recursive: true });
       fs7.appendFileSync(
-        nodePath7.join(dir, "traces.jsonl"),
+        nodePath8.join(dir, "traces.jsonl"),
         `${JSON.stringify(storeEnvelope(event))}
 `,
         "utf8"
