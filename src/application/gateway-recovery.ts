@@ -581,7 +581,7 @@ export interface ArchivedRecoveryEntryV1 {
   readonly evidence: unknown;
 }
 
-async function evidenceSha256(evidence: unknown): Promise<string> {
+export async function evidenceSha256(evidence: unknown): Promise<string> {
   const encoded = new TextEncoder().encode(JSON.stringify(evidence));
   const digest = await globalThis.crypto.subtle.digest('SHA-256', encoded);
   const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -931,7 +931,7 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
   async archiveStaleIntent(
     expectedEvidence: unknown,
     reason: string,
-    verifyArchived?: (entry: ArchivedRecoveryEntryV1) => Promise<boolean>,
+    verifyArchived: (entry: ArchivedRecoveryEntryV1) => Promise<boolean>,
   ): Promise<ArchivedRecoveryEntryV1> {
     const active = this.status;
     if (active.kind !== 'restore-blocked'
@@ -957,7 +957,17 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
 
     const previousArchive = structuredClone(this.settings.gatewayRecoveryArchive ?? []);
     const normalized = normalizeGatewayRecoveryArchive(previousArchive);
-    const existing = normalized.find((item) => item.archive_id === archiveId);
+    const conflicting = normalized.find(
+      (item) => item.archive_id === archiveId && item.evidence_sha256 !== digest,
+    );
+    if (conflicting) {
+      throw new Error('An existing archive entry has the same archive ID but different evidence; integrity conflict, active write block preserved.');
+    }
+    const duplicates = normalized.filter((item) => item.archive_id === archiveId);
+    if (duplicates.length > 1) {
+      throw new Error('Duplicate archive entries share an archive ID; integrity conflict, active write block preserved.');
+    }
+    const existing = normalized.find((item) => item.evidence_sha256 === digest);
     const archiveEntry: ArchivedRecoveryEntryV1 = existing ?? {
       schema_version: 1,
       archive_id: archiveId,
@@ -988,7 +998,7 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
         throw new Error('The Gateway recovery state changed while persisting archive evidence.');
       }
     }
-    if (verifyArchived && !(await verifyArchived(archiveEntry))) {
+    if (!(await verifyArchived(archiveEntry))) {
       if (this.saveVersion === versionPhase1) {
         this.settings.gatewayRecoveryArchive = previousArchive;
       }

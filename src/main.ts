@@ -27,6 +27,7 @@ import { PracticeSessionStore } from './application/practice-state';
 import { ShelvingChoiceStore } from './features/shelving/selection';
 import {
   canArchiveStaleRecovery,
+  evidenceSha256,
   normalizeGatewayRecoveryArchive,
   SettingsGatewayRecoveryStore,
   projectionSettlement,
@@ -736,20 +737,30 @@ export class LearningOSUI extends Plugin implements AppSurface {
       }
 
       const verifyArchivedOnDisk = async (entry: ArchivedRecoveryEntryV1): Promise<boolean> => {
+        // Fail closed (FIX-04): a missing directory, missing or unreadable
+        // settings file, or malformed JSON is never verified persistence.
         const dir = this.manifest?.dir;
-        if (!dir) return true;
+        if (!dir) return false;
         const dataPath = `${dir}/data.json`;
         const adapter = this.app.vault.adapter;
-        if (!await adapter.exists(dataPath)) return true;
-        const raw = await adapter.read(dataPath);
-        const parsed: unknown = JSON.parse(raw);
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
-        const archived = normalizeGatewayRecoveryArchive(
-          (parsed as { gatewayRecoveryArchive?: unknown }).gatewayRecoveryArchive,
-        );
-        return archived.some(
-          (row) => row.archive_id === entry.archive_id && row.evidence_sha256 === entry.evidence_sha256,
-        );
+        try {
+          if (!await adapter.exists(dataPath)) return false;
+          const raw = await adapter.read(dataPath);
+          const parsed: unknown = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+          const archived = normalizeGatewayRecoveryArchive(
+            (parsed as { gatewayRecoveryArchive?: unknown }).gatewayRecoveryArchive,
+          );
+          const matches = archived.filter((row) => row.archive_id === entry.archive_id);
+          if (matches.length !== 1) return false;
+          const row = matches[0]!;
+          if (row.evidence_sha256 !== entry.evidence_sha256) return false;
+          if (row.capability !== entry.capability || row.request_id !== entry.request_id) return false;
+          // Recompute the digest of the actual archived evidence bytes.
+          return (await evidenceSha256(row.evidence)) === entry.evidence_sha256;
+        } catch {
+          return false;
+        }
       };
 
       await this.recovery.archiveStaleIntent(evidence, confirmedReason, verifyArchivedOnDisk);

@@ -30,7 +30,9 @@ const {
   MemoryGatewayRecoveryStore,
   SettingsGatewayRecoveryStore,
   clearDraftsOwnedBy,
+  evidenceSha256,
   gatewayRecoverySummary,
+  makeRestoreBlockedRecord,
   validateGatewayRecoveryRecord,
 } = load('src/application/gateway-recovery.ts');
 const { isProjectionConflict, GatewayError } = load('src/contracts/gateway-v1.ts');
@@ -4751,6 +4753,67 @@ function routerPlugin(settings = {}) {
     assert.throws(() => strictParseJson('{"a":1,"a":2}'), /malformed/);
     assert.throws(() => strictParseJson('{"a":NaN}'), /malformed/);
     assert.throws(() => strictParseJson('{"gatewayRecovery":{"envelope_json":"{\\"client_secret\\":\\"x\\"}"}}'), /malformed/);
+  });
+
+  await test('FIX-04 archiveStaleIntent requires verified archival and preserves the block on failure', async () => {
+    const subject = {
+      schema_version: 2, capability: 'capture.create', channel: 'ui',
+      expected_snapshot: 'sha256:' + '1'.repeat(64), expected_revisions: {}, payload: { text: 'x' },
+    };
+    const subjectSha = await gatewaySubjectSha256(subject);
+    const envelope = {
+      ...subject, request_id: 'req-fix04', idempotency_key: 'idem-fix04',
+      approval: { kind: 'direct-user-gesture', subject_sha256: subjectSha },
+    };
+    const record = {
+      schema_version: 2, phase: 'prepared', created_at: '2026-12-07T00:00:00.000Z',
+      envelope_json: JSON.stringify(envelope), confirmation: null, last_error: null, draft_owner: null,
+    };
+    const makeStore = () => {
+      const settings = {
+        gatewayRecovery: makeRestoreBlockedRecord('stale', structuredClone(record)),
+        gatewayRecoveryArchive: [], uiDrafts: emptyUiDrafts(),
+      };
+      return { settings, store: new SettingsGatewayRecoveryStore(settings, async () => {}) };
+    };
+    {
+      const { settings, store } = makeStore();
+      await store.load();
+      assert.equal(store.status.kind, 'restore-blocked');
+      await assert.rejects(
+        () => store.archiveStaleIntent(store.status.evidence, 'stale', async () => false),
+        /could not be verified on disk/,
+      );
+      assert.notEqual(settings.gatewayRecovery, null, 'failed verification keeps the active block');
+      assert.equal(settings.gatewayRecoveryArchive.length, 0);
+    }
+    {
+      const { settings, store } = makeStore();
+      await store.load();
+      const entry = await store.archiveStaleIntent(store.status.evidence, 'stale', async (candidate) =>
+        (await evidenceSha256(candidate.evidence)) === candidate.evidence_sha256);
+      assert.equal(settings.gatewayRecovery, null);
+      assert.equal(settings.gatewayRecoveryArchive.length, 1);
+      assert.equal(settings.gatewayRecoveryArchive[0].archive_id, entry.archive_id);
+      assert.equal(store.unresolved, false);
+    }
+  });
+
+  await test('FIX-05 createExclusiveFile leaves no temp orphans on success or failure', async () => {
+    const fsx = require('node:fs');
+    const osx = require('node:os');
+    const pathx = require('node:path');
+    const dirx = fsx.mkdtempSync(pathx.join(osx.tmpdir(), 'los-fix05-'));
+    try {
+      await createExclusiveFile(pathx.join(dirx, 'data.json'), 'ok');
+      assert.deepEqual(fsx.readdirSync(dirx), ['data.json'], 'no temp orphan after success');
+      await assert.rejects(
+        () => createExclusiveFile(pathx.join(dirx, 'missing-dir', 'data.json'), 'x'),
+      );
+      assert.deepEqual(fsx.readdirSync(dirx), ['data.json'], 'no temp orphan after failure');
+    } finally {
+      fsx.rmSync(dirx, { recursive: true, force: true });
+    }
   });
 
   await test('R04 createExclusiveFile publishes atomically and preserves competing bytes', async () => {
