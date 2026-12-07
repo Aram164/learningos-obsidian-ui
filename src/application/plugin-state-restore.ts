@@ -207,7 +207,12 @@ export async function projectPluginStateForRestore(
     if (typeof value === 'boolean') { settings[key] = value; report.restored.push(key); }
     else if (key in source) report.reset.push(key);
   }
-  if (typeof source.learnArea === 'string') settings.learnArea = source.learnArea;
+  if (typeof source.learnArea === 'string' && source.learnArea) {
+    settings.learnArea = source.learnArea;
+    report.restored.push('learnArea');
+  } else if ('learnArea' in source && source.learnArea !== undefined) {
+    report.reset.push('learnArea');
+  }
   const rawDesign = source.uiDesign;
   settings.uiDesign = rawDesign === BASE_VIEWS_DESIGN_ID
     ? BASE_VIEWS_DESIGN_ID : normalizeInterfaceDesign(rawDesign);

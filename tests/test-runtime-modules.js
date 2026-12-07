@@ -4581,6 +4581,149 @@ function routerPlugin(settings = {}) {
     assert.ok(markCalls[0].expected, 'markRecovering passes active recovery owner');
   });
 
+  await test('R07 durable plugin-state field matrix restores, normalizes, resets, and drops every family', async () => {
+    const criterionText = 'Explain normal equations cleanly';
+    const expectedKey = (await (async () => {
+      const { criterionKeys } = load('src/application/draft-store.ts');
+      return criterionKeys([criterionText])[0];
+    })());
+    const validClaim = {
+      kind: 'claim',
+      id: 'ability-claim-r07',
+      abilityId: 'ability-a',
+      abilityTitle: 'Ability A',
+      workspace: 'workspace-demo',
+      activity: 'Task 1',
+      result: 'correct',
+      assistance: 'none',
+      conditionsMet: ['cond 1'],
+      conditionsNotMet: [],
+      evidenceTags: ['tag 1'],
+      workRef: 'conversation://synthetic/r07',
+      claim: 'Claim text',
+      supersedes: null,
+      createdAt: '2026-12-07T00:00:00.000Z',
+      updatedAt: '2026-12-07T00:00:00.000Z',
+    };
+    const validConnection = {
+      kind: 'connection',
+      id: 'ability-conn-r07',
+      fromAbility: 'ability-a',
+      fromTitle: 'Ability A',
+      toAbility: 'ability-b',
+      toTitle: 'Ability B',
+      connection: 'extension',
+      carries: 'core intuition',
+      changes: 'Regularized loss',
+      conditions: ['convex'],
+      sourceRef: 'material://m1',
+      createdAt: '2026-12-07T00:00:00.000Z',
+      updatedAt: '2026-12-07T00:00:00.000Z',
+    };
+    const validArchiveEntry = {
+      schema_version: 1,
+      archive_id: 'archive-r07-1',
+      archived_at: '2026-12-07T00:05:00.000Z',
+      classification: 'stale',
+      status: 'abandoned-not-replayed',
+      capability: 'capture.create',
+      request_id: 'req-r07-1',
+      idempotency_key: null,
+      created_at: '2026-12-06T00:00:00.000Z',
+      reason: 'Reviewed as stale in Diagnostics.',
+      evidence_sha256: `sha256:${'a'.repeat(64)}`,
+      evidence: { status: 'stale' },
+    };
+    const res = await projectPluginStateForRestore({
+      openHomeOnStartup: false,
+      pinHome: 'wrong-type',
+      collapseSidebars: false,
+      collapseNavigatorWhenNarrow: false,
+      showAiRecommendation: false,
+      navMoreOpen: true,
+      atlasAdvancedCanvas: true,
+      learnArea: 'program-skills',
+      uiDesign: 'classic',
+      vaultLabel: 'My Restored Vault',
+      pythonPath: '/usr/local/bin/python-ok',
+      preferredAiProvider: 'missing-provider',
+      atlasRecentConcepts: ['concept-1'],
+      navigation: { tab: 'home' },
+      gatewayRecoveryArchive: [validArchiveEntry, { bogus: true }],
+      unknownFutureField: { secretLike: false },
+      gatewayRecovery: null,
+      uiDrafts: {
+        inbox: { title: 'Inbox T', text: 'Inbox B' },
+        garden: { title: 'Garden T', text: 'Garden B' },
+        stages: {
+          'u1::s1': { text: 'Stage draft 1' },
+          'u1::bad': { text: 42 },
+        },
+        unitNotes: {
+          u1: {
+            title: 'U1',
+            text: 'Body',
+            recoveredStages: { s1: 'rec 1', bad: 7 },
+            expectedRevisions: { 'rev-1': 3, badNeg: -1, badFloat: 1.5 },
+          },
+        },
+        selectedStages: { u1: 's1', uMissing: 'sGone' },
+        doneWhen: {
+          'u1::s1': { [expectedKey]: true, staleKey: true },
+          'u1::legacyArray': [true, false],
+        },
+        abilityDrafts: {
+          [validClaim.id]: validClaim,
+          [validConnection.id]: validConnection,
+          'corrupt-entry': { kind: 'claim', bad: true },
+        },
+      },
+    }, {
+      executableExists: (p) => p === '/usr/local/bin/python-ok',
+      providerIds: new Set(['manual-bundle']),
+      stageCriteria: (unit, stage) => (unit === 'u1' && stage === 's1' ? [criterionText] : null),
+      verifyGateway: async () => 'current',
+      verifyAiPrepare: async () => 'current',
+    });
+
+    assert.equal(res.settings.openHomeOnStartup, false);
+    assert.equal(res.settings.pinHome, true, 'wrong-type boolean resets to default');
+    assert.equal(res.settings.navMoreOpen, true);
+    assert.equal(res.settings.atlasAdvancedCanvas, true);
+    assert.equal(res.settings.learnArea, 'program-skills');
+    assert.equal(res.settings.uiDesign, 'study-desk');
+    assert.equal(res.settings.vaultLabel, 'My Restored Vault');
+    assert.equal(res.settings.pythonPath, '/usr/local/bin/python-ok');
+    assert.equal(res.settings.preferredAiProvider, 'manual-bundle');
+    assert.deepEqual(res.settings.atlasRecentConcepts, []);
+    assert.equal('unknownFutureField' in res.settings, false);
+    assert.equal(res.settings.gatewayRecoveryArchive.length, 1);
+    assert.equal(res.settings.gatewayRecoveryArchive[0].archive_id, 'archive-r07-1');
+    assert.deepEqual(res.settings.uiDrafts.inbox, { title: 'Inbox T', text: 'Inbox B' });
+    assert.deepEqual(res.settings.uiDrafts.garden, { title: 'Garden T', text: 'Garden B' });
+    assert.deepEqual(res.settings.uiDrafts.stages, { 'u1::s1': { text: 'Stage draft 1' } });
+    assert.deepEqual(res.settings.uiDrafts.unitNotes, {
+      u1: {
+        title: 'U1',
+        text: 'Body',
+        recoveredStages: { s1: 'rec 1' },
+        expectedRevisions: { 'rev-1': 3 },
+      },
+    });
+    assert.deepEqual(res.settings.uiDrafts.selectedStages, { u1: 's1' });
+    assert.deepEqual(res.settings.uiDrafts.doneWhen, { 'u1::s1': { [expectedKey]: true } });
+    assert.equal(validClaim.id in res.settings.uiDrafts.abilityDrafts, true);
+    assert.equal(validConnection.id in res.settings.uiDrafts.abilityDrafts, true);
+    assert.equal('corrupt-entry' in res.settings.uiDrafts.abilityDrafts, false);
+    assert.ok(res.report.restored.includes('learnArea'));
+    assert.ok(res.report.normalized.includes('uiDesign'));
+    assert.ok(res.report.reset.includes('pinHome'));
+    assert.ok(res.report.reset.includes('preferredAiProvider (unavailable in the restored environment)'));
+    assert.ok(res.report.dropped.some((s) => s.startsWith('atlasRecentConcepts')));
+    assert.ok(res.report.dropped.some((s) => s.startsWith('navigation')));
+    assert.ok(res.report.dropped.some((s) => s.startsWith('unknownFutureField')));
+  });
+
   if (failures) {
     console.error(`\n${failures} module test failure(s)`);
     process.exit(1);

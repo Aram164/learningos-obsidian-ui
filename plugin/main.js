@@ -59046,7 +59046,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:c739dbe59f6effba5ff785a9caa724fab817a7b32dab541e17006d62ccd2784f" : "unavailable";
+  return true ? "sha256:a94aea4eab05401e5b2114adb020ff9fc36413451a28077dc888e8eae1b05017" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -63998,7 +63998,12 @@ async function projectPluginStateForRestore(saved, env) {
       report.restored.push(key);
     } else if (key in source) report.reset.push(key);
   }
-  if (typeof source.learnArea === "string") settings.learnArea = source.learnArea;
+  if (typeof source.learnArea === "string" && source.learnArea) {
+    settings.learnArea = source.learnArea;
+    report.restored.push("learnArea");
+  } else if ("learnArea" in source && source.learnArea !== void 0) {
+    report.reset.push("learnArea");
+  }
   const rawDesign = source.uiDesign;
   settings.uiDesign = rawDesign === BASE_VIEWS_DESIGN_ID ? BASE_VIEWS_DESIGN_ID : normalizeInterfaceDesign(rawDesign);
   if (rawDesign !== void 0 && rawDesign !== settings.uiDesign) {
