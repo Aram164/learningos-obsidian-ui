@@ -1154,6 +1154,11 @@ async function runAdditionalPracticeLifecycleAndNavSuite() {
         plugin.runLos = (args, callback, stdin, traceParent) => {
           if (args[0] === 'ui-capability') {
             const env = JSON.parse(stdin);
+            if (args.includes('--replay-only')) {
+              const refusal = gatewayRefusal(env, 'UNCONFIRMED', 'no committed receipt exists');
+              refusal.error.details = { receipt_absent: true, guards_current: true };
+              return callback(Object.assign(new Error('miss'), { code: 2 }), JSON.stringify(refusal), '');
+            }
             if (env.capability === 'practice.verification.record') {
               practiceAttempts += 1;
               if (practiceAttempts <= 2) {
@@ -1264,8 +1269,13 @@ async function runAdditionalPracticeLifecycleAndNavSuite() {
         };
         plugin.runLos = (args, callback, stdin, traceParent) => {
           if (args[0] === 'ui-capability') {
-            attempts += 1;
             const env = JSON.parse(stdin);
+            if (args.includes('--replay-only')) {
+              const refusal = gatewayRefusal(env, 'UNCONFIRMED', 'no committed receipt exists');
+              refusal.error.details = { receipt_absent: true, guards_current: true };
+              return callback(Object.assign(new Error('miss'), { code: 2 }), JSON.stringify(refusal), '');
+            }
+            attempts += 1;
             if (attempts <= 2) {
               callback(new Error('killed before response'), '', '');
               return;
