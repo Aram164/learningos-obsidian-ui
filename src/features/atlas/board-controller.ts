@@ -45,6 +45,11 @@ export function defaultBoardEntry(
   return null;
 }
 
+export interface RecoveryArtifactExpectation {
+  readonly path: string;
+  readonly expectedText: string;
+}
+
 export interface BoardVaultPort {
   read(path: string): Promise<string | null>;
   create(path: string, text: string): Promise<void>;
@@ -52,6 +57,16 @@ export interface BoardVaultPort {
   process(path: string, fn: (latest: string) => string | null): Promise<boolean>;
   createRecoveryEvidence(path: string, text: string): Promise<void>;
   replaceRecoveryJournal(path: string, expectedText: string | null, nextText: string): Promise<boolean>;
+  /**
+   * Conditional durable ownership-sidecar replacement (A01a/A01b):
+   * `expectedText === null` is exclusive create-if-absent; otherwise the
+   * current regular-file bytes must match before atomic replacement.
+   * Throws `published: true` uncertainty if bytes may have been published but
+   * durability could not be confirmed.
+   */
+  replaceOwnershipSidecar(path: string, expectedText: string | null, nextText: string): Promise<boolean>;
+  /** Re-establish file and ancestor-directory durability for existing artifacts. */
+  ensureRecoveryArtifactsDurable(artifacts: readonly RecoveryArtifactExpectation[]): Promise<void>;
   openLeaf(path: string): Promise<void>;
   managedCanvasOpen(): Promise<boolean>;
   isManagedCanvasOpenSync(): boolean;
@@ -68,6 +83,7 @@ export type BoardFailureCode =
   | 'diverged-pending-refresh'
   | 'active-settlement-journal'
   | 'evidence-integrity-conflict'
+  | 'ownership-integrity-conflict'
   | 'recovery-durability-unavailable';
 
 export type BoardFailure = {
@@ -818,6 +834,60 @@ export class BoardController {
     }
   }
 
+  private durabilityUnavailable(reason: string): BoardFailure {
+    return { ok: false, reason, reasonCode: 'recovery-durability-unavailable' };
+  }
+
+  /**
+   * Conditional replacement through the durable ownership boundary. A
+   * post-publication failure is uncertainty, never a rollback claim.
+   */
+  private async replaceOwnershipDurably(
+    statePath: string,
+    expectedText: string | null,
+    nextText: string,
+  ): Promise<{ ok: true; replaced: boolean } | { ok: false; failure: BoardFailure }> {
+    try {
+      return {
+        ok: true,
+        replaced: await this.port.replaceOwnershipSidecar(statePath, expectedText, nextText),
+      };
+    } catch (error: unknown) {
+      if ((error as { published?: unknown }).published === true) {
+        return {
+          ok: false,
+          failure: this.durabilityUnavailable(
+            'Board ownership may have been published, but its durability could not be confirmed. Inspect the board and ownership record before continuing.',
+          ),
+        };
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Revalidate the ownership sidecar and immutable evidence at the existing
+   * durable boundary before a terminal recovery transition claims success
+   * (A01b consumer integration).
+   */
+  private async revalidateRecoveryArtifactsNow(
+    entry: BoardCatalogEntry,
+    journal: BoardSettlementJournal,
+    sidecarText: string,
+  ): Promise<boolean> {
+    const evidenceText = await this.port.read(journal.evidence_path);
+    if (evidenceText === null) return false;
+    try {
+      await this.port.ensureRecoveryArtifactsDurable([
+        { path: sidecarPath(entry), expectedText: sidecarText },
+        { path: journal.evidence_path, expectedText: evidenceText },
+      ]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private async recoverBoardSettlementNow(
     entry: BoardCatalogEntry,
   ): Promise<{ ok: true; recovered: boolean } | BoardFailure> {
@@ -833,6 +903,20 @@ export class BoardController {
     const statePath = sidecarPath(entry);
 
     if (action === 'finalize-verified') {
+      const [verifiedWorking, verifiedSidecar] = await Promise.all([
+        this.port.read(entry.working_path),
+        this.port.read(statePath),
+      ]);
+      if (verifiedWorking === null
+          || sha256Hex(verifiedWorking) !== journal.expected_working_sha256
+          || verifiedSidecar !== evidence.settled_sidecar_text
+          || !await this.revalidateRecoveryArtifactsNow(entry, journal, verifiedSidecar)) {
+        return {
+          ok: false,
+          reason: 'Settled board state could not be durably revalidated; recovery remains active.',
+          reasonCode: 'recovery-durability-unavailable',
+        };
+      }
       const done = await this.tryTransitionJournal(journalPath, journalText, journal, 'verified');
       if (!done) {
         return {
@@ -851,7 +935,8 @@ export class BoardController {
       ]);
       if (postSidecar !== evidence.expected_sidecar_text
           || postWorking === null
-          || sha256Hex(postWorking) === journal.expected_working_sha256) {
+          || sha256Hex(postWorking) === journal.expected_working_sha256
+          || !await this.revalidateRecoveryArtifactsNow(entry, journal, postSidecar)) {
         return {
           ok: false,
           reason: 'Board state changed during settlement journal recovery.',
@@ -870,19 +955,24 @@ export class BoardController {
     }
 
     if (action === 'rollback-sidecar') {
-      let rolledBack = false;
-      try {
-        rolledBack = await this.port.process(statePath, (latest) =>
-          latest === evidence.settled_sidecar_text ? evidence.expected_sidecar_text : null);
-      } catch {
-        rolledBack = false;
-      }
+      const rolledBack = await this.replaceOwnershipDurably(
+        statePath, evidence.settled_sidecar_text, evidence.expected_sidecar_text);
+      if (!rolledBack.ok) return rolledBack.failure;
       const postRollback = await this.port.read(statePath).catch(() => null);
-      if (!rolledBack || postRollback !== evidence.expected_sidecar_text) {
+      if (!rolledBack.replaced || postRollback !== evidence.expected_sidecar_text) {
         return {
           ok: false,
           reason: 'Could not roll back settled ownership after working-board change; settlement journal remains active.',
           reasonCode: 'active-settlement-journal',
+        };
+      }
+      const rollbackWorking = await this.port.read(entry.working_path);
+      if (rollbackWorking === null
+          || !await this.revalidateRecoveryArtifactsNow(entry, journal, postRollback)) {
+        return {
+          ok: false,
+          reason: 'Rolled-back ownership could not be durably revalidated; settlement journal remains active.',
+          reasonCode: 'recovery-durability-unavailable',
         };
       }
       const marked = await this.tryTransitionJournal(journalPath, journalText, journal, 'reverted');
@@ -897,14 +987,10 @@ export class BoardController {
     }
 
     // action === 'complete-prepared'
-    let updated = false;
-    try {
-      updated = await this.port.process(statePath, (latest) =>
-        latest === evidence.expected_sidecar_text ? evidence.settled_sidecar_text : null);
-    } catch {
-      updated = false;
-    }
-    if (!updated) {
+    const updated = await this.replaceOwnershipDurably(
+      statePath, evidence.expected_sidecar_text, evidence.settled_sidecar_text);
+    if (!updated.ok) return updated.failure;
+    if (!updated.replaced) {
       return {
         ok: false,
         reason: 'Could not complete prepared settlement against board ownership; settlement journal remains active.',
@@ -917,7 +1003,8 @@ export class BoardController {
     ]);
     if (postWorking !== null
         && sha256Hex(postWorking) === journal.expected_working_sha256
-        && postSidecar === evidence.settled_sidecar_text) {
+        && postSidecar === evidence.settled_sidecar_text
+        && await this.revalidateRecoveryArtifactsNow(entry, journal, postSidecar)) {
       const verified = await this.tryTransitionJournal(journalPath, journalText, journal, 'verified');
       if (!verified) {
         return {
@@ -928,15 +1015,11 @@ export class BoardController {
       }
       return { ok: true, recovered: true };
     }
-    let rolledBack = false;
-    try {
-      rolledBack = await this.port.process(statePath, (latest) =>
-        latest === evidence.settled_sidecar_text ? evidence.expected_sidecar_text : null);
-    } catch {
-      rolledBack = false;
-    }
+    const rollback = await this.replaceOwnershipDurably(
+      statePath, evidence.settled_sidecar_text, evidence.expected_sidecar_text);
+    if (!rollback.ok) return rollback.failure;
     const postRollback = await this.port.read(statePath).catch(() => null);
-    if (rolledBack && postRollback === evidence.expected_sidecar_text) {
+    if (rollback.replaced && postRollback === evidence.expected_sidecar_text) {
       await this.tryTransitionJournal(journalPath, journalText, journal, 'reverted');
     }
     return {
@@ -1112,6 +1195,19 @@ export class BoardController {
             reasonCode: 'evidence-integrity-conflict',
           };
         }
+        // Identical bytes are not proof of durability: re-establish the file
+        // and ancestor-directory boundary before authorizing settlement.
+        try {
+          await this.port.ensureRecoveryArtifactsDurable([
+            { path: intent.evidencePath, expectedText: intent.evidenceText },
+          ]);
+        } catch {
+          return {
+            ok: false,
+            reason: 'Existing settlement evidence could not be durably revalidated; refusing settlement.',
+            reasonCode: 'recovery-durability-unavailable',
+          };
+        }
       } else if (meta.published === true) {
         return {
           ok: false,
@@ -1157,10 +1253,13 @@ export class BoardController {
       return { ok: false, reason: 'Board changed during reconciliation. Review it before opening.' };
     }
 
-    // Step 5: Atomic CAS transition on the ownership sidecar.
-    const settled = await this.port.process(statePath, (latest) =>
-      latest === args.expectedSidecarText ? args.settledSidecarText : null);
-    if (!settled) {
+    // Step 5: Conditional durable transition on the ownership sidecar.
+    const settled = await this.replaceOwnershipDurably(
+      statePath, args.expectedSidecarText, args.settledSidecarText);
+    if (!settled.ok) {
+      return settled.failure;
+    }
+    if (!settled.replaced) {
       const postRefusalSidecar = await this.port.read(statePath).catch(() => null);
       if (postRefusalSidecar === args.expectedSidecarText) {
         await this.tryTransitionJournal(journalPath, intent.preparedJournalText, intent.preparedJournal, 'reverted');
@@ -1171,15 +1270,11 @@ export class BoardController {
     // Step 6: Post-write verification of working digest; roll sidecar back unconditionally if diverged.
     const post = await this.port.read(args.entry.working_path);
     if (post === null || sha256Hex(post) !== args.expectedWorkingSha256) {
-      let rolledBack = false;
-      try {
-        rolledBack = await this.port.process(statePath, (latest) =>
-          latest === args.settledSidecarText ? args.expectedSidecarText : null);
-      } catch {
-        rolledBack = false;
-      }
+      const rolledBack = await this.replaceOwnershipDurably(
+        statePath, args.settledSidecarText, args.expectedSidecarText);
+      if (!rolledBack.ok) return rolledBack.failure;
       const postRollbackSidecar = await this.port.read(statePath).catch(() => null);
-      if (rolledBack && postRollbackSidecar === args.expectedSidecarText) {
+      if (rolledBack.replaced && postRollbackSidecar === args.expectedSidecarText) {
         await this.tryTransitionJournal(journalPath, intent.preparedJournalText, intent.preparedJournal, 'reverted');
         return { ok: false, reason: 'Board changed during reconciliation. Review it before opening.' };
       }
@@ -1197,6 +1292,13 @@ export class BoardController {
         ok: false,
         reason: 'Ownership record failed post-settlement verification; settlement journal remains active.',
         reasonCode: 'active-settlement-journal',
+      };
+    }
+    if (!await this.revalidateRecoveryArtifactsNow(args.entry, intent.preparedJournal, postSidecar)) {
+      return {
+        ok: false,
+        reason: 'Settled ownership could not be durably revalidated; settlement journal remains active.',
+        reasonCode: 'recovery-durability-unavailable',
       };
     }
     const finalized = await this.tryTransitionJournal(
@@ -1431,10 +1533,16 @@ export class BoardController {
     const geom = extractTemplateGeometry(template);
     const ownership = JSON.stringify(sidecarFor(entry.sha256, managed, geom)) + '\n';
     const state = sidecarPath(entry);
-    if (await this.port.read(state) === null) {
-      await this.port.create(state, ownership);
-    } else if (!await this.port.process(state, () => ownership)) {
-      return { ok: false, reason: 'The board ownership record could not be replaced. Try again.' };
+    // A working Canvas is absent here. An existing ownership record is not
+    // permission to overwrite it: refuse and preserve its forensic bytes.
+    const created = await this.replaceOwnershipDurably(state, null, ownership);
+    if (!created.ok) return created.failure;
+    if (!created.replaced) {
+      return {
+        ok: false,
+        reason: 'An ownership record already exists without a working Canvas. Inspect and preserve the existing record before recreating the board.',
+        reasonCode: 'ownership-integrity-conflict',
+      };
     }
     await this.port.create(entry.working_path, templateText);
     await this.port.openLeaf(entry.working_path);
@@ -1569,9 +1677,12 @@ export class BoardController {
 
     // Step 1: Persist pending refresh intent (before/after hashes + ownership) before touching working board.
     const expectedSidecarText = sidecarText;
-    const staged = await this.port.process(statePath, (latest) =>
-      latest === expectedSidecarText ? pendingSidecarText : null);
-    if (!staged) {
+    const staged = await this.replaceOwnershipDurably(
+      statePath, expectedSidecarText, pendingSidecarText);
+    if (!staged.ok) {
+      return staged.failure;
+    }
+    if (!staged.replaced) {
       return { ok: false, reason: 'Board ownership changed before refresh could stage. Review it again.' };
     }
 

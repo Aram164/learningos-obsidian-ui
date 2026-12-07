@@ -18,11 +18,27 @@ import { BoardController, type BoardVaultPort } from '../features/atlas/board-co
 import {
   compareAndReplaceFileAtomically,
   createExclusiveFile,
+  ensureExistingRegularFileDurable,
   ensureSafeVaultPath,
+  readRegularFileNoFollow,
+  resolveExistingSafeVaultPath,
 } from './exclusive-file';
 
 const RECOVERY_EVIDENCE_RE = /^boards\/atlas\/\.state\/[a-z]+\/[a-z0-9][a-z0-9._-]*\.evidence-[a-f0-9]{64}\.json$/;
 const RECOVERY_JOURNAL_RE = /^boards\/atlas\/\.state\/[a-z]+\/[a-z0-9][a-z0-9._-]*\.settlement\.json$/;
+const OWNERSHIP_SIDECAR_RE = /^boards\/atlas\/\.state\/[a-z]+\/[a-z0-9][a-z0-9._-]*\.json$/;
+
+function isOwnershipSidecarPath(path: string): boolean {
+  return OWNERSHIP_SIDECAR_RE.test(path)
+    && !RECOVERY_EVIDENCE_RE.test(path)
+    && !RECOVERY_JOURNAL_RE.test(path);
+}
+
+export interface AtlasBoardVaultOptions {
+  /** Cooperative-writer test seam for post-publication durability failures. */
+  readonly syncDirectory?: (dirPath: string) => Promise<void>;
+  readonly verifyRead?: (targetPath: string) => Promise<string>;
+}
 
 function isRecoveryArtifactPath(path: string): boolean {
   return RECOVERY_EVIDENCE_RE.test(path) || RECOVERY_JOURNAL_RE.test(path);
@@ -90,11 +106,26 @@ function parentFolder(path: string): string {
 }
 
 export class AtlasBoardVault implements BoardVaultPort {
-  constructor(private readonly app: App) {}
+  constructor(
+    private readonly app: App,
+    private readonly durability: AtlasBoardVaultOptions = {},
+  ) {}
 
   private file(path: string): TFile | null {
     const found = this.app.vault.getAbstractFileByPath(path);
     return found && 'extension' in found ? (found as TFile) : null;
+  }
+
+  private get durabilityOptions(): {
+    syncDirectory?: (dirPath: string) => Promise<void>;
+    verifyRead?: (targetPath: string) => Promise<string>;
+  } {
+    return {
+      ...(this.durability.syncDirectory !== undefined
+        ? { syncDirectory: this.durability.syncDirectory } : {}),
+      ...(this.durability.verifyRead !== undefined
+        ? { verifyRead: this.durability.verifyRead } : {}),
+    };
   }
 
   private desktopBasePath(): string {
@@ -125,9 +156,10 @@ export class AtlasBoardVault implements BoardVaultPort {
       throw new Error(`Refusing invalid Atlas recovery evidence path: ${path}`);
     }
     const basePath = this.desktopBasePath();
-    const target = await ensureSafeVaultPath(basePath, path);
+    const target = await ensureSafeVaultPath(basePath, path, this.durabilityOptions);
     await createExclusiveFile(target, text, {
       existsMessage: `Atlas recovery evidence already exists: ${path}`,
+      ...this.durabilityOptions,
     });
   }
 
@@ -140,8 +172,51 @@ export class AtlasBoardVault implements BoardVaultPort {
       throw new Error(`Refusing invalid Atlas recovery journal path: ${path}`);
     }
     const basePath = this.desktopBasePath();
-    const target = await ensureSafeVaultPath(basePath, path);
-    return compareAndReplaceFileAtomically(target, expectedText, nextText);
+    const target = await ensureSafeVaultPath(basePath, path, this.durabilityOptions);
+    return compareAndReplaceFileAtomically(target, expectedText, nextText, this.durabilityOptions);
+  }
+
+  async replaceOwnershipSidecar(
+    path: string,
+    expectedText: string | null,
+    nextText: string,
+  ): Promise<boolean> {
+    if (!isOwnershipSidecarPath(path)) {
+      throw new Error(`Refusing invalid Atlas ownership sidecar path: ${path}`);
+    }
+    const basePath = this.desktopBasePath();
+    if (expectedText !== null) {
+      const existing = resolveExistingSafeVaultPath(basePath, path);
+      if (existing === null) return false;
+      const current = await readRegularFileNoFollow(existing);
+      if (current !== expectedText) return false;
+    }
+    const target = await ensureSafeVaultPath(basePath, path, this.durabilityOptions);
+    return compareAndReplaceFileAtomically(target, expectedText, nextText, this.durabilityOptions);
+  }
+
+  async ensureRecoveryArtifactsDurable(
+    artifacts: readonly { path: string; expectedText: string }[],
+  ): Promise<void> {
+    const basePath = this.desktopBasePath();
+    for (const artifact of artifacts) {
+      const existing = resolveExistingSafeVaultPath(basePath, artifact.path);
+      if (existing === null) {
+        throw new Error(`Recovery artifact is missing: ${artifact.path}`);
+      }
+      const current = await readRegularFileNoFollow(existing);
+      if (current !== artifact.expectedText) {
+        throw new Error(`Recovery artifact bytes changed before durability verification: ${artifact.path}`);
+      }
+      // ensureExistingRegularFileDurable covers the regular file and its
+      // immediate parent; synchronize the whole ancestor chain first.
+      await ensureSafeVaultPath(basePath, artifact.path, this.durabilityOptions);
+      const durable = await ensureExistingRegularFileDurable(
+        existing, artifact.expectedText, this.durabilityOptions);
+      if (!durable) {
+        throw new Error(`Recovery artifact durability could not be established: ${artifact.path}`);
+      }
+    }
   }
 
   async create(path: string, text: string): Promise<void> {

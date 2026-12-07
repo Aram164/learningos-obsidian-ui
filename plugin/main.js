@@ -44488,6 +44488,49 @@ var BoardController = class {
       return false;
     }
   }
+  durabilityUnavailable(reason) {
+    return { ok: false, reason, reasonCode: "recovery-durability-unavailable" };
+  }
+  /**
+   * Conditional replacement through the durable ownership boundary. A
+   * post-publication failure is uncertainty, never a rollback claim.
+   */
+  async replaceOwnershipDurably(statePath, expectedText, nextText) {
+    try {
+      return {
+        ok: true,
+        replaced: await this.port.replaceOwnershipSidecar(statePath, expectedText, nextText)
+      };
+    } catch (error) {
+      if (error.published === true) {
+        return {
+          ok: false,
+          failure: this.durabilityUnavailable(
+            "Board ownership may have been published, but its durability could not be confirmed. Inspect the board and ownership record before continuing."
+          )
+        };
+      }
+      throw error;
+    }
+  }
+  /**
+   * Revalidate the ownership sidecar and immutable evidence at the existing
+   * durable boundary before a terminal recovery transition claims success
+   * (A01b consumer integration).
+   */
+  async revalidateRecoveryArtifactsNow(entry, journal, sidecarText) {
+    const evidenceText = await this.port.read(journal.evidence_path);
+    if (evidenceText === null) return false;
+    try {
+      await this.port.ensureRecoveryArtifactsDurable([
+        { path: sidecarPath(entry), expectedText: sidecarText },
+        { path: journal.evidence_path, expectedText: evidenceText }
+      ]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   async recoverBoardSettlementNow(entry) {
     const inspection = await this.inspectBoardRecoveryNow(entry);
     if (inspection.kind === "none" || inspection.kind === "completed-journal") {
@@ -44500,6 +44543,17 @@ var BoardController = class {
     const journalPath = settlementJournalPath(entry);
     const statePath = sidecarPath(entry);
     if (action === "finalize-verified") {
+      const [verifiedWorking, verifiedSidecar] = await Promise.all([
+        this.port.read(entry.working_path),
+        this.port.read(statePath)
+      ]);
+      if (verifiedWorking === null || sha256Hex(verifiedWorking) !== journal.expected_working_sha256 || verifiedSidecar !== evidence2.settled_sidecar_text || !await this.revalidateRecoveryArtifactsNow(entry, journal, verifiedSidecar)) {
+        return {
+          ok: false,
+          reason: "Settled board state could not be durably revalidated; recovery remains active.",
+          reasonCode: "recovery-durability-unavailable"
+        };
+      }
       const done = await this.tryTransitionJournal(journalPath, journalText, journal, "verified");
       if (!done) {
         return {
@@ -44515,7 +44569,7 @@ var BoardController = class {
         this.port.read(statePath),
         this.port.read(entry.working_path)
       ]);
-      if (postSidecar2 !== evidence2.expected_sidecar_text || postWorking2 === null || sha256Hex(postWorking2) === journal.expected_working_sha256) {
+      if (postSidecar2 !== evidence2.expected_sidecar_text || postWorking2 === null || sha256Hex(postWorking2) === journal.expected_working_sha256 || !await this.revalidateRecoveryArtifactsNow(entry, journal, postSidecar2)) {
         return {
           ok: false,
           reason: "Board state changed during settlement journal recovery.",
@@ -44533,18 +44587,26 @@ var BoardController = class {
       return { ok: true, recovered: true };
     }
     if (action === "rollback-sidecar") {
-      let rolledBack2 = false;
-      try {
-        rolledBack2 = await this.port.process(statePath, (latest) => latest === evidence2.settled_sidecar_text ? evidence2.expected_sidecar_text : null);
-      } catch {
-        rolledBack2 = false;
-      }
+      const rolledBack = await this.replaceOwnershipDurably(
+        statePath,
+        evidence2.settled_sidecar_text,
+        evidence2.expected_sidecar_text
+      );
+      if (!rolledBack.ok) return rolledBack.failure;
       const postRollback2 = await this.port.read(statePath).catch(() => null);
-      if (!rolledBack2 || postRollback2 !== evidence2.expected_sidecar_text) {
+      if (!rolledBack.replaced || postRollback2 !== evidence2.expected_sidecar_text) {
         return {
           ok: false,
           reason: "Could not roll back settled ownership after working-board change; settlement journal remains active.",
           reasonCode: "active-settlement-journal"
+        };
+      }
+      const rollbackWorking = await this.port.read(entry.working_path);
+      if (rollbackWorking === null || !await this.revalidateRecoveryArtifactsNow(entry, journal, postRollback2)) {
+        return {
+          ok: false,
+          reason: "Rolled-back ownership could not be durably revalidated; settlement journal remains active.",
+          reasonCode: "recovery-durability-unavailable"
         };
       }
       const marked = await this.tryTransitionJournal(journalPath, journalText, journal, "reverted");
@@ -44557,13 +44619,13 @@ var BoardController = class {
       }
       return { ok: true, recovered: true };
     }
-    let updated = false;
-    try {
-      updated = await this.port.process(statePath, (latest) => latest === evidence2.expected_sidecar_text ? evidence2.settled_sidecar_text : null);
-    } catch {
-      updated = false;
-    }
-    if (!updated) {
+    const updated = await this.replaceOwnershipDurably(
+      statePath,
+      evidence2.expected_sidecar_text,
+      evidence2.settled_sidecar_text
+    );
+    if (!updated.ok) return updated.failure;
+    if (!updated.replaced) {
       return {
         ok: false,
         reason: "Could not complete prepared settlement against board ownership; settlement journal remains active.",
@@ -44574,7 +44636,7 @@ var BoardController = class {
       this.port.read(entry.working_path),
       this.port.read(statePath)
     ]);
-    if (postWorking !== null && sha256Hex(postWorking) === journal.expected_working_sha256 && postSidecar === evidence2.settled_sidecar_text) {
+    if (postWorking !== null && sha256Hex(postWorking) === journal.expected_working_sha256 && postSidecar === evidence2.settled_sidecar_text && await this.revalidateRecoveryArtifactsNow(entry, journal, postSidecar)) {
       const verified = await this.tryTransitionJournal(journalPath, journalText, journal, "verified");
       if (!verified) {
         return {
@@ -44585,14 +44647,14 @@ var BoardController = class {
       }
       return { ok: true, recovered: true };
     }
-    let rolledBack = false;
-    try {
-      rolledBack = await this.port.process(statePath, (latest) => latest === evidence2.settled_sidecar_text ? evidence2.expected_sidecar_text : null);
-    } catch {
-      rolledBack = false;
-    }
+    const rollback = await this.replaceOwnershipDurably(
+      statePath,
+      evidence2.settled_sidecar_text,
+      evidence2.expected_sidecar_text
+    );
+    if (!rollback.ok) return rollback.failure;
     const postRollback = await this.port.read(statePath).catch(() => null);
-    if (rolledBack && postRollback === evidence2.expected_sidecar_text) {
+    if (rollback.replaced && postRollback === evidence2.expected_sidecar_text) {
       await this.tryTransitionJournal(journalPath, journalText, journal, "reverted");
     }
     return {
@@ -44748,6 +44810,17 @@ var BoardController = class {
             reasonCode: "evidence-integrity-conflict"
           };
         }
+        try {
+          await this.port.ensureRecoveryArtifactsDurable([
+            { path: intent.evidencePath, expectedText: intent.evidenceText }
+          ]);
+        } catch {
+          return {
+            ok: false,
+            reason: "Existing settlement evidence could not be durably revalidated; refusing settlement.",
+            reasonCode: "recovery-durability-unavailable"
+          };
+        }
       } else if (meta.published === true) {
         return {
           ok: false,
@@ -44790,8 +44863,15 @@ var BoardController = class {
       }
       return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
     }
-    const settled = await this.port.process(statePath, (latest) => latest === args.expectedSidecarText ? args.settledSidecarText : null);
-    if (!settled) {
+    const settled = await this.replaceOwnershipDurably(
+      statePath,
+      args.expectedSidecarText,
+      args.settledSidecarText
+    );
+    if (!settled.ok) {
+      return settled.failure;
+    }
+    if (!settled.replaced) {
       const postRefusalSidecar = await this.port.read(statePath).catch(() => null);
       if (postRefusalSidecar === args.expectedSidecarText) {
         await this.tryTransitionJournal(journalPath, intent.preparedJournalText, intent.preparedJournal, "reverted");
@@ -44800,14 +44880,14 @@ var BoardController = class {
     }
     const post = await this.port.read(args.entry.working_path);
     if (post === null || sha256Hex(post) !== args.expectedWorkingSha256) {
-      let rolledBack = false;
-      try {
-        rolledBack = await this.port.process(statePath, (latest) => latest === args.settledSidecarText ? args.expectedSidecarText : null);
-      } catch {
-        rolledBack = false;
-      }
+      const rolledBack = await this.replaceOwnershipDurably(
+        statePath,
+        args.settledSidecarText,
+        args.expectedSidecarText
+      );
+      if (!rolledBack.ok) return rolledBack.failure;
       const postRollbackSidecar = await this.port.read(statePath).catch(() => null);
-      if (rolledBack && postRollbackSidecar === args.expectedSidecarText) {
+      if (rolledBack.replaced && postRollbackSidecar === args.expectedSidecarText) {
         await this.tryTransitionJournal(journalPath, intent.preparedJournalText, intent.preparedJournal, "reverted");
         return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
       }
@@ -44823,6 +44903,13 @@ var BoardController = class {
         ok: false,
         reason: "Ownership record failed post-settlement verification; settlement journal remains active.",
         reasonCode: "active-settlement-journal"
+      };
+    }
+    if (!await this.revalidateRecoveryArtifactsNow(args.entry, intent.preparedJournal, postSidecar)) {
+      return {
+        ok: false,
+        reason: "Settled ownership could not be durably revalidated; settlement journal remains active.",
+        reasonCode: "recovery-durability-unavailable"
       };
     }
     const finalized = await this.tryTransitionJournal(
@@ -45028,10 +45115,14 @@ var BoardController = class {
     const geom = extractTemplateGeometry(template);
     const ownership = JSON.stringify(sidecarFor(entry.sha256, managed, geom)) + "\n";
     const state = sidecarPath(entry);
-    if (await this.port.read(state) === null) {
-      await this.port.create(state, ownership);
-    } else if (!await this.port.process(state, () => ownership)) {
-      return { ok: false, reason: "The board ownership record could not be replaced. Try again." };
+    const created = await this.replaceOwnershipDurably(state, null, ownership);
+    if (!created.ok) return created.failure;
+    if (!created.replaced) {
+      return {
+        ok: false,
+        reason: "An ownership record already exists without a working Canvas. Inspect and preserve the existing record before recreating the board.",
+        reasonCode: "ownership-integrity-conflict"
+      };
     }
     await this.port.create(entry.working_path, templateText);
     await this.port.openLeaf(entry.working_path);
@@ -45150,8 +45241,15 @@ var BoardController = class {
     );
     const pendingSidecarText = JSON.stringify(pendingSidecar) + "\n";
     const expectedSidecarText = sidecarText;
-    const staged = await this.port.process(statePath, (latest) => latest === expectedSidecarText ? pendingSidecarText : null);
-    if (!staged) {
+    const staged = await this.replaceOwnershipDurably(
+      statePath,
+      expectedSidecarText,
+      pendingSidecarText
+    );
+    if (!staged.ok) {
+      return staged.failure;
+    }
+    if (!staged.replaced) {
       return { ok: false, reason: "Board ownership changed before refresh could stage. Review it again." };
     }
     let failure = null;
@@ -46322,6 +46420,53 @@ async function readRegularFileNoFollow(target) {
     await handle.close();
   }
 }
+async function syncRegularFileNoFollow(target, expectedText) {
+  const roFlags = import_node_fs.constants.O_RDONLY | (import_node_fs.constants.O_NOFOLLOW ?? 0);
+  const handle = await (0, import_promises.open)(target, roFlags);
+  let synced = false;
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) {
+      throw new Error(`Target is not a regular file: ${target}`);
+    }
+    const content = await handle.readFile("utf8");
+    if (content !== expectedText) {
+      return false;
+    }
+    try {
+      await handle.sync();
+      synced = true;
+    } catch (error) {
+      const code = error.code;
+      if (code !== "EINVAL" && code !== "EBADF") {
+        throw new UncertainDurabilityError(error);
+      }
+    }
+  } finally {
+    await handle.close();
+  }
+  if (!synced) {
+    const oRdwr = import_node_fs.constants.O_RDWR;
+    if (typeof oRdwr !== "number") {
+      throw new UncertainDurabilityError(new Error("O_RDWR unavailable for regular-file fsync fallback."));
+    }
+    const rwFlags = oRdwr | (import_node_fs.constants.O_NOFOLLOW ?? 0);
+    let rwHandle;
+    try {
+      rwHandle = await (0, import_promises.open)(target, rwFlags);
+      const stat = await rwHandle.stat();
+      if (!stat.isFile()) {
+        throw new Error(`Target is not a regular file: ${target}`);
+      }
+      await rwHandle.sync();
+    } catch (error) {
+      throw new UncertainDurabilityError(error);
+    } finally {
+      await rwHandle?.close();
+    }
+  }
+  return true;
+}
 async function syncDirectoryHandle(dirPath, syncOverride) {
   if (syncOverride) {
     await syncOverride(dirPath);
@@ -46353,6 +46498,29 @@ function validateVaultBaseAndSegments(basePath, relativeFilePath) {
     throw new Error(`Unsafe vault-relative path: ${relativeFilePath}`);
   }
   return { realBase, segments };
+}
+function resolveExistingSafeVaultPath(basePath, relativeFilePath) {
+  const { realBase, segments } = validateVaultBaseAndSegments(basePath, relativeFilePath);
+  let cursor = realBase;
+  for (const dirSegment of segments.slice(0, -1)) {
+    cursor = nodePath.join(cursor, dirSegment);
+    const stat = (0, import_node_fs.lstatSync)(cursor, { throwIfNoEntry: false });
+    if (!stat) return null;
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      throw new Error(`Refusing read through symlinked or non-directory segment: ${dirSegment}`);
+    }
+  }
+  const resolvedParent = (0, import_node_fs.realpathSync)(cursor);
+  if (resolvedParent !== realBase && !resolvedParent.startsWith(`${realBase}${nodePath.sep}`)) {
+    throw new Error("Resolved vault path escapes vault base directory.");
+  }
+  const target = nodePath.join(resolvedParent, segments[segments.length - 1]);
+  const targetStat = (0, import_node_fs.lstatSync)(target, { throwIfNoEntry: false });
+  if (!targetStat) return null;
+  if (targetStat.isSymbolicLink() || !targetStat.isFile()) {
+    throw new Error(`Refusing read from symlinked or non-regular file: ${relativeFilePath}`);
+  }
+  return target;
 }
 async function ensureSafeVaultPath(basePath, relativeFilePath, options = {}) {
   const { realBase, segments } = validateVaultBaseAndSegments(basePath, relativeFilePath);
@@ -46394,6 +46562,29 @@ async function ensureSafeVaultPath(basePath, relativeFilePath, options = {}) {
     throw new Error(`Refusing persistence onto a symlinked target: ${relativeFilePath}`);
   }
   return target;
+}
+async function ensureExistingRegularFileDurable(target, expectedText, options = {}) {
+  const dir = nodePath.dirname(target);
+  assertNonSymlinkDirectory(dir);
+  const existingTarget = (0, import_node_fs.lstatSync)(target, { throwIfNoEntry: false });
+  if (!existingTarget) return false;
+  if (existingTarget.isSymbolicLink() || !existingTarget.isFile()) {
+    throw new Error("Refusing durability verification on a symlinked or non-regular target.");
+  }
+  const matched = await syncRegularFileNoFollow(target, expectedText);
+  if (!matched) return false;
+  try {
+    await syncDirectoryHandle(dir, options.syncDirectory);
+    const reader = options.verifyRead ?? readRegularFileNoFollow;
+    const persisted = await reader(target);
+    if (persisted !== expectedText) {
+      throw new Error("Existing file durability verification failed: persisted bytes changed.");
+    }
+  } catch (error) {
+    if (error instanceof UncertainDurabilityError) throw error;
+    throw new UncertainDurabilityError(error);
+  }
+  return true;
 }
 async function createExclusiveFile(target, text4, options = {}) {
   const dir = nodePath.dirname(target);
@@ -46563,6 +46754,10 @@ async function compareAndReplaceFileAtomically(target, expectedText, nextText, o
 // src/infrastructure/atlas-board-vault.ts
 var RECOVERY_EVIDENCE_RE = /^boards\/atlas\/\.state\/[a-z]+\/[a-z0-9][a-z0-9._-]*\.evidence-[a-f0-9]{64}\.json$/;
 var RECOVERY_JOURNAL_RE = /^boards\/atlas\/\.state\/[a-z]+\/[a-z0-9][a-z0-9._-]*\.settlement\.json$/;
+var OWNERSHIP_SIDECAR_RE = /^boards\/atlas\/\.state\/[a-z]+\/[a-z0-9][a-z0-9._-]*\.json$/;
+function isOwnershipSidecarPath(path) {
+  return OWNERSHIP_SIDECAR_RE.test(path) && !RECOVERY_EVIDENCE_RE.test(path) && !RECOVERY_JOURNAL_RE.test(path);
+}
 function isRecoveryArtifactPath(path) {
   return RECOVERY_EVIDENCE_RE.test(path) || RECOVERY_JOURNAL_RE.test(path);
 }
@@ -46622,12 +46817,19 @@ function parentFolder(path) {
   return path.split("/").slice(0, -1).join("/");
 }
 var AtlasBoardVault = class {
-  constructor(app) {
+  constructor(app, durability = {}) {
     this.app = app;
+    this.durability = durability;
   }
   file(path) {
     const found = this.app.vault.getAbstractFileByPath(path);
     return found && "extension" in found ? found : null;
+  }
+  get durabilityOptions() {
+    return {
+      ...this.durability.syncDirectory !== void 0 ? { syncDirectory: this.durability.syncDirectory } : {},
+      ...this.durability.verifyRead !== void 0 ? { verifyRead: this.durability.verifyRead } : {}
+    };
   }
   desktopBasePath() {
     const basePath = this.app.vault.adapter.getBasePath?.();
@@ -46655,9 +46857,10 @@ var AtlasBoardVault = class {
       throw new Error(`Refusing invalid Atlas recovery evidence path: ${path}`);
     }
     const basePath = this.desktopBasePath();
-    const target = await ensureSafeVaultPath(basePath, path);
+    const target = await ensureSafeVaultPath(basePath, path, this.durabilityOptions);
     await createExclusiveFile(target, text4, {
-      existsMessage: `Atlas recovery evidence already exists: ${path}`
+      existsMessage: `Atlas recovery evidence already exists: ${path}`,
+      ...this.durabilityOptions
     });
   }
   async replaceRecoveryJournal(path, expectedText, nextText) {
@@ -46665,8 +46868,44 @@ var AtlasBoardVault = class {
       throw new Error(`Refusing invalid Atlas recovery journal path: ${path}`);
     }
     const basePath = this.desktopBasePath();
-    const target = await ensureSafeVaultPath(basePath, path);
-    return compareAndReplaceFileAtomically(target, expectedText, nextText);
+    const target = await ensureSafeVaultPath(basePath, path, this.durabilityOptions);
+    return compareAndReplaceFileAtomically(target, expectedText, nextText, this.durabilityOptions);
+  }
+  async replaceOwnershipSidecar(path, expectedText, nextText) {
+    if (!isOwnershipSidecarPath(path)) {
+      throw new Error(`Refusing invalid Atlas ownership sidecar path: ${path}`);
+    }
+    const basePath = this.desktopBasePath();
+    if (expectedText !== null) {
+      const existing = resolveExistingSafeVaultPath(basePath, path);
+      if (existing === null) return false;
+      const current = await readRegularFileNoFollow(existing);
+      if (current !== expectedText) return false;
+    }
+    const target = await ensureSafeVaultPath(basePath, path, this.durabilityOptions);
+    return compareAndReplaceFileAtomically(target, expectedText, nextText, this.durabilityOptions);
+  }
+  async ensureRecoveryArtifactsDurable(artifacts) {
+    const basePath = this.desktopBasePath();
+    for (const artifact of artifacts) {
+      const existing = resolveExistingSafeVaultPath(basePath, artifact.path);
+      if (existing === null) {
+        throw new Error(`Recovery artifact is missing: ${artifact.path}`);
+      }
+      const current = await readRegularFileNoFollow(existing);
+      if (current !== artifact.expectedText) {
+        throw new Error(`Recovery artifact bytes changed before durability verification: ${artifact.path}`);
+      }
+      await ensureSafeVaultPath(basePath, artifact.path, this.durabilityOptions);
+      const durable = await ensureExistingRegularFileDurable(
+        existing,
+        artifact.expectedText,
+        this.durabilityOptions
+      );
+      if (!durable) {
+        throw new Error(`Recovery artifact durability could not be established: ${artifact.path}`);
+      }
+    }
   }
   async create(path, text4) {
     const folder2 = parentFolder(path);
@@ -61136,7 +61375,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:3a8a8e9ccddb5d8ba4bd3dd02fb930b3867b56a55c9c008121b918a27743e92f" : "unavailable";
+  return true ? "sha256:c1af904ecf3a06289938a61185dc44605c7192cb94f18c718cc846b1e2b59e11" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;

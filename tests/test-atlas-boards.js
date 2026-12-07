@@ -142,11 +142,25 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
   let open = false;
   const port = {
     read: async (p) => files.get(p) ?? null,
-    create: async (p, text) => { files.set(p, text); },
+    create: async (p, text) => {
+      if (p.includes('/.state/')) throw new Error(`Ownership sidecar write bypassed replaceOwnershipSidecar: ${p}`);
+      files.set(p, text);
+    },
     process: async (p, fn) => {
       const next = fn(files.get(p) ?? '');
       if (next === null) return false;
       files.set(p, next); return true;
+    },
+    replaceOwnershipSidecar: async (p, expectedText, nextText) => {
+      const current = files.get(p) ?? null;
+      if (expectedText === null ? current !== null : current !== expectedText) return false;
+      files.set(p, nextText);
+      return true;
+    },
+    ensureRecoveryArtifactsDurable: async (artifacts) => {
+      for (const artifact of artifacts) {
+        assert.equal(files.get(artifact.path), artifact.expectedText);
+      }
     },
     createRecoveryEvidence: async (p, text) => {
       if (files.has(p)) {
@@ -436,14 +450,20 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
       fs.unlinkSync(symTarget);
     }
 
-    // A board deleted in Obsidian leaves its hidden record behind; opening the
-    // scope again recreates the board and replaces the record.
+    // P2-07: a board deleted in Obsidian leaves its hidden ownership record
+    // behind. Reopening must preserve that record and refuse rather than
+    // silently regenerating ownership from the template.
     files.delete(second.working_path);
-    fs.writeFileSync(diskTarget(hostSidecar(second)), JSON.stringify({ schema_version: 1, template_sha256: 'c'.repeat(64),
-      managed_ids: ['los-concept-gone'] }) + '\n', 'utf8');
+    const preservedRecord = JSON.stringify({ schema_version: 1, template_sha256: 'c'.repeat(64),
+      managed_ids: ['los-concept-gone'] }) + '\n';
+    fs.writeFileSync(diskTarget(hostSidecar(second)), preservedRecord, 'utf8');
     files.set(second.template_path, text);
-    assert.equal((await controller.openBoard(second, text)).action, 'created');
-    assert.deepEqual(JSON.parse(fs.readFileSync(diskTarget(hostSidecar(second)), 'utf8')).managed_ids, managed);
+    const refusedRecreate = await controller.openBoard(second, text);
+    assert.equal(refusedRecreate.ok, false);
+    assert.equal(refusedRecreate.reasonCode, 'ownership-integrity-conflict');
+    assert.equal(fs.readFileSync(diskTarget(hostSidecar(second)), 'utf8'), preservedRecord,
+      'existing ownership sidecar bytes must survive a refused recreation');
+    assert.equal(files.has(second.working_path), false, 'working Canvas must not be recreated');
 
     // Stage 4 lifecycle preservation: external <-> internal, domain moves, deprecation, overflow & global/domain scopes.
     {
@@ -557,6 +577,66 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
       };
       files.set(domEntry.template_path, domText);
       assert.equal((await controller.openBoard(domEntry, domText)).action, 'created');
+    }
+
+    // P2-02: an actual sidecar rename followed by directory-sync failure is
+    // uncertainty, not success; the published pending bytes remain intact and
+    // the working Canvas is not mutated.
+    {
+      const faultEntry = scope('module-p2-sync-fault');
+      files.set(faultEntry.template_path, text);
+      let failStateSync = false;
+      const faultVault = new AtlasBoardVault(app, {
+        syncDirectory: async (dir) => {
+          if (failStateSync && dir === stateDir) {
+            throw new Error('injected directory sync failure after rename');
+          }
+        },
+      });
+      const faultController = new HostController(faultVault);
+      assert.equal((await faultController.openBoard(faultEntry, text)).action, 'created');
+      const stateDir = fs.realpathSync(diskTarget('boards/atlas/.state/module'));
+      const moved = parseBoard(files.get(faultEntry.working_path));
+      moved.nodes[0].x = 31;
+      files.set(faultEntry.working_path, serializeBoard(moved));
+      const faultPreview = await faultController.previewRefresh(faultEntry);
+      assert.equal(faultPreview.ok, true, faultPreview.reason);
+      const workingBefore = files.get(faultEntry.working_path);
+      failStateSync = true;
+      const failedRefresh = await faultController.refreshBoard(
+        faultEntry, faultPreview.templateText, faultPreview.workingText, faultPreview.ownershipText);
+      failStateSync = false;
+      assert.equal(failedRefresh.ok, false);
+      assert.equal(failedRefresh.reasonCode, 'recovery-durability-unavailable');
+      const published = JSON.parse(fs.readFileSync(diskTarget(hostSidecar(faultEntry)), 'utf8'));
+      assert.ok(published.pending_refresh, 'post-rename sidecar bytes were actually published');
+      assert.equal(files.get(faultEntry.working_path), workingBefore,
+        'working Canvas must not be mutated when pending publication is uncertain');
+      // A fresh controller re-reads the published bytes and rolls the pending
+      // record back through the journal before opening (P2-03).
+      const restarted = new HostController(new AtlasBoardVault(app));
+      assert.equal((await restarted.openBoard(faultEntry, null)).action, 'opened');
+      assert.equal(JSON.parse(fs.readFileSync(diskTarget(hostSidecar(faultEntry)), 'utf8')).pending_refresh,
+        undefined);
+    }
+
+    // P2-09: read-only recovery inspection never creates the hidden state tree.
+    {
+      const inspectBase = fs.mkdtempSync(path.join(os.tmpdir(), 'los-atlas-inspect-'));
+      try {
+        const inspectApp = {
+          vault: { adapter: { getBasePath: () => inspectBase } },
+          workspace: { iterateAllLeaves: () => {} },
+        };
+        const inspectEntry = scope('module-p2-inspect');
+        const inspection = await new HostController(new AtlasBoardVault(inspectApp))
+          .inspectBoardRecovery(inspectEntry);
+        assert.equal(inspection.kind, 'none');
+        assert.equal(fs.existsSync(path.join(inspectBase, 'boards')), false,
+          'read-only inspection must not create boards/atlas/.state');
+      } finally {
+        fs.rmSync(inspectBase, { recursive: true, force: true });
+      }
     }
 
     // One line, which the Core procedure transcript (refresh-an-atlas-board.md) matches.
@@ -776,9 +856,15 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
     const port = {
       files, faults, open: false, lastWritten: new Map(),
       read: async (p) => files.get(p) ?? null,
-      create: async (p, text) => { files.set(p, text); },
+      create: async (p, text) => {
+        if (p.includes('/.state/')) throw new Error(`Ownership sidecar write bypassed replaceOwnershipSidecar: ${p}`);
+        files.set(p, text);
+      },
       process: async (p, fn) => {
         // A fault fires once, on the (skip + 1)-th process() call for its path.
+        if (p.includes('/.state/') && p.endsWith('.json')) {
+          throw new Error(`Ownership sidecar write bypassed replaceOwnershipSidecar: ${p}`);
+        }
         const fault = takeFault(p, 'process');
         const kind = fault?.kind ?? null;
         if (kind === 'throw-before') throw new Error('disk full');
@@ -789,6 +875,41 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
         if (kind === 'mutate-after') files.set(p, next.replace('}\n', ',"touched":true}\n'));
         if (fault?.afterWrite) fault.afterWrite(files, p, next);
         return true;
+      },
+      replaceOwnershipSidecar: async (p, expectedText, nextText) => {
+        if (!p.includes('/.state/') || !p.endsWith('.json')
+            || p.endsWith('.settlement.json') || /\.evidence-[a-f0-9]{64}\.json$/.test(p)) {
+          throw new Error(`Unexpected ownership sidecar path: ${p}`);
+        }
+        const fault = takeFault(p, 'sidecar');
+        const kind = fault?.kind ?? null;
+        if (kind === 'throw-before') throw new Error('disk full');
+        if (kind === 'refuse') return false;
+        const current = files.get(p) ?? null;
+        if (expectedText === null ? current !== null : current !== expectedText) return false;
+        files.set(p, nextText); port.lastWritten.set(p, nextText);
+        if (kind === 'uncertain-durability') {
+          const err = new Error('dirSync failed after publication');
+          err.published = true;
+          throw err;
+        }
+        if (fault?.afterWrite) fault.afterWrite(files, p, nextText);
+        return true;
+      },
+      ensureRecoveryArtifactsDurable: async (artifacts) => {
+        for (const artifact of artifacts) {
+          const at = faults.findIndex((f) => f.op === 'durability'
+            && (f.path === '*' || f.path === artifact.path));
+          if (at >= 0) {
+            const fault = faults.splice(at, 1)[0];
+            const err = new Error('durability revalidation failed');
+            err.published = fault.kind !== 'throw-before';
+            throw err;
+          }
+          if (files.get(artifact.path) !== artifact.expectedText) {
+            throw new Error(`Recovery artifact changed: ${artifact.path}`);
+          }
+        }
       },
       createRecoveryEvidence: async (p, text) => {
         const fault = takeFault(p, 'evidence') ?? takeFault('*', 'evidence');
@@ -1196,7 +1317,7 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
             mode === 'after' ? (p, e, { afterText }) => p.files.set(e.working_path, afterText) : undefined);
           port.faults.push({
             path: statePathOf(entry),
-            op: 'process',
+            op: 'sidecar',
             afterWrite: (filesMap, _p) => {
               filesMap.set(entry.working_path, filesMap.get(entry.working_path) + ' ');
             },
@@ -1221,7 +1342,7 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
           assert.equal(previewBefore.ok, true);
           port.faults.push({
             path: statePathOf(entry),
-            op: 'process',
+            op: 'sidecar',
             afterWrite: (filesMap) => {
               filesMap.set(entry.working_path, filesMap.get(entry.working_path) + ' ');
             },
@@ -1238,7 +1359,7 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
           // skip=1 skips Step 1 staging CAS and fires on Step 4 settlement CAS
           port.faults.push({
             path: statePathOf(entry),
-            op: 'process',
+            op: 'sidecar',
             skip: 1,
             afterWrite: (filesMap) => {
               filesMap.set(entry.working_path, filesMap.get(entry.working_path) + ' ');
@@ -1275,7 +1396,7 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
           assert.equal(preview.ok, true);
           port.faults.push({
             path: statePathOf(entry),
-            op: 'process',
+            op: 'sidecar',
             afterWrite: (filesMap) => {
               filesMap.set(entry.working_path, filesMap.get(entry.working_path) + ' ');
             },
@@ -1306,7 +1427,7 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
           const { port, controller, entry, opens } = await mkPending('module-j02',
             (p, e, { afterText }) => p.files.set(e.working_path, afterText));
           // Sidecar CAS throws simulating process crash right after journal 'prepared' write:
-          port.faults.push({ path: statePathOf(entry), op: 'process', kind: 'throw-before' });
+          port.faults.push({ path: statePathOf(entry), op: 'sidecar', kind: 'throw-before' });
           await assert.rejects(() => controller.openBoard(entry, null), /disk full/);
           assert.equal(opens(), 0);
           assert.ok(sidecarOf(port, entry).pending_refresh, 'sidecar still pending before recovery');
@@ -1348,13 +1469,13 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
           const { port, controller, entry, opens } = await mkPending('module-n09');
           port.faults.push({
             path: statePathOf(entry),
-            op: 'process',
+            op: 'sidecar',
             afterWrite: (filesMap) => {
               filesMap.set(entry.working_path, filesMap.get(entry.working_path) + ' ');
             },
           });
           // Rollback CAS attempt ALSO fails -> leaves journal 'prepared':
-          port.faults.push({ path: statePathOf(entry), op: 'process', kind: 'refuse' });
+          port.faults.push({ path: statePathOf(entry), op: 'sidecar', kind: 'refuse' });
           const firstFail = await controller.openBoard(entry, null);
           assert.equal(firstFail.ok, false);
           assert.equal(firstFail.reasonCode, 'active-settlement-journal');
@@ -1365,7 +1486,7 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
           const insp = await restarted.inspectBoardRecovery(entry);
           assert.equal(insp.kind, 'needs-recovery');
           assert.equal(insp.action, 'rollback-sidecar');
-          port.faults.push({ path: statePathOf(entry), op: 'process', kind: 'refuse' });
+          port.faults.push({ path: statePathOf(entry), op: 'sidecar', kind: 'refuse' });
           const secondFail = await restarted.openBoard(entry, null);
           assert.equal(secondFail.ok, false);
           assert.equal(opens(), 0);
@@ -1397,6 +1518,40 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
           const allEvidenceKeys = [...port.files.keys()].filter((k) => k.includes('.evidence-'));
           assert.equal(allEvidenceKeys.length, 2, 'historical evidence preserved on disk alongside new settlement');
           assert.equal(port.files.get(firstEvidenceKeys[0]), firstEvidenceBytes);
+        }
+
+        // P2-05/P2-06: identical immutable evidence still requires durable
+        // revalidation; repeated sync failure blocks settlement, and a clean
+        // retry settles only after the boundary is re-established.
+        {
+          const { port, controller, entry } = await setup('module-p2-evidence');
+          const preview = await controller.previewRefresh(entry);
+          assert.equal(preview.ok, true, preview.reason);
+
+          port.faults.push({ path: '*', op: 'evidence', kind: 'uncertain-durability' });
+          const first = await controller.refreshBoard(
+            entry, preview.templateText, preview.workingText, preview.ownershipText);
+          assert.equal(first.ok, false);
+          assert.equal(first.reasonCode, 'recovery-durability-unavailable');
+          const evidenceKeys = [...port.files.keys()].filter((k) => k.includes('.evidence-'));
+          assert.equal(evidenceKeys.length, 1, 'evidence bytes were actually published');
+          const evidenceBytes = port.files.get(evidenceKeys[0]);
+          assert.equal(port.files.has(settlementJournalPath(entry)), false,
+            'no settlement journal may exist before evidence durability is established');
+          assert.ok(sidecarOf(port, entry).pending_refresh,
+            'the published pending ownership record remains for recovery');
+
+          port.faults.push({ path: evidenceKeys[0], op: 'durability', kind: 'throw-before' });
+          const second = await refreshVia(controller, entry);
+          assert.equal(second.ok, false);
+          assert.equal(second.reasonCode, 'recovery-durability-unavailable');
+          assert.equal(port.files.get(evidenceKeys[0]), evidenceBytes,
+            'identical evidence bytes are preserved across failed revalidation');
+          assert.equal(port.files.has(settlementJournalPath(entry)), false);
+          assert.ok(sidecarOf(port, entry).pending_refresh);
+
+          assert.equal((await refreshVia(controller, entry)).ok, true);
+          assertSettled(port, entry);
         }
 
         // J05: Previews and cancellations perform zero filesystem mutations
