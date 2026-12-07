@@ -58314,6 +58314,13 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
       this.status = { kind: "clear" };
       return this.status;
     }
+    const restored = record4(raw)?.restore_blocked;
+    if (restored === "stale" || restored === "malformed") {
+      this.current = null;
+      this.saveVersion += 1;
+      this.status = { kind: "malformed", error: restored === "stale" ? "The restored request has stale Core guards and is retained as non-executable evidence." : "Core could not verify the restored request. It is retained as non-executable evidence." };
+      return this.status;
+    }
     if (record4(raw)?.schema_version === 3) {
       const prepare = validateAiPrepareRecord(raw);
       this.saveVersion += 1;
@@ -58681,7 +58688,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:e628e2baa8f35bf3047011e5335afb3003c58c47e9f3d3a952c25b992a2036ef" : "unavailable";
+  return true ? "sha256:3ce80d48ca922b699a33a66a2d8e543035473bab52fbd83bb26f8cbcb9a87d3e" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -59333,6 +59340,18 @@ var GatewayClient = class {
       };
     }
     return result;
+  }
+  /** Classify an imported intent without dispatching its capability handler. */
+  async inspectRestoredEnvelope(entry) {
+    const result = await this.dispatchPreparedEnvelope(entry.record.envelope_json, { replayOnly: true });
+    if (result.outcome === "confirmed" && result.confirmation.replayed) return "committed";
+    if (result.outcome === "refused" && result.failure.error.code === "UNCONFIRMED") {
+      const details = result.failure.error.details;
+      if (details?.receipt_absent === true && typeof details.guards_current === "boolean") {
+        return details.guards_current ? "current" : "stale";
+      }
+    }
+    return "malformed";
   }
   /**
    * The shared write path for every V2 porcelain method.
@@ -63316,6 +63335,178 @@ var UnitNoteModal = class extends import_obsidian26.Modal {
   }
 };
 
+// src/application/plugin-state-restore.ts
+var PREFERENCE_KEYS = [
+  "openHomeOnStartup",
+  "pinHome",
+  "collapseSidebars",
+  "collapseNavigatorWhenNarrow",
+  "showAiRecommendation",
+  "navMoreOpen",
+  "atlasAdvancedCanvas"
+];
+function isRecord2(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+var BACKUP_STATE_PATH = ".obsidian/plugins/learningos-ui/data.json";
+function verifiedPluginState(manifestText, stateText) {
+  const inventory = JSON.parse(manifestText);
+  if (!isRecord2(inventory) || inventory.schema_version !== 1 || inventory.type !== "backup-manifest" || !isRecord2(inventory.plugin_state) || inventory.plugin_state.path !== BACKUP_STATE_PATH || inventory.plugin_state.declared !== true || inventory.plugin_state.present !== true || !Array.isArray(inventory.entries)) {
+    throw new Error("The backup inventory does not declare plugin state.");
+  }
+  const rows2 = inventory.entries.filter((row2) => isRecord2(row2) && row2.root === "core" && row2.path === BACKUP_STATE_PATH);
+  if (rows2.length !== 1 || rows2[0].size !== new TextEncoder().encode(stateText).byteLength || rows2[0].sha256 !== `sha256:${sha256Hex(stateText)}`) {
+    throw new Error("The staged plugin state differs from its backup inventory.");
+  }
+  const state = JSON.parse(stateText);
+  if (!isRecord2(state)) throw new Error("The staged plugin state must be a JSON object.");
+  return state;
+}
+function verifiedDrafts(value, env) {
+  const source = isRecord2(value) ? value : {};
+  const drafts = emptyUiDrafts();
+  for (const key of ["inbox", "garden"]) {
+    const row2 = source[key];
+    if (isRecord2(row2) && typeof row2.title === "string" && typeof row2.text === "string") {
+      drafts[key] = { title: row2.title, text: row2.text };
+    }
+  }
+  const rows2 = (key) => Object.entries(isRecord2(source[key]) ? source[key] : {});
+  const strings2 = (value2) => Object.fromEntries(Object.entries(isRecord2(value2) ? value2 : {}).filter((pair) => typeof pair[1] === "string"));
+  drafts.stages = Object.fromEntries(rows2("stages").flatMap(([id, row2]) => isRecord2(row2) && typeof row2.text === "string" ? [[id, { text: row2.text }]] : []));
+  drafts.unitNotes = Object.fromEntries(rows2("unitNotes").flatMap(([id, row2]) => isRecord2(row2) && typeof row2.title === "string" && typeof row2.text === "string" ? [[id, {
+    title: row2.title,
+    text: row2.text,
+    recoveredStages: strings2(row2.recoveredStages),
+    expectedRevisions: Object.fromEntries(Object.entries(isRecord2(row2.expectedRevisions) ? row2.expectedRevisions : {}).filter((pair) => typeof pair[1] === "number" && Number.isSafeInteger(pair[1]) && pair[1] >= 0))
+  }]] : []));
+  drafts.selectedStages = Object.fromEntries(rows2("selectedStages").filter((pair) => typeof pair[1] === "string" && env.stageCriteria(pair[0], pair[1]) !== null));
+  drafts.doneWhen = Object.fromEntries(rows2("doneWhen").flatMap(([id, marks]) => {
+    const [unit, stage] = id.split("::");
+    const criteria = unit && stage ? env.stageCriteria(unit, stage) : null;
+    if (!criteria || !isRecord2(marks)) return [];
+    return [[id, Object.fromEntries(criterionKeys(criteria).filter((key) => marks[key] === true).map((key) => [key, true]))]];
+  }));
+  drafts.abilityDrafts = Object.fromEntries(rows2("abilityDrafts").flatMap(([id, value2]) => {
+    const draft = asAbilityDraft(value2);
+    return draft?.id === id ? [[id, draft]] : [];
+  }));
+  return normalizeUiDrafts(drafts);
+}
+async function projectPluginStateForRestore(saved, env) {
+  const report = {
+    restored: [],
+    normalized: [],
+    reset: [],
+    dropped: [],
+    blocked: [],
+    gatewayAction: "clear"
+  };
+  const source = isRecord2(saved) ? saved : {};
+  if (!isRecord2(saved)) report.normalized.push("data.json (unreadable or not an object; defaults applied)");
+  const drafts = verifiedDrafts(source.uiDrafts, env);
+  const rawDrafts = isRecord2(source.uiDrafts) ? source.uiDrafts : {};
+  for (const key of Object.keys(drafts)) {
+    if (!(key in rawDrafts)) continue;
+    const category = JSON.stringify(rawDrafts[key]) === JSON.stringify(drafts[key]) ? "restored" : "normalized";
+    report[category].push(`uiDrafts.${key}`);
+  }
+  const settings = { ...DEFAULT_SETTINGS, uiDrafts: drafts };
+  for (const key of PREFERENCE_KEYS) {
+    const value = source[key];
+    if (typeof value === "boolean") {
+      settings[key] = value;
+      report.restored.push(key);
+    } else if (key in source) report.reset.push(key);
+  }
+  if (typeof source.learnArea === "string") settings.learnArea = source.learnArea;
+  const rawDesign = source.uiDesign;
+  settings.uiDesign = rawDesign === BASE_VIEWS_DESIGN_ID ? BASE_VIEWS_DESIGN_ID : normalizeInterfaceDesign(rawDesign);
+  if (rawDesign !== void 0 && rawDesign !== settings.uiDesign) {
+    report.normalized.push("uiDesign");
+  } else if (rawDesign !== void 0) report.restored.push("uiDesign");
+  settings.uiDrafts = drafts;
+  settings.vaultLabel = typeof source.vaultLabel === "string" ? source.vaultLabel : "";
+  if (source.vaultLabel !== void 0 && typeof source.vaultLabel !== "string") {
+    report.reset.push("vaultLabel (not a string)");
+  } else if (typeof source.vaultLabel === "string" && source.vaultLabel) {
+    report.restored.push("vaultLabel");
+  }
+  const pythonPath = typeof source.pythonPath === "string" ? source.pythonPath : "";
+  if (pythonPath && !env.executableExists(pythonPath)) {
+    settings.pythonPath = "";
+    report.reset.push("pythonPath (unavailable in the restored environment)");
+  } else {
+    settings.pythonPath = pythonPath;
+    if (pythonPath) report.restored.push("pythonPath");
+  }
+  const provider = typeof source.preferredAiProvider === "string" ? source.preferredAiProvider : DEFAULT_SETTINGS.preferredAiProvider;
+  if (provider && !env.providerIds.has(provider)) {
+    settings.preferredAiProvider = DEFAULT_SETTINGS.preferredAiProvider;
+    report.reset.push("preferredAiProvider (unavailable in the restored environment)");
+  } else {
+    settings.preferredAiProvider = provider;
+    report.restored.push("preferredAiProvider");
+  }
+  if ("atlasRecentConcepts" in source) report.dropped.push("atlasRecentConcepts (derived; rebuilds from use)");
+  if ("navigation" in source) report.dropped.push("navigation (derived session state; starts from defaults)");
+  settings.atlasRecentConcepts = [];
+  const rawRecovery = source.gatewayRecovery ?? null;
+  let gatewayDisposition = rawRecovery === null ? "clear" : "malformed";
+  let entry = null;
+  let prepare = null;
+  if (isRecord2(rawRecovery) && rawRecovery.schema_version === 3) {
+    const validated = validateAiPrepareRecord(rawRecovery);
+    if (validated.ok) {
+      prepare = validated.record;
+      gatewayDisposition = await env.verifyAiPrepare(prepare);
+    }
+  } else if (rawRecovery !== null) {
+    const validated = await validateGatewayRecoveryRecord(rawRecovery);
+    if (validated.ok) {
+      entry = validated.entry;
+      gatewayDisposition = await env.verifyGateway(entry);
+    }
+  }
+  switch (gatewayDisposition) {
+    case "clear":
+      settings.gatewayRecovery = null;
+      report.gatewayAction = "clear";
+      break;
+    case "committed":
+      if (entry) clearDraftsOwnedBy(
+        drafts,
+        entry.envelope,
+        entry.record.schema_version === 2 ? entry.record.draft_owner : null,
+        entry.record.created_at
+      );
+      settings.gatewayRecovery = null;
+      report.gatewayAction = "history";
+      report.normalized.push("gatewayRecovery (already committed in Core receipts; reconciled as history, not replayed)");
+      break;
+    case "current":
+      settings.gatewayRecovery = entry ? { ...entry.record, phase: "blocked", confirmation: null, last_error: null } : { ...prepare, phase: "blocked", last_error: null };
+      report.gatewayAction = "replay-eligible";
+      report.blocked.push("gatewayRecovery (current but unresolved; eligible for reviewed replay only, never automatic execution)");
+      break;
+    case "stale":
+      settings.gatewayRecovery = { restore_blocked: "stale", evidence: rawRecovery };
+      report.gatewayAction = "blocked-intent";
+      report.blocked.push("gatewayRecovery (stale context; user intent preserved, reassessment required before any mutation)");
+      break;
+    case "malformed":
+      settings.gatewayRecovery = { restore_blocked: "malformed", evidence: rawRecovery };
+      report.gatewayAction = "blocked-evidence";
+      report.blocked.push("gatewayRecovery (malformed; execution refused, raw evidence preserved for Diagnostics)");
+      break;
+  }
+  const known = /* @__PURE__ */ new Set([...Object.keys(DEFAULT_SETTINGS), "uiDrafts", "navigation"]);
+  for (const key of Object.keys(source)) {
+    if (!known.has(key)) report.dropped.push(`${key} (unknown top-level key; quarantined from restored settings)`);
+  }
+  return { settings, report };
+}
+
 // src/contracts/ability-context.ts
 var import_responses_validator8 = __toESM(require_responses_validator());
 var FRESHNESS = /* @__PURE__ */ new Set(["current", "stale", "unavailable", "not-reviewed"]);
@@ -63752,6 +63943,21 @@ var AIActionClient = class {
       throw error;
     }
   }
+  matchesPrepare(request, intent) {
+    const target = request.target;
+    return request.action_id === intent.action_id && target?.kind === intent.target_kind && target.id === intent.target_id && request.provider === intent.provider && request.verified_prepare_snapshot === intent.expected_snapshot && typeof request.bundle_path === "string";
+  }
+  async inspectRestoredPrepare(intent) {
+    try {
+      const request = await this.observedPrepare(intent);
+      if (request) return this.matchesPrepare(request, intent) ? "committed" : "malformed";
+      const current = await this.plugin.gateway.call(["bootstrap", "--brief", "--json"]);
+      if (typeof current.snapshot_id !== "string") return "malformed";
+      return current.snapshot_id === intent.expected_snapshot ? "current" : "stale";
+    } catch (_) {
+      return "malformed";
+    }
+  }
   /**
    * Status proves a committed prepare or authorizes one retry of an absent id.
    * Persist the attempt before a retry, so restarts can still inspect status
@@ -63790,8 +63996,7 @@ var AIActionClient = class {
       await this.plugin.recovery.markAiPrepare(stored, "recovering", recoveryError(error));
       return { kind: "unknown", error };
     }
-    const target = request.target;
-    if (request.action_id !== stored.action_id || target?.kind !== stored.target_kind || target?.id !== stored.target_id || request.provider !== stored.provider || request.verified_prepare_snapshot !== stored.expected_snapshot || typeof request.bundle_path !== "string") {
+    if (!this.matchesPrepare(request, stored)) {
       const error = new Error("The recorded AI request has conflicting inputs or an incomplete bundle.");
       await this.plugin.recovery.markAiPrepare(stored, "blocked", recoveryError(error));
       return { kind: "blocked", error };
@@ -64322,7 +64527,7 @@ var ResourceOpener = class {
 };
 
 // src/manifest-store.ts
-function isRecord2(value) {
+function isRecord3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function projectedText(value) {
@@ -64355,7 +64560,7 @@ function isHiddenRecord(record7, archivedModuleIds) {
 }
 function projectedRows(value) {
   return Array.isArray(value) ? value.filter(
-    (row2) => isRecord2(row2)
+    (row2) => isRecord3(row2)
   ) : [];
 }
 function buildStoreIndexes(manifest, records) {
@@ -64497,7 +64702,7 @@ var ManifestStore = class {
       const parsed = JSON.parse(
         await this.app.vault.adapter.read(MANIFEST_PATH)
       );
-      const generated = isRecord2(parsed) && isRecord2(parsed._generated) ? parsed._generated : null;
+      const generated = isRecord3(parsed) && isRecord3(parsed._generated) ? parsed._generated : null;
       const version = generated?.contract_version;
       if (version !== MANIFEST_CONTRACT_VERSION) {
         throw new Error(
@@ -64824,10 +65029,10 @@ var ManifestStore = class {
       for (const value of asStrings(record7[key])) ids.add(value);
     }
     for (const table of Object.values(this.data?.backlinks || {})) {
-      if (isRecord2(table) && Array.isArray(table[id])) {
+      if (isRecord3(table) && Array.isArray(table[id])) {
         for (const value of table[id]) {
           if (typeof value === "string") ids.add(value);
-          else if (isRecord2(value) && typeof value.from === "string") ids.add(value.from);
+          else if (isRecord3(value) && typeof value.from === "string") ids.add(value.from);
         }
       }
     }
@@ -64906,6 +65111,50 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     if (!this.isLifecycleActive()) return Promise.resolve();
     return this.enqueueSettingsSave(this.settings);
   }
+  async restoreStagedPluginState() {
+    const { dir } = this.manifest ?? {};
+    if (!dir) return;
+    const adapter = this.app.vault.adapter;
+    const staging = `${dir}/restore-plugin-state`;
+    if (!await adapter.exists(staging) || await adapter.exists(`${dir}/data.json`)) return;
+    const source = verifiedPluginState(
+      await adapter.read(`${staging}/manifest.json`),
+      await adapter.read(`${staging}/data.json`)
+    );
+    if (!await this.store.load() || this.store.stale || !this.store.snapshotId) {
+      throw new Error("Restore requires a validated Core projection in the restored vault.");
+    }
+    const current = await this.gateway.call(["bootstrap", "--brief", "--json"]);
+    if (current.snapshot_id !== this.store.snapshotId) {
+      throw new Error("The restored vault projection needs to be regenerated before plugin-state restore.");
+    }
+    const result = await projectPluginStateForRestore(source, {
+      executableExists: (path) => {
+        try {
+          if (!nodePath6.isAbsolute(path) || !fs6.statSync(path).isFile()) return false;
+          fs6.accessSync(path, fs6.constants.X_OK);
+          return true;
+        } catch (_) {
+          return false;
+        }
+      },
+      providerIds: new Set(this.aiActions.providers().filter((row2) => row2.available === true).flatMap((row2) => typeof row2.id === "string" ? [row2.id] : [])),
+      stageCriteria: (unitId, stageId) => {
+        const stage = this.store.stage(stageId);
+        if (!stage || stage.unit_id !== unitId) return null;
+        return Array.isArray(stage.done_when) ? stage.done_when.filter((item) => typeof item === "string") : [];
+      },
+      verifyGateway: (entry) => this.gateway.inspectRestoredEnvelope(entry),
+      verifyAiPrepare: (record7) => this.aiActions.inspectRestoredPrepare(record7)
+    });
+    if (!this.isLifecycleActive()) return;
+    if (await adapter.exists(`${dir}/data.json`)) throw new Error("Plugin state appeared during restore.");
+    await this.enqueueSettingsSave(result.settings);
+    if (!this.isLifecycleActive()) return;
+    Object.assign(this.settings, result.settings);
+    const { gatewayAction, restored, normalized, reset, dropped, blocked } = result.report;
+    this.notify(`LearningOS restored plugin state. Gateway recovery: ${gatewayAction}. ` + [restored, normalized, reset, dropped, blocked].map((rows2, index) => rows2.length ? `${["Restored", "Normalized", "Reset", "Dropped", "Blocked"][index]}: ${rows2.join(", ")}.` : "").filter(Boolean).join(" "));
+  }
   async onload() {
     const coordinator = settingsCoordinator(
       this.app.vault.adapter.getBasePath()
@@ -64931,13 +65180,21 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       this.settings,
       () => this.persistSettings()
     );
-    const recoveryState = await this.recovery.load();
-    if (!this.isLifecycleActive()) return;
     this.store = new ManifestStore(this.app, () => this.isLifecycleActive());
     this.runtime = new LosRuntime(this.app, () => this.settings.pythonPath);
     this.resources = new ResourceOpener(this.app);
     this.materials = new MaterialTree(this.app);
     this.gateway = new GatewayClient(this);
+    this.aiActions = new AIActionClient(this);
+    try {
+      if (!loadedSettings) await this.restoreStagedPluginState();
+    } catch (error) {
+      this.notify(`LearningOS plugin-state restore stopped: ${errorMessage4(error)}`);
+      throw error;
+    }
+    if (!this.isLifecycleActive()) return;
+    const recoveryState = await this.recovery.load();
+    if (!this.isLifecycleActive()) return;
     this.shelvingChoices = new ShelvingChoiceStore();
     this.practiceState = new PracticeSessionStore({
       store: this.store,
@@ -64954,7 +65211,6 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       store: this.store,
       horizonChanged: () => this.redrawAbilitySurfaces()
     });
-    this.aiActions = new AIActionClient(this);
     this.router = new ApplicationRouter(this);
     this.nav = new AppNavigator(
       this.app,
