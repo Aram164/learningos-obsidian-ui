@@ -255,9 +255,8 @@ export function mergeBoards(
       || typeof edge.toNode !== 'string' || !templateSet.has(edge.fromNode) || !templateSet.has(edge.toNode))) {
     return { ok: false, reason: 'Board template contains an edge with a missing endpoint.' };
   }
-  const incoming = new Set([...templateNodeIds, ...templateEdgeIds]);
   for (const id of [...workingNodeIds, ...workingEdgeIds]) {
-    if (isReserved(id) && !previous.has(id) && !incoming.has(id)) {
+    if (isReserved(id) && !previous.has(id)) {
       return { ok: false, reason: `Board contains an unknown reserved object: ${id}.` };
     }
   }
@@ -325,6 +324,7 @@ export function mergeBoards(
 
   // Second pass: resolve all non-group managed template nodes.
   const customizedMembers = new Map<string, string>();
+  const customizedGeometryIds = new Set<string>();
   for (const id of templateNodeIds) {
     if (merged.has(id)) continue;
     const template = templateById.get(id)!;
@@ -374,6 +374,7 @@ export function mergeBoards(
         node.y = curBox.y;
         node.width = curBox.width;
         node.height = curBox.height;
+        if (!sameGeometry(curBox, nextBox)) customizedGeometryIds.add(id);
       } else {
         const prevGroupId = findContainingGroup(prevBox, prevGroups);
         const cardUntouched = sameGeometry(curBox, prevBox);
@@ -394,6 +395,7 @@ export function mergeBoards(
           node.y = curBox.y;
           node.width = curBox.width;
           node.height = curBox.height;
+          customizedGeometryIds.add(id);
           if (nextGroupId) customizedMembers.set(id, nextGroupId);
         }
       }
@@ -554,7 +556,7 @@ export function mergeBoards(
       repointedEdges: repointedEdgeRecords,
     },
     layoutConflicts: detectLayoutConflicts(
-      working, canvas, previousManagedIds, new Set(customizedMembers.keys())),
+      working, canvas, previousManagedIds, customizedGeometryIds),
   };
 }
 

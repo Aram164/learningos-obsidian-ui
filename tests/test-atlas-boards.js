@@ -69,6 +69,37 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
   badGeo.nodes[0].width = 0;
   assert.equal(mergeBoards(managed, badGeo, template).ok, false);
   assert.equal(parseBoard('{nope'), null);
+  // AT-02: a working reserved id that merely appears in the incoming template
+  // is not adopted without historical ownership.
+  const unowned = structuredClone(template);
+  unowned.nodes.push({ id: 'los-concept-concept-c', type: 'text', text: 'x', x: 0, y: 900, width: 10, height: 10 });
+  const withC = structuredClone(template);
+  withC.nodes.push({ id: 'los-concept-concept-c', type: 'text', text: 'C', x: 0, y: 900, width: 10, height: 10 });
+  assert.equal(mergeBoards(managed, unowned, withC).ok, false);
+}
+
+// AT-01: an ungrouped customized card is protected in layout conflicts even
+// without historical template geometry; a generated card overlapping it is
+// disclosed rather than silently stacked.
+{
+  const t = {
+    nodes: [
+      { id: 'los-concept-concept-a', type: 'text', text: 'A', x: 0, y: 0, width: 200, height: 100 },
+      { id: 'los-concept-concept-b', type: 'text', text: 'B', x: 600, y: 0, width: 200, height: 100 },
+    ],
+    edges: [],
+  };
+  const m = t.nodes.map((n) => n.id);
+  const working = structuredClone(t);
+  working.nodes[0].x = 550; // user dragged A beside B, ungrouped
+  working.nodes[0].y = 0;
+  const next = structuredClone(t);
+  next.nodes[1].x = 560; // template now places B over the dragged A
+  const { extractTemplateGeometry } = load('src/features/atlas/board-merge.ts');
+  const merged = mergeBoards(m, working, next, extractTemplateGeometry(t));
+  assert.equal(merged.ok, true);
+  assert.ok(merged.layoutConflicts.some((c) => c.protectedId === 'los-concept-concept-a'),
+    'ungrouped customized card must be disclosed as protected');
 }
 
 // Controller: refresh refuses while the board is open, and refuses a stale

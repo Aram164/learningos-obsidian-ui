@@ -43488,9 +43488,8 @@ function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplate
   if (templateEdges.some((edge) => typeof edge.fromNode !== "string" || typeof edge.toNode !== "string" || !templateSet.has(edge.fromNode) || !templateSet.has(edge.toNode))) {
     return { ok: false, reason: "Board template contains an edge with a missing endpoint." };
   }
-  const incoming = /* @__PURE__ */ new Set([...templateNodeIds, ...templateEdgeIds]);
   for (const id of [...workingNodeIds, ...workingEdgeIds]) {
-    if (isReserved(id) && !previous.has(id) && !incoming.has(id)) {
+    if (isReserved(id) && !previous.has(id)) {
       return { ok: false, reason: `Board contains an unknown reserved object: ${id}.` };
     }
   }
@@ -43549,6 +43548,7 @@ function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplate
     merged.set(gid, node);
   }
   const customizedMembers = /* @__PURE__ */ new Map();
+  const customizedGeometryIds = /* @__PURE__ */ new Set();
   for (const id of templateNodeIds) {
     if (merged.has(id)) continue;
     const template = templateById.get(id);
@@ -43591,6 +43591,7 @@ function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplate
         node.y = curBox.y;
         node.width = curBox.width;
         node.height = curBox.height;
+        if (!sameGeometry(curBox, nextBox)) customizedGeometryIds.add(id);
       } else {
         const prevGroupId = findContainingGroup(prevBox, prevGroups);
         const cardUntouched = sameGeometry(curBox, prevBox);
@@ -43607,6 +43608,7 @@ function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplate
           node.y = curBox.y;
           node.width = curBox.width;
           node.height = curBox.height;
+          customizedGeometryIds.add(id);
           if (nextGroupId) customizedMembers.set(id, nextGroupId);
         }
       }
@@ -43743,7 +43745,7 @@ function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplate
       working,
       canvas,
       previousManagedIds,
-      new Set(customizedMembers.keys())
+      customizedGeometryIds
     )
   };
 }
@@ -59172,7 +59174,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:dd7f81169106786005d82e85064669898a1b2a425d448ff1fa81665587259ebb" : "unavailable";
+  return true ? "sha256:30cce51a76a49aa25668111bf0ee4343d5b39c14d8379ce3a1b7ed5f6a579283" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
