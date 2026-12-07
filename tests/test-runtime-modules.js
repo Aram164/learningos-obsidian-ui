@@ -4912,6 +4912,181 @@ function routerPlugin(settings = {}) {
     }
   });
 
+  await test('F01a/A01b ancestor directory chain durability, retry revalidation, and non-directory/symlink containment', async () => {
+    const fsx = require('node:fs');
+    const osx = require('node:os');
+    const pathx = require('node:path');
+    const {
+      ensureExistingRegularFileDurable,
+      resolveExistingSafeVaultPath,
+    } = load('src/infrastructure/exclusive-file.ts');
+    const rawRoot = fsx.mkdtempSync(pathx.join(osx.tmpdir(), 'los-f01a-'));
+    const outsideRoot = fsx.mkdtempSync(pathx.join(osx.tmpdir(), 'los-f01a-outside-'));
+    try {
+      const realRoot = fsx.realpathSync(rawRoot);
+      const rel = 'boards/atlas/.state/module/m1.evidence-' + 'a'.repeat(64) + '.json';
+      const expectedChain = [
+        realRoot,
+        pathx.join(realRoot, 'boards'),
+        pathx.join(realRoot, 'boards', 'atlas'),
+        pathx.join(realRoot, 'boards', 'atlas', '.state'),
+      ];
+      const finalParent = pathx.join(realRoot, 'boards', 'atlas', '.state', 'module');
+
+      // 1. Inject directory sync failure at EVERY ancestor index (0..3): must fail closed BEFORE file publication.
+      for (let failIdx = 0; failIdx < expectedChain.length; failIdx += 1) {
+        const subRoot = fsx.mkdtempSync(pathx.join(realRoot, `case-${failIdx}-`));
+        const realSub = fsx.realpathSync(subRoot);
+        const subChain = [
+          realSub,
+          pathx.join(realSub, 'boards'),
+          pathx.join(realSub, 'boards', 'atlas'),
+          pathx.join(realSub, 'boards', 'atlas', '.state'),
+        ];
+        const synced = [];
+        let promoted = false;
+        await assert.rejects(
+          async () => {
+            const resolved = await ensureSafeVaultPath(realSub, rel, {
+              syncDirectory: async (d) => {
+                synced.push(d);
+                if (d === subChain[failIdx]) throw new Error(`EIO syncing ancestor ${failIdx}`);
+              },
+            });
+            await createExclusiveFile(resolved, '{"ok":true}\n');
+            promoted = true;
+          },
+          /EIO syncing ancestor/,
+        );
+        assert.equal(promoted, false, `ancestor ${failIdx} failure must block promotion`);
+        assert.equal(fsx.existsSync(pathx.join(realSub, rel)), false, 'target must not be published on ancestor sync failure');
+      }
+
+      // 2. Retry after earlier uncertain directory creation MUST still sync all ancestors even when dirs already exist.
+      fsx.mkdirSync(finalParent, { recursive: true });
+      const retrySynced = [];
+      await assert.rejects(
+        () => ensureSafeVaultPath(realRoot, rel, {
+          syncDirectory: async (d) => {
+            retrySynced.push(d);
+            if (d === expectedChain[2]) throw new Error('EIO on existing ancestor retry');
+          },
+        }),
+        /EIO on existing ancestor retry/,
+      );
+      assert.deepEqual(retrySynced, expectedChain.slice(0, 3));
+
+      // 3. Full clean ancestor + leaf sync sequence on nested creation, zero temp orphans, and mode/containment check.
+      const cleanSub = fsx.realpathSync(fsx.mkdtempSync(pathx.join(realRoot, 'clean-')));
+      const cleanChain = [
+        cleanSub,
+        pathx.join(cleanSub, 'boards'),
+        pathx.join(cleanSub, 'boards', 'atlas'),
+        pathx.join(cleanSub, 'boards', 'atlas', '.state'),
+        pathx.join(cleanSub, 'boards', 'atlas', '.state', 'module'),
+      ];
+      const allSynced = [];
+      const cleanTarget = await ensureSafeVaultPath(cleanSub, rel, {
+        syncDirectory: async (d) => { allSynced.push(d); },
+      });
+      await createExclusiveFile(cleanTarget, '{"evidence":1}\n', {
+        syncDirectory: async (d) => { allSynced.push(d); },
+      });
+      assert.deepEqual(allSynced, cleanChain, 'every ancestor parent and immediate parent must be fsynced in order');
+      assert.equal(fsx.readdirSync(cleanChain[4]).length, 1, 'no temp files left behind');
+
+      // 4. Non-directory segment, escape attempts, and symlinked intermediate segment refused without touching outsideRoot.
+      const nonDirFile = pathx.join(cleanSub, 'not-a-dir');
+      fsx.writeFileSync(nonDirFile, 'regular', 'utf8');
+      await assert.rejects(() => ensureSafeVaultPath(cleanSub, 'not-a-dir/child.json'), /non-directory/);
+      await assert.rejects(() => ensureSafeVaultPath(cleanSub, '../outside.json'), /Unsafe vault-relative path/);
+      const escapeLink = pathx.join(cleanSub, 'escape-link');
+      fsx.symlinkSync(outsideRoot, escapeLink);
+      await assert.rejects(() => ensureSafeVaultPath(cleanSub, 'escape-link/pwn.json'), /symlink/);
+      assert.deepEqual(fsx.readdirSync(outsideRoot), [], 'zero writes outside vault root');
+
+      // 5. Read-only path resolver never creates missing directories and refuses symlinks.
+      assert.equal(resolveExistingSafeVaultPath(cleanSub, 'missing/sub/file.json'), null);
+      assert.equal(fsx.existsSync(pathx.join(cleanSub, 'missing')), false);
+      assert.throws(() => resolveExistingSafeVaultPath(cleanSub, 'escape-link/pwn.json'), /symlink/);
+
+      // 6. A01b: Uncertain initial publication followed by retry cannot treat byte equality as durable until re-synced.
+      const uncertainSub = fsx.realpathSync(fsx.mkdtempSync(pathx.join(realRoot, 'uncertain-')));
+      const evTarget = await ensureSafeVaultPath(uncertainSub, rel);
+      await assert.rejects(
+        () => createExclusiveFile(evTarget, '{"immutable":true}\n', {
+          syncDirectory: async () => { throw new Error('EIO after link'); },
+        }),
+        (err) => err instanceof UncertainDurabilityError && err.published === true,
+      );
+      assert.equal(fsx.readFileSync(evTarget, 'utf8'), '{"immutable":true}\n');
+      assert.equal(typeof ensureExistingRegularFileDurable, 'function');
+      await assert.rejects(
+        () => ensureExistingRegularFileDurable(evTarget, '{"immutable":true}\n', {
+          syncDirectory: async () => { throw new Error('EIO still failing on retry'); },
+        }),
+        (err) => err instanceof UncertainDurabilityError && err.published === true,
+      );
+      // Differing bytes return false without modifying immutable file (J01):
+      assert.equal(await ensureExistingRegularFileDurable(evTarget, '{"different":true}\n'), false);
+      assert.equal(fsx.readFileSync(evTarget, 'utf8'), '{"immutable":true}\n');
+      // Re-sync succeeds once filesystem sync succeeds:
+      const resyncedDirs = [];
+      assert.equal(
+        await ensureExistingRegularFileDurable(evTarget, '{"immutable":true}\n', {
+          syncDirectory: async (d) => { resyncedDirs.push(d); },
+        }),
+        true,
+      );
+      assert.deepEqual(resyncedDirs, [pathx.dirname(evTarget)]);
+
+      // 7. Cooperative concurrent mkdir EEXIST rechecks non-symlink directory + containment, while EEXIST onto symlink refuses.
+      const coopSub = fsx.realpathSync(fsx.mkdtempSync(pathx.join(realRoot, 'coop-')));
+      const coopTarget = await ensureSafeVaultPath(coopSub, 'coop-a/coop-b/file.json', {
+        createDir: async (dirPath) => {
+          fsx.mkdirSync(dirPath, { mode: 0o700 });
+          throw Object.assign(new Error('cooperative race'), { code: 'EEXIST' });
+        },
+      });
+      assert.equal(coopTarget, pathx.join(coopSub, 'coop-a', 'coop-b', 'file.json'));
+
+      const hostileSub = fsx.realpathSync(fsx.mkdtempSync(pathx.join(realRoot, 'hostile-coop-')));
+      await assert.rejects(
+        () => ensureSafeVaultPath(hostileSub, 'swap-a/file.json', {
+          createDir: async (dirPath) => {
+            fsx.symlinkSync(outsideRoot, dirPath);
+            throw Object.assign(new Error('hostile race'), { code: 'EEXIST' });
+          },
+        }),
+        /symlink/,
+      );
+
+      // 8. Post-link and post-rename reread failure / mismatch surfaces UncertainDurabilityError (published === true), zero temp leaks.
+      const rereadSub = fsx.realpathSync(fsx.mkdtempSync(pathx.join(realRoot, 'reread-')));
+      const rereadTarget = pathx.join(rereadSub, 'reread.json');
+      await assert.rejects(
+        () => createExclusiveFile(rereadTarget, '{"v":1}\n', {
+          verifyRead: async () => '{"corrupted-on-reread":true}\n',
+        }),
+        (err) => err instanceof UncertainDurabilityError && err.published === true,
+      );
+      assert.equal(fsx.readFileSync(rereadTarget, 'utf8'), '{"v":1}\n', 'published target retained as forensic evidence');
+      assert.deepEqual(fsx.readdirSync(rereadSub), ['reread.json'], 'owned temp cleaned up after post-link reread failure');
+
+      await assert.rejects(
+        () => replaceFileAtomically(rereadTarget, '{"v":2}\n', {
+          verifyRead: async () => { throw new Error('EIO on post-rename reread'); },
+        }),
+        (err) => err instanceof UncertainDurabilityError && err.published === true,
+      );
+      assert.equal(fsx.readFileSync(rereadTarget, 'utf8'), '{"v":2}\n');
+      assert.deepEqual(fsx.readdirSync(rereadSub), ['reread.json']);
+    } finally {
+      fsx.rmSync(rawRoot, { recursive: true, force: true });
+      fsx.rmSync(outsideRoot, { recursive: true, force: true });
+    }
+  });
+
   await test('G01/G02 SettingsGatewayRecoveryStore archive integrity, required-recovery mode, and post-verify clearance', async () => {
     const subject = {
       schema_version: 2, capability: 'capture.create', channel: 'ui',
