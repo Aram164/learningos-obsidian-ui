@@ -275,17 +275,27 @@ export class BoardController {
       // board) keep their ownership, so later merges do not refuse them as
       // unowned; ids absent from the board are not adopted.
       const workingBoard = parseBoard(workingText);
+      if (!workingBoard) {
+        return { ok: false, reason: 'Board is malformed; nothing was settled. Inspect the board file before reconciling.' };
+      }
       const presentIds = new Set(
-        [...(workingBoard?.nodes ?? []), ...(workingBoard?.edges ?? [])].map((o) => String(o.id)),
+        [...(workingBoard.nodes ?? []), ...(workingBoard.edges ?? [])].map((o) => String(o.id)),
       );
+      const beforeIds = new Set(sidecar.managed_ids);
       const adoptedAfterIds = pending.after_managed_ids.filter((id) => presentIds.has(id));
-      const settledManagedIds = adoptedAfterIds.length
+      // Post-write ownership is active only when the board shows a post-write
+      // transition: an id unique to the after set is present. Shared ids alone
+      // prove nothing (a pre-write crash leaves them all in place), and in
+      // that ambiguous case template geometry is cleared conservatively so
+      // displacement is never measured against the wrong template.
+      const postWriteIds = adoptedAfterIds.filter((id) => !beforeIds.has(id));
+      const settledManagedIds = postWriteIds.length
         ? [...new Set([...sidecar.managed_ids, ...adoptedAfterIds])]
         : sidecar.managed_ids;
       const settledText = JSON.stringify(sidecarFor(
-        adoptedAfterIds.length ? pending.target_template_sha256 : sidecar.template_sha256,
+        postWriteIds.length ? pending.target_template_sha256 : sidecar.template_sha256,
         settledManagedIds,
-        adoptedAfterIds.length ? pending.after_template_geometry : sidecar.template_geometry,
+        postWriteIds.length ? pending.after_template_geometry : undefined,
       )) + '\n';
       const settled = await this.port.process(statePath, (latest) =>
         latest === sidecarText ? settledText : null);

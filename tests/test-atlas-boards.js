@@ -1038,6 +1038,45 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
         assert.equal(v22.mergeBoards(sc.managed_ids, board, template2).ok, true,
           'settled ownership must not refuse the next merge');
       }
+      // RF-2: working board mutates between openBoard's first read and the
+      // sidecar CAS -> refusal, journal (pending_refresh) retained, no open.
+      {
+        const { port, controller, entry, opens } = await mkPending('module-open-rf2');
+        const realRead = port.read.bind(port);
+        let reads = 0;
+        port.read = async (p) => {
+          const text = await realRead(p);
+          if (p === entry.working_path && text !== null) {
+            reads += 1;
+            if (reads === 2) return text + ' ';
+          }
+          return text;
+        };
+        const res = await controller.openBoard(entry, null);
+        assert.equal(res.ok, false);
+        assert.equal(opens(), 0);
+        assert.ok(sidecarOf(port, entry).pending_refresh, 'journal retained when board changed during recovery');
+      }
+      // R09c: pre-write crash (board still at before ids + edit) must not
+      // stamp the target template over before coordinates.
+      {
+        const { port, controller, entry } = await mkPending('module-open-r09c',
+          (port, e) => port.files.set(e.working_path, port.files.get(e.working_path) + ' '));
+        const beforeSha = sidecarOf(port, entry).template_sha256;
+        const done = await controller.reconcileDivergedBoard(entry, sha(port.files.get(entry.working_path)));
+        assert.equal(done.ok, true);
+        const sc = sidecarOf(port, entry);
+        assert.equal(sc.template_sha256, beforeSha, 'ambiguous generation keeps before template');
+        assert.equal(sc.template_geometry, undefined, 'ambiguous generation clears template geometry');
+      }
+      // R09d: corrupt (non-JSON) working board fails closed, journal retained.
+      {
+        const { port, controller, entry } = await mkPending('module-open-r09d',
+          (port, e) => port.files.set(e.working_path, 'not json'));
+        const res = await controller.reconcileDivergedBoard(entry, sha('not json'));
+        assert.equal(res.ok, false);
+        assert.ok(sidecarOf(port, entry).pending_refresh);
+      }
       // R05: sidecar changes during recovery (CAS refusal) -> no open.
       {
         const { port, controller, entry, opens } = await mkPending('module-open-r05');
