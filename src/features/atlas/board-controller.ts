@@ -264,8 +264,28 @@ export class BoardController {
           managed_ids: sidecar.managed_ids,
         }) + '\n');
       }
+      // Recheck the working digest immediately before clearing the journal,
+      // so a concurrent edit cannot lose pending_refresh evidence silently.
+      const preCas = await this.port.read(entry.working_path);
+      if (preCas === null || sha256Hex(preCas) !== currentSha) {
+        return { ok: false, reason: 'Board changed during reconciliation. Review it before opening.' };
+      }
+      // Ownership follows what the reviewed board actually contains: ids the
+      // interrupted refresh already wrote (after_managed_ids present on the
+      // board) keep their ownership, so later merges do not refuse them as
+      // unowned; ids absent from the board are not adopted.
+      const workingBoard = parseBoard(workingText);
+      const presentIds = new Set(
+        [...(workingBoard?.nodes ?? []), ...(workingBoard?.edges ?? [])].map((o) => String(o.id)),
+      );
+      const adoptedAfterIds = pending.after_managed_ids.filter((id) => presentIds.has(id));
+      const settledManagedIds = adoptedAfterIds.length
+        ? [...new Set([...sidecar.managed_ids, ...adoptedAfterIds])]
+        : sidecar.managed_ids;
       const settledText = JSON.stringify(sidecarFor(
-        sidecar.template_sha256, sidecar.managed_ids, sidecar.template_geometry,
+        adoptedAfterIds.length ? pending.target_template_sha256 : sidecar.template_sha256,
+        settledManagedIds,
+        adoptedAfterIds.length ? pending.after_template_geometry : sidecar.template_geometry,
       )) + '\n';
       const settled = await this.port.process(statePath, (latest) =>
         latest === sidecarText ? settledText : null);

@@ -43419,25 +43419,27 @@ function findContainingGroup(card, groups) {
   }
   return null;
 }
-function detectLayoutConflicts(working, mergedCanvas, previousManagedIds, customizedIds = /* @__PURE__ */ new Set()) {
+function detectLayoutConflicts(working, mergedCanvas, previousManagedIds, customizedIds = /* @__PURE__ */ new Set(), migratedFrom = /* @__PURE__ */ new Map()) {
   const previous = new Set(previousManagedIds);
   const workingById = new Map((working.nodes ?? []).map((n) => [String(n.id), n]));
   const protectedIds = /* @__PURE__ */ new Set();
   for (const node of working.nodes ?? []) {
     const id = String(node.id);
-    if (node.type !== "group" && (!previous.has(id) || customizedIds.has(id))) {
+    const mergedId = migratedFrom.get(id) ?? id;
+    if (node.type !== "group" && (!previous.has(id) || customizedIds.has(id) || customizedIds.has(mergedId))) {
       protectedIds.add(id);
     }
   }
   const mergedById = new Map((mergedCanvas.nodes ?? []).map((n) => [String(n.id), n]));
+  const protectedMergedIds = new Set([...protectedIds].map((id) => migratedFrom.get(id) ?? id));
   const conflicts = [];
   for (const node of mergedCanvas.nodes ?? []) {
     const id = String(node.id);
-    if (node.type === "group" || protectedIds.has(id)) continue;
+    if (node.type === "group" || protectedIds.has(id) || protectedMergedIds.has(id)) continue;
     const before = workingById.get(id);
     if (before && sameGeometry(toGeometry(node), toGeometry(before))) continue;
     for (const protectedId of protectedIds) {
-      const mergedProtected = mergedById.get(protectedId);
+      const mergedProtected = mergedById.get(migratedFrom.get(protectedId) ?? protectedId);
       if (!mergedProtected || !boxOverlaps(toGeometry(node), toGeometry(mergedProtected))) continue;
       const workingProtected = workingById.get(protectedId);
       if (before && workingProtected && boxOverlaps(toGeometry(before), toGeometry(workingProtected))) continue;
@@ -43745,7 +43747,8 @@ function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplate
       working,
       canvas,
       previousManagedIds,
-      customizedGeometryIds
+      customizedGeometryIds,
+      migratedFrom
     )
   };
 }
@@ -44025,10 +44028,20 @@ var BoardController = class {
           managed_ids: sidecar.managed_ids
         }) + "\n");
       }
+      const preCas = await this.port.read(entry.working_path);
+      if (preCas === null || sha256Hex(preCas) !== currentSha) {
+        return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
+      }
+      const workingBoard = parseBoard(workingText);
+      const presentIds = new Set(
+        [...workingBoard?.nodes ?? [], ...workingBoard?.edges ?? []].map((o) => String(o.id))
+      );
+      const adoptedAfterIds = pending.after_managed_ids.filter((id) => presentIds.has(id));
+      const settledManagedIds = adoptedAfterIds.length ? [.../* @__PURE__ */ new Set([...sidecar.managed_ids, ...adoptedAfterIds])] : sidecar.managed_ids;
       const settledText = JSON.stringify(sidecarFor(
-        sidecar.template_sha256,
-        sidecar.managed_ids,
-        sidecar.template_geometry
+        adoptedAfterIds.length ? pending.target_template_sha256 : sidecar.template_sha256,
+        settledManagedIds,
+        adoptedAfterIds.length ? pending.after_template_geometry : sidecar.template_geometry
       )) + "\n";
       const settled = await this.port.process(statePath, (latest) => latest === sidecarText ? settledText : null);
       if (!settled) {
@@ -51829,6 +51842,41 @@ var BoardRefreshModal = class extends import_obsidian10.Modal {
     this.contentEl.empty();
   }
 };
+var BoardReconcileModal = class extends import_obsidian10.Modal {
+  constructor(app, title2, workingSha256, apply) {
+    super(app);
+    this.title = title2;
+    this.workingSha256 = workingSha256;
+    this.apply = apply;
+  }
+  cleanup = null;
+  onOpen() {
+    const heading = this.contentEl.createEl("h2", {
+      text: `Reconcile ${this.title}`,
+      attr: { id: "los-atlas-board-reconcile" }
+    });
+    this.contentEl.createEl("p", {
+      text: `This board changed while a refresh was interrupted, so it matches neither the pre-refresh nor post-refresh state (digest ${this.workingSha256.slice(0, 12)}\u2026). Reconciling archives that evidence, keeps the board exactly as it is, and settles ownership to what the board contains. Nothing is rewritten.`
+    });
+    const actions = this.contentEl.createDiv({ cls: "los-actions" });
+    const cancel = button(actions, "Cancel", () => this.close(), "quiet");
+    button(actions, "Reconcile board", () => {
+      this.close();
+      this.apply();
+    }, "cta");
+    this.cleanup = makeModalAccessible(this.contentEl, {
+      close: () => this.close(),
+      hostClass: "los-atlas-board-preview",
+      labelledBy: heading.getAttribute("id"),
+      initialFocus: () => cancel
+    });
+  }
+  onClose() {
+    this.cleanup?.();
+    this.cleanup = null;
+    this.contentEl.empty();
+  }
+};
 
 // src/views/atlas-view.ts
 var RELATION_REGISTRY = "registry-concept-relations";
@@ -51876,7 +51924,18 @@ var AtlasView = class extends import_obsidian11.ItemView {
       }
       const vault = new AtlasBoardVault(this.app);
       const template = await vault.read(entry.template_path);
-      const result = await atlasBoardController(this.app).openBoard(entry, template);
+      const controller = atlasBoardController(this.app);
+      const result = await controller.openBoard(entry, template);
+      if (!result.ok && result.reason.includes("matches neither")) {
+        const workingText = await vault.read(entry.working_path);
+        if (workingText !== null) {
+          const digest = sha256Hex(workingText);
+          new BoardReconcileModal(this.app, entry.title ?? entry.id, digest, () => {
+            void controller.reconcileDivergedBoard(entry, digest).then((settled) => new import_obsidian11.Notice(settled.ok ? "Board reconciled. You can open it again." : settled.reason)).catch((error) => new import_obsidian11.Notice(errorMessage(error)));
+          }).open();
+          return;
+        }
+      }
       if (!result.ok) new import_obsidian11.Notice(result.reason);
     } catch (error) {
       new import_obsidian11.Notice(errorMessage(error));
@@ -59235,7 +59294,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:6aee1e6e076ab2a03dc2e3be2bb2b4d6e05c6554dcb92dc47a29395e24fd489f" : "unavailable";
+  return true ? "sha256:849ad3561a49e26370124b527eb72040b5fd110e00cd425c6fb42079659da851" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
