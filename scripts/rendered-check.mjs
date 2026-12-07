@@ -332,7 +332,12 @@ const OPEN_HOME = 'await globalThis.__plugin.nav.openHome();';
 const OPEN_LIBRARY = "await globalThis.__plugin.nav.openLibraryFolder([], null, 'list');";
 const openUnit = (unit) => `await globalThis.__plugin.nav.openUnit('${unit}');`;
 
-/* ────────────────────────── invariants ────────────────────────── */
+/* ────────────────────────── invariants ──────────────────────────
+ * W7 (persistent user-content across reload) is deliberately not an INV:
+ * the preview harness cannot reload a plugin against persisted vault state,
+ * so draft-across-reload stays a named manual native check per release
+ * (save a draft, Cmd+R, confirm recovery is offered), backed by the
+ * DraftStore unit tests. Do not fake it here. */
 
 const INVARIANTS = [
   {
@@ -725,6 +730,107 @@ const INVARIANTS = [
         if (!accessible || !setup.scrollable || failures.length) pass = false;
         parts.push(`${design}: key=${JSON.stringify(setup.key)}, AX buttons=${accessible}, scroll owner=${setup.scrollable}, `
           + (failures.length ? failures.join(' | ') : 'Space, Enter and click kept focus, scroll and valid region targets'));
+      }
+      return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
+    },
+  },
+  {
+    id: 'INV-13', catching: 'UI-AUDIT preview boot (1f8b16a) · W6', optional: false,
+    title: 'Plugin boots in the browser preview and Home renders (explicit boot witness)',
+    async run(ctx) {
+      const parts = []; let pass = true;
+      for (const design of ctx.designs) {
+        const page = await ctx.load(design, 1200);
+        const booted = await page.evaluate("Boolean(globalThis.__plugin && document.querySelector('#main .los-root'))");
+        await ctx.surface(page, design, 1200, 'home', OPEN_HOME, "document.querySelector('#main .los-root h1')");
+        if (!booted) pass = false;
+        parts.push(`${design}: plugin=${booted}, home rendered`);
+      }
+      return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
+    },
+  },
+  {
+    id: 'INV-14', catching: 'STG-01 · W1', optional: false,
+    title: 'Stage strip never overflows the page at 530px or 320px',
+    async run(ctx) {
+      const parts = []; let pass = true;
+      for (const design of ctx.designs) {
+        const facts = [];
+        for (const width of [530, 320]) {
+          const page = await ctx.load(design, width);
+          await ctx.surface(page, design, width, `unit-${RESUME_UNIT}`, openUnit(RESUME_UNIT), "document.querySelector('#main .sd-page')");
+          await page.evaluate(`(() => {
+            const enter = [...document.querySelectorAll('#main button')].find((el) => el.textContent.trim() === 'Continue stage');
+            enter?.click(); return Boolean(enter);
+          })()`);
+          await page.poll("document.querySelector('#main .sd-strip')", 10_000, 'stage strip');
+          const m = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+            const strip = document.querySelector('#main .sd-strip');
+            const root = document.querySelector('#main .los-root');
+            return { stripSW: strip?.scrollWidth ?? -1, stripCW: strip?.clientWidth ?? -1,
+              rootSW: root?.scrollWidth ?? -1, rootCW: root?.clientWidth ?? -1,
+              tabs: strip?.querySelectorAll('.sd-strip-tab').length ?? 0 };
+          })())`));
+          const ok = m.tabs > 0 && m.stripSW <= m.stripCW + TOLERANCE && m.rootSW <= m.rootCW + TOLERANCE;
+          if (!ok) pass = false;
+          facts.push(`${width}: tabs=${m.tabs} strip ${m.stripSW}/${m.stripCW} root ${m.rootSW}/${m.rootCW}`);
+        }
+        parts.push(`${design}: ${facts.join(' ')}`);
+      }
+      return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
+    },
+  },
+  {
+    id: 'INV-15', catching: 'LIB-01..03 · W3', optional: false,
+    title: 'Library list precedes its inspector in visual order at narrow width',
+    async run(ctx) {
+      const parts = []; let pass = true;
+      for (const design of ctx.designs) {
+        const page = await ctx.load(design, 480);
+        await ctx.surface(page, design, 480, 'library-folder', OPEN_LIBRARY,
+          "document.querySelector('#main .los-finder-list') && document.querySelector('#main .los-finder-inspector')");
+        const { list, inspector } = await ctx.measure(page, {
+          list: { sel: '#main .los-finder-list' }, inspector: { sel: '#main .los-finder-inspector' },
+        });
+        const ok = Boolean(list[0] && inspector[0] && list[0].rect.top <= inspector[0].rect.top + TOLERANCE);
+        if (!ok) pass = false;
+        parts.push(`${design}: list.top=${round(list[0]?.rect.top)} inspector.top=${round(inspector[0]?.rect.top)}`);
+      }
+      return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
+    },
+  },
+  {
+    id: 'INV-16', catching: 'ATL focus family · W4/W5', optional: false,
+    title: 'Global search modal takes initial focus inside the dialog',
+    async run(ctx) {
+      const parts = []; let pass = true;
+      for (const design of ctx.designs) {
+        const page = await ctx.load(design, 800);
+        await page.evaluate("(() => { globalThis.__plugin.nav.openGlobalSearch(''); return true; })()");
+        await page.poll("document.querySelector('.modal-container .modal')", 10_000, 'search modal');
+        await sleep(150);
+        const inside = await page.evaluate("(() => { const m = document.querySelector('.modal-container .modal'); return Boolean(m && m.contains(document.activeElement)); })()");
+        if (!inside) pass = false;
+        parts.push(`${design}: initial focus inside modal=${inside}`);
+      }
+      return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
+    },
+  },
+  {
+    id: 'INV-17', catching: 'PRA-12/NTS · W2', optional: false,
+    title: 'Unit page has no horizontal page overflow at 530px (practice/stage workspace)',
+    async run(ctx) {
+      const parts = []; let pass = true;
+      for (const design of ctx.designs) {
+        const page = await ctx.load(design, 530);
+        await ctx.surface(page, design, 530, `unit-${RESUME_UNIT}`, openUnit(RESUME_UNIT), "document.querySelector('#main .sd-page')");
+        const m = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+          const el = document.documentElement;
+          return { sw: el.scrollWidth, cw: el.clientWidth };
+        })())`));
+        const ok = m.sw <= m.cw + TOLERANCE;
+        if (!ok) pass = false;
+        parts.push(`${design}: document ${m.sw}/${m.cw} at 530`);
       }
       return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
     },
