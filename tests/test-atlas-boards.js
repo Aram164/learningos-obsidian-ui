@@ -448,7 +448,10 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
     assert.equal(merged.ok, true, merged.reason);
     assert.deepEqual(box(node(merged.canvas, 'los-group-domain-m')), [1000, 1000, 920, 240]);
     assert.deepEqual(box(node(merged.canvas, 'los-concept-a')), [1040, 1040, 320, 160]);
-    assert.deepEqual(box(node(merged.canvas, 'los-concept-b')), [560, 40, 320, 160]);
+    // Stage 5: a card new in t2 has no historical geometry to protect, so it
+    // is placed relative to the retained (moved) group anchor, not at raw
+    // template coordinates.
+    assert.deepEqual(box(node(merged.canvas, 'los-concept-b')), [1560, 1040, 320, 160]);
     const enlarged = structuredClone(working);
     Object.assign(node(enlarged, 'los-group-domain-m'), { width: 1500, height: 900 });
     const kept = v22.mergeBoards(managedOf(t1), enlarged, t2);
@@ -830,6 +833,155 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
       const frozen = snapshot(port);
       assert.match((await refreshVia(controller, entry)).reason, /matches neither/);
       assert.equal(snapshot(port), frozen);
+    }
+
+    // Stage 3: an untouched migrated card reports reflow, not preservation.
+    {
+      const port = makePort();
+      const controller = new Controller(port);
+      const tExt = { nodes: [card('los-concept-concept-a', 0, 0), card('los-external-concept-c', 40, 240)], edges: [] };
+      const tIn = { nodes: [card('los-concept-concept-a', 0, 0), card('los-concept-concept-c', 520, 0)], edges: [] };
+      const one = entryFor(tExt);
+      port.files.set(one.entry.template_path, one.text);
+      assert.equal((await controller.openBoard(one.entry, one.text)).action, 'created');
+      const two = entryFor(tIn);
+      port.files.set(two.entry.template_path, two.text);
+      const preview = await controller.previewRefresh(two.entry);
+      assert.equal(preview.ok, true, preview.reason);
+      assert.ok(preview.changes.includes(
+        'Migrate los-external-concept-c → los-concept-concept-c (reflow to the new template position)'),
+      preview.changes.join('\n'));
+    }
+
+    // Stage 3: a pure stacking-order change is disclosed; an unchanged board is quiet.
+    {
+      const { port, controller, entry } = await setup('module-zorder');
+      const clean = await controller.previewRefresh(entry);
+      assert.equal(clean.ok, true, clean.reason);
+      assert.equal(clean.changes.some((l) => l.startsWith('Adjust stacking order')), false);
+      const w = parseBoard(port.files.get(entry.working_path));
+      const groupNode = node(w, 'los-group-domain-m');
+      w.nodes = [...w.nodes.filter((n) => n.id !== 'los-group-domain-m'), groupNode];
+      port.files.set(entry.working_path, serializeBoard(w));
+      // Refresh now sees a working board changed after the clean preview, so
+      // re-preview against the raised-group board via a fresh controller read.
+      const raised = await controller.previewRefresh(entry);
+      assert.equal(raised.ok, true, raised.reason);
+      assert.ok(raised.changes.some((l) => l.startsWith('Adjust stacking order')), raised.changes.join('\n'));
+    }
+
+    // Stage 4: a new template card landing on an authored annotation is
+    // disclosed and the annotation is never moved.
+    {
+      const { port, controller, entry } = await setup('module-collision');
+      const w = parseBoard(port.files.get(entry.working_path));
+      w.nodes.push(card('user-annotation', 560, 40));
+      port.files.set(entry.working_path, serializeBoard(w));
+      const preview = await controller.previewRefresh(entry);
+      assert.equal(preview.ok, true, preview.reason);
+      assert.ok(preview.changes.some((l) => l.startsWith('Layout conflict detected')
+        && l.includes('los-concept-c overlaps user-annotation')), preview.changes.join('\n'));
+      const done = await controller.refreshBoard(entry, preview.templateText, preview.workingText, preview.ownershipText);
+      assert.equal(done.ok, true, done.reason);
+      const after = parseBoard(port.files.get(entry.working_path));
+      assert.deepEqual(box(node(after, 'user-annotation')), [560, 40, 320, 160]);
+    }
+
+    // Stage 2 (R02-R06, R09): opening reconciles or refuses a pending board.
+    {
+      const mkPending = async (id, mutate) => {
+        const port = makePort();
+        let opens = 0;
+        port.openLeaf = async () => { opens += 1; };
+        const controller = new Controller(port);
+        const one = entryFor(t1, id);
+        port.files.set(one.entry.template_path, one.text);
+        assert.equal((await controller.openBoard(one.entry, one.text)).action, 'created');
+        opens = 0;
+        const sc = sidecarOf(port, one.entry);
+        const workingText = port.files.get(one.entry.working_path);
+        const afterText = serializeBoard(t2);
+        sc.pending_refresh = {
+          before_working_sha256: sha(workingText),
+          after_working_sha256: sha(afterText),
+          target_template_sha256: entryFor(t2, id).entry.sha256,
+          after_managed_ids: managedOf(t2),
+          after_template_geometry: v22.extractTemplateGeometry(t2),
+        };
+        port.files.set(statePathOf(one.entry), JSON.stringify(sc) + '\n');
+        mutate?.(port, one.entry, { workingText, afterText });
+        return { port, controller, entry: one.entry, opens: () => opens };
+      };
+      // R02: before-state matches -> old ownership restored, then opens.
+      {
+        const { port, controller, entry, opens } = await mkPending('module-open-r02');
+        const res = await controller.openBoard(entry, null);
+        assert.equal(res.action, 'opened');
+        assert.equal(opens(), 1);
+        assert.equal(sidecarOf(port, entry).pending_refresh, undefined);
+      }
+      // R03: after-state matches -> new ownership finalized, then opens.
+      {
+        const { port, controller, entry, opens } = await mkPending('module-open-r03',
+          (port, e, { afterText }) => port.files.set(e.working_path, afterText));
+        const res = await controller.openBoard(entry, null);
+        assert.equal(res.action, 'opened');
+        assert.equal(opens(), 1);
+        const sc = sidecarOf(port, entry);
+        assert.equal(sc.pending_refresh, undefined);
+        assert.equal(sc.template_sha256, entryFor(t2, entry.id).entry.sha256);
+      }
+      // R04: neither digest matches -> refusal, zero writes, no open.
+      {
+        const { port, controller, entry, opens } = await mkPending('module-open-r04',
+          (port, e) => port.files.set(e.working_path, port.files.get(e.working_path) + ' '));
+        const frozen = snapshot(port);
+        const res = await controller.openBoard(entry, null);
+        assert.equal(res.ok, false);
+        assert.match(res.reason, /matches neither/);
+        assert.equal(opens(), 0);
+        assert.equal(snapshot(port), frozen);
+      }
+      // R05: sidecar changes during recovery (CAS refusal) -> no open.
+      {
+        const { port, controller, entry, opens } = await mkPending('module-open-r05');
+        port.faults.push({ path: statePathOf(entry), kind: 'refuse' });
+        const res = await controller.openBoard(entry, null);
+        assert.equal(res.ok, false);
+        assert.equal(opens(), 0);
+      }
+      // R09a: malformed ownership -> explicit refusal, no open.
+      {
+        const { port, controller, entry, opens } = await mkPending('module-open-r09');
+        port.files.set(statePathOf(entry), 'not json\n');
+        const res = await controller.openBoard(entry, null);
+        assert.equal(res.ok, false);
+        assert.match(res.reason, /ownership cannot be verified/);
+        assert.equal(opens(), 0);
+      }
+      // R09b: missing ownership -> opens as unmanaged; nothing fabricated.
+      {
+        const port = makePort();
+        const controller = new Controller(port);
+        const one = entryFor(t1, 'module-open-r09b');
+        port.files.set(one.entry.working_path, one.text);
+        const res = await controller.openBoard(one.entry, one.text);
+        assert.equal(res.action, 'opened');
+        assert.equal(port.files.has(statePathOf(one.entry)), false);
+      }
+      // R01: clean sidecar opens normally (covered by every setup above, and
+      // explicitly here with a settled sidecar and no pending record).
+      {
+        const { port, controller, entry, opens } = await mkPending('module-open-r01',
+          (port, e) => {
+            const sc = sidecarOf(port, e);
+            delete sc.pending_refresh;
+            port.files.set(statePathOf(e), JSON.stringify(sc) + '\n');
+          });
+        const res = await controller.openBoard(entry, null);
+        assert.equal(res.action, 'opened');
+        assert.equal(opens(), 1);
+      }
     }
   })().catch((err) => { console.error(err); process.exit(1); });
 }

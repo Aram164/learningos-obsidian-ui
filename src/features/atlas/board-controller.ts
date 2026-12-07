@@ -6,7 +6,7 @@ import { sha256Hex } from '../../infrastructure/text-hash';
 import {
   extractTemplateGeometry, mergeBoards, parseBoard, parseSidecar, resolveSidecarState,
   serializeBoard, sidecarFor,
-  type BoardSidecar, type CanvasData, type MergeMigrations,
+  type BoardLayoutConflict, type BoardSidecar, type CanvasData, type MergeMigrations,
 } from './board-merge';
 
 export interface BoardCatalogEntry {
@@ -104,6 +104,7 @@ function formatPreviewChanges(
   working: CanvasData,
   mergedCanvas: CanvasData,
   migrations: MergeMigrations,
+  layoutConflicts: readonly BoardLayoutConflict[] = [],
 ): string[] {
   const before = new Map([...(working.nodes ?? []), ...(working.edges ?? [])].map((object) => [String(object.id), object]));
   const after = new Map([...(mergedCanvas.nodes ?? []), ...(mergedCanvas.edges ?? [])].map((object) => [String(object.id), object]));
@@ -118,13 +119,15 @@ function formatPreviewChanges(
         || (edge.toBefore === mig.fromId && edge.toAfter === mig.toId),
     );
     for (const edge of touching) coveredAuthoredEdges.add(edge.edgeId);
+    const geometryNote = mig.geometryOutcome === 'preserved'
+      ? 'preserve geometry' : 'reflow to the new template position';
     if (touching.length > 0) {
       const edgeIds = touching.map((edge) => edge.edgeId).join(', ');
       changes.push(
-        `Migrate ${mig.fromId} → ${mig.toId} (preserve geometry; repoint ${touching.length} authored edge(s): ${edgeIds})`,
+        `Migrate ${mig.fromId} → ${mig.toId} (${geometryNote}; repoint ${touching.length} authored edge(s): ${edgeIds})`,
       );
     } else {
-      changes.push(`Migrate ${mig.fromId} → ${mig.toId} (preserve geometry)`);
+      changes.push(`Migrate ${mig.fromId} → ${mig.toId} (${geometryNote})`);
     }
   }
   for (const edge of migrations.repointedEdges) {
@@ -139,6 +142,32 @@ function formatPreviewChanges(
     if (!before.has(id) && after.has(id)) changes.push(`Add ${id}`);
     else if (!after.has(id) && before.has(id)) changes.push(`Remove ${id}`);
     else if (JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id))) changes.push(`Update ${id}`);
+  }
+  // Stacking order lives in the node-array order, not in any single object:
+  // compare the relative order of surviving nodes (migrations applied).
+  const migrationTarget = new Map(migrations.nodes.map((m) => [m.fromId, m.toId]));
+  const afterNodeIds = new Set((mergedCanvas.nodes ?? []).map((n) => String(n.id)));
+  const survivorBefore = (working.nodes ?? [])
+    .map((n) => migrationTarget.get(String(n.id)) ?? String(n.id))
+    .filter((id) => afterNodeIds.has(id));
+  const survivorSet = new Set(survivorBefore);
+  const survivorAfter = (mergedCanvas.nodes ?? [])
+    .map((n) => String(n.id))
+    .filter((id) => survivorSet.has(id));
+  if (JSON.stringify(survivorBefore) !== JSON.stringify(survivorAfter)) {
+    const beforeIndex = new Map(survivorBefore.map((id, i) => [id, i]));
+    const shifted = survivorAfter.filter((id, i) => beforeIndex.get(id) !== i).length;
+    changes.push(
+      `Adjust stacking order (${shifted} surviving object(s) change relative order; generated groups settle beneath their cards)`,
+    );
+  }
+  if (layoutConflicts.length > 0) {
+    const examples = layoutConflicts.slice(0, 3)
+      .map((c) => `${c.generatedId} overlaps ${c.protectedId}`).join('; ');
+    const more = layoutConflicts.length > 3 ? `; and ${layoutConflicts.length - 3} more` : '';
+    changes.push(
+      `Layout conflict detected: ${layoutConflicts.length} generated card(s) overlap preserved content (${examples}${more}). Your content will not be moved.`,
+    );
   }
   return changes;
 }
@@ -180,6 +209,7 @@ export class BoardController {
       if (!merge.ok) return merge;
       const changes = formatPreviewChanges(
         effective.managed_ids, merge.managedIds, working, merge.canvas, merge.migrations,
+        merge.layoutConflicts,
       );
       return { ok: true, workingText, templateText, ownershipText, changes };
     });
@@ -195,6 +225,30 @@ export class BoardController {
     if (!validPaths(entry)) return { ok: false, reason: 'Board paths do not match the selected scope.' };
     const existing = await this.port.read(entry.working_path);
     if (existing !== null) {
+      // An existing board may carry an interrupted refresh: reconcile its
+      // ownership before exposing it to editing, or refuse to open it.
+      const statePath = sidecarPath(entry);
+      const ownershipText = await this.port.read(statePath);
+      if (ownershipText !== null) {
+        const sidecar = parseSidecar(ownershipText);
+        if (!sidecar) {
+          return { ok: false, reason: 'Board ownership cannot be verified. Inspect the board and ownership record before opening.' };
+        }
+        const reconciled = resolveSidecarState(sidecar, sha256Hex(existing));
+        if (!reconciled.ok) return reconciled;
+        if (reconciled.state !== 'clean') {
+          const settledText = JSON.stringify(reconciled.settledSidecar) + '\n';
+          const settled = await this.port.process(statePath, (latest) =>
+            latest === ownershipText ? settledText : null);
+          if (!settled) {
+            return { ok: false, reason: 'Interrupted board ownership could not be reconciled. Try again.' };
+          }
+          const recheck = await this.port.read(entry.working_path);
+          if (recheck === null || sha256Hex(recheck) !== sha256Hex(existing)) {
+            return { ok: false, reason: 'Board changed during recovery. Review it before opening.' };
+          }
+        }
+      }
       await this.port.openLeaf(entry.working_path);
       return { ok: true, action: 'opened' };
     }

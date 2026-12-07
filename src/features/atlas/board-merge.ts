@@ -37,6 +37,12 @@ export interface BoardSidecar {
 export interface NodeIdentityMigration {
   readonly fromId: string;
   readonly toId: string;
+  readonly geometryOutcome: 'preserved' | 'reflowed';
+}
+
+export interface BoardLayoutConflict {
+  readonly generatedId: string;
+  readonly protectedId: string;
 }
 
 export interface AuthoredEdgeRepoint {
@@ -53,7 +59,13 @@ export interface MergeMigrations {
 }
 
 export type MergeResult =
-  | { ok: true; canvas: CanvasData; managedIds: string[]; migrations: MergeMigrations }
+  | {
+      ok: true;
+      canvas: CanvasData;
+      managedIds: string[];
+      migrations: MergeMigrations;
+      layoutConflicts: readonly BoardLayoutConflict[];
+    }
   | { ok: false; reason: string };
 
 export type ReconciledSidecarResult =
@@ -130,6 +142,51 @@ function findContainingGroup(
     if (boxContains(gbox, card)) return gid;
   }
   return null;
+}
+
+/**
+ * Newly introduced overlaps between generated/refreshed cards and preserved
+ * content. Candidates are template cards that are new or whose merged
+ * geometry differs from their working geometry; protected objects are
+ * user-authored non-group nodes and independently customised cards. Managed
+ * groups and intentional containment are not collisions, and an overlap that
+ * already existed between the same pair in the working board is not new.
+ * Nothing is moved: the caller discloses the conflicts for a user decision.
+ */
+export function detectLayoutConflicts(
+  working: CanvasData,
+  mergedCanvas: CanvasData,
+  previousManagedIds: readonly string[],
+  customizedIds: ReadonlySet<string> = new Set(),
+): BoardLayoutConflict[] {
+  const previous = new Set(previousManagedIds);
+  const workingById = new Map((working.nodes ?? []).map((n) => [String(n.id), n]));
+  const protectedIds = new Set<string>();
+  for (const node of working.nodes ?? []) {
+    const id = String(node.id);
+    if (node.type !== 'group' && (!previous.has(id) || customizedIds.has(id))) {
+      protectedIds.add(id);
+    }
+  }
+  const mergedById = new Map((mergedCanvas.nodes ?? []).map((n) => [String(n.id), n]));
+  const conflicts: BoardLayoutConflict[] = [];
+  for (const node of mergedCanvas.nodes ?? []) {
+    const id = String(node.id);
+    if (node.type === 'group' || protectedIds.has(id)) continue;
+    const before = workingById.get(id);
+    if (before && sameGeometry(toGeometry(node), toGeometry(before))) continue;
+    for (const protectedId of protectedIds) {
+      const mergedProtected = mergedById.get(protectedId);
+      if (!mergedProtected || !boxOverlaps(toGeometry(node), toGeometry(mergedProtected))) continue;
+      const workingProtected = workingById.get(protectedId);
+      if (before && workingProtected
+          && boxOverlaps(toGeometry(before), toGeometry(workingProtected))) continue;
+      conflicts.push({ generatedId: id, protectedId });
+    }
+  }
+  conflicts.sort((a, b) => (a.generatedId < b.generatedId ? -1 : a.generatedId > b.generatedId ? 1
+    : a.protectedId < b.protectedId ? -1 : a.protectedId > b.protectedId ? 1 : 0));
+  return conflicts;
 }
 
 export function extractTemplateGeometry(template: CanvasData): Record<string, NodeGeometry> {
@@ -276,13 +333,15 @@ export function mergeBoards(
 
     let sourceId = id;
     let current = workingById.get(id);
+    let migration: { fromId: string; toId: string; geometryOutcome: 'preserved' | 'reflowed' } | null = null;
     if (!current) {
       const altId = transitionCounterpartId(id);
       if (altId && previous.has(altId) && !templateById.has(altId) && workingById.has(altId)) {
         sourceId = altId;
         current = workingById.get(altId);
         migratedFrom.set(altId, id);
-        nodeMigrations.push({ fromId: altId, toId: id });
+        migration = { fromId: altId, toId: id, geometryOutcome: 'reflowed' };
+        nodeMigrations.push(migration);
       }
     }
 
@@ -302,9 +361,10 @@ export function mergeBoards(
     };
 
     if (!current) {
-      if (previousTemplateGeometry) {
-        placeInNextGroup();
-      }
+      // A card that did not exist before has no historical geometry to
+      // protect: place it relative to its group's reconciled anchor so a
+      // user-moved legacy group carries its new members with it.
+      placeInNextGroup();
     } else {
       const curBox = toGeometry(current);
       const prevBox = previousTemplateGeometry?.[sourceId];
@@ -346,6 +406,10 @@ export function mergeBoards(
           if (typeof current.portal === 'boolean') node.portal = current.portal;
         }
       }
+    }
+    if (migration && current) {
+      migration.geometryOutcome = sameGeometry(toGeometry(node), toGeometry(current))
+        ? 'preserved' : 'reflowed';
     }
     merged.set(id, node);
   }
@@ -489,6 +553,8 @@ export function mergeBoards(
       nodes: nodeMigrations,
       repointedEdges: repointedEdgeRecords,
     },
+    layoutConflicts: detectLayoutConflicts(
+      working, canvas, previousManagedIds, new Set(customizedMembers.keys())),
   };
 }
 
