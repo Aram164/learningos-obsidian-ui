@@ -1197,7 +1197,8 @@ export class LearningOSUI extends Plugin implements AppSurface {
    */
   diagnostics(event: DiagnosticEvent): void {
     try {
-      const base = this.app.vault.adapter.getBasePath();
+      const base = this.app.vault.adapter.getBasePath?.();
+      if (typeof base !== 'string' || !base.trim()) return;
       const dir = nodePath.join(base, 'operations', 'diagnostics');
       fs.mkdirSync(dir, { recursive: true });
       fs.appendFileSync(
