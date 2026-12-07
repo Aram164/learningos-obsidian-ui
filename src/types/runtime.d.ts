@@ -436,6 +436,7 @@ declare module 'node:fs' {
     readonly O_WRONLY: number;
     readonly O_CREAT: number;
     readonly O_EXCL: number;
+    readonly O_RDONLY: number;
   };
   export function accessSync(path: string, mode: number): void;
   export function existsSync(
@@ -514,6 +515,9 @@ declare module 'node:fs/promises' {
   }
 
   export function open(path: string, flags: number, mode?: number): Promise<FileHandle>;
+
+  export function link(existingPath: string, newPath: string): Promise<void>;
+  export function unlink(path: string): Promise<void>;
 
   export interface Stats {
     readonly size: number;

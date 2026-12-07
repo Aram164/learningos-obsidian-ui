@@ -194,6 +194,18 @@ test('CLI uses the explicit Core vault when the default sibling is absent or sta
   });
 });
 
+test('R05 retained restore staging outside the plugin directory does not affect install status', () => {
+  withInstallPair(({ vault, check }) => {
+    const staging = path.join(vault, '.obsidian', 'learningos-ui-restore');
+    fs.mkdirSync(staging, { recursive: true });
+    fs.writeFileSync(path.join(staging, 'manifest.json'), '{}');
+    fs.writeFileSync(path.join(staging, 'data.json'), '{}');
+    const result = check();
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /installed files match this build/);
+  });
+});
+
 test('CLI still refuses stale or unavailable Git identity in the selected Core vault', () => {
   withInstallPair(({ directory, vault, commit, check }) => {
     commit(vault, 'selected Core advanced');

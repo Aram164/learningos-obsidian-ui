@@ -248,9 +248,28 @@ export class LearningOSUI extends Plugin implements AppSurface {
     // The operator stages a verified backup separately from the active file.
     // An active file always wins, including after a successful first load.
     if (!await adapter.exists(staging) || await adapter.exists(`${dir}/data.json`)) return;
+    // Provenance binding: the restored Core's declared data contract must
+    // match the staged backup's provenance, and staged files must not be
+    // symlinks (local-filesystem trust boundary, checked with lstat).
+    let expectedContractVersion: number | null = null;
+    try {
+      const contractText = await adapter.read('system/contracts/data-contract.yaml');
+      const match = /^contract_version:\s*(\d+)\s*$/m.exec(contractText);
+      expectedContractVersion = match ? Number(match[1]) : null;
+    } catch { expectedContractVersion = null; }
+    const basePath = adapter.getBasePath();
+    if (basePath) {
+      for (const staged of [`${staging}/manifest.json`, `${staging}/data.json`]) {
+        const stat = fs.lstatSync(nodePath.join(basePath, staged), { throwIfNoEntry: false });
+        if (stat?.isSymbolicLink()) {
+          throw new Error('Staged restore files must not be symlinks.');
+        }
+      }
+    }
     const source = verifiedPluginState(
       await adapter.read(`${staging}/manifest.json`),
       await adapter.read(`${staging}/data.json`),
+      { expectedContractVersion },
     );
     if (!await this.store.load() || this.store.stale || !this.store.snapshotId) {
       throw new Error('Restore requires a validated Core projection in the restored vault.');
@@ -658,7 +677,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
       let confirmedReason: string = storedReason;
       if (validatedEntry) {
         const verification = await this.gateway.verifyRestoredEnvelope(validatedEntry);
-        if (verification.status === 'committed') {
+        if (verification.verdict === 'committed') {
           if (!verification.confirmation) {
             throw new GatewayError(
               'Core confirmed the request without returning a receipt.',
@@ -674,13 +693,13 @@ export class LearningOSUI extends Plugin implements AppSurface {
           await this.finishConfirmedWrite(verification.confirmation);
           return;
         }
-        if (verification.status === 'current') {
+        if (verification.verdict === 'current') {
           await this.recovery.promoteRestoredToBlocked(validatedEntry, 'stale');
           throw new Error('Core guards now match the stored request; it moved to replay-eligible instead of archiving.');
         }
-        if (verification.status !== 'stale') {
+        if (verification.verdict !== 'stale') {
           await this.recovery.markRestoreBlocked(
-            verification.status,
+            verification.verdict,
             evidence,
             verification.reason,
             evidence,
@@ -690,20 +709,20 @@ export class LearningOSUI extends Plugin implements AppSurface {
         confirmedReason = verification.reason || storedReason;
       } else if (validatedPrepare) {
         const verification = await this.aiActions.verifyRestoredPrepare(validatedPrepare);
-        if (verification.status === 'committed') {
+        if (verification.verdict === 'committed') {
           const nextPrepare = await this.recovery.promoteRestoredPrepare(validatedPrepare, 'recovering', 'stale');
           await this.gateway.call(['generate'], { expectJson: false });
           await this.recovery.clearAiPrepare(nextPrepare);
           await this.reloadStore();
           return;
         }
-        if (verification.status === 'current') {
+        if (verification.verdict === 'current') {
           await this.recovery.promoteRestoredPrepare(validatedPrepare, 'blocked', 'stale');
           throw new Error('Core snapshot now matches the stored AI prepare request; it moved to replay-eligible instead of archiving.');
         }
-        if (verification.status !== 'stale') {
+        if (verification.verdict !== 'stale') {
           await this.recovery.markRestoreBlocked(
-            verification.status,
+            verification.verdict,
             evidence,
             verification.reason,
             evidence,
@@ -778,7 +797,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
           return;
         }
         const evidence = await this.gateway.verifyRestoredEnvelope(stored);
-        if (evidence.status === 'committed') {
+        if (evidence.verdict === 'committed') {
           if (!evidence.confirmation) {
             throw new GatewayError(
               'Core confirmed the request without returning a receipt.',
@@ -794,21 +813,21 @@ export class LearningOSUI extends Plugin implements AppSurface {
           await this.finishConfirmedWrite(confirmation);
           return;
         }
-        if (evidence.status === 'stale' || evidence.status === 'conflict') {
+        if (evidence.verdict === 'stale' || evidence.verdict === 'conflict') {
           await this.recovery.markRestoreBlocked(
-            evidence.status,
+            evidence.verdict,
             stored.record,
             evidence.reason,
             stored,
           );
           throw new GatewayError(
-            evidence.reason ?? restoreBlockedNotice(evidence.status),
+            evidence.reason ?? restoreBlockedNotice(evidence.verdict),
             null,
-            { code: evidence.status === 'stale' ? 'STALE_SNAPSHOT' : 'IDEMPOTENCY_CONFLICT', retryable: false },
+            { code: evidence.verdict === 'stale' ? 'STALE_SNAPSHOT' : 'IDEMPOTENCY_CONFLICT', retryable: false },
           );
         }
-        if (evidence.status === 'malformed' || evidence.status === 'unavailable') {
-          const code = evidence.status === 'malformed' ? 'INVALID_REQUEST' : 'UNCONFIRMED';
+        if (evidence.verdict === 'malformed' || evidence.verdict === 'unavailable') {
+          const code = evidence.verdict === 'malformed' ? 'INVALID_REQUEST' : 'UNCONFIRMED';
           await this.recovery.markBlocked({ code, message: evidence.reason }, stored);
           throw new GatewayError(evidence.reason, null, { code, retryable: false });
         }
@@ -849,7 +868,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
       await this.gateway.enqueue(async () => {
         if (validatedEntry) {
           const verification = await this.gateway.verifyRestoredEnvelope(validatedEntry);
-          if (verification.status === 'committed') {
+          if (verification.verdict === 'committed') {
             if (!verification.confirmation) {
               throw new GatewayError(
                 'Core confirmed the request without returning a receipt.',
@@ -866,52 +885,52 @@ export class LearningOSUI extends Plugin implements AppSurface {
             return;
           }
           if (validatedEntry.record.confirmation !== null) {
-            const nextKind = verification.status === 'current' || verification.status === 'stale'
+            const nextKind = verification.verdict === 'current' || verification.verdict === 'stale'
               ? 'inconsistent-confirmation'
-              : verification.status;
-            const nextReason = verification.status === 'current' || verification.status === 'stale'
+              : verification.verdict;
+            const nextReason = verification.verdict === 'current' || verification.verdict === 'stale'
               ? 'Persisted confirmation still has no matching Core receipt; execution remains refused.'
               : verification.reason;
             await this.recovery.markRestoreBlocked(nextKind, evidence, nextReason, evidence);
             throw new GatewayError(nextReason, null, { code: 'UNCONFIRMED', retryable: false });
           }
-          if (verification.status === 'current') {
+          if (verification.verdict === 'current') {
             await this.recovery.promoteRestoredToBlocked(validatedEntry);
             return;
           }
           await this.recovery.markRestoreBlocked(
-            verification.status,
+            verification.verdict,
             evidence,
             verification.reason,
             evidence,
           );
           throw new GatewayError(
-            verification.reason ?? restoreBlockedNotice(verification.status),
+            verification.reason ?? restoreBlockedNotice(verification.verdict),
             null,
             { code: 'UNCONFIRMED', retryable: false },
           );
         }
         if (validatedPrepare && classification === 'unavailable') {
           const verification = await this.aiActions.verifyRestoredPrepare(validatedPrepare);
-          if (verification.status === 'committed') {
+          if (verification.verdict === 'committed') {
             const nextPrepare = await this.recovery.promoteRestoredPrepare(validatedPrepare, 'recovering');
             await this.gateway.call(['generate'], { expectJson: false });
             await this.recovery.clearAiPrepare(nextPrepare);
             await this.reloadStore();
             return;
           }
-          if (verification.status === 'current') {
+          if (verification.verdict === 'current') {
             await this.recovery.promoteRestoredPrepare(validatedPrepare, 'blocked');
             return;
           }
           await this.recovery.markRestoreBlocked(
-            verification.status,
+            verification.verdict,
             evidence,
             verification.reason,
             evidence,
           );
           throw new GatewayError(
-            verification.reason ?? restoreBlockedNotice(verification.status),
+            verification.reason ?? restoreBlockedNotice(verification.verdict),
             null,
             { code: 'UNCONFIRMED', retryable: false },
           );

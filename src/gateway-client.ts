@@ -825,11 +825,11 @@ export class GatewayClient {
     try {
       parsed = JSON.parse(entry.record.envelope_json);
     } catch (_) {
-      return { status: 'malformed', reason: 'The persisted envelope is not readable JSON.' };
+      return { verdict: 'malformed', reason: 'The persisted envelope is not readable JSON.' };
     }
     const envelope = asGatewayRequestV2(parsed);
     if (!envelope) {
-      return { status: 'malformed', reason: 'The persisted envelope is not a complete Gateway V2 request.' };
+      return { verdict: 'malformed', reason: 'The persisted envelope is not a complete Gateway V2 request.' };
     }
     const recomputed = await gatewaySubjectSha256(gatewayApprovalSubject(
       envelope.capability,
@@ -838,52 +838,52 @@ export class GatewayClient {
       envelope.payload,
     ));
     if (recomputed !== envelope.approval.subject_sha256) {
-      return { status: 'malformed', reason: 'The persisted envelope no longer matches the approval it carries.' };
+      return { verdict: 'malformed', reason: 'The persisted envelope no longer matches the approval it carries.' };
     }
 
     const result = await this.dispatchPreparedEnvelope(entry.record.envelope_json, { replayOnly: true });
     if (result.outcome === 'confirmed') {
       if (!result.confirmation.replayed) {
         return {
-          status: 'malformed',
+          verdict: 'malformed',
           reason: 'Core returned a non-replay response to a receipt-only lookup.',
         };
       }
       if (entry.record.confirmation && !sameReceiptIdentity(result.confirmation, entry.record.confirmation)) {
         return {
-          status: 'conflict',
+          verdict: 'conflict',
           confirmation: result.confirmation,
           reason: 'Core receipt differs from the persisted confirmation.',
         };
       }
-      return { status: 'committed', confirmation: result.confirmation };
+      return { verdict: 'committed', confirmation: result.confirmation };
     }
     if (result.outcome === 'refused') {
       const { code, message, details } = result.failure.error;
       if (code === 'UNCONFIRMED') {
         if (details?.receipt_absent === true && typeof details.guards_current === 'boolean') {
           return details.guards_current
-            ? { status: 'current' }
-            : { status: 'stale', reason: message || 'Core guards no longer match the stored request.' };
+            ? { verdict: 'current' }
+            : { verdict: 'stale', reason: message || 'Core guards no longer match the stored request.' };
         }
         return {
-          status: 'malformed',
+          verdict: 'malformed',
           reason: message || 'Core returned incomplete receipt-absence details.',
         };
       }
-      return { status: 'malformed', reason: `${code}: ${message}` };
+      return { verdict: 'malformed', reason: `${code}: ${message}` };
     }
     if (result.error.code === 'IDEMPOTENCY_CONFLICT') {
-      return { status: 'conflict', reason: `${result.error.code}: ${result.error.message}` };
+      return { verdict: 'conflict', reason: `${result.error.code}: ${result.error.message}` };
     }
-    return { status: 'unavailable', reason: `${result.error.code}: ${result.error.message}` };
+    return { verdict: 'unavailable', reason: `${result.error.code}: ${result.error.message}` };
   }
 
   /** Classify an imported intent without dispatching its capability handler. */
   async inspectRestoredEnvelope(
     entry: { record: { envelope_json: string; confirmation?: GatewaySuccessV2 | null } },
   ): Promise<RestoreVerificationStatus> {
-    return (await this.verifyRestoredEnvelope(entry)).status;
+    return (await this.verifyRestoredEnvelope(entry)).verdict;
   }
 
   /**
