@@ -36172,7 +36172,7 @@ __export(main_exports, {
 module.exports = __toCommonJS(main_exports);
 var import_obsidian28 = require("obsidian");
 var fs7 = __toESM(require("node:fs"));
-var nodePath6 = __toESM(require("node:path"));
+var nodePath7 = __toESM(require("node:path"));
 
 // src/contracts/generated/manifest.meta.ts
 var MANIFEST_CLOSURE_SHA256 = "sha256:decc03ba1965d516a31b0ddb5973159a76cef403df698e97c64ff2e6f2f34c9c";
@@ -46359,9 +46359,9 @@ function moduleRow(parent, store, module2, open2, state = moduleState(store, mod
   return row2;
 }
 function textLink(parent, label, go) {
-  const link = button(parent, label, go, "tertiary");
-  link.addClass("sd-link");
-  return link;
+  const link2 = button(parent, label, go, "tertiary");
+  link2.addClass("sd-link");
+  return link2;
 }
 function sideGroup(parent, title2) {
   const group = parent.createDiv({ cls: "sd-side-group" });
@@ -50833,9 +50833,9 @@ function renderMaterialRow(parent, material, context, marks = {}) {
     const list3 = row2.createDiv({ cls: "sd-mrow-named", attr: { role: "group", "aria-label": `Notes named by ${material.title}` } });
     list3.createSpan({ cls: "sd-row-facts", text: `Named here \xB7 ${named.length}` });
     for (const note of named) {
-      const link = button(list3, note.title, () => context.view.plugin.nav.openRecord(note.record), "tertiary");
-      link.addClass("sd-link");
-      link.setAttr("aria-label", `Open note: ${note.title}`);
+      const link2 = button(list3, note.title, () => context.view.plugin.nav.openRecord(note.record), "tertiary");
+      link2.addClass("sd-link");
+      link2.setAttr("aria-label", `Open note: ${note.title}`);
     }
   }
   const right = main.createSpan({ cls: "sd-mrow-right" });
@@ -59600,7 +59600,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:732f521869b83711c1ded799704430a50e25b1752a7f4e0bbfd5cb9e4cfc4ba6" : "unavailable";
+  return true ? "sha256:63a64ec8cf5c54e890c6a44b403edfb970c8b630af0cdb1f64a58fe4ed0f61c1" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
@@ -60279,11 +60279,11 @@ var GatewayClient = class {
     try {
       parsed = JSON.parse(entry.record.envelope_json);
     } catch (_) {
-      return { status: "malformed", reason: "The persisted envelope is not readable JSON." };
+      return { verdict: "malformed", reason: "The persisted envelope is not readable JSON." };
     }
     const envelope = asGatewayRequestV2(parsed);
     if (!envelope) {
-      return { status: "malformed", reason: "The persisted envelope is not a complete Gateway V2 request." };
+      return { verdict: "malformed", reason: "The persisted envelope is not a complete Gateway V2 request." };
     }
     const recomputed = await gatewaySubjectSha256(gatewayApprovalSubject(
       envelope.capability,
@@ -60292,46 +60292,46 @@ var GatewayClient = class {
       envelope.payload
     ));
     if (recomputed !== envelope.approval.subject_sha256) {
-      return { status: "malformed", reason: "The persisted envelope no longer matches the approval it carries." };
+      return { verdict: "malformed", reason: "The persisted envelope no longer matches the approval it carries." };
     }
     const result = await this.dispatchPreparedEnvelope(entry.record.envelope_json, { replayOnly: true });
     if (result.outcome === "confirmed") {
       if (!result.confirmation.replayed) {
         return {
-          status: "malformed",
+          verdict: "malformed",
           reason: "Core returned a non-replay response to a receipt-only lookup."
         };
       }
       if (entry.record.confirmation && !sameReceiptIdentity(result.confirmation, entry.record.confirmation)) {
         return {
-          status: "conflict",
+          verdict: "conflict",
           confirmation: result.confirmation,
           reason: "Core receipt differs from the persisted confirmation."
         };
       }
-      return { status: "committed", confirmation: result.confirmation };
+      return { verdict: "committed", confirmation: result.confirmation };
     }
     if (result.outcome === "refused") {
       const { code, message: message2, details } = result.failure.error;
       if (code === "UNCONFIRMED") {
         if (details?.receipt_absent === true && typeof details.guards_current === "boolean") {
-          return details.guards_current ? { status: "current" } : { status: "stale", reason: message2 || "Core guards no longer match the stored request." };
+          return details.guards_current ? { verdict: "current" } : { verdict: "stale", reason: message2 || "Core guards no longer match the stored request." };
         }
         return {
-          status: "malformed",
+          verdict: "malformed",
           reason: message2 || "Core returned incomplete receipt-absence details."
         };
       }
-      return { status: "malformed", reason: `${code}: ${message2}` };
+      return { verdict: "malformed", reason: `${code}: ${message2}` };
     }
     if (result.error.code === "IDEMPOTENCY_CONFLICT") {
-      return { status: "conflict", reason: `${result.error.code}: ${result.error.message}` };
+      return { verdict: "conflict", reason: `${result.error.code}: ${result.error.message}` };
     }
-    return { status: "unavailable", reason: `${result.error.code}: ${result.error.message}` };
+    return { verdict: "unavailable", reason: `${result.error.code}: ${result.error.message}` };
   }
   /** Classify an imported intent without dispatching its capability handler. */
   async inspectRestoredEnvelope(entry) {
-    return (await this.verifyRestoredEnvelope(entry)).status;
+    return (await this.verifyRestoredEnvelope(entry)).verdict;
   }
   /**
    * The shared write path for every V2 porcelain method.
@@ -64431,29 +64431,43 @@ var UnitNoteModal = class extends import_obsidian26.Modal {
 
 // src/infrastructure/exclusive-file.ts
 var fs3 = __toESM(require("node:fs"));
+var nodePath3 = __toESM(require("node:path"));
 var import_promises2 = require("node:fs/promises");
 async function createExclusiveFile(target, text4) {
+  const temp = nodePath3.join(
+    nodePath3.dirname(target),
+    `.los-restore-${Date.now()}-${Math.floor(Math.random() * 1e9)}.tmp`
+  );
   let handle;
   try {
-    handle = await (0, import_promises2.open)(
-      target,
-      fs3.constants.O_WRONLY | fs3.constants.O_CREAT | fs3.constants.O_EXCL,
-      384
-    );
+    handle = await (0, import_promises2.open)(temp, fs3.constants.O_WRONLY | fs3.constants.O_CREAT | fs3.constants.O_EXCL, 384);
   } catch (error) {
-    if (error.code === "EEXIST") {
-      throw new Error("Plugin state appeared during restore.");
-    }
     throw error;
   }
   try {
-    if (fs3.lstatSync(target).isSymbolicLink()) {
-      throw new Error("Plugin state is a symlink; refusing restore publication.");
+    if (fs3.lstatSync(temp).isSymbolicLink()) {
+      throw new Error("Plugin state temp file is a symlink; refusing restore publication.");
     }
     await handle.writeFile(text4, "utf8");
     await handle.sync();
   } finally {
     await handle.close();
+  }
+  try {
+    await (0, import_promises2.link)(temp, target);
+  } catch (error) {
+    await (0, import_promises2.unlink)(temp).catch(() => void 0);
+    if (error.code === "EEXIST") {
+      throw new Error("Plugin state appeared during restore.");
+    }
+    throw error;
+  }
+  await (0, import_promises2.unlink)(temp).catch(() => void 0);
+  const dirHandle = await (0, import_promises2.open)(nodePath3.dirname(target), fs3.constants.O_RDONLY);
+  try {
+    await dirHandle.sync();
+  } finally {
+    await dirHandle.close();
   }
 }
 
@@ -64573,7 +64587,7 @@ function strictParseJson(text4) {
     for (; ; ) {
       ws();
       const key = parseString();
-      if (key in obj) fail();
+      if (Object.prototype.hasOwnProperty.call(obj, key)) fail();
       const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
       if (SENSITIVE_PLUGIN_STATE_KEYS.has(normalized)) {
         throw new Error("plugin state carries a credential-bearing field");
@@ -64581,7 +64595,12 @@ function strictParseJson(text4) {
       ws();
       if (text4[i] !== ":") fail();
       i += 1;
-      obj[key] = parseValue(depth + 1);
+      Object.defineProperty(obj, key, {
+        value: parseValue(depth + 1),
+        enumerable: true,
+        writable: true,
+        configurable: true
+      });
       ws();
       if (text4[i] === ",") {
         i += 1;
@@ -64729,15 +64748,15 @@ function verifiedDrafts(value, env) {
 }
 function normalizeRestoreVerification(outcome) {
   if (typeof outcome === "string") {
-    if (outcome === "committed" || outcome === "current") return { status: outcome };
-    if (outcome === "stale") return { status: "stale" };
+    if (outcome === "committed" || outcome === "current") return { verdict: outcome };
+    if (outcome === "stale") return { verdict: "stale" };
     if (outcome === "conflict") {
-      return { status: "conflict", reason: "Core reported a receipt or identity conflict." };
+      return { verdict: "conflict", reason: "Core reported a receipt or identity conflict." };
     }
     if (outcome === "unavailable") {
-      return { status: "unavailable", reason: "Core history could not be verified during restore." };
+      return { verdict: "unavailable", reason: "Core history could not be verified during restore." };
     }
-    return { status: "malformed", reason: "Core could not verify the restored request." };
+    return { verdict: "malformed", reason: "Core could not verify the restored request." };
   }
   return outcome;
 }
@@ -64866,16 +64885,16 @@ async function projectPluginStateForRestore(saved, env) {
       } else {
         const prepare = validated.record;
         const verification = normalizeRestoreVerification(await env.verifyAiPrepare(prepare));
-        if (verification.status === "committed") {
+        if (verification.verdict === "committed") {
           settings.gatewayRecovery = null;
           report.gatewayAction = "history";
           report.normalized.push("gatewayRecovery (already committed in Core receipts; reconciled as history, not replayed)");
-        } else if (verification.status === "current") {
+        } else if (verification.verdict === "current") {
           settings.gatewayRecovery = { ...prepare, phase: "blocked", last_error: null };
           report.gatewayAction = "replay-eligible";
           report.blocked.push("gatewayRecovery (current but unresolved; eligible for reviewed replay only, never automatic execution)");
         } else {
-          applyRestoreBlockedClassification(settings, report, verification.status, rawRecovery, verification.reason);
+          applyRestoreBlockedClassification(settings, report, verification.verdict, rawRecovery, verification.reason);
         }
       }
     } else {
@@ -64886,7 +64905,7 @@ async function projectPluginStateForRestore(saved, env) {
         const entry = validated.entry;
         const hasConfirmation = entry.record.confirmation !== null;
         const verification = normalizeRestoreVerification(await env.verifyGateway(entry));
-        if (verification.status === "committed") {
+        if (verification.verdict === "committed") {
           if (hasConfirmation && verification.confirmation && !sameReceiptIdentity(verification.confirmation, entry.record.confirmation)) {
             applyRestoreBlockedClassification(
               settings,
@@ -64912,18 +64931,18 @@ async function projectPluginStateForRestore(saved, env) {
             report.normalized.push("gatewayRecovery (already committed in Core receipts; reconciled as history, not replayed)");
           }
         } else if (hasConfirmation) {
-          if (verification.status === "current" || verification.status === "stale") {
-            const reason = verification.status === "current" ? "Persisted confirmation has no matching Core receipt (even though Core guards are current); downgraded execution is refused." : "Persisted confirmation has no matching Core receipt and Core guards are stale; execution is refused.";
+          if (verification.verdict === "current" || verification.verdict === "stale") {
+            const reason = verification.verdict === "current" ? "Persisted confirmation has no matching Core receipt (even though Core guards are current); downgraded execution is refused." : "Persisted confirmation has no matching Core receipt and Core guards are stale; execution is refused.";
             applyRestoreBlockedClassification(settings, report, "inconsistent-confirmation", rawRecovery, reason);
           } else {
-            applyRestoreBlockedClassification(settings, report, verification.status, rawRecovery, verification.reason);
+            applyRestoreBlockedClassification(settings, report, verification.verdict, rawRecovery, verification.reason);
           }
-        } else if (verification.status === "current") {
+        } else if (verification.verdict === "current") {
           settings.gatewayRecovery = { ...entry.record, phase: "blocked", confirmation: null, last_error: null };
           report.gatewayAction = "replay-eligible";
           report.blocked.push("gatewayRecovery (current but unresolved; eligible for reviewed replay only, never automatic execution)");
         } else {
-          applyRestoreBlockedClassification(settings, report, verification.status, rawRecovery, verification.reason);
+          applyRestoreBlockedClassification(settings, report, verification.verdict, rawRecovery, verification.reason);
         }
       }
     }
@@ -65381,13 +65400,13 @@ var AIActionClient = class {
       request = await this.observedPrepare(intent);
     } catch (error) {
       return {
-        status: "unavailable",
+        verdict: "unavailable",
         reason: error instanceof Error ? error.message : String(error)
       };
     }
     if (request) {
-      return this.matchesPrepare(request, intent) ? { status: "committed" } : {
-        status: "conflict",
+      return this.matchesPrepare(request, intent) ? { verdict: "committed" } : {
+        verdict: "conflict",
         reason: "Core holds a conflicting or incomplete AI prepare request for this request_id."
       };
     }
@@ -65395,23 +65414,23 @@ var AIActionClient = class {
       const current = await this.plugin.gateway.call(["bootstrap", "--brief", "--json"]);
       if (typeof current.snapshot_id !== "string" || !/^sha256:[0-9a-f]{64}$/.test(current.snapshot_id)) {
         return {
-          status: "unavailable",
+          verdict: "unavailable",
           reason: "Core bootstrap did not report a valid current snapshot_id."
         };
       }
-      return current.snapshot_id === intent.expected_snapshot ? { status: "current" } : {
-        status: "stale",
+      return current.snapshot_id === intent.expected_snapshot ? { verdict: "current" } : {
+        verdict: "stale",
         reason: "Core snapshot changed since the AI prepare request was recorded."
       };
     } catch (error) {
       return {
-        status: "unavailable",
+        verdict: "unavailable",
         reason: error instanceof Error ? error.message : String(error)
       };
     }
   }
   async inspectRestoredPrepare(intent) {
-    return (await this.verifyRestoredPrepare(intent)).status;
+    return (await this.verifyRestoredPrepare(intent)).verdict;
   }
   /**
    * Status proves a committed prepare or authorizes one retry of an absent id.
@@ -65480,7 +65499,7 @@ var AIActionClient = class {
 
 // src/infrastructure/build-info.ts
 var fs4 = __toESM(require("node:fs"));
-var nodePath3 = __toESM(require("node:path"));
+var nodePath4 = __toESM(require("node:path"));
 function fallbackBuildInfo(uiVersion) {
   return {
     ui_version: uiVersion,
@@ -65497,8 +65516,8 @@ function readBuildInfo(options) {
   const fallback = fallbackBuildInfo(options.uiVersion);
   try {
     if (!options.basePath) return fallback;
-    const directory = options.pluginDir || nodePath3.join(".obsidian", "plugins", options.pluginId || "learningos-ui");
-    const target = nodePath3.join(options.basePath, directory, "build-info.json");
+    const directory = options.pluginDir || nodePath4.join(".obsidian", "plugins", options.pluginId || "learningos-ui");
+    const target = nodePath4.join(options.basePath, directory, "build-info.json");
     if (!fs4.existsSync(target)) return fallback;
     const parsed = JSON.parse(fs4.readFileSync(target, "utf8"));
     if (!isRecord(parsed)) return fallback;
@@ -65523,7 +65542,7 @@ function readBuildInfo(options) {
 // src/infrastructure/vault-identity.ts
 var fs5 = __toESM(require("node:fs"));
 var os = __toESM(require("node:os"));
-var nodePath4 = __toESM(require("node:path"));
+var nodePath5 = __toESM(require("node:path"));
 function realOrSame(path) {
   try {
     return fs5.realpathSync(path);
@@ -65536,8 +65555,8 @@ function temporaryRoots() {
   return [...new Set(roots.flatMap((root) => [root, realOrSame(root)]))];
 }
 function isInside(root, path) {
-  const relative4 = nodePath4.relative(root, path);
-  return relative4 !== "" && !relative4.startsWith("..") && !nodePath4.isAbsolute(relative4);
+  const relative4 = nodePath5.relative(root, path);
+  return relative4 !== "" && !relative4.startsWith("..") && !nodePath5.isAbsolute(relative4);
 }
 function isTemporary(path) {
   try {
@@ -65561,7 +65580,7 @@ function vaultIdentity(basePath, setting) {
 // src/infrastructure/resource-opener.ts
 var import_electron2 = require("electron");
 var fs6 = __toESM(require("node:fs"));
-var nodePath5 = __toESM(require("node:path"));
+var nodePath6 = __toESM(require("node:path"));
 var import_obsidian27 = require("obsidian");
 function pageState(destination) {
   return { page: destination.page, subpath: `#page=${destination.page}` };
@@ -65640,8 +65659,8 @@ function resolvedWithin(root, candidate2) {
   try {
     const realRoot = fs6.realpathSync(root);
     const realCandidate = fs6.realpathSync(candidate2);
-    const relative4 = nodePath5.relative(realRoot, realCandidate);
-    return relative4.startsWith("..") || nodePath5.isAbsolute(relative4) ? null : realCandidate;
+    const relative4 = nodePath6.relative(realRoot, realCandidate);
+    return relative4.startsWith("..") || nodePath6.isAbsolute(relative4) ? null : realCandidate;
   } catch (_) {
     return null;
   }
@@ -65656,7 +65675,7 @@ var ResourceOpener = class {
       new import_obsidian27.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
       return void 0;
     }
-    const candidate2 = nodePath5.resolve(this.app.vault.adapter.getBasePath(), target);
+    const candidate2 = nodePath6.resolve(this.app.vault.adapter.getBasePath(), target);
     if (fs6.existsSync(candidate2)) {
       try {
         fs6.realpathSync(candidate2);
@@ -65831,7 +65850,7 @@ var ResourceOpener = class {
   }
   isCodePath(path) {
     if (!fs6.existsSync(path)) return false;
-    const extension = foldCase(nodePath5.extname(path));
+    const extension = foldCase(nodePath6.extname(path));
     return !extension || CODE_EXTENSIONS.has(extension);
   }
   async openSystemPath(path, successMessage) {
@@ -65884,7 +65903,7 @@ var ResourceOpener = class {
       return false;
     }
     const vault = this.app.vault.adapter.getBasePath();
-    const aliases = nodePath5.resolve(nodePath5.dirname(vault), "materials", ".flat");
+    const aliases = nodePath6.resolve(nodePath6.dirname(vault), "materials", ".flat");
     let hasAliases;
     try {
       hasAliases = fs6.lstatSync(aliases, { throwIfNoEntry: false })?.isDirectory() === true;
@@ -65892,15 +65911,15 @@ var ResourceOpener = class {
       new import_obsidian27.Notice(`Material reference unavailable: ${path}`);
       return false;
     }
-    return this.openMaterialPath(nodePath5.join(hasAliases ? "materials/.flat" : "materials", path), destination);
+    return this.openMaterialPath(nodePath6.join(hasAliases ? "materials/.flat" : "materials", path), destination);
   }
   openMaterialPath(path, destination = null) {
     const vault = this.app.vault.adapter.getBasePath();
-    const learningRoot = nodePath5.dirname(vault);
-    const materialsRoot = nodePath5.resolve(learningRoot, "materials");
-    const fullPath = nodePath5.resolve(learningRoot, path || "");
-    const relative4 = nodePath5.relative(materialsRoot, fullPath);
-    if (!path || relative4.startsWith("..") || nodePath5.isAbsolute(relative4)) {
+    const learningRoot = nodePath6.dirname(vault);
+    const materialsRoot = nodePath6.resolve(learningRoot, "materials");
+    const fullPath = nodePath6.resolve(learningRoot, path || "");
+    const relative4 = nodePath6.relative(materialsRoot, fullPath);
+    if (!path || relative4.startsWith("..") || nodePath6.isAbsolute(relative4)) {
       new import_obsidian27.Notice(`Unsafe material path refused: ${path || "unknown path"}`);
       return false;
     }
@@ -65915,12 +65934,12 @@ var ResourceOpener = class {
     );
   }
   openAuthoredPath(path) {
-    const extension = foldCase(nodePath5.extname(path || ""));
+    const extension = foldCase(nodePath6.extname(path || ""));
     if ([".md", ".pdf", ".canvas", ".base"].includes(extension)) return this.openVaultPath(path);
     const base = this.app.vault.adapter.getBasePath();
-    const fullPath = nodePath5.resolve(base, path || "");
-    const relative4 = nodePath5.relative(base, fullPath);
-    if (!path || relative4.startsWith("..") || nodePath5.isAbsolute(relative4)) {
+    const fullPath = nodePath6.resolve(base, path || "");
+    const relative4 = nodePath6.relative(base, fullPath);
+    if (!path || relative4.startsWith("..") || nodePath6.isAbsolute(relative4)) {
       new import_obsidian27.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
       return false;
     }
@@ -66592,8 +66611,8 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     if (!base) {
       throw new Error("Plugin-state restore requires a local filesystem for atomic creation; refusing non-atomic publication.");
     }
-    const target = nodePath6.join(base, relative4);
-    if (fs7.lstatSync(nodePath6.join(base, dir)).isSymbolicLink()) {
+    const target = nodePath7.join(base, relative4);
+    if (fs7.lstatSync(nodePath7.join(base, dir)).isSymbolicLink()) {
       throw new Error("Plugin directory is a symlink; refusing restore publication.");
     }
     await createExclusiveFile(target, text4);
@@ -66611,9 +66630,27 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       throw new Error("Legacy restore staging inside the plugin directory must be moved to .obsidian/learningos-ui-restore/ before restore.");
     }
     if (!await adapter.exists(staging) || await adapter.exists(`${dir}/data.json`)) return;
+    let expectedContractVersion = null;
+    try {
+      const contractText = await adapter.read("system/contracts/data-contract.yaml");
+      const match = /^contract_version:\s*(\d+)\s*$/m.exec(contractText);
+      expectedContractVersion = match ? Number(match[1]) : null;
+    } catch {
+      expectedContractVersion = null;
+    }
+    const basePath = adapter.getBasePath();
+    if (basePath) {
+      for (const staged of [`${staging}/manifest.json`, `${staging}/data.json`]) {
+        const stat = fs7.lstatSync(nodePath7.join(basePath, staged), { throwIfNoEntry: false });
+        if (stat?.isSymbolicLink()) {
+          throw new Error("Staged restore files must not be symlinks.");
+        }
+      }
+    }
     const source = verifiedPluginState(
       await adapter.read(`${staging}/manifest.json`),
-      await adapter.read(`${staging}/data.json`)
+      await adapter.read(`${staging}/data.json`),
+      { expectedContractVersion }
     );
     if (!await this.store.load() || this.store.stale || !this.store.snapshotId) {
       throw new Error("Restore requires a validated Core projection in the restored vault.");
@@ -66625,7 +66662,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     const result = await projectPluginStateForRestore(source, {
       executableExists: (path) => {
         try {
-          if (!nodePath6.isAbsolute(path) || !fs7.statSync(path).isFile()) return false;
+          if (!nodePath7.isAbsolute(path) || !fs7.statSync(path).isFile()) return false;
           fs7.accessSync(path, fs7.constants.X_OK);
           return true;
         } catch (_) {
@@ -66968,7 +67005,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       let confirmedReason = storedReason;
       if (validatedEntry) {
         const verification = await this.gateway.verifyRestoredEnvelope(validatedEntry);
-        if (verification.status === "committed") {
+        if (verification.verdict === "committed") {
           if (!verification.confirmation) {
             throw new GatewayError(
               "Core confirmed the request without returning a receipt.",
@@ -66984,13 +67021,13 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
           await this.finishConfirmedWrite(verification.confirmation);
           return;
         }
-        if (verification.status === "current") {
+        if (verification.verdict === "current") {
           await this.recovery.promoteRestoredToBlocked(validatedEntry, "stale");
           throw new Error("Core guards now match the stored request; it moved to replay-eligible instead of archiving.");
         }
-        if (verification.status !== "stale") {
+        if (verification.verdict !== "stale") {
           await this.recovery.markRestoreBlocked(
-            verification.status,
+            verification.verdict,
             evidence2,
             verification.reason,
             evidence2
@@ -67000,20 +67037,20 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
         confirmedReason = verification.reason || storedReason;
       } else if (validatedPrepare) {
         const verification = await this.aiActions.verifyRestoredPrepare(validatedPrepare);
-        if (verification.status === "committed") {
+        if (verification.verdict === "committed") {
           const nextPrepare = await this.recovery.promoteRestoredPrepare(validatedPrepare, "recovering", "stale");
           await this.gateway.call(["generate"], { expectJson: false });
           await this.recovery.clearAiPrepare(nextPrepare);
           await this.reloadStore();
           return;
         }
-        if (verification.status === "current") {
+        if (verification.verdict === "current") {
           await this.recovery.promoteRestoredPrepare(validatedPrepare, "blocked", "stale");
           throw new Error("Core snapshot now matches the stored AI prepare request; it moved to replay-eligible instead of archiving.");
         }
-        if (verification.status !== "stale") {
+        if (verification.verdict !== "stale") {
           await this.recovery.markRestoreBlocked(
-            verification.status,
+            verification.verdict,
             evidence2,
             verification.reason,
             evidence2
@@ -67084,7 +67121,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
           return;
         }
         const evidence2 = await this.gateway.verifyRestoredEnvelope(stored);
-        if (evidence2.status === "committed") {
+        if (evidence2.verdict === "committed") {
           if (!evidence2.confirmation) {
             throw new GatewayError(
               "Core confirmed the request without returning a receipt.",
@@ -67100,21 +67137,21 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
           await this.finishConfirmedWrite(confirmation2);
           return;
         }
-        if (evidence2.status === "stale" || evidence2.status === "conflict") {
+        if (evidence2.verdict === "stale" || evidence2.verdict === "conflict") {
           await this.recovery.markRestoreBlocked(
-            evidence2.status,
+            evidence2.verdict,
             stored.record,
             evidence2.reason,
             stored
           );
           throw new GatewayError(
-            evidence2.reason ?? restoreBlockedNotice(evidence2.status),
+            evidence2.reason ?? restoreBlockedNotice(evidence2.verdict),
             null,
-            { code: evidence2.status === "stale" ? "STALE_SNAPSHOT" : "IDEMPOTENCY_CONFLICT", retryable: false }
+            { code: evidence2.verdict === "stale" ? "STALE_SNAPSHOT" : "IDEMPOTENCY_CONFLICT", retryable: false }
           );
         }
-        if (evidence2.status === "malformed" || evidence2.status === "unavailable") {
-          const code = evidence2.status === "malformed" ? "INVALID_REQUEST" : "UNCONFIRMED";
+        if (evidence2.verdict === "malformed" || evidence2.verdict === "unavailable") {
+          const code = evidence2.verdict === "malformed" ? "INVALID_REQUEST" : "UNCONFIRMED";
           await this.recovery.markBlocked({ code, message: evidence2.reason }, stored);
           throw new GatewayError(evidence2.reason, null, { code, retryable: false });
         }
@@ -67153,7 +67190,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       await this.gateway.enqueue(async () => {
         if (validatedEntry) {
           const verification = await this.gateway.verifyRestoredEnvelope(validatedEntry);
-          if (verification.status === "committed") {
+          if (verification.verdict === "committed") {
             if (!verification.confirmation) {
               throw new GatewayError(
                 "Core confirmed the request without returning a receipt.",
@@ -67170,48 +67207,48 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
             return;
           }
           if (validatedEntry.record.confirmation !== null) {
-            const nextKind = verification.status === "current" || verification.status === "stale" ? "inconsistent-confirmation" : verification.status;
-            const nextReason = verification.status === "current" || verification.status === "stale" ? "Persisted confirmation still has no matching Core receipt; execution remains refused." : verification.reason;
+            const nextKind = verification.verdict === "current" || verification.verdict === "stale" ? "inconsistent-confirmation" : verification.verdict;
+            const nextReason = verification.verdict === "current" || verification.verdict === "stale" ? "Persisted confirmation still has no matching Core receipt; execution remains refused." : verification.reason;
             await this.recovery.markRestoreBlocked(nextKind, evidence2, nextReason, evidence2);
             throw new GatewayError(nextReason, null, { code: "UNCONFIRMED", retryable: false });
           }
-          if (verification.status === "current") {
+          if (verification.verdict === "current") {
             await this.recovery.promoteRestoredToBlocked(validatedEntry);
             return;
           }
           await this.recovery.markRestoreBlocked(
-            verification.status,
+            verification.verdict,
             evidence2,
             verification.reason,
             evidence2
           );
           throw new GatewayError(
-            verification.reason ?? restoreBlockedNotice(verification.status),
+            verification.reason ?? restoreBlockedNotice(verification.verdict),
             null,
             { code: "UNCONFIRMED", retryable: false }
           );
         }
         if (validatedPrepare && classification === "unavailable") {
           const verification = await this.aiActions.verifyRestoredPrepare(validatedPrepare);
-          if (verification.status === "committed") {
+          if (verification.verdict === "committed") {
             const nextPrepare = await this.recovery.promoteRestoredPrepare(validatedPrepare, "recovering");
             await this.gateway.call(["generate"], { expectJson: false });
             await this.recovery.clearAiPrepare(nextPrepare);
             await this.reloadStore();
             return;
           }
-          if (verification.status === "current") {
+          if (verification.verdict === "current") {
             await this.recovery.promoteRestoredPrepare(validatedPrepare, "blocked");
             return;
           }
           await this.recovery.markRestoreBlocked(
-            verification.status,
+            verification.verdict,
             evidence2,
             verification.reason,
             evidence2
           );
           throw new GatewayError(
-            verification.reason ?? restoreBlockedNotice(verification.status),
+            verification.reason ?? restoreBlockedNotice(verification.verdict),
             null,
             { code: "UNCONFIRMED", retryable: false }
           );
@@ -67284,10 +67321,10 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
   diagnostics(event) {
     try {
       const base = this.app.vault.adapter.getBasePath();
-      const dir = nodePath6.join(base, "operations", "diagnostics");
+      const dir = nodePath7.join(base, "operations", "diagnostics");
       fs7.mkdirSync(dir, { recursive: true });
       fs7.appendFileSync(
-        nodePath6.join(dir, "traces.jsonl"),
+        nodePath7.join(dir, "traces.jsonl"),
         `${JSON.stringify(storeEnvelope(event))}
 `,
         "utf8"

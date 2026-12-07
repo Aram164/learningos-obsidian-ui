@@ -189,15 +189,15 @@ export class AIActionClient {
       request = await this.observedPrepare(intent);
     } catch (error: unknown) {
       return {
-        status: 'unavailable',
+        verdict: 'unavailable',
         reason: error instanceof Error ? error.message : String(error),
       };
     }
     if (request) {
       return this.matchesPrepare(request, intent)
-        ? { status: 'committed' }
+        ? { verdict: 'committed' }
         : {
-            status: 'conflict',
+            verdict: 'conflict',
             reason: 'Core holds a conflicting or incomplete AI prepare request for this request_id.',
           };
     }
@@ -205,26 +205,26 @@ export class AIActionClient {
       const current = await this.plugin.gateway.call(['bootstrap', '--brief', '--json']);
       if (typeof current.snapshot_id !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(current.snapshot_id)) {
         return {
-          status: 'unavailable',
+          verdict: 'unavailable',
           reason: 'Core bootstrap did not report a valid current snapshot_id.',
         };
       }
       return current.snapshot_id === intent.expected_snapshot
-        ? { status: 'current' }
+        ? { verdict: 'current' }
         : {
-            status: 'stale',
+            verdict: 'stale',
             reason: 'Core snapshot changed since the AI prepare request was recorded.',
           };
     } catch (error: unknown) {
       return {
-        status: 'unavailable',
+        verdict: 'unavailable',
         reason: error instanceof Error ? error.message : String(error),
       };
     }
   }
 
   async inspectRestoredPrepare(intent: GatewayRecoveryRecordV3): Promise<RestoreVerificationStatus> {
-    return (await this.verifyRestoredPrepare(intent)).status;
+    return (await this.verifyRestoredPrepare(intent)).verdict;
   }
 
   /**

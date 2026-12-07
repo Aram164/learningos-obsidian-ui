@@ -120,12 +120,12 @@ export type RestoreVerificationStatus =
   | 'malformed';
 
 export type RestoreVerificationResult =
-  | { readonly status: 'committed'; readonly confirmation?: GatewaySuccessV2 }
-  | { readonly status: 'current' }
-  | { readonly status: 'stale'; readonly reason?: string }
-  | { readonly status: 'conflict'; readonly reason: string; readonly confirmation?: GatewaySuccessV2 }
-  | { readonly status: 'unavailable'; readonly reason: string }
-  | { readonly status: 'malformed'; readonly reason: string };
+  | { readonly verdict: 'committed'; readonly confirmation?: GatewaySuccessV2 }
+  | { readonly verdict: 'current' }
+  | { readonly verdict: 'stale'; readonly reason?: string }
+  | { readonly verdict: 'conflict'; readonly reason: string; readonly confirmation?: GatewaySuccessV2 }
+  | { readonly verdict: 'unavailable'; readonly reason: string }
+  | { readonly verdict: 'malformed'; readonly reason: string };
 
 export type RestoreBlockedKind =
   | 'stale'

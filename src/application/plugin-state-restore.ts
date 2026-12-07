@@ -137,7 +137,7 @@ export function strictParseJson(text: string): unknown {
     for (;;) {
       ws();
       const key = parseString();
-      if (key in obj) fail();
+      if (Object.prototype.hasOwnProperty.call(obj, key)) fail();
       const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, '');
       if (SENSITIVE_PLUGIN_STATE_KEYS.has(normalized)) {
         throw new Error('plugin state carries a credential-bearing field');
@@ -145,7 +145,9 @@ export function strictParseJson(text: string): unknown {
       ws();
       if (text[i] !== ':') fail();
       i += 1;
-      obj[key] = parseValue(depth + 1);
+      Object.defineProperty(obj, key, {
+        value: parseValue(depth + 1), enumerable: true, writable: true, configurable: true,
+      });
       ws();
       if (text[i] === ',') { i += 1; continue; }
       if (text[i] === '}') { i += 1; return obj; }
@@ -311,15 +313,15 @@ function normalizeRestoreVerification(
   outcome: RestoreVerificationStatus | RestoreVerificationResult,
 ): RestoreVerificationResult {
   if (typeof outcome === 'string') {
-    if (outcome === 'committed' || outcome === 'current') return { status: outcome };
-    if (outcome === 'stale') return { status: 'stale' };
+    if (outcome === 'committed' || outcome === 'current') return { verdict: outcome };
+    if (outcome === 'stale') return { verdict: 'stale' };
     if (outcome === 'conflict') {
-      return { status: 'conflict', reason: 'Core reported a receipt or identity conflict.' };
+      return { verdict: 'conflict', reason: 'Core reported a receipt or identity conflict.' };
     }
     if (outcome === 'unavailable') {
-      return { status: 'unavailable', reason: 'Core history could not be verified during restore.' };
+      return { verdict: 'unavailable', reason: 'Core history could not be verified during restore.' };
     }
-    return { status: 'malformed', reason: 'Core could not verify the restored request.' };
+    return { verdict: 'malformed', reason: 'Core could not verify the restored request.' };
   }
   return outcome;
 }
@@ -474,16 +476,16 @@ export async function projectPluginStateForRestore(
       } else {
         const prepare = validated.record;
         const verification = normalizeRestoreVerification(await env.verifyAiPrepare(prepare));
-        if (verification.status === 'committed') {
+        if (verification.verdict === 'committed') {
           settings.gatewayRecovery = null;
           report.gatewayAction = 'history';
           report.normalized.push('gatewayRecovery (already committed in Core receipts; reconciled as history, not replayed)');
-        } else if (verification.status === 'current') {
+        } else if (verification.verdict === 'current') {
           settings.gatewayRecovery = { ...prepare, phase: 'blocked', last_error: null };
           report.gatewayAction = 'replay-eligible';
           report.blocked.push('gatewayRecovery (current but unresolved; eligible for reviewed replay only, never automatic execution)');
         } else {
-          applyRestoreBlockedClassification(settings, report, verification.status, rawRecovery, verification.reason);
+          applyRestoreBlockedClassification(settings, report, verification.verdict, rawRecovery, verification.reason);
         }
       }
     } else {
@@ -494,7 +496,7 @@ export async function projectPluginStateForRestore(
         const entry = validated.entry;
         const hasConfirmation = entry.record.confirmation !== null;
         const verification = normalizeRestoreVerification(await env.verifyGateway(entry));
-        if (verification.status === 'committed') {
+        if (verification.verdict === 'committed') {
           if (hasConfirmation && verification.confirmation
               && !sameReceiptIdentity(verification.confirmation, entry.record.confirmation!)) {
             applyRestoreBlockedClassification(
@@ -521,20 +523,20 @@ export async function projectPluginStateForRestore(
             report.normalized.push('gatewayRecovery (already committed in Core receipts; reconciled as history, not replayed)');
           }
         } else if (hasConfirmation) {
-          if (verification.status === 'current' || verification.status === 'stale') {
-            const reason = verification.status === 'current'
+          if (verification.verdict === 'current' || verification.verdict === 'stale') {
+            const reason = verification.verdict === 'current'
               ? 'Persisted confirmation has no matching Core receipt (even though Core guards are current); downgraded execution is refused.'
               : 'Persisted confirmation has no matching Core receipt and Core guards are stale; execution is refused.';
             applyRestoreBlockedClassification(settings, report, 'inconsistent-confirmation', rawRecovery, reason);
           } else {
-            applyRestoreBlockedClassification(settings, report, verification.status, rawRecovery, verification.reason);
+            applyRestoreBlockedClassification(settings, report, verification.verdict, rawRecovery, verification.reason);
           }
-        } else if (verification.status === 'current') {
+        } else if (verification.verdict === 'current') {
           settings.gatewayRecovery = { ...entry.record, phase: 'blocked', confirmation: null, last_error: null };
           report.gatewayAction = 'replay-eligible';
           report.blocked.push('gatewayRecovery (current but unresolved; eligible for reviewed replay only, never automatic execution)');
         } else {
-          applyRestoreBlockedClassification(settings, report, verification.status, rawRecovery, verification.reason);
+          applyRestoreBlockedClassification(settings, report, verification.verdict, rawRecovery, verification.reason);
         }
       }
     }

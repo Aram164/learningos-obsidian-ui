@@ -75,6 +75,17 @@ class InstallStatusTests(unittest.TestCase):
              str(ROOT.parent / "repository"), str(vault)],
             capture_output=True, text=True, timeout=120, check=True,
         )
+        # The R06 deployment gate reads the paired Core's declared manifest
+        # contract from the vault working tree; a bare --no-checkout clone
+        # has none, so materialize exactly that one declared file.
+        contract = subprocess.run(
+            ["git", "-C", str(vault), "show",
+             "HEAD:system/contracts/manifest-contract.yaml"],
+            capture_output=True, text=True, timeout=120, check=True,
+        ).stdout
+        target = vault / "system" / "contracts" / "manifest-contract.yaml"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(contract, encoding="utf-8")
         return vault
 
     def _vault(self, directory: str) -> Path:
