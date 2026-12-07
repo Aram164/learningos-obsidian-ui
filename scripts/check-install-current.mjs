@@ -150,16 +150,20 @@ export function classifyDeployment({
   if (!assetsMatch) {
     return { state: 'INCOMPATIBLE', reasons: ['installed asset bytes differ from the built assets'] };
   }
-  if (coreRecorded === coreHead && uiRecorded === uiHead) {
-    return { state: 'HEALTHY', reasons: ['installed assets and recorded provenance match the selected pair'] };
-  }
   if (manifestVersionMatches === false) {
     return { state: 'INCOMPATIBLE', reasons: ['manifest contract version does not match the selected Core'] };
   }
   if (contractDeltaTouched === true) {
     return { state: 'INCOMPATIBLE', reasons: ['the Core delta since the recorded revision touches contracts or schemas'] };
   }
-  if (contractDeltaTouched === false && manifestVersionMatches === true) {
+  const provenanceClean = built.core_dirty === false && built.source_dirty === false;
+  if (coreRecorded === coreHead && uiRecorded === uiHead) {
+    if (provenanceClean && manifestVersionMatches === true && contractDeltaTouched === false) {
+      return { state: 'HEALTHY', reasons: ['installed assets and recorded provenance match the selected pair'] };
+    }
+    return { state: 'UNVERIFIED', reasons: ['recorded provenance matches by revision, but cleanliness or contract evidence could not be established'] };
+  }
+  if (contractDeltaTouched === false && manifestVersionMatches === true && provenanceClean) {
     return {
       state: 'STALE-COMPATIBLE',
       reasons: ['recorded provenance is behind the selected pair, but no contract/schema delta and the manifest contract still matches'],
@@ -375,10 +379,13 @@ function main() {
   console.log(`install: contracts: manifest declared=${declaredManifest ?? 'unknown'} built=${builtInfo.manifest_contract_version ?? 'unknown'}`);
   console.log('install: runtime: UNVERIFIED — file comparison does not establish the running Obsidian process; use check-live-app with Diagnostics open');
 
-  if (!problems.length && !provenance.length) {
+  if (deployment.state === 'HEALTHY' && !problems.length && !provenance.length) {
     console.log(`install: installed files match this build ✓ (${assetRows.length} shipped files match; `
       + 'provenance matches the current pair)');
     process.exit(0);
+  }
+  if (deployment.state !== 'HEALTHY') {
+    console.log(`install: deployment gate: ${deployment.state} is not HEALTHY; install:status fails closed.`);
   }
 
   console.log('');

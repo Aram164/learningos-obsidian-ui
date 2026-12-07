@@ -153,6 +153,8 @@ function withInstallPair(body) {
     return git(checkout, 'rev-parse', 'HEAD');
   };
   try {
+    fs.mkdirSync(path.join(vault, 'system', 'contracts'), { recursive: true });
+    fs.writeFileSync(path.join(vault, 'system', 'contracts', 'manifest-contract.yaml'), 'contract_version: 21\n');
     const coreHead = commit(vault, 'selected Core');
     const uiHead = commit(ui, 'selected UI');
     fs.mkdirSync(path.join(ui, 'scripts'));
@@ -167,7 +169,7 @@ function withInstallPair(body) {
     for (const name of assets.shipped) {
       const bytes = name === 'build-info.json'
         ? JSON.stringify({ core_revision: coreHead, source_revision: uiHead,
-          core_dirty: false, source_dirty: false })
+          core_dirty: false, source_dirty: false, manifest_contract_version: 21 })
         : `fixture ${name}\n`;
       fs.writeFileSync(path.join(ui, 'plugin', name), bytes);
       fs.writeFileSync(path.join(installed, name), bytes);
@@ -235,9 +237,17 @@ test('CLI main executes when invoked via symlink inside a path containing spaces
 });
 
 // P1 deployment classification: five states, never inferred healthy.
-const goodInfo = { core_revision: CORE, source_revision: UI, manifest_contract_version: 21 };
+const goodInfo = { core_revision: CORE, source_revision: UI, manifest_contract_version: 21, core_dirty: false, source_dirty: false };
 test('P1 healthy: assets and provenance match the selected pair', () => {
-  assert.equal(classifyDeployment({ builtInfo: goodInfo, coreHead: CORE, uiHead: UI }).state, 'HEALTHY');
+  assert.equal(classifyDeployment({ builtInfo: goodInfo, coreHead: CORE, uiHead: UI, contractDeltaTouched: false, manifestVersionMatches: true }).state, 'HEALTHY');
+});
+test('R06 exact revisions never read healthy on dirty, mismatched, or unknown evidence', () => {
+  assert.equal(classifyDeployment({ builtInfo: { ...goodInfo, core_dirty: true }, coreHead: CORE, uiHead: UI, contractDeltaTouched: false, manifestVersionMatches: true }).state, 'UNVERIFIED');
+  assert.equal(classifyDeployment({ builtInfo: { ...goodInfo, source_dirty: null }, coreHead: CORE, uiHead: UI, contractDeltaTouched: false, manifestVersionMatches: true }).state, 'UNVERIFIED');
+  assert.equal(classifyDeployment({ builtInfo: goodInfo, coreHead: CORE, uiHead: UI, contractDeltaTouched: false, manifestVersionMatches: false }).state, 'INCOMPATIBLE');
+  assert.equal(classifyDeployment({ builtInfo: goodInfo, coreHead: CORE, uiHead: UI, contractDeltaTouched: false, manifestVersionMatches: null }).state, 'UNVERIFIED');
+  assert.equal(classifyDeployment({ builtInfo: goodInfo, coreHead: CORE, uiHead: UI, contractDeltaTouched: true, manifestVersionMatches: true }).state, 'INCOMPATIBLE');
+  assert.equal(classifyDeployment({ builtInfo: { ...goodInfo, core_dirty: true }, coreHead: OTHER_CORE, uiHead: UI, contractDeltaTouched: false, manifestVersionMatches: true }).state, 'UNVERIFIED');
 });
 test('P1 compatible-stale: non-contract delta and manifest still matches', () => {
   assert.equal(classifyDeployment({
