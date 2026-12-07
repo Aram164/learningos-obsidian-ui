@@ -158,25 +158,30 @@ export function detectLayoutConflicts(
   mergedCanvas: CanvasData,
   previousManagedIds: readonly string[],
   customizedIds: ReadonlySet<string> = new Set(),
+  migratedFrom: ReadonlyMap<string, string> = new Map(),
 ): BoardLayoutConflict[] {
   const previous = new Set(previousManagedIds);
   const workingById = new Map((working.nodes ?? []).map((n) => [String(n.id), n]));
   const protectedIds = new Set<string>();
   for (const node of working.nodes ?? []) {
     const id = String(node.id);
-    if (node.type !== 'group' && (!previous.has(id) || customizedIds.has(id))) {
+    // Customized ids are recorded in merged (post-migration) identity space;
+    // translate back to the working id that carries the protected geometry.
+    const mergedId = migratedFrom.get(id) ?? id;
+    if (node.type !== 'group' && (!previous.has(id) || customizedIds.has(id) || customizedIds.has(mergedId))) {
       protectedIds.add(id);
     }
   }
   const mergedById = new Map((mergedCanvas.nodes ?? []).map((n) => [String(n.id), n]));
+  const protectedMergedIds = new Set([...protectedIds].map((id) => migratedFrom.get(id) ?? id));
   const conflicts: BoardLayoutConflict[] = [];
   for (const node of mergedCanvas.nodes ?? []) {
     const id = String(node.id);
-    if (node.type === 'group' || protectedIds.has(id)) continue;
+    if (node.type === 'group' || protectedIds.has(id) || protectedMergedIds.has(id)) continue;
     const before = workingById.get(id);
     if (before && sameGeometry(toGeometry(node), toGeometry(before))) continue;
     for (const protectedId of protectedIds) {
-      const mergedProtected = mergedById.get(protectedId);
+      const mergedProtected = mergedById.get(migratedFrom.get(protectedId) ?? protectedId);
       if (!mergedProtected || !boxOverlaps(toGeometry(node), toGeometry(mergedProtected))) continue;
       const workingProtected = workingById.get(protectedId);
       if (before && workingProtected
@@ -556,7 +561,7 @@ export function mergeBoards(
       repointedEdges: repointedEdgeRecords,
     },
     layoutConflicts: detectLayoutConflicts(
-      working, canvas, previousManagedIds, customizedGeometryIds),
+      working, canvas, previousManagedIds, customizedGeometryIds, migratedFrom),
   };
 }
 

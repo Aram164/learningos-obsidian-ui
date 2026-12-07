@@ -42,7 +42,8 @@ import {
   type AtlasFilters,
 } from '../features/atlas/graph';
 import type { RelationActionState } from '../features/atlas/ports';
-import { BoardRefreshModal } from '../features/atlas/board-preview';
+import { BoardReconcileModal, BoardRefreshModal } from '../features/atlas/board-preview';
+import { sha256Hex } from '../infrastructure/text-hash';
 import { openEvidenceBinding } from '../features/atlas/evidence';
 
 /** The artifact every relation change is guarded against, as Core names it. */
@@ -114,7 +115,22 @@ export class AtlasView extends ItemView implements AtlasHost {
       }
       const vault = new AtlasBoardVault(this.app);
       const template = await vault.read(entry.template_path);
-      const result = await atlasBoardController(this.app).openBoard(entry, template);
+      const controller = atlasBoardController(this.app);
+      const result = await controller.openBoard(entry, template);
+      if (!result.ok && result.reason.includes('matches neither')) {
+        const workingText = await vault.read(entry.working_path);
+        if (workingText !== null) {
+          const digest = sha256Hex(workingText);
+          new BoardReconcileModal(this.app, entry.title ?? entry.id, digest, () => {
+            void controller.reconcileDivergedBoard(entry, digest)
+              .then((settled) => new Notice(settled.ok
+                ? 'Board reconciled. You can open it again.'
+                : settled.reason))
+              .catch((error: unknown) => new Notice(errorMessage(error)));
+          }).open();
+          return;
+        }
+      }
       if (!result.ok) new Notice(result.reason);
     } catch (error: unknown) {
       new Notice(errorMessage(error));

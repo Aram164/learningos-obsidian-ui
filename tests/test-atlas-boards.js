@@ -102,6 +102,34 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
     'ungrouped customized card must be disclosed as protected');
 }
 
+// R08b: a migrated customized card stays protected in its post-migration
+// identity; a generated card moved onto it is disclosed.
+{
+  const t1 = {
+    nodes: [
+      { id: 'los-external-concept-a', type: 'text', text: 'A', x: 0, y: 0, width: 200, height: 100 },
+      { id: 'los-concept-concept-b', type: 'text', text: 'B', x: 600, y: 0, width: 200, height: 100 },
+    ],
+    edges: [],
+  };
+  const m1 = t1.nodes.map((n) => n.id);
+  const working = structuredClone(t1);
+  working.nodes[0].x = 350; // customized before migration
+  const t2 = {
+    nodes: [
+      { id: 'los-concept-concept-a', type: 'text', text: 'A', x: 0, y: 0, width: 200, height: 100 },
+      { id: 'los-concept-concept-b', type: 'text', text: 'B', x: 360, y: 0, width: 200, height: 100 },
+    ],
+    edges: [],
+  };
+  const { extractTemplateGeometry } = load('src/features/atlas/board-merge.ts');
+  const merged = mergeBoards(m1, working, t2, extractTemplateGeometry(t1));
+  assert.equal(merged.ok, true);
+  assert.ok(merged.migrations.nodes.some((m) => m.fromId === 'los-external-concept-a'));
+  assert.ok(merged.layoutConflicts.some((c) => c.protectedId === 'los-external-concept-a'),
+    'migrated customized card must remain protected');
+}
+
 // Controller: refresh refuses while the board is open, and refuses a stale
 // preview; a clean refresh writes merged bytes and advances the sidecar.
 {
@@ -991,6 +1019,24 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
         assert.equal(port.files.get(entry.working_path), before, 'working board untouched');
         assert.equal(sidecarOf(port, entry).pending_refresh, undefined);
         assert.ok([...port.files.keys()].some((k) => k.includes('.evidence-')), 'evidence archived');
+      }
+      // R09b2: post-write crash — board holds after_managed_ids plus a user
+      // edit (third digest); reconciliation keeps after ownership so the
+      // next merge does not refuse the board as unowned.
+      {
+        const { port, controller, entry } = await mkPending('module-open-r09b2',
+          (port, e, { afterText }) => port.files.set(e.working_path, afterText + ' '));
+        const done = await controller.reconcileDivergedBoard(entry, sha(port.files.get(entry.working_path)));
+        assert.equal(done.ok, true);
+        const sc = sidecarOf(port, entry);
+        const afterIds = managedOf(t2);
+        assert.ok(afterIds.every((id) => sc.managed_ids.includes(id)),
+          'after ids present on the board keep ownership');
+        const board = v22.parseBoard(port.files.get(entry.working_path));
+        const t2board = entryFor(t2, entry.id);
+        const template2 = v22.parseBoard(t2board.text);
+        assert.equal(v22.mergeBoards(sc.managed_ids, board, template2).ok, true,
+          'settled ownership must not refuse the next merge');
       }
       // R05: sidecar changes during recovery (CAS refusal) -> no open.
       {
