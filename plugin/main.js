@@ -40170,6 +40170,57 @@ function hasAcceptedPrefix(value, prefixes) {
   return true;
 }
 
+// src/application/ability-draft-ownership.ts
+function buildAbilityObservationPayload(draft, idempotencyKey) {
+  if (!draft.result) throw new Error("A claim without a result cannot be recorded.");
+  return {
+    workspace: draft.workspace,
+    ability: draft.abilityId,
+    claim: draft.claim.trim(),
+    work_ref: draft.workRef.trim(),
+    confirmation_ref: appConfirmationRef(idempotencyKey),
+    activity: draft.activity.trim(),
+    result: draft.result,
+    assistance: draft.assistance.trim(),
+    condition: [...draft.conditionsMet],
+    condition_not_met: [...draft.conditionsNotMet],
+    evidence_tag: [...draft.evidenceTags],
+    ...draft.supersedes ? { supersedes: draft.supersedes } : {}
+  };
+}
+function buildAbilityCandidatePayload(draft, idempotencyKey) {
+  return {
+    from_ability: draft.fromAbility,
+    to_ability: draft.toAbility,
+    kind: draft.connection,
+    carries: draft.carries.trim(),
+    changes: draft.changes.trim(),
+    condition: draft.conditions.map((condition) => condition.trim()).filter(Boolean),
+    // Noticed in the app unless Aram named another discovery: the request
+    // that records it is then its own provenance.
+    source_ref: draft.sourceRef.trim() || appConfirmationRef(idempotencyKey)
+  };
+}
+function sameStringList(left, right) {
+  return Array.isArray(right) && left.length === right.length && left.every((item, index) => right[index] === item);
+}
+function abilityDraftMatchesPayload(draft, capability, payload, idempotencyKey) {
+  if (capability === "learner.ability-observation.append" && draft.kind === "claim") {
+    if (!draft.result) return false;
+    const expected = buildAbilityObservationPayload(draft, idempotencyKey);
+    if ("supersedes" in payload && payload.supersedes !== void 0 && payload.supersedes !== null && typeof payload.supersedes !== "string") {
+      return false;
+    }
+    const payloadSupersedes = typeof payload.supersedes === "string" && payload.supersedes ? payload.supersedes : void 0;
+    return payload.workspace === expected.workspace && payload.ability === expected.ability && payload.claim === expected.claim && payload.work_ref === expected.work_ref && payload.confirmation_ref === expected.confirmation_ref && payload.activity === expected.activity && payload.result === expected.result && payload.assistance === expected.assistance && sameStringList(expected.condition ?? [], payload.condition) && sameStringList(expected.condition_not_met ?? [], payload.condition_not_met) && sameStringList(expected.evidence_tag ?? [], payload.evidence_tag) && payloadSupersedes === expected.supersedes;
+  }
+  if (capability === "ability.candidate.append" && draft.kind === "connection") {
+    const expected = buildAbilityCandidatePayload(draft, idempotencyKey);
+    return payload.from_ability === expected.from_ability && payload.to_ability === expected.to_ability && payload.kind === expected.kind && payload.carries === expected.carries && payload.changes === expected.changes && sameStringList(expected.condition ?? [], payload.condition) && payload.source_ref === expected.source_ref;
+  }
+  return false;
+}
+
 // src/features/abilities/claims.ts
 var RESULT_LABEL = {
   correct: "Correct",
@@ -40221,21 +40272,7 @@ function claimProblems(draft, context) {
   return problems;
 }
 function observationPayload(draft, idempotencyKey) {
-  if (!draft.result) throw new Error("A claim without a result cannot be recorded.");
-  return {
-    workspace: draft.workspace,
-    ability: draft.abilityId,
-    claim: draft.claim.trim(),
-    work_ref: draft.workRef.trim(),
-    confirmation_ref: appConfirmationRef(idempotencyKey),
-    activity: draft.activity.trim(),
-    result: draft.result,
-    assistance: draft.assistance.trim(),
-    condition: [...draft.conditionsMet],
-    condition_not_met: [...draft.conditionsNotMet],
-    evidence_tag: [...draft.evidenceTags],
-    ...draft.supersedes ? { supersedes: draft.supersedes } : {}
-  };
+  return buildAbilityObservationPayload(draft, idempotencyKey);
 }
 function connectionProblems(draft, brief) {
   const problems = [];
@@ -40252,17 +40289,7 @@ function connectionProblems(draft, brief) {
   return problems;
 }
 function candidatePayload(draft, idempotencyKey) {
-  return {
-    from_ability: draft.fromAbility,
-    to_ability: draft.toAbility,
-    kind: draft.connection,
-    carries: draft.carries.trim(),
-    changes: draft.changes.trim(),
-    condition: draft.conditions.map((condition) => condition.trim()).filter(Boolean),
-    // Noticed in the app unless Aram named another discovery: the request
-    // that records it is then its own provenance.
-    source_ref: draft.sourceRef.trim() || appConfirmationRef(idempotencyKey)
-  };
+  return buildAbilityCandidatePayload(draft, idempotencyKey);
 }
 
 // src/features/abilities/draft-modals.ts
@@ -58323,13 +58350,19 @@ var MemoryGatewayRecoveryStore = class {
   }
 };
 var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
-  constructor(settings, persist) {
+  constructor(settings, persist, onDraftDiagnostic) {
     super(true);
     this.settings = settings;
     this.persist = persist;
+    this.onDraftDiagnostic = onDraftDiagnostic;
   }
   status = { kind: "clear" };
   saveVersion = 0;
+  lastDraftDiagnostic;
+  latestDraftDiagnostic = null;
+  get recentDraftDiagnostic() {
+    return this.latestDraftDiagnostic;
+  }
   get unresolved() {
     return this.status.kind !== "clear";
   }
@@ -58593,7 +58626,11 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
       this.settings.uiDrafts,
       entry.envelope,
       draftOwner,
-      entry.record.created_at
+      entry.record.created_at,
+      (diagnostic2) => {
+        this.latestDraftDiagnostic = diagnostic2;
+        this.onDraftDiagnostic?.(diagnostic2);
+      }
     );
     const postCleanupDrafts = structuredClone(this.settings.uiDrafts);
     this.settings.gatewayRecovery = null;
@@ -58635,13 +58672,9 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     }
   }
 };
-function sameStringList(left, right) {
-  return Array.isArray(right) && left.length === right.length && left.every((item, index) => right[index] === item);
-}
-function findUnambiguousLegacyAbilityDraftId(drafts, envelope, recordCreatedAt) {
+function findUnambiguousLegacyAbilityDraftId(drafts, envelope, recordCreatedAt, onDiagnostic) {
   const payload = envelope.payload;
   const createdMs = recordCreatedAt ? Date.parse(recordCreatedAt) : NaN;
-  const confirmationRef = `conversation://learningos-app/${envelope.idempotency_key}`;
   const matches3 = [];
   for (const [id, raw] of Object.entries(drafts.abilityDrafts ?? {})) {
     const draft = asAbilityDraft(raw);
@@ -58650,36 +58683,62 @@ function findUnambiguousLegacyAbilityDraftId(drafts, envelope, recordCreatedAt) 
       const updatedMs = Date.parse(draft.updatedAt);
       if (!Number.isFinite(updatedMs) || updatedMs > createdMs) continue;
     }
-    if (envelope.capability === "learner.ability-observation.append" && draft.kind === "claim") {
-      const supersedes = typeof payload.supersedes === "string" && payload.supersedes ? payload.supersedes : null;
-      if (draft.workspace === payload.workspace && draft.abilityId === payload.ability && draft.claim.trim() === payload.claim && draft.workRef.trim() === payload.work_ref && payload.confirmation_ref === confirmationRef && draft.activity.trim() === payload.activity && draft.result === payload.result && draft.assistance.trim() === payload.assistance && sameStringList(draft.conditionsMet, payload.condition) && sameStringList(draft.conditionsNotMet, payload.condition_not_met) && sameStringList(draft.evidenceTags, payload.evidence_tag) && (draft.supersedes ?? null) === supersedes) {
-        matches3.push(id);
-      }
-    } else if (envelope.capability === "ability.candidate.append" && draft.kind === "connection") {
-      const expectedConditions = draft.conditions.map((item) => item.trim()).filter(Boolean);
-      const expectedSourceRef = draft.sourceRef.trim() || confirmationRef;
-      if (draft.fromAbility === payload.from_ability && draft.toAbility === payload.to_ability && draft.connection === payload.kind && draft.carries.trim() === payload.carries && draft.changes.trim() === payload.changes && sameStringList(expectedConditions, payload.condition) && expectedSourceRef === payload.source_ref) {
-        matches3.push(id);
-      }
+    if (abilityDraftMatchesPayload(draft, envelope.capability, payload, envelope.idempotency_key)) {
+      matches3.push(id);
     }
+  }
+  if (matches3.length > 1) {
+    onDiagnostic?.({
+      code: "LEGACY_AMBIGUOUS_MATCH",
+      capability: envelope.capability,
+      ownerId: null,
+      reason: "multiple-matching-legacy-drafts"
+    });
+    return null;
   }
   return matches3.length === 1 ? matches3[0] : null;
 }
-function clearDraftsOwnedBy(drafts, envelope, draftOwner = null, recordCreatedAt = null) {
+function clearDraftsOwnedBy(drafts, envelope, draftOwner = null, recordCreatedAt = null, onDiagnostic) {
   const payload = envelope.payload;
   const text4 = typeof payload.text === "string" ? payload.text : null;
   const title2 = typeof payload.title === "string" ? payload.title : "";
   if (envelope.capability === "learner.ability-observation.append" || envelope.capability === "ability.candidate.append") {
     if (!draftOwner) {
-      const legacyId = findUnambiguousLegacyAbilityDraftId(drafts, envelope, recordCreatedAt);
-      if (legacyId) delete drafts.abilityDrafts[legacyId];
+      const legacyId = findUnambiguousLegacyAbilityDraftId(drafts, envelope, recordCreatedAt, onDiagnostic);
+      if (legacyId && drafts.abilityDrafts) delete drafts.abilityDrafts[legacyId];
       return;
     }
     const expectedKind = envelope.capability === "learner.ability-observation.append" ? "claim" : "connection";
     const current = asAbilityDraft(drafts.abilityDrafts?.[draftOwner.id]);
-    if (current && current.kind === expectedKind && current.updatedAt === draftOwner.updated_at) {
-      delete drafts.abilityDrafts[draftOwner.id];
+    if (!current) return;
+    if (current.kind !== expectedKind) {
+      onDiagnostic?.({
+        code: "DRAFT_OWNERSHIP_MISMATCH",
+        capability: envelope.capability,
+        ownerId: draftOwner.id,
+        reason: "kind-mismatch"
+      });
+      return;
     }
+    if (current.updatedAt !== draftOwner.updated_at) {
+      onDiagnostic?.({
+        code: "DRAFT_OWNERSHIP_MISMATCH",
+        capability: envelope.capability,
+        ownerId: draftOwner.id,
+        reason: "revision-mismatch"
+      });
+      return;
+    }
+    if (!abilityDraftMatchesPayload(current, envelope.capability, payload, envelope.idempotency_key)) {
+      onDiagnostic?.({
+        code: "DRAFT_OWNERSHIP_MISMATCH",
+        capability: envelope.capability,
+        ownerId: draftOwner.id,
+        reason: "payload-mismatch"
+      });
+      return;
+    }
+    if (drafts.abilityDrafts) delete drafts.abilityDrafts[draftOwner.id];
     return;
   }
   if (envelope.capability === "capture.create") {
@@ -58699,9 +58758,10 @@ function clearDraftsOwnedBy(drafts, envelope, draftOwner = null, recordCreatedAt
   if (envelope.capability === "unit.note.append") {
     const unitId = typeof payload.unit_id === "string" ? payload.unit_id : "";
     if (!unitId) return;
-    const draft = drafts.unitNotes[unitId];
-    const matches3 = draft && draft.text === text4 && String(draft.title || "").trim() === title2;
-    if (matches3) {
+    const draft = drafts.unitNotes?.[unitId];
+    const trimmedTitle = title2.trim();
+    const matches3 = draft && draft.text === text4 && String(draft.title || "").trim() === trimmedTitle;
+    if (matches3 && drafts.unitNotes) {
       delete drafts.unitNotes[unitId];
     }
     if (!matches3 || !draft || !draft.recoveredStages) {
@@ -58712,8 +58772,8 @@ function clearDraftsOwnedBy(drafts, envelope, draftOwner = null, recordCreatedAt
       if (typeof stageId === "string") {
         const provenanceText = draft.recoveredStages[stageId];
         if (provenanceText !== void 0) {
-          const currentStage = drafts.stages[`${unitId}::${stageId}`];
-          if (currentStage && currentStage.text === provenanceText) {
+          const currentStage = drafts.stages?.[`${unitId}::${stageId}`];
+          if (currentStage && currentStage.text === provenanceText && drafts.stages) {
             delete drafts.stages[`${unitId}::${stageId}`];
           }
         }
@@ -58724,7 +58784,7 @@ function clearDraftsOwnedBy(drafts, envelope, draftOwner = null, recordCreatedAt
   if (envelope.capability === "stage.progress.update" && payload.status === "complete") {
     const unitId = typeof payload.unit_id === "string" ? payload.unit_id : "";
     const stageId = typeof payload.stage_id === "string" ? payload.stage_id : "";
-    if (unitId && stageId) delete drafts.doneWhen[`${unitId}::${stageId}`];
+    if (unitId && stageId && drafts.doneWhen) delete drafts.doneWhen[`${unitId}::${stageId}`];
   }
 }
 function gatewayRecoverySummary(state) {
@@ -58869,7 +58929,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:cef3b701292ffecdd6735a52b2ef11dac78db83fa9c2107b5106303a174c48d8" : "unavailable";
+  return true ? "sha256:e22972cf5324a8a05ae84d98354028dff51da8157e87eaee6e5e6ef9dae54df2" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -63806,7 +63866,12 @@ async function projectPluginStateForRestore(saved, env) {
               drafts,
               entry.envelope,
               entry.record.schema_version === 2 ? entry.record.draft_owner : null,
-              entry.record.created_at
+              entry.record.created_at,
+              (diag) => {
+                report.normalized.push(
+                  `uiDrafts.abilityDrafts (${diag.code}: ${diag.reason}${diag.ownerId ? ` for ${diag.ownerId}` : ""}; preserved)`
+                );
+              }
             );
             settings.gatewayRecovery = null;
             report.gatewayAction = "history";

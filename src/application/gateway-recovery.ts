@@ -33,8 +33,16 @@ import {
   type GatewayRequestV2,
   type GatewaySuccessV2,
 } from '../contracts/gateway-v2';
+import { abilityDraftMatchesPayload } from './ability-draft-ownership';
 import { asAbilityDraft } from './ability-drafts';
 import { sameComposerDraft, type LearningOSUiDrafts } from './draft-store';
+
+export interface DraftOwnershipDiagnostic {
+  readonly code: 'DRAFT_OWNERSHIP_MISMATCH' | 'LEGACY_AMBIGUOUS_MATCH';
+  readonly capability: string;
+  readonly ownerId: string | null;
+  readonly reason: string;
+}
 
 export type GatewayRecoveryPhase =
   | 'prepared'
@@ -566,11 +574,19 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
   private status: GatewayRecoveryState = { kind: 'clear' };
   private saveVersion = 0;
 
+  readonly lastDraftDiagnostic?: DraftOwnershipDiagnostic | null;
+  private latestDraftDiagnostic: DraftOwnershipDiagnostic | null = null;
+
   constructor(
     private readonly settings: GatewayRecoverySettingsHost,
     private readonly persist: () => Promise<void>,
+    private readonly onDraftDiagnostic?: (diagnostic: DraftOwnershipDiagnostic) => void,
   ) {
     super(true);
+  }
+
+  get recentDraftDiagnostic(): DraftOwnershipDiagnostic | null {
+    return this.latestDraftDiagnostic;
   }
 
   get unresolved(): boolean {
@@ -894,6 +910,10 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
       entry.envelope,
       draftOwner,
       entry.record.created_at,
+      (diagnostic) => {
+        this.latestDraftDiagnostic = diagnostic;
+        this.onDraftDiagnostic?.(diagnostic);
+      },
     );
     const postCleanupDrafts = structuredClone(this.settings.uiDrafts);
 
@@ -943,26 +963,21 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
   }
 }
 
-function sameStringList(left: readonly string[], right: unknown): boolean {
-  return Array.isArray(right)
-    && left.length === right.length
-    && left.every((item, index) => right[index] === item);
-}
-
 /**
  * Narrow, unambiguous V1 ability draft retirement when no V2 `draft_owner`
- * exists: matches only when EVERY serialized payload field and the exact
- * app confirmation ref match one single un-edited draft in `abilityDrafts`.
- * Partial payloads, multi-sibling ambiguity, and newer edits stay untouched.
+ * exists: matches only when EVERY normalized serialized field and the exact
+ * app confirmation/source provenance match one single un-edited draft in
+ * `abilityDrafts`. Partial payloads, multi-sibling ambiguity, and newer edits
+ * stay untouched.
  */
 function findUnambiguousLegacyAbilityDraftId(
   drafts: LearningOSUiDrafts,
   envelope: GatewayRequestV2,
   recordCreatedAt: string | null,
+  onDiagnostic?: (diagnostic: DraftOwnershipDiagnostic) => void,
 ): string | null {
   const payload = envelope.payload;
   const createdMs = recordCreatedAt ? Date.parse(recordCreatedAt) : NaN;
-  const confirmationRef = `conversation://learningos-app/${envelope.idempotency_key}`;
   const matches: string[] = [];
 
   for (const [id, raw] of Object.entries(drafts.abilityDrafts ?? {})) {
@@ -972,43 +987,20 @@ function findUnambiguousLegacyAbilityDraftId(
       const updatedMs = Date.parse(draft.updatedAt);
       if (!Number.isFinite(updatedMs) || updatedMs > createdMs) continue;
     }
-    if (envelope.capability === 'learner.ability-observation.append' && draft.kind === 'claim') {
-      const supersedes = typeof payload.supersedes === 'string' && payload.supersedes
-        ? payload.supersedes
-        : null;
-      if (
-        draft.workspace === payload.workspace
-        && draft.abilityId === payload.ability
-        && draft.claim.trim() === payload.claim
-        && draft.workRef.trim() === payload.work_ref
-        && payload.confirmation_ref === confirmationRef
-        && draft.activity.trim() === payload.activity
-        && draft.result === payload.result
-        && draft.assistance.trim() === payload.assistance
-        && sameStringList(draft.conditionsMet, payload.condition)
-        && sameStringList(draft.conditionsNotMet, payload.condition_not_met)
-        && sameStringList(draft.evidenceTags, payload.evidence_tag)
-        && (draft.supersedes ?? null) === supersedes
-      ) {
-        matches.push(id);
-      }
-    } else if (envelope.capability === 'ability.candidate.append' && draft.kind === 'connection') {
-      const expectedConditions = draft.conditions.map((item) => item.trim()).filter(Boolean);
-      const expectedSourceRef = draft.sourceRef.trim() || confirmationRef;
-      if (
-        draft.fromAbility === payload.from_ability
-        && draft.toAbility === payload.to_ability
-        && draft.connection === payload.kind
-        && draft.carries.trim() === payload.carries
-        && draft.changes.trim() === payload.changes
-        && sameStringList(expectedConditions, payload.condition)
-        && expectedSourceRef === payload.source_ref
-      ) {
-        matches.push(id);
-      }
+    if (abilityDraftMatchesPayload(draft, envelope.capability, payload, envelope.idempotency_key)) {
+      matches.push(id);
     }
   }
 
+  if (matches.length > 1) {
+    onDiagnostic?.({
+      code: 'LEGACY_AMBIGUOUS_MATCH',
+      capability: envelope.capability,
+      ownerId: null,
+      reason: 'multiple-matching-legacy-drafts',
+    });
+    return null;
+  }
   return matches.length === 1 ? matches[0]! : null;
 }
 
@@ -1026,6 +1018,7 @@ export function clearDraftsOwnedBy(
   envelope: GatewayRequestV2,
   draftOwner: GatewayDraftOwnerRef | null = null,
   recordCreatedAt: string | null = null,
+  onDiagnostic?: (diagnostic: DraftOwnershipDiagnostic) => void,
 ): void {
   const payload = envelope.payload;
   const text = typeof payload.text === 'string' ? payload.text : null;
@@ -1034,17 +1027,43 @@ export function clearDraftsOwnedBy(
   if (envelope.capability === 'learner.ability-observation.append'
     || envelope.capability === 'ability.candidate.append') {
     if (!draftOwner) {
-      const legacyId = findUnambiguousLegacyAbilityDraftId(drafts, envelope, recordCreatedAt);
-      if (legacyId) delete drafts.abilityDrafts[legacyId];
+      const legacyId = findUnambiguousLegacyAbilityDraftId(drafts, envelope, recordCreatedAt, onDiagnostic);
+      if (legacyId && drafts.abilityDrafts) delete drafts.abilityDrafts[legacyId];
       return;
     }
     const expectedKind = envelope.capability === 'learner.ability-observation.append'
       ? 'claim'
       : 'connection';
     const current = asAbilityDraft(drafts.abilityDrafts?.[draftOwner.id]);
-    if (current && current.kind === expectedKind && current.updatedAt === draftOwner.updated_at) {
-      delete drafts.abilityDrafts[draftOwner.id];
+    if (!current) return;
+    if (current.kind !== expectedKind) {
+      onDiagnostic?.({
+        code: 'DRAFT_OWNERSHIP_MISMATCH',
+        capability: envelope.capability,
+        ownerId: draftOwner.id,
+        reason: 'kind-mismatch',
+      });
+      return;
     }
+    if (current.updatedAt !== draftOwner.updated_at) {
+      onDiagnostic?.({
+        code: 'DRAFT_OWNERSHIP_MISMATCH',
+        capability: envelope.capability,
+        ownerId: draftOwner.id,
+        reason: 'revision-mismatch',
+      });
+      return;
+    }
+    if (!abilityDraftMatchesPayload(current, envelope.capability, payload, envelope.idempotency_key)) {
+      onDiagnostic?.({
+        code: 'DRAFT_OWNERSHIP_MISMATCH',
+        capability: envelope.capability,
+        ownerId: draftOwner.id,
+        reason: 'payload-mismatch',
+      });
+      return;
+    }
+    if (drafts.abilityDrafts) delete drafts.abilityDrafts[draftOwner.id];
     return;
   }
 
@@ -1068,10 +1087,11 @@ export function clearDraftsOwnedBy(
   if (envelope.capability === 'unit.note.append') {
     const unitId = typeof payload.unit_id === 'string' ? payload.unit_id : '';
     if (!unitId) return;
-    const draft = drafts.unitNotes[unitId];
-    const matches = draft && draft.text === text && String(draft.title || '').trim() === title;
+    const draft = drafts.unitNotes?.[unitId];
+    const trimmedTitle = title.trim();
+    const matches = draft && draft.text === text && String(draft.title || '').trim() === trimmedTitle;
 
-    if (matches) {
+    if (matches && drafts.unitNotes) {
       delete drafts.unitNotes[unitId];
     }
 
@@ -1084,8 +1104,8 @@ export function clearDraftsOwnedBy(
       if (typeof stageId === 'string') {
         const provenanceText = draft.recoveredStages[stageId];
         if (provenanceText !== undefined) {
-          const currentStage = drafts.stages[`${unitId}::${stageId}`];
-          if (currentStage && currentStage.text === provenanceText) {
+          const currentStage = drafts.stages?.[`${unitId}::${stageId}`];
+          if (currentStage && currentStage.text === provenanceText && drafts.stages) {
             delete drafts.stages[`${unitId}::${stageId}`];
           }
         }
@@ -1098,7 +1118,7 @@ export function clearDraftsOwnedBy(
     && payload.status === 'complete') {
     const unitId = typeof payload.unit_id === 'string' ? payload.unit_id : '';
     const stageId = typeof payload.stage_id === 'string' ? payload.stage_id : '';
-    if (unitId && stageId) delete drafts.doneWhen[`${unitId}::${stageId}`];
+    if (unitId && stageId && drafts.doneWhen) delete drafts.doneWhen[`${unitId}::${stageId}`];
   }
 }
 

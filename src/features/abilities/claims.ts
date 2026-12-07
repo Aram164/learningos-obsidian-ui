@@ -1,3 +1,7 @@
+import {
+  buildAbilityCandidatePayload,
+  buildAbilityObservationPayload,
+} from '../../application/ability-draft-ownership';
 import type {
   AbilityClaimDraft,
   AbilityConnectionDraft,
@@ -8,7 +12,6 @@ import type {
   AbilityResultV1,
 } from '../../contracts/ability-context';
 import {
-  appConfirmationRef,
   DISCOVERY_REF_PREFIXES,
   hasAcceptedPrefix,
   WORK_REF_PREFIXES,
@@ -109,21 +112,7 @@ export function observationPayload(
   draft: AbilityClaimDraft,
   idempotencyKey: string,
 ): AbilityObservationPayloadV1 {
-  if (!draft.result) throw new Error('A claim without a result cannot be recorded.');
-  return {
-    workspace: draft.workspace,
-    ability: draft.abilityId,
-    claim: draft.claim.trim(),
-    work_ref: draft.workRef.trim(),
-    confirmation_ref: appConfirmationRef(idempotencyKey),
-    activity: draft.activity.trim(),
-    result: draft.result,
-    assistance: draft.assistance.trim(),
-    condition: [...draft.conditionsMet],
-    condition_not_met: [...draft.conditionsNotMet],
-    evidence_tag: [...draft.evidenceTags],
-    ...(draft.supersedes ? { supersedes: draft.supersedes } : {}),
-  };
+  return buildAbilityObservationPayload(draft, idempotencyKey);
 }
 
 /** Why a connection draft cannot be confirmed yet; empty when it can. */
@@ -151,15 +140,5 @@ export function candidatePayload(
   draft: AbilityConnectionDraft,
   idempotencyKey: string,
 ): AbilityCandidatePayloadV1 {
-  return {
-    from_ability: draft.fromAbility,
-    to_ability: draft.toAbility,
-    kind: draft.connection,
-    carries: draft.carries.trim(),
-    changes: draft.changes.trim(),
-    condition: draft.conditions.map((condition) => condition.trim()).filter(Boolean),
-    // Noticed in the app unless Aram named another discovery: the request
-    // that records it is then its own provenance.
-    source_ref: draft.sourceRef.trim() || appConfirmationRef(idempotencyKey),
-  };
+  return buildAbilityCandidatePayload(draft, idempotencyKey);
 }

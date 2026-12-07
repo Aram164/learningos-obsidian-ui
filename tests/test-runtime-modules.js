@@ -22,6 +22,11 @@ const abilityFixtures = require('./ability-fixtures');
 const { gatewaySubjectSha256 } = load('src/contracts/gateway-v2.ts');
 const { DraftStore, emptyUiDrafts } = load('src/application/draft-store.ts');
 const {
+  buildAbilityObservationPayload,
+  buildAbilityCandidatePayload,
+} = load('src/application/ability-draft-ownership.ts');
+const { projectPluginStateForRestore } = load('src/application/plugin-state-restore.ts');
+const {
   MemoryGatewayRecoveryStore,
   SettingsGatewayRecoveryStore,
   clearDraftsOwnedBy,
@@ -3116,13 +3121,25 @@ function routerPlugin(settings = {}) {
     const abilityCleanup = emptyUiDrafts();
     abilityCleanup.abilityDrafts['ability-claim-1'] = baseClaim;
     abilityCleanup.abilityDrafts['ability-claim-2'] = identicalSibling;
+    const claimMismatchDiags = [];
     clearDraftsOwnedBy(
       abilityCleanup,
       envelope('learner.ability-observation.append', { ability: 'ability-sad-ols', claim: 'Exact claim' }),
       { id: 'ability-claim-1', updated_at: '2026-11-21T09:00:00.000Z' },
+      null,
+      (d) => claimMismatchDiags.push(d),
+    );
+    assert.equal('ability-claim-1' in abilityCleanup.abilityDrafts, true,
+      'R03: partial payload cannot clear an ability claim via (id, updatedAt) alone');
+    assert.equal(claimMismatchDiags[0]?.reason, 'payload-mismatch');
+
+    clearDraftsOwnedBy(
+      abilityCleanup,
+      envelope('learner.ability-observation.append', buildAbilityObservationPayload(baseClaim, 'k')),
+      { id: 'ability-claim-1', updated_at: '2026-11-21T09:00:00.000Z' },
     );
     assert.equal('ability-claim-1' in abilityCleanup.abilityDrafts, false,
-      'the exact confirmed Ability claim revision clears');
+      'the exact confirmed Ability claim revision clears when payload matches');
     assert.equal(abilityCleanup.abilityDrafts['ability-claim-2']?.id, 'ability-claim-2',
       'an identical sibling claim draft with a distinct id survives');
 
@@ -3133,7 +3150,7 @@ function routerPlugin(settings = {}) {
     };
     clearDraftsOwnedBy(
       editedClaim,
-      envelope('learner.ability-observation.append', { ability: 'ability-sad-ols', claim: 'Exact claim' }),
+      envelope('learner.ability-observation.append', buildAbilityObservationPayload(baseClaim, 'k')),
       { id: 'ability-claim-1', updated_at: '2026-11-21T09:00:00.000Z' },
     );
     assert.equal(editedClaim.abilityDrafts['ability-claim-1']?.updatedAt, '2026-11-21T09:05:00.000Z',
@@ -3160,13 +3177,25 @@ function routerPlugin(settings = {}) {
       ...baseConnection,
       id: 'ability-connection-2',
     };
+    const connDiags = [];
     clearDraftsOwnedBy(
       connCleanup,
       envelope('ability.candidate.append', { from_ability: 'ability-sad-ols', to_ability: 'ability-aml-ols' }),
       { id: 'ability-connection-1', updated_at: '2026-11-21T09:00:00.000Z' },
+      null,
+      (d) => connDiags.push(d),
+    );
+    assert.equal('ability-connection-1' in connCleanup.abilityDrafts, true,
+      'R03: partial connection payload must not clear via (id, updatedAt) alone');
+    assert.equal(connDiags[0]?.reason, 'payload-mismatch');
+
+    clearDraftsOwnedBy(
+      connCleanup,
+      envelope('ability.candidate.append', buildAbilityCandidatePayload(baseConnection, 'k')),
+      { id: 'ability-connection-1', updated_at: '2026-11-21T09:00:00.000Z' },
     );
     assert.equal('ability-connection-1' in connCleanup.abilityDrafts, false,
-      'confirmed Ability connection draft clears by (id, updatedAt)');
+      'confirmed Ability connection draft clears when (id, updatedAt) AND full payload match');
     assert.equal(connCleanup.abilityDrafts['ability-connection-2']?.id, 'ability-connection-2',
       'identical sibling connection draft survives');
 
@@ -3179,6 +3208,177 @@ function routerPlugin(settings = {}) {
       null,
     );
     assert.equal('ability-claim-1' in legacyAbility.abilityDrafts, true);
+  });
+
+  await test('R03 binds draft cleanup to normalized committed payload across all cases and rollback (#OA-04)', async () => {
+    const signEnvelope = async (capability, payload, idempotencyKey = 'idem-r03-1') => {
+      const subject = {
+        schema_version: 2,
+        capability,
+        channel: 'ui',
+        expected_snapshot: SNAPSHOT,
+        expected_revisions: {},
+        payload,
+      };
+      const subjectSha = await gatewaySubjectSha256(subject);
+      return {
+        schema_version: 2,
+        request_id: `req-${idempotencyKey}`,
+        idempotency_key: idempotencyKey,
+        capability,
+        channel: 'ui',
+        expected_snapshot: SNAPSHOT,
+        expected_revisions: {},
+        approval: { kind: 'direct-user-gesture', subject_sha256: subjectSha },
+        payload,
+      };
+    };
+
+    const tsSame = '2026-12-07T01:00:00.000Z';
+    const claimA = {
+      kind: 'claim', id: 'draft-claim-a', abilityId: 'ab-a', abilityTitle: 'Ability A',
+      workspace: 'ws-a', activity: 'act-a', result: 'correct', assistance: 'none',
+      conditionsMet: ['cond-1'], conditionsNotMet: [], evidenceTags: ['tag-1'],
+      workRef: 'curriculum/a.md', claim: 'Claim text A', supersedes: null,
+      createdAt: tsSame, updatedAt: tsSame,
+    };
+    const claimB = {
+      ...claimA, id: 'draft-claim-b', abilityId: 'ab-b', claim: 'Unrelated claim B',
+    };
+    const claimSameTargetDiffText = {
+      ...claimA, id: 'draft-claim-c', claim: 'Different claim text C',
+    };
+    const connA = {
+      kind: 'connection', id: 'draft-conn-a',
+      fromAbility: 'ab-a', fromTitle: 'A', toAbility: 'ab-b', toTitle: 'B',
+      connection: 'extension', carries: 'Core concept', changes: 'Domain shift',
+      conditions: ['c1'], sourceRef: 'note://n1', createdAt: tsSame, updatedAt: tsSame,
+    };
+    const connB = {
+      ...connA, id: 'draft-conn-b', toAbility: 'ab-c', carries: 'Different conn B',
+    };
+
+    const claimEnvA = await signEnvelope(
+      'learner.ability-observation.append',
+      buildAbilityObservationPayload(claimA, 'idem-r03-claim'),
+      'idem-r03-claim',
+    );
+    const connEnvA = await signEnvelope(
+      'ability.candidate.append',
+      buildAbilityCandidatePayload(connA, 'idem-r03-conn'),
+      'idem-r03-conn',
+    );
+
+    // 1. Tampered/mismatched draft_owner pointing at B with same kind+timestamp preserves B and A, emits diagnostic.
+    const drafts1 = emptyUiDrafts();
+    drafts1.abilityDrafts = { [claimA.id]: { ...claimA }, [claimB.id]: { ...claimB }, [claimSameTargetDiffText.id]: { ...claimSameTargetDiffText } };
+    const diags1 = [];
+    clearDraftsOwnedBy(drafts1, claimEnvA, { id: claimB.id, updated_at: tsSame }, tsSame, (d) => diags1.push(d));
+    assert.deepEqual(Object.keys(drafts1.abilityDrafts).sort(), [claimA.id, claimB.id, claimSameTargetDiffText.id].sort());
+    assert.equal(diags1[0]?.code, 'DRAFT_OWNERSHIP_MISMATCH');
+    assert.equal(diags1[0]?.reason, 'payload-mismatch');
+
+    // Same target, different text with matching owner pointing at draft-claim-c -> preserves all!
+    const diags2 = [];
+    clearDraftsOwnedBy(drafts1, claimEnvA, { id: claimSameTargetDiffText.id, updated_at: tsSame }, tsSame, (d) => diags2.push(d));
+    assert.equal(claimSameTargetDiffText.id in drafts1.abilityDrafts, true);
+    assert.equal(diags2[0]?.reason, 'payload-mismatch');
+
+    // Cross-kind tampered owner pointing claim envelope at connection draft -> kind-mismatch diagnostic, preserved!
+    drafts1.abilityDrafts[connA.id] = { ...connA };
+    const diagsKind = [];
+    clearDraftsOwnedBy(drafts1, claimEnvA, { id: connA.id, updated_at: tsSame }, tsSame, (d) => diagsKind.push(d));
+    assert.equal(connA.id in drafts1.abilityDrafts, true);
+    assert.equal(diagsKind[0]?.reason, 'kind-mismatch');
+
+    // Valid V2 claim & connection clear intended draft once, leave unrelated & identical-text siblings intact, idempotent on repeat.
+    const identicalClone = { ...claimA, id: 'draft-claim-twin' };
+    drafts1.abilityDrafts[identicalClone.id] = identicalClone;
+    drafts1.abilityDrafts[connB.id] = { ...connB };
+    clearDraftsOwnedBy(drafts1, claimEnvA, { id: claimA.id, updated_at: tsSame }, tsSame);
+    clearDraftsOwnedBy(drafts1, connEnvA, { id: connA.id, updated_at: tsSame }, tsSame);
+    assert.equal(claimA.id in drafts1.abilityDrafts, false);
+    assert.equal(connA.id in drafts1.abilityDrafts, false);
+    assert.equal(identicalClone.id in drafts1.abilityDrafts, true);
+    assert.equal(claimB.id in drafts1.abilityDrafts, true);
+    assert.equal(connB.id in drafts1.abilityDrafts, true);
+    // Repeated cleanup with twin still present cannot mistakenly clear the twin!
+    clearDraftsOwnedBy(drafts1, claimEnvA, { id: claimA.id, updated_at: tsSame }, tsSame);
+    assert.equal(identicalClone.id in drafts1.abilityDrafts, true);
+
+    // 2. Two identical legacy V1 drafts (draftOwner: null) -> ambiguous, preserves both and emits diagnostic!
+    const legacyTwinDrafts = emptyUiDrafts();
+    legacyTwinDrafts.abilityDrafts = { [claimA.id]: { ...claimA }, [identicalClone.id]: { ...identicalClone } };
+    const diagsLegacy = [];
+    clearDraftsOwnedBy(legacyTwinDrafts, claimEnvA, null, tsSame, (d) => diagsLegacy.push(d));
+    assert.equal(claimA.id in legacyTwinDrafts.abilityDrafts, true);
+    assert.equal(identicalClone.id in legacyTwinDrafts.abilityDrafts, true);
+    assert.equal(diagsLegacy[0]?.code, 'LEGACY_AMBIGUOUS_MATCH');
+
+    // 3. Failed persistence rollback in settleConfirmed restores BOTH gatewayRecovery AND ability/unitNotes drafts!
+    const settingsHost = {
+      gatewayRecovery: {
+        schema_version: 2,
+        phase: 'confirmed',
+        created_at: tsSame,
+        envelope_json: JSON.stringify(claimEnvA),
+        confirmation: {
+          schema_version: 2, ok: true, capability: claimEnvA.capability,
+          request_id: claimEnvA.request_id, idempotency_key: claimEnvA.idempotency_key,
+          replayed: false, transaction_id: 'tx-r03-rb', receipt_path: 'p', snapshot_after: SNAPSHOT, result: {}, error: null,
+        },
+        last_error: null,
+        draft_owner: { id: claimA.id, updated_at: tsSame },
+      },
+      uiDrafts: { ...emptyUiDrafts(), abilityDrafts: { [claimA.id]: { ...claimA } } },
+    };
+    const storeRb = new SettingsGatewayRecoveryStore(settingsHost, async () => { throw new Error('disk full'); });
+    await storeRb.load();
+    await assert.rejects(() => storeRb.settleConfirmed(), /disk full/);
+    assert.equal(storeRb.unresolved, true);
+    assert.equal(settingsHost.gatewayRecovery.phase, 'confirmed');
+    assert.equal(claimA.id in settingsHost.uiDrafts.abilityDrafts, true);
+
+    // 4. R01 + R03: Confirmed record + missing Core receipt (inconsistent-confirmation) NEVER clears owned draft on restore!
+    const inconsistentRestore = await projectPluginStateForRestore({
+      uiDrafts: { ...emptyUiDrafts(), abilityDrafts: { [claimA.id]: { ...claimA } } },
+      gatewayRecovery: settingsHost.gatewayRecovery,
+    }, {
+      executableExists: () => false,
+      providerIds: new Set(['manual-bundle']),
+      stageCriteria: () => [],
+      verifyGateway: async () => 'current',
+      verifyAiPrepare: async () => 'malformed',
+    });
+    assert.equal(inconsistentRestore.report.gatewayAction, 'blocked-inconsistent');
+    assert.equal(claimA.id in inconsistentRestore.settings.uiDrafts.abilityDrafts, true);
+
+    // 5. Non-ability loss boundaries: unitNotes + recoveredStages + inbox + doneWhen
+    const otherDrafts = emptyUiDrafts();
+    otherDrafts.unitNotes['unit-1'] = {
+      title: 'Note', text: 'Body', expectedRevisions: {}, recoveredStages: { 'stage-a': 'Recovered stage A' },
+    };
+    otherDrafts.stages['unit-1::stage-a'] = { text: 'Recovered stage A' };
+    otherDrafts.stages['unit-1::stage-b'] = { text: 'Other unrecovered stage B' };
+    otherDrafts.doneWhen['unit-1::stage-a'] = { c1: true };
+    otherDrafts.doneWhen['unit-2::stage-a'] = { c1: true };
+    const noteEnvMismatch = await signEnvelope('unit.note.append', {
+      unit_id: 'unit-1', title: 'Note', text: 'Older text', stage_id: ['stage-a'],
+    });
+    clearDraftsOwnedBy(otherDrafts, noteEnvMismatch);
+    assert.equal('unit-1' in otherDrafts.unitNotes, true, 'unit note with newer edits survives');
+    assert.equal('unit-1::stage-a' in otherDrafts.stages, true, 'recovered stage text survives mismatched note');
+    const noteEnvMatch = await signEnvelope('unit.note.append', {
+      unit_id: 'unit-1', title: 'Note', text: 'Body', stage_id: ['stage-a'],
+    });
+    clearDraftsOwnedBy(otherDrafts, noteEnvMatch);
+    assert.equal('unit-1' in otherDrafts.unitNotes, false);
+    assert.equal('unit-1::stage-a' in otherDrafts.stages, false);
+    assert.equal('unit-1::stage-b' in otherDrafts.stages, true);
+    const doneEnv = await signEnvelope('stage.progress.update', { unit_id: 'unit-1', stage_id: 'stage-a', status: 'complete' });
+    clearDraftsOwnedBy(otherDrafts, doneEnv);
+    assert.equal('unit-1::stage-a' in otherDrafts.doneWhen, false);
+    assert.equal('unit-2::stage-a' in otherDrafts.doneWhen, true);
   });
 
   await test('legacy V1 ability recovery records retire only exact unedited single matches (#26)', async () => {

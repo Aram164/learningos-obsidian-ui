@@ -303,8 +303,17 @@ export async function projectPluginStateForRestore(
               'Core receipt differs from the persisted confirmation.',
             );
           } else {
-            clearDraftsOwnedBy(drafts, entry.envelope,
-              entry.record.schema_version === 2 ? entry.record.draft_owner : null, entry.record.created_at);
+            clearDraftsOwnedBy(
+              drafts,
+              entry.envelope,
+              entry.record.schema_version === 2 ? entry.record.draft_owner : null,
+              entry.record.created_at,
+              (diag) => {
+                report.normalized.push(
+                  `uiDrafts.abilityDrafts (${diag.code}: ${diag.reason}${diag.ownerId ? ` for ${diag.ownerId}` : ''}; preserved)`,
+                );
+              },
+            );
             settings.gatewayRecovery = null;
             report.gatewayAction = 'history';
             report.normalized.push('gatewayRecovery (already committed in Core receipts; reconciled as history, not replayed)');
