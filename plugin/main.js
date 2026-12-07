@@ -44033,15 +44033,20 @@ var BoardController = class {
         return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
       }
       const workingBoard = parseBoard(workingText);
+      if (!workingBoard) {
+        return { ok: false, reason: "Board is malformed; nothing was settled. Inspect the board file before reconciling." };
+      }
       const presentIds = new Set(
-        [...workingBoard?.nodes ?? [], ...workingBoard?.edges ?? []].map((o) => String(o.id))
+        [...workingBoard.nodes ?? [], ...workingBoard.edges ?? []].map((o) => String(o.id))
       );
+      const beforeIds = new Set(sidecar.managed_ids);
       const adoptedAfterIds = pending.after_managed_ids.filter((id) => presentIds.has(id));
-      const settledManagedIds = adoptedAfterIds.length ? [.../* @__PURE__ */ new Set([...sidecar.managed_ids, ...adoptedAfterIds])] : sidecar.managed_ids;
+      const postWriteIds = adoptedAfterIds.filter((id) => !beforeIds.has(id));
+      const settledManagedIds = postWriteIds.length ? [.../* @__PURE__ */ new Set([...sidecar.managed_ids, ...adoptedAfterIds])] : sidecar.managed_ids;
       const settledText = JSON.stringify(sidecarFor(
-        adoptedAfterIds.length ? pending.target_template_sha256 : sidecar.template_sha256,
+        postWriteIds.length ? pending.target_template_sha256 : sidecar.template_sha256,
         settledManagedIds,
-        adoptedAfterIds.length ? pending.after_template_geometry : sidecar.template_geometry
+        postWriteIds.length ? pending.after_template_geometry : void 0
       )) + "\n";
       const settled = await this.port.process(statePath, (latest) => latest === sidecarText ? settledText : null);
       if (!settled) {
@@ -51962,6 +51967,17 @@ var AtlasView = class extends import_obsidian11.ItemView {
     try {
       const preview = await controller.previewRefresh(entry);
       if (!preview.ok) {
+        if (preview.reason.includes("matches neither")) {
+          const vault = new AtlasBoardVault(this.app);
+          const workingText = await vault.read(entry.working_path);
+          if (workingText !== null) {
+            const digest = sha256Hex(workingText);
+            new BoardReconcileModal(this.app, entry.title ?? entry.id, digest, () => {
+              void controller.reconcileDivergedBoard(entry, digest).then((settled) => new import_obsidian11.Notice(settled.ok ? "Board reconciled. Refresh again to review the update." : settled.reason)).catch((error) => new import_obsidian11.Notice(errorMessage(error)));
+            }).open();
+            return;
+          }
+        }
         new import_obsidian11.Notice(preview.reason);
         return;
       }
@@ -59294,7 +59310,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:849ad3561a49e26370124b527eb72040b5fd110e00cd425c6fb42079659da851" : "unavailable";
+  return true ? "sha256:b1aed86ebce90e8d017524633fc162d9769387063a908db8fd0d8db458aefd1d" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;

@@ -160,6 +160,21 @@ export class AtlasView extends ItemView implements AtlasHost {
     try {
       const preview = await controller.previewRefresh(entry);
       if (!preview.ok) {
+        if (preview.reason.includes('matches neither')) {
+          const vault = new AtlasBoardVault(this.app);
+          const workingText = await vault.read(entry.working_path);
+          if (workingText !== null) {
+            const digest = sha256Hex(workingText);
+            new BoardReconcileModal(this.app, entry.title ?? entry.id, digest, () => {
+              void controller.reconcileDivergedBoard(entry, digest)
+                .then((settled) => new Notice(settled.ok
+                  ? 'Board reconciled. Refresh again to review the update.'
+                  : settled.reason))
+                .catch((error: unknown) => new Notice(errorMessage(error)));
+            }).open();
+            return;
+          }
+        }
         new Notice(preview.reason);
         return;
       }
