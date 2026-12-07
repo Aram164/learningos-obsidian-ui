@@ -1,5 +1,10 @@
 import * as crypto from 'node:crypto';
-import * as fs from 'node:fs';
+import {
+  constants as fsConstants,
+  lstatSync,
+  mkdirSync,
+  realpathSync,
+} from 'node:fs';
 import * as nodePath from 'node:path';
 import process from 'node:process';
 import { link, open, rename, unlink } from 'node:fs/promises';
@@ -36,14 +41,14 @@ export interface AtomicReplaceOptions {
 }
 
 function assertNonSymlinkDirectory(dirPath: string): void {
-  const dirStat = fs.lstatSync(dirPath);
+  const dirStat = lstatSync(dirPath);
   if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
     throw new Error(`Refusing file publication through non-directory or symlinked parent: ${dirPath}`);
   }
 }
 
 async function readRegularFileNoFollow(target: string): Promise<string> {
-  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
+  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
   const handle = await open(target, flags);
   try {
     const stat = await handle.stat();
@@ -64,7 +69,7 @@ async function syncDirectoryHandle(
     await syncOverride(dirPath);
     return;
   }
-  const dirHandle = await open(dirPath, fs.constants.O_RDONLY);
+  const dirHandle = await open(dirPath, fsConstants.O_RDONLY);
   try {
     const stat = await dirHandle.stat();
     if (!stat.isDirectory()) {
@@ -86,11 +91,11 @@ async function cleanupOwnedTemporaryFile(tempPath: string, ownsTemporaryFile: bo
  * traversing or replacing any symlinked directory or target.
  */
 export function ensureSafeVaultPath(basePath: string, relativeFilePath: string): string {
-  const baseStat = fs.lstatSync(basePath);
+  const baseStat = lstatSync(basePath);
   if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
     throw new Error('Vault base path is a symlink or not a directory.');
   }
-  const realBase = fs.realpathSync(basePath);
+  const realBase = realpathSync(basePath);
   const segments = relativeFilePath.split('/');
   if (
     segments.length === 0
@@ -101,19 +106,19 @@ export function ensureSafeVaultPath(basePath: string, relativeFilePath: string):
   let cursor = realBase;
   for (const dirSegment of segments.slice(0, -1)) {
     cursor = nodePath.join(cursor, dirSegment);
-    const existing = fs.lstatSync(cursor, { throwIfNoEntry: false });
+    const existing = lstatSync(cursor, { throwIfNoEntry: false });
     if (!existing) {
-      fs.mkdirSync(cursor, { mode: 0o700 });
+      mkdirSync(cursor, { mode: 0o700 });
     } else if (existing.isSymbolicLink() || !existing.isDirectory()) {
       throw new Error(`Refusing persistence through symlinked or non-directory segment: ${dirSegment}`);
     }
   }
-  const resolvedParent = fs.realpathSync(cursor);
+  const resolvedParent = realpathSync(cursor);
   if (resolvedParent !== realBase && !resolvedParent.startsWith(`${realBase}${nodePath.sep}`)) {
     throw new Error('Resolved vault path escapes vault base directory.');
   }
   const target = nodePath.join(resolvedParent, segments[segments.length - 1]!);
-  const targetStat = fs.lstatSync(target, { throwIfNoEntry: false });
+  const targetStat = lstatSync(target, { throwIfNoEntry: false });
   if (targetStat?.isSymbolicLink()) {
     throw new Error(`Refusing persistence onto a symlinked target: ${relativeFilePath}`);
   }
@@ -133,7 +138,7 @@ export async function createExclusiveFile(
 ): Promise<void> {
   const dir = nodePath.dirname(target);
   assertNonSymlinkDirectory(dir);
-  const existingTarget = fs.lstatSync(target, { throwIfNoEntry: false });
+  const existingTarget = lstatSync(target, { throwIfNoEntry: false });
   if (existingTarget) {
     if (existingTarget.isSymbolicLink()) {
       throw new Error('Refusing exclusive publication onto a symlinked target.');
@@ -147,10 +152,10 @@ export async function createExclusiveFile(
   );
   let ownsTemporaryFile = false;
   try {
-    const handle = await open(temp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+    const handle = await open(temp, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL, 0o600);
     ownsTemporaryFile = true;
     try {
-      const tempStat = fs.lstatSync(temp);
+      const tempStat = lstatSync(temp);
       if (tempStat.isSymbolicLink() || !tempStat.isFile()) {
         throw new Error('Temp file is not an exclusive regular file; refusing publication.');
       }
@@ -195,7 +200,7 @@ export async function replaceFileAtomically(
 ): Promise<void> {
   const dir = nodePath.dirname(target);
   assertNonSymlinkDirectory(dir);
-  const existingTarget = fs.lstatSync(target, { throwIfNoEntry: false });
+  const existingTarget = lstatSync(target, { throwIfNoEntry: false });
   if (existingTarget && (existingTarget.isSymbolicLink() || !existingTarget.isFile())) {
     throw new Error('Refusing atomic replacement on a symlinked or non-regular target.');
   }
@@ -206,10 +211,10 @@ export async function replaceFileAtomically(
   );
   let ownsTemporaryFile = false;
   try {
-    const handle = await open(temp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+    const handle = await open(temp, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL, 0o600);
     ownsTemporaryFile = true;
     try {
-      const tempStat = fs.lstatSync(temp);
+      const tempStat = lstatSync(temp);
       if (tempStat.isSymbolicLink() || !tempStat.isFile()) {
         throw new Error('Temp file is not an exclusive regular file; refusing replacement.');
       }
@@ -270,7 +275,7 @@ export async function compareAndReplaceFileAtomically(
     }
   }
 
-  const existingTarget = fs.lstatSync(target, { throwIfNoEntry: false });
+  const existingTarget = lstatSync(target, { throwIfNoEntry: false });
   if (!existingTarget) return false;
   if (existingTarget.isSymbolicLink() || !existingTarget.isFile()) {
     throw new Error('Refusing atomic replacement on a symlinked or non-regular target.');
@@ -284,10 +289,10 @@ export async function compareAndReplaceFileAtomically(
   );
   let ownsTemporaryFile = false;
   try {
-    const handle = await open(temp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+    const handle = await open(temp, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL, 0o600);
     ownsTemporaryFile = true;
     try {
-      const tempStat = fs.lstatSync(temp);
+      const tempStat = lstatSync(temp);
       if (tempStat.isSymbolicLink() || !tempStat.isFile()) {
         throw new Error('Temp file is not an exclusive regular file; refusing replacement.');
       }
