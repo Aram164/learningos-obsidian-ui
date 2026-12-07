@@ -91,10 +91,10 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
   };
   const m = t.nodes.map((n) => n.id);
   const working = structuredClone(t);
-  working.nodes[0].x = 550; // user dragged A beside B, ungrouped
+  working.nodes[0].x = 350; // user dragged A beside B, ungrouped
   working.nodes[0].y = 0;
   const next = structuredClone(t);
-  next.nodes[1].x = 560; // template now places B over the dragged A
+  next.nodes[1].x = 360; // template now places B over the dragged A
   const { extractTemplateGeometry } = load('src/features/atlas/board-merge.ts');
   const merged = mergeBoards(m, working, next, extractTemplateGeometry(t));
   assert.equal(merged.ok, true);
