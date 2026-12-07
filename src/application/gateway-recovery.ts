@@ -562,7 +562,80 @@ export class MemoryGatewayRecoveryStore implements GatewayRecoveryPort {
 export interface GatewayRecoverySettingsHost {
   /** Deliberately `unknown`: a malformed value must survive unrewritten. */
   gatewayRecovery: unknown;
+  gatewayRecoveryArchive?: unknown[];
   uiDrafts: LearningOSUiDrafts;
+}
+
+export interface ArchivedRecoveryEntryV1 {
+  readonly schema_version: 1;
+  readonly archive_id: string;
+  readonly archived_at: string;
+  readonly classification: 'stale';
+  readonly status: 'abandoned-not-replayed';
+  readonly capability: string;
+  readonly request_id: string | null;
+  readonly idempotency_key: string | null;
+  readonly created_at: string | null;
+  readonly reason: string;
+  readonly evidence_sha256: string;
+  readonly evidence: unknown;
+}
+
+async function evidenceSha256(evidence: unknown): Promise<string> {
+  const encoded = new TextEncoder().encode(JSON.stringify(evidence));
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', encoded);
+  const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `sha256:${hex}`;
+}
+
+/** Validate and return strictly typed non-executable archived entries. */
+export function normalizeGatewayRecoveryArchive(value: unknown): ArchivedRecoveryEntryV1[] {
+  if (!Array.isArray(value)) return [];
+  const entries: ArchivedRecoveryEntryV1[] = [];
+  for (const item of value) {
+    const obj = record(item);
+    if (!obj
+      || obj.schema_version !== 1
+      || !nonEmpty(obj.archive_id)
+      || !nonEmpty(obj.archived_at)
+      || !Number.isFinite(Date.parse(obj.archived_at))
+      || obj.classification !== 'stale'
+      || obj.status !== 'abandoned-not-replayed'
+      || !nonEmpty(obj.capability)
+      || !(obj.request_id === null || nonEmpty(obj.request_id))
+      || !(obj.idempotency_key === null || nonEmpty(obj.idempotency_key))
+      || !(obj.created_at === null || (nonEmpty(obj.created_at) && Number.isFinite(Date.parse(obj.created_at))))
+      || !nonEmpty(obj.reason)
+      || typeof obj.evidence_sha256 !== 'string'
+      || !/^sha256:[0-9a-f]{64}$/.test(obj.evidence_sha256)
+      || !('evidence' in obj)) {
+      continue;
+    }
+    entries.push({
+      schema_version: 1,
+      archive_id: obj.archive_id,
+      archived_at: obj.archived_at,
+      classification: 'stale',
+      status: 'abandoned-not-replayed',
+      capability: obj.capability,
+      request_id: obj.request_id,
+      idempotency_key: obj.idempotency_key,
+      created_at: obj.created_at,
+      reason: obj.reason,
+      evidence_sha256: obj.evidence_sha256,
+      evidence: obj.evidence,
+    });
+  }
+  return entries;
+}
+
+/** True only when the active state is a confirmed-stale unconfirmed intent eligible for review+archival. */
+export function canArchiveStaleRecovery(
+  state: GatewayRecoveryState,
+): state is Extract<GatewayRecoveryState, { kind: 'restore-blocked' }> {
+  if (state.kind !== 'restore-blocked' || state.classification !== 'stale') return false;
+  if (state.validatedPrepare !== null) return true;
+  return state.validatedEntry !== null && state.validatedEntry.record.confirmation === null;
 }
 
 /**
@@ -595,6 +668,10 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
 
   get state(): GatewayRecoveryState {
     return this.status;
+  }
+
+  archivedEntries(): readonly ArchivedRecoveryEntryV1[] {
+    return normalizeGatewayRecoveryArchive(this.settings.gatewayRecoveryArchive);
   }
 
   replayable(): GatewayRecoveryEntry | null {
@@ -784,7 +861,7 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
 
   /** Promote re-verified restore-blocked evidence with a Core-proven receipt to confirmed settlement. */
   async promoteRestoredToConfirmed(
-    expectedClassification: 'inconsistent-confirmation' | 'unavailable',
+    expectedClassification: 'inconsistent-confirmation' | 'unavailable' | 'stale',
     entry: GatewayRecoveryEntry,
     confirmation: GatewaySuccessV2,
   ): Promise<GatewayRecoveryEntry> {
@@ -809,10 +886,13 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     return nextEntry;
   }
 
-  /** Promote clean unconfirmed `unavailable` restore evidence to replay-eligible `blocked` after Core proves `current`. */
-  async promoteRestoredToBlocked(entry: GatewayRecoveryEntry): Promise<GatewayRecoveryEntry> {
+  /** Promote clean unconfirmed `unavailable` or `stale` restore evidence to replay-eligible `blocked` after Core proves `current`. */
+  async promoteRestoredToBlocked(
+    entry: GatewayRecoveryEntry,
+    expectedClassification: 'unavailable' | 'stale' = 'unavailable',
+  ): Promise<GatewayRecoveryEntry> {
     if (this.status.kind !== 'restore-blocked'
-      || this.status.classification !== 'unavailable'
+      || this.status.classification !== expectedClassification
       || this.status.validatedEntry !== entry) {
       throw new Error('The restored recovery evidence changed before re-classification.');
     }
@@ -827,19 +907,115 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     return nextEntry;
   }
 
-  /** Promote re-verified `unavailable` AI prepare evidence to `ai-prepare`. */
+  /** Promote re-verified `unavailable` or `stale` AI prepare evidence to `ai-prepare`. */
   async promoteRestoredPrepare(
     prepare: GatewayRecoveryRecordV3,
     phase: 'recovering' | 'blocked',
+    expectedClassification: 'unavailable' | 'stale' = 'unavailable',
   ): Promise<GatewayRecoveryRecordV3> {
     if (this.status.kind !== 'restore-blocked'
-      || this.status.classification !== 'unavailable'
+      || this.status.classification !== expectedClassification
       || this.status.validatedPrepare !== prepare) {
       throw new Error('The restored AI prepare evidence changed before promotion.');
     }
     const next: GatewayRecoveryRecordV3 = { ...prepare, phase, last_error: null };
     await this.persistSlotUnchecked(next, { kind: 'ai-prepare', record: next }, null);
     return next;
+  }
+
+  /**
+   * Two-phase durable archival for definitively stale unconfirmed intents:
+   * 1) Persist archive entry while active slot remains blocked (and verify durability).
+   * 2) Clear active `gatewayRecovery` slot only after archival is proven durable.
+   */
+  async archiveStaleIntent(
+    expectedEvidence: unknown,
+    reason: string,
+    verifyArchived?: (entry: ArchivedRecoveryEntryV1) => Promise<boolean>,
+  ): Promise<ArchivedRecoveryEntryV1> {
+    const active = this.status;
+    if (active.kind !== 'restore-blocked'
+      || active.classification !== 'stale'
+      || active.evidence !== expectedEvidence
+      || (!active.validatedPrepare && (!active.validatedEntry || active.validatedEntry.record.confirmation !== null))) {
+      throw new Error('Only a verified stale unconfirmed intent can be archived.');
+    }
+    const digest = await evidenceSha256(active.evidence);
+    const capability = active.validatedEntry
+      ? active.validatedEntry.envelope.capability
+      : `ai-action-prepare (${active.validatedPrepare!.action_id})`;
+    const requestId = active.validatedEntry
+      ? active.validatedEntry.envelope.request_id
+      : active.validatedPrepare!.request_id;
+    const idempotencyKey = active.validatedEntry
+      ? active.validatedEntry.envelope.idempotency_key
+      : null;
+    const createdAt = active.validatedEntry
+      ? active.validatedEntry.record.created_at
+      : active.validatedPrepare!.created_at;
+    const archiveId = `archive-${digest.slice('sha256:'.length, 'sha256:'.length + 16)}`;
+
+    const previousArchive = structuredClone(this.settings.gatewayRecoveryArchive ?? []);
+    const normalized = normalizeGatewayRecoveryArchive(previousArchive);
+    const existing = normalized.find((item) => item.archive_id === archiveId);
+    const archiveEntry: ArchivedRecoveryEntryV1 = existing ?? {
+      schema_version: 1,
+      archive_id: archiveId,
+      archived_at: new Date().toISOString(),
+      classification: 'stale',
+      status: 'abandoned-not-replayed',
+      capability,
+      request_id: requestId,
+      idempotency_key: idempotencyKey,
+      created_at: createdAt,
+      reason,
+      evidence_sha256: digest,
+      evidence: structuredClone(active.evidence),
+    };
+
+    const versionPhase1 = ++this.saveVersion;
+    if (!existing) {
+      this.settings.gatewayRecoveryArchive = [...normalized, archiveEntry];
+      try {
+        await this.persist();
+      } catch (error: unknown) {
+        if (this.saveVersion === versionPhase1) {
+          this.settings.gatewayRecoveryArchive = previousArchive;
+        }
+        throw error;
+      }
+      if (this.saveVersion !== versionPhase1) {
+        throw new Error('The Gateway recovery state changed while persisting archive evidence.');
+      }
+    }
+    if (verifyArchived && !(await verifyArchived(archiveEntry))) {
+      if (this.saveVersion === versionPhase1) {
+        this.settings.gatewayRecoveryArchive = previousArchive;
+      }
+      throw new Error('Archive evidence could not be verified on disk; active write block preserved.');
+    }
+
+    const previousSlot = this.settings.gatewayRecovery;
+    const previousCurrent = this.current;
+    const previousStatus = this.status;
+    const versionPhase2 = ++this.saveVersion;
+    this.settings.gatewayRecovery = null;
+    this.current = null;
+    this.status = { kind: 'clear' };
+    try {
+      await this.persist();
+    } catch (error: unknown) {
+      if (this.saveVersion === versionPhase2) {
+        this.settings.gatewayRecovery = previousSlot;
+        this.current = previousCurrent;
+        this.status = previousStatus;
+      }
+      throw error;
+    }
+    if (this.saveVersion !== versionPhase2) {
+      throw new Error('The Gateway recovery state changed while clearing the stale slot.');
+    }
+    return archiveEntry;
   }
 
   private async writeSlot(

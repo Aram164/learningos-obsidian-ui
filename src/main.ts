@@ -26,8 +26,11 @@ import { AbilityHorizon } from './application/ability-horizon';
 import { PracticeSessionStore } from './application/practice-state';
 import { ShelvingChoiceStore } from './features/shelving/selection';
 import {
+  canArchiveStaleRecovery,
+  normalizeGatewayRecoveryArchive,
   SettingsGatewayRecoveryStore,
   projectionSettlement,
+  type ArchivedRecoveryEntryV1,
   type GatewayRecoveryState,
 } from './application/gateway-recovery';
 import type { AppSurface, LearningOSSettings } from './app/surface';
@@ -285,6 +288,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
         ? BASE_VIEWS_DESIGN_ID
         : normalizeInterfaceDesign(savedUiDesign),
       uiDrafts: normalizeUiDrafts(savedSettings.uiDrafts),
+      gatewayRecoveryArchive: normalizeGatewayRecoveryArchive(savedSettings.gatewayRecoveryArchive),
     };
     this.drafts = new DraftStore(this.settings, () => this.persistSettings());
     this.recovery = new SettingsGatewayRecoveryStore(
@@ -601,6 +605,117 @@ export class LearningOSUI extends Plugin implements AppSurface {
   /** Metadata about an unresolved write, for Diagnostics. Never payload text. */
   gatewayRecoveryState(): GatewayRecoveryState {
     return this.recovery.state;
+  }
+
+  /** Archived stale intents that were reviewed and removed from active recovery. */
+  archivedRecovery(): readonly ArchivedRecoveryEntryV1[] {
+    return this.recovery.archivedEntries();
+  }
+
+  /**
+   * Archive a definitively stale unconfirmed restore intent after live Core
+   * re-verification confirms the receipt is still absent and guards are stale.
+   */
+  async archiveStaleRecovery(): Promise<void> {
+    const state = this.recovery.state;
+    if (!canArchiveStaleRecovery(state)) {
+      new Notice('Only a verified stale unconfirmed request can be archived.');
+      return;
+    }
+    const { evidence, validatedEntry, validatedPrepare, error: storedReason } = state;
+    await this.gateway.enqueue(async () => {
+      const current = this.recovery.state;
+      if (current !== state || !canArchiveStaleRecovery(current)) {
+        throw new Error('The active recovery state changed before archival began.');
+      }
+      let confirmedReason: string = storedReason;
+      if (validatedEntry) {
+        const verification = await this.gateway.verifyRestoredEnvelope(validatedEntry);
+        if (verification.status === 'committed') {
+          if (!verification.confirmation) {
+            throw new GatewayError(
+              'Core confirmed the request without returning a receipt.',
+              null,
+              { code: 'UNVERIFIED_CONFIRMATION', retryable: false },
+            );
+          }
+          await this.recovery.promoteRestoredToConfirmed(
+            'stale',
+            validatedEntry,
+            verification.confirmation,
+          );
+          await this.finishConfirmedWrite(verification.confirmation);
+          return;
+        }
+        if (verification.status === 'current') {
+          await this.recovery.promoteRestoredToBlocked(validatedEntry, 'stale');
+          throw new Error('Core guards now match the stored request; it moved to replay-eligible instead of archiving.');
+        }
+        if (verification.status !== 'stale') {
+          await this.recovery.markRestoreBlocked(
+            verification.status,
+            evidence,
+            verification.reason,
+            evidence,
+          );
+          throw new Error(verification.reason);
+        }
+        confirmedReason = verification.reason || storedReason;
+      } else if (validatedPrepare) {
+        const verification = await this.aiActions.verifyRestoredPrepare(validatedPrepare);
+        if (verification.status === 'committed') {
+          const nextPrepare = await this.recovery.promoteRestoredPrepare(validatedPrepare, 'recovering', 'stale');
+          await this.gateway.call(['generate'], { expectJson: false });
+          await this.recovery.clearAiPrepare(nextPrepare);
+          await this.reloadStore();
+          return;
+        }
+        if (verification.status === 'current') {
+          await this.recovery.promoteRestoredPrepare(validatedPrepare, 'blocked', 'stale');
+          throw new Error('Core snapshot now matches the stored AI prepare request; it moved to replay-eligible instead of archiving.');
+        }
+        if (verification.status !== 'stale') {
+          await this.recovery.markRestoreBlocked(
+            verification.status,
+            evidence,
+            verification.reason,
+            evidence,
+          );
+          throw new Error(verification.reason);
+        }
+        confirmedReason = verification.reason || storedReason;
+      }
+
+      const verifyArchivedOnDisk = async (entry: ArchivedRecoveryEntryV1): Promise<boolean> => {
+        const dir = this.manifest?.dir;
+        if (!dir) return true;
+        const dataPath = `${dir}/data.json`;
+        const adapter = this.app.vault.adapter;
+        if (!await adapter.exists(dataPath)) return true;
+        const raw = await adapter.read(dataPath);
+        const parsed: unknown = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+        const archived = normalizeGatewayRecoveryArchive(
+          (parsed as { gatewayRecoveryArchive?: unknown }).gatewayRecoveryArchive,
+        );
+        return archived.some(
+          (row) => row.archive_id === entry.archive_id && row.evidence_sha256 === entry.evidence_sha256,
+        );
+      };
+
+      await this.recovery.archiveStaleIntent(evidence, confirmedReason, verifyArchivedOnDisk);
+    }).catch((error: unknown) => {
+      this.recoveryBlocked = this.recovery.unresolved;
+      this.redrawApplicationViews();
+      throw error;
+    });
+    this.recoveryBlocked = this.recovery.unresolved;
+    this.redrawApplicationViews();
+    new Notice(
+      this.recovery.unresolved
+        ? 'Recovery state updated; open Diagnostics → Gateway recovery for details.'
+        : 'Stale unresolved request archived as non-executable evidence; canonical writes are unblocked.',
+    );
   }
   /**
    * Retry the *same* request from Diagnostics. It never creates a new one:

@@ -79,6 +79,8 @@ export const DEFAULT_SETTINGS = {
    * rather than be narrowed — or worse, normalised away — on the way in.
    */
   gatewayRecovery: null as unknown,
+  /** Non-executable archive of reviewed stale intents retired from `gatewayRecovery`. */
+  gatewayRecoveryArchive: [] as unknown[],
 };
 
 /** Protocols an interface layer may hand to a viewer. Everything else — and

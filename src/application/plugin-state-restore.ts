@@ -5,7 +5,8 @@ import { sha256Hex } from '../infrastructure/text-hash';
 import { asAbilityDraft } from './ability-drafts';
 import { criterionKeys, emptyUiDrafts, normalizeUiDrafts, type LearningOSUiDrafts } from './draft-store';
 import {
-  clearDraftsOwnedBy, makeRestoreBlockedRecord, parseRestoreBlockedRecord, sameReceiptIdentity,
+  clearDraftsOwnedBy, makeRestoreBlockedRecord, normalizeGatewayRecoveryArchive,
+  parseRestoreBlockedRecord, sameReceiptIdentity,
   validateAiPrepareRecord, validateGatewayRecoveryRecord,
   type GatewayRecoveryEntry, type GatewayRecoveryRecordV3,
   type RestoreVerificationResult, type RestoreVerificationStatus,
@@ -244,6 +245,19 @@ export async function projectPluginStateForRestore(
   if ('atlasRecentConcepts' in source) report.dropped.push('atlasRecentConcepts (derived; rebuilds from use)');
   if ('navigation' in source) report.dropped.push('navigation (derived session state; starts from defaults)');
   settings.atlasRecentConcepts = [];
+
+  // Durable non-executable recovery archive: preserve valid entries without promoting execution.
+  const rawArchive = source.gatewayRecoveryArchive;
+  settings.gatewayRecoveryArchive = normalizeGatewayRecoveryArchive(rawArchive);
+  if (Array.isArray(rawArchive) && rawArchive.length > 0) {
+    if (settings.gatewayRecoveryArchive.length === rawArchive.length) {
+      report.restored.push('gatewayRecoveryArchive');
+    } else {
+      report.normalized.push('gatewayRecoveryArchive (dropped malformed archive entry)');
+    }
+  } else if (rawArchive !== undefined && !Array.isArray(rawArchive)) {
+    report.normalized.push('gatewayRecoveryArchive (not an array; reset to empty)');
+  }
   // Class C: classify historical confirmation before deciding restore eligibility.
   const rawRecovery = source.gatewayRecovery ?? null;
   if (rawRecovery === null) {

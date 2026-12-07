@@ -1,6 +1,7 @@
 import { manifestFreshness } from '../components';
 import { withRenderFocus } from '../accessibility/render-focus';
-import { ItemView, type WorkspaceLeaf } from 'obsidian';
+import { makeModalAccessible } from '../accessibility/modal';
+import { ItemView, Modal, Notice, type App, type WorkspaceLeaf } from 'obsidian';
 import {
   badge,
   button,
@@ -20,7 +21,11 @@ import { CONTRACT_VERSION, VIEW_DIAGNOSTICS, VIEW_REVIEW } from '../constants';
 import type { AppSurface } from '../app/surface';
 import type { BuildInfo } from '../infrastructure/build-info';
 import { errorMessage } from '../projection/readers';
-import { gatewayRecoverySummary } from '../application/gateway-recovery';
+import {
+  canArchiveStaleRecovery,
+  gatewayRecoverySummary,
+  type GatewayRecoveryState,
+} from '../application/gateway-recovery';
 import {
   asHealthReport,
   type HealthReportV1,
@@ -49,6 +54,8 @@ interface DiagnosticsGenerated {
 
 type DiagnosticsPlugin = Pick<
   AppSurface,
+  | 'archivedRecovery'
+  | 'archiveStaleRecovery'
   | 'copyText'
   | 'gateway'
   | 'gatewayRecoveryState'
@@ -881,60 +888,102 @@ export class DiagnosticsView extends ItemView {
     );
     if (state.kind === 'clear') {
       panel.createEl('p', { text: 'No unresolved Gateway write.' });
-      return;
-    }
-    const rows = gatewayRecoverySummary(state) ?? [];
-    factList(panel, rows);
-    const actions = root.createDiv({ cls: 'los-actions' });
-    if (state.kind === 'record' || (state.kind === 'restore-blocked' && state.validatedEntry)) {
-      const requestId = state.kind === 'record'
-        ? state.entry.envelope.request_id
-        : state.validatedEntry?.envelope.request_id ?? null;
-      if (requestId !== null) {
-        button(actions, 'Open operation', () => this.openOperation(requestId), 'info');
+    } else {
+      const rows = gatewayRecoverySummary(state) ?? [];
+      factList(panel, rows);
+      if (state.kind === 'restore-blocked') {
+        const guidance: Record<string, string> = {
+          stale: 'Core confirmed no receipt exists and guards have changed. Review details below and confirm archival to clear the active lock without replaying.',
+          'inconsistent-confirmation': 'This record carries a prior confirmation receipt that Core does not confirm. Execution and archival are blocked; use Check Core receipt or inspect operation logs.',
+          conflict: 'Core reported a receipt or identity conflict. Execution and archival remain blocked pending manual investigation.',
+          unavailable: 'Core history was temporarily unavailable. Re-check Core evidence once Core is reachable.',
+        };
+        panel.createEl('p', { cls: 'los-micro', text: guidance[state.classification] ?? state.error });
+      } else if (state.kind === 'malformed') {
+        panel.createEl('p', {
+          cls: 'los-micro',
+          text: 'This record failed structural or integrity verification. It remains non-executable and cannot be auto-cleared.',
+        });
       }
-    }
-    if (state.kind === 'restore-blocked') {
-      if ((state.classification === 'unavailable' || state.classification === 'inconsistent-confirmation')
-        && (state.validatedEntry || state.validatedPrepare)) {
+      const actions = root.createDiv({ cls: 'los-actions' });
+      if (state.kind === 'record' || (state.kind === 'restore-blocked' && state.validatedEntry)) {
+        const requestId = state.kind === 'record'
+          ? state.entry.envelope.request_id
+          : state.validatedEntry?.envelope.request_id ?? null;
+        if (requestId !== null) {
+          button(actions, 'Open operation', () => this.openOperation(requestId), 'info');
+        }
+      }
+      if (state.kind === 'restore-blocked') {
+        if (canArchiveStaleRecovery(state)) {
+          button(
+            actions,
+            'Review & archive stale intent',
+            () => {
+              new StaleRecoveryArchiveModal(this.app, this.plugin, state, () => this.render()).open();
+            },
+            'info',
+          );
+        }
+        if ((state.classification === 'unavailable' || state.classification === 'inconsistent-confirmation')
+          && (state.validatedEntry || state.validatedPrepare)) {
+          button(
+            actions,
+            state.classification === 'unavailable' ? 'Re-check Core evidence' : 'Check Core receipt',
+            () => void this.plugin.recheckRestoredEvidence(),
+            'info',
+          );
+        }
+      } else if (state.kind === 'record' && state.entry.record.phase !== 'confirmed'
+        && state.entry.record.confirmation === null) {
         button(
           actions,
-          state.classification === 'unavailable' ? 'Re-check Core evidence' : 'Check Core receipt',
-          () => void this.plugin.recheckRestoredEvidence(),
+          'Retry exact request',
+          () => void this.plugin.retryRecoveredWrite(),
+          'info',
+        );
+      } else if (state.kind === 'record') {
+        button(
+          actions,
+          'Finish confirmed write',
+          () => void this.plugin.retryRecoveredWrite(),
+          'info',
+        );
+      } else if (state.kind === 'ai-prepare') {
+        button(
+          actions,
+          'Retry exact request',
+          () => void this.plugin.retryRecoveredWrite(),
           'info',
         );
       }
-    } else if (state.kind === 'record' && state.entry.record.phase !== 'confirmed'
-      && state.entry.record.confirmation === null) {
       button(
         actions,
-        'Retry exact request',
-        () => void this.plugin.retryRecoveredWrite(),
-        'info',
-      );
-    } else if (state.kind === 'record') {
-      button(
-        actions,
-        'Finish confirmed write',
-        () => void this.plugin.retryRecoveredWrite(),
-        'info',
-      );
-    } else if (state.kind === 'ai-prepare') {
-      button(
-        actions,
-        'Retry exact request',
-        () => void this.plugin.retryRecoveredWrite(),
-        'info',
+        'Copy recovery summary',
+        () => this.plugin.copyText(
+          rows.map(([label, value]) => `${label}: ${value}`).join('\n'),
+        ),
+        'quiet',
       );
     }
-    button(
-      actions,
-      'Copy recovery summary',
-      () => this.plugin.copyText(
-        rows.map(([label, value]) => `${label}: ${value}`).join('\n'),
-      ),
-      'quiet',
-    );
+    const archived = this.plugin.archivedRecovery();
+    if (archived.length > 0) {
+      const archiveDetails = disclosure(
+        root,
+        `Archived non-executable intents (${archived.length})`,
+        'Reviewed stale intents kept for audit; never replayable or executable.',
+      );
+      for (const entry of archived.slice().reverse()) {
+        factList(archiveDetails, [
+          ['Archive ID', entry.archive_id],
+          ['Status', entry.status],
+          ['Archived', entry.archived_at],
+          ['Capability', entry.capability],
+          ['Request ID', entry.request_id ?? 'none'],
+          ['Evidence digest', entry.evidence_sha256],
+        ]);
+      }
+    }
   }
 
   private renderLegacy(root: HTMLElement): void {
@@ -1019,5 +1068,79 @@ export class DiagnosticsView extends ItemView {
       this.report = `${resolved.path} (${resolved.origin})\nFailed: ${errorMessage(error)}\nTried: ${resolved.attempted.join(', ')}`;
     }
     this.render();
+  }
+}
+
+class StaleRecoveryArchiveModal extends Modal {
+  private restoreAccessibility: (() => void) | null = null;
+  private archiving = false;
+  private showingDetails = false;
+
+  constructor(
+    app: App,
+    private readonly plugin: DiagnosticsPlugin,
+    private readonly state: Extract<GatewayRecoveryState, { kind: 'restore-blocked' }>,
+    private readonly onDone: () => void,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    const root = this.contentEl;
+    root.empty();
+    root.addClass('los-root', 'los-stale-archive-modal');
+    const heading = root.createEl('h2', {
+      text: 'Review & archive stale unresolved request',
+      attr: { id: 'los-stale-archive-heading' },
+    });
+    root.createEl('p', {
+      text: 'Archiving stores this stale intent locally as abandoned non-executable evidence (never creating a Core receipt or write) and clears the active recovery block.',
+    });
+    factList(root, gatewayRecoverySummary(this.state) ?? []);
+
+    const detailsContainer = root.createDiv({ cls: 'los-stale-archive-details' });
+    const renderDetails = () => {
+      detailsContainer.empty();
+      if (!this.showingDetails) return;
+      const pre = detailsContainer.createEl('pre', { cls: 'los-micro' });
+      pre.setText(JSON.stringify(this.state.evidence, null, 2));
+    };
+
+    const actions = root.createDiv({ cls: 'los-actions' });
+    const toggleBtn = button(actions, 'Show stored request details', () => {
+      this.showingDetails = !this.showingDetails;
+      toggleBtn.setText(this.showingDetails ? 'Hide stored request details' : 'Show stored request details');
+      renderDetails();
+    }, 'quiet');
+    const confirmBtn = button(actions, 'Confirm & archive stale intent', async () => {
+      if (this.archiving) return;
+      this.archiving = true;
+      confirmBtn.disabled = true;
+      confirmBtn.setText('Archiving…');
+      try {
+        await this.plugin.archiveStaleRecovery();
+        this.close();
+        this.onDone();
+      } catch (error: unknown) {
+        this.archiving = false;
+        confirmBtn.disabled = false;
+        confirmBtn.setText('Confirm & archive stale intent');
+        new Notice(errorMessage(error));
+      }
+    }, 'cta');
+    const cancelBtn = button(actions, 'Cancel', () => this.close(), 'quiet');
+
+    this.restoreAccessibility = makeModalAccessible(root, {
+      close: () => this.close(),
+      hostClass: 'los-modal--stale-archive',
+      initialFocus: () => cancelBtn,
+      labelledBy: heading.id,
+    });
+  }
+
+  onClose(): void {
+    this.restoreAccessibility?.();
+    this.restoreAccessibility = null;
+    this.contentEl.empty();
   }
 }

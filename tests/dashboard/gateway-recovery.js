@@ -1281,4 +1281,315 @@ module.exports = async function run() {
       }
     }
   }
+
+  heading('R02 recoverable non-executable stale archival, two-phase durability, and escalation');
+
+  {
+    const { Modal } = require('obsidian');
+    const mountStaleHarness = async (gatewayRecovery, { extraFiles = {}, extraDrafts = {}, runLosOverride = null } = {}) => {
+      const pluginDir = '.obsidian/plugins/learningos-ui';
+      const saved = {
+        uiDrafts: { inbox: { title: 'Recovered', text: 'a thought worth preserving' }, ...extraDrafts },
+        gatewayRecovery,
+      };
+      const source = JSON.stringify(saved);
+      const digest = require('node:crypto').createHash('sha256').update(source).digest('hex');
+      const statePath = `${pluginDir}/data.json`;
+      const files = new Map([
+        [`${pluginDir}/restore-plugin-state`, 'directory'],
+        [`${pluginDir}/restore-plugin-state/data.json`, source],
+        [`${pluginDir}/restore-plugin-state/manifest.json`, JSON.stringify({
+          schema_version: 1, type: 'backup-manifest',
+          plugin_state: { declared: true, present: true, path: statePath },
+          entries: [{ root: 'core', path: statePath, sha256: `sha256:${digest}`, size: Buffer.byteLength(source) }],
+        })],
+        ...Object.entries(extraFiles),
+      ]);
+      const start = async (overrideFn = runLosOverride) => {
+        const app = makeApp(FIXTURE);
+        const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test', dir: pluginDir });
+        app._plugin = plugin;
+        const adapter = app.vault.adapter;
+        const { exists, read } = adapter;
+        adapter.exists = async (target) => files.has(target) || exists.call(adapter, target);
+        adapter.read = async (target) => files.get(target) ?? read.call(adapter, target);
+        adapter.write = async (target, value) => files.set(target, value);
+        plugin.loadData = async () => (files.has(statePath) ? JSON.parse(files.get(statePath)) : null);
+        plugin.runLos = overrideFn ?? ((args, callback, stdin) => {
+          if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+          if (args[0] === 'health-report') return callback(null, JSON.stringify(HEALTH_REPORT_FIXTURE), '');
+          if (answerProjectionObservation(plugin, args, callback)) return;
+          if (!stdin) return callback(null, JSON.stringify({ ok: true }), '');
+          const req = JSON.parse(stdin);
+          const miss = gatewayRefusal(req, 'UNCONFIRMED', 'guards stale');
+          miss.error.details = { receipt_absent: true, guards_current: false };
+          return callback(Object.assign(new Error('stale'), { code: 2 }), JSON.stringify(miss), '');
+        });
+        await plugin.onload();
+        return plugin;
+      };
+      return { start, files, statePath };
+    };
+
+    // 1. Happy path: Diagnostics -> Review & archive modal -> local detail toggle -> Cancel safe -> Confirm archives cleanly -> fresh write succeeds -> survives restart non-executable.
+    {
+      const capCalls = [];
+      const h = await mountStaleHarness(clone(prepared));
+      let plugin = null;
+      plugin = await h.start((args, callback, stdin) => {
+        if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+        if (args[0] === 'health-report') return callback(null, JSON.stringify(HEALTH_REPORT_FIXTURE), '');
+        if (answerProjectionObservation(plugin, args, callback)) return;
+        if (stdin) capCalls.push({ args: args.slice(), env: JSON.parse(stdin) });
+        if (!stdin) return callback(null, JSON.stringify({ ok: true }), '');
+        const req = JSON.parse(stdin);
+        if (args.includes('--replay-only')) {
+          const miss = gatewayRefusal(req, 'UNCONFIRMED', 'guards stale');
+          miss.error.details = { receipt_absent: true, guards_current: false };
+          return callback(Object.assign(new Error('stale'), { code: 2 }), JSON.stringify(miss), '');
+        }
+        return callback(null, JSON.stringify(gatewayConfirmation(req)), '');
+      });
+      await plugin.app.workspace._ready();
+      // Read-only navigation works cleanly while blocked.
+      await plugin.nav.openDiagnostics();
+      const diag = plugin.app.workspace.getLeavesOfType(VIEW.diagnostics)[0].view;
+      check('R02 Diagnostics exposes Review & archive stale intent and keeps payload hidden',
+        Boolean(diag.contentEl.findText('los-btn', 'Review & archive stale intent'))
+        && !diag.contentEl.allText().includes('a thought worth recovering'));
+
+      diag.contentEl.findText('los-btn', 'Review & archive stale intent').fire('click');
+      const modal = Modal.last;
+      check('R02 review modal hides stored request JSON until explicitly requested locally',
+        modal && modal.contentEl.allText().includes('Confirm & archive stale intent')
+        && !modal.contentEl.allText().includes('a thought worth recovering'));
+
+      modal.contentEl.findText('los-btn', 'Show stored request details').fire('click');
+      check('R02 clicking Show stored request details displays raw intent locally inside modal',
+        modal.contentEl.allText().includes('a thought worth recovering'));
+      modal.contentEl.findText('los-btn', 'Cancel').fire('click');
+      check('R02 cancelling review leaves stale block active and archive empty',
+        plugin.settings.gatewayRecovery?.restore_blocked === 'stale'
+        && plugin.archivedRecovery().length === 0 && plugin.recoveryBlocked === true);
+
+      // Now open & confirm archival (also simulate double-click on Confirm!).
+      diag.contentEl.findText('los-btn', 'Review & archive stale intent').fire('click');
+      const confirmModal = Modal.last;
+      const confirmBtn = confirmModal.contentEl.findText('los-btn', 'Confirm & archive stale intent');
+      confirmBtn.fire('click');
+      confirmBtn.fire('click'); // second click while in-flight ignored cleanly
+      await waitFor(() => !plugin.recovery.unresolved && !plugin.gateway.isBusy);
+
+      check('R02 archiving moves stale record to archive, preserves user draft, and unblocks active slot',
+        plugin.settings.gatewayRecovery === null
+        && plugin.recovery.replayable() === null
+        && plugin.recovery.unresolved === false
+        && plugin.recoveryBlocked === false
+        && plugin.archivedRecovery().length === 1
+        && plugin.archivedRecovery()[0].status === 'abandoned-not-replayed'
+        && plugin.getInboxDraft().text === 'a thought worth preserving'
+        && capCalls.every((c) => c.args.includes('--replay-only')));
+      check('R02 Diagnostics displays archived non-executable history after clearing active slot',
+        diag.contentEl.allText().includes('Archived non-executable intents (1)')
+        && diag.contentEl.allText().includes('abandoned-not-replayed'));
+
+      // Unrelated fresh valid capture now succeeds ONCE!
+      const beforeNewWrites = capCalls.length;
+      const conf = await plugin.mutate(() => plugin.gateway.captureText('fresh capture after archival', 'Fresh'));
+      check('R02 unrelated fresh capture succeeds once after archiving stale intent',
+        conf.ok === true && capCalls.length === beforeNewWrites + 1 && plugin.settings.gatewayRecovery === null);
+      plugin.onunload();
+
+      // Restart: archived entry persists, active recovery stays clear, replayable() === null.
+      plugin = await h.start();
+      check('R02 restart preserves archived entry non-executable and keeps active recovery clear',
+        plugin.archivedRecovery().length === 1
+        && plugin.gatewayRecoveryState().kind === 'clear'
+        && plugin.recovery.replayable() === null
+        && plugin.recoveryBlocked === false);
+      plugin.onunload();
+    }
+
+    // 2. Phase 1 archive write failure -> preserves stale active block and rolls back in-memory archive!
+    {
+      const h = await mountStaleHarness(clone(prepared));
+      const plugin = await h.start();
+      const origWrite = plugin.app.vault.adapter.write;
+      plugin.app.vault.adapter.write = async () => { throw new Error('EIO phase 1'); };
+      let failed = null;
+      await plugin.archiveStaleRecovery().catch((e) => { failed = e; });
+      check('R02 Phase 1 archive persistence failure rolls back memory archive and keeps active block',
+        failed !== null
+        && plugin.archivedRecovery().length === 0
+        && plugin.settings.gatewayRecovery?.restore_blocked === 'stale'
+        && plugin.recoveryBlocked === true);
+      plugin.app.vault.adapter.write = origWrite;
+      plugin.onunload();
+    }
+
+    // 3. Phase 2 clear failure + reload between Phase 1 & Phase 2 -> idempotent completion without duplicate archive row!
+    {
+      const h = await mountStaleHarness(clone(prepared));
+      let plugin = await h.start();
+      let writes = 0;
+      const origWrite = plugin.app.vault.adapter.write.bind(plugin.app.vault.adapter);
+      plugin.app.vault.adapter.write = async (target, value) => {
+        writes += 1;
+        if (writes === 2) throw new Error('EIO phase 2');
+        return origWrite(target, value);
+      };
+      let phase2Err = null;
+      await plugin.archiveStaleRecovery().catch((e) => { phase2Err = e; });
+      const diskAfterCrash = JSON.parse(h.files.get(h.statePath));
+      check('R02 Phase 2 failure keeps archived entry on disk while rolling back active stale slot',
+        phase2Err !== null
+        && diskAfterCrash.gatewayRecovery?.restore_blocked === 'stale'
+        && Array.isArray(diskAfterCrash.gatewayRecoveryArchive)
+        && diskAfterCrash.gatewayRecoveryArchive.length === 1
+        && plugin.settings.gatewayRecovery?.restore_blocked === 'stale'
+        && plugin.recoveryBlocked === true);
+      plugin.onunload();
+
+      // Reload after crash between Phase 1 & Phase 2, then confirm archive completes cleanly without duplicating entry!
+      plugin = await h.start();
+      check('R02 reload between Phase 1 and Phase 2 remains safely blocked until archival finishes',
+        plugin.gatewayRecoveryState().kind === 'restore-blocked'
+        && plugin.recoveryBlocked === true
+        && plugin.archivedRecovery().length === 1);
+      await plugin.archiveStaleRecovery();
+      check('R02 completing interrupted archival deduplicates archive entry and clears active slot',
+        plugin.settings.gatewayRecovery === null
+        && plugin.recoveryBlocked === false
+        && plugin.archivedRecovery().length === 1);
+      plugin.onunload();
+    }
+
+    // 4. Host-swallowed adapter write verification failure -> refuses Phase 2 clear!
+    {
+      const h = await mountStaleHarness(clone(prepared));
+      const plugin = await h.start();
+      // Drop archive before returning so data.json on disk lacks archived entry despite saveData resolving.
+      plugin.app.vault.adapter.write = async () => undefined;
+      let verifyErr = null;
+      await plugin.archiveStaleRecovery().catch((e) => { verifyErr = e; });
+      check('R02 disk verification failure prevents clearing active slot',
+        verifyErr !== null && /could not be verified/i.test(verifyErr.message)
+        && plugin.settings.gatewayRecovery?.restore_blocked === 'stale'
+        && plugin.recoveryBlocked === true);
+      plugin.onunload();
+    }
+
+    // 5. Core reclassification right before archive confirmation (committed -> settles history; current -> promotes blocked)!
+    {
+      let liveMode = 'stale';
+      const h = await mountStaleHarness(clone(prepared));
+      let plugin = null;
+      plugin = await h.start((args, callback, stdin) => {
+        if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+        if (answerProjectionObservation(plugin, args, callback)) return;
+        const req = JSON.parse(stdin);
+        if (liveMode === 'committed') {
+          return callback(null, JSON.stringify({ ...gatewayConfirmation(req), replayed: true }), '');
+        }
+        const miss = gatewayRefusal(req, 'UNCONFIRMED', 'status check');
+        miss.error.details = { receipt_absent: true, guards_current: liveMode === 'current' };
+        return callback(Object.assign(new Error('miss'), { code: 2 }), JSON.stringify(miss), '');
+      });
+      liveMode = 'committed';
+      await plugin.archiveStaleRecovery();
+      check('R02 Core answering committed during archive review settles as history instead of archiving as abandoned',
+        plugin.settings.gatewayRecovery === null && plugin.archivedRecovery().length === 0 && plugin.recoveryBlocked === false);
+      plugin.onunload();
+
+      // Now test Core answering 'current' during archive confirm -> refuses archival & promotes to replay-eligible.
+      liveMode = 'stale';
+      const h2 = await mountStaleHarness(clone(prepared));
+      plugin = await h2.start((args, callback, stdin) => {
+        if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+        const req = JSON.parse(stdin);
+        const miss = gatewayRefusal(req, 'UNCONFIRMED', 'status check');
+        miss.error.details = { receipt_absent: true, guards_current: liveMode === 'current' };
+        return callback(Object.assign(new Error('miss'), { code: 2 }), JSON.stringify(miss), '');
+      });
+      liveMode = 'current';
+      let movedErr = null;
+      await plugin.archiveStaleRecovery().catch((e) => { movedErr = e; });
+      check('R02 Core answering current during archive review aborts archival and promotes to replay-eligible',
+        movedErr !== null
+        && plugin.gatewayRecoveryState().kind === 'record'
+        && plugin.settings.gatewayRecovery?.phase === 'blocked'
+        && plugin.archivedRecovery().length === 0);
+      plugin.onunload();
+    }
+
+    // 6. Non-archivable states (malformed, inconsistent-confirmation, conflict, unavailable, live blocked) refuse archival!
+    {
+      const nonArchivable = [
+        ['malformed', { ...clone(prepared), envelope_json: '{}' }],
+        ['inconsistent-confirmation', { ...clone(prepared), phase: 'confirmed', confirmation: gatewayConfirmation(JSON.parse(envelopeJson)) }],
+        ['conflict', { restore_blocked: 'conflict', evidence: clone(prepared), reason: 'conflict' }],
+        ['unavailable', { restore_blocked: 'unavailable', evidence: clone(prepared), reason: 'offline' }],
+      ];
+      for (const [label, record] of nonArchivable) {
+        const h = await mountStaleHarness(record, {
+          runLosOverride: (args, callback, stdin) => {
+            if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+            if (args[0] === 'health-report') return callback(null, JSON.stringify(HEALTH_REPORT_FIXTURE), '');
+            if (label === 'unavailable') return callback(new Error('offline'), '', '');
+            if (!stdin) return callback(null, JSON.stringify({ ok: true }), '');
+            const req = JSON.parse(stdin);
+            const miss = gatewayRefusal(req, 'UNCONFIRMED', 'miss');
+            miss.error.details = { receipt_absent: true, guards_current: false };
+            return callback(Object.assign(new Error('miss'), { code: 2 }), JSON.stringify(miss), '');
+          },
+        });
+        const plugin = await h.start();
+        await plugin.app.workspace._ready();
+        await plugin.nav.openDiagnostics();
+        const diag = plugin.app.workspace.getLeavesOfType(VIEW.diagnostics)[0].view;
+        await plugin.archiveStaleRecovery();
+        check(`R02 ${label} refuses archival and stays blocked`,
+          diag.contentEl.findText('los-btn', 'Review & archive stale intent') === null
+          && plugin.recoveryBlocked === true
+          && plugin.archivedRecovery().length === 0);
+        plugin.onunload();
+      }
+    }
+
+    // 7. V3 AI-prepare stale intent is archivable as abandoned non-executable without provider execution.
+    {
+      const aiStale = {
+        schema_version: 3, kind: 'ai-prepare', phase: 'prepared',
+        request_id: 'ai-request-20261207-000001-bb22cc33', action_id: 'garden.shelve',
+        target_kind: 'garden-note', target_id: 'garden-note-fixture-soft-knn',
+        provider: 'manual-bundle', expected_snapshot: `sha256:${'e'.repeat(64)}`,
+        created_at: '2026-12-07T00:00:00.000Z', last_error: null,
+      };
+      const aiCalls = [];
+      const h = await mountStaleHarness(aiStale, {
+        runLosOverride: (args, callback) => {
+          aiCalls.push(args.slice());
+          if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+          if (args[0] === 'ai-action-status') {
+            return callback(Object.assign(new Error('miss'), { code: 1 }), '', JSON.stringify({
+              error: { code: 'INVALID_REQUEST', details: { reason: 'NOT_FOUND' } },
+            }));
+          }
+          return callback(null, JSON.stringify({ ok: true }), '');
+        },
+      });
+      const plugin = await h.start();
+      check('R02 V3 stale AI prepare enters restore-blocked stale without running prepare',
+        plugin.gatewayRecoveryState().kind === 'restore-blocked'
+        && plugin.gatewayRecoveryState().classification === 'stale'
+        && !aiCalls.some((a) => a[0] === 'ai-action-prepare'));
+      await plugin.archiveStaleRecovery();
+      check('R02 V3 stale AI prepare archives cleanly without running ai-action-prepare',
+        plugin.settings.gatewayRecovery === null
+        && plugin.recoveryBlocked === false
+        && plugin.archivedRecovery().length === 1
+        && !aiCalls.some((a) => a[0] === 'ai-action-prepare'));
+      plugin.onunload();
+    }
+  }
 };

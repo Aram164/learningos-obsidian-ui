@@ -36298,7 +36298,9 @@ var DEFAULT_SETTINGS = {
    * that fails validation must reach Diagnostics exactly as it was written
    * rather than be narrowed — or worse, normalised away — on the way in.
    */
-  gatewayRecovery: null
+  gatewayRecovery: null,
+  /** Non-executable archive of reviewed stale intents retired from `gatewayRecovery`. */
+  gatewayRecoveryArchive: []
 };
 var NARROW_WINDOW_PX = 1100;
 var SAFE_URL_PROTOCOLS = ["https:", "http:"];
@@ -58349,6 +58351,42 @@ var MemoryGatewayRecoveryStore = class {
     await this.write(null);
   }
 };
+async function evidenceSha256(evidence2) {
+  const encoded = new TextEncoder().encode(JSON.stringify(evidence2));
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", encoded);
+  const hex2 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `sha256:${hex2}`;
+}
+function normalizeGatewayRecoveryArchive(value) {
+  if (!Array.isArray(value)) return [];
+  const entries2 = [];
+  for (const item of value) {
+    const obj = record4(item);
+    if (!obj || obj.schema_version !== 1 || !nonEmpty2(obj.archive_id) || !nonEmpty2(obj.archived_at) || !Number.isFinite(Date.parse(obj.archived_at)) || obj.classification !== "stale" || obj.status !== "abandoned-not-replayed" || !nonEmpty2(obj.capability) || !(obj.request_id === null || nonEmpty2(obj.request_id)) || !(obj.idempotency_key === null || nonEmpty2(obj.idempotency_key)) || !(obj.created_at === null || nonEmpty2(obj.created_at) && Number.isFinite(Date.parse(obj.created_at))) || !nonEmpty2(obj.reason) || typeof obj.evidence_sha256 !== "string" || !/^sha256:[0-9a-f]{64}$/.test(obj.evidence_sha256) || !("evidence" in obj)) {
+      continue;
+    }
+    entries2.push({
+      schema_version: 1,
+      archive_id: obj.archive_id,
+      archived_at: obj.archived_at,
+      classification: "stale",
+      status: "abandoned-not-replayed",
+      capability: obj.capability,
+      request_id: obj.request_id,
+      idempotency_key: obj.idempotency_key,
+      created_at: obj.created_at,
+      reason: obj.reason,
+      evidence_sha256: obj.evidence_sha256,
+      evidence: obj.evidence
+    });
+  }
+  return entries2;
+}
+function canArchiveStaleRecovery(state) {
+  if (state.kind !== "restore-blocked" || state.classification !== "stale") return false;
+  if (state.validatedPrepare !== null) return true;
+  return state.validatedEntry !== null && state.validatedEntry.record.confirmation === null;
+}
 var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
   constructor(settings, persist, onDraftDiagnostic) {
     super(true);
@@ -58368,6 +58406,9 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
   }
   get state() {
     return this.status;
+  }
+  archivedEntries() {
+    return normalizeGatewayRecoveryArchive(this.settings.gatewayRecoveryArchive);
   }
   replayable() {
     return this.status.kind === "record" ? this.status.entry : null;
@@ -58546,9 +58587,9 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     await this.persistSlotUnchecked(nextEntry.record, { kind: "record", entry: nextEntry }, nextEntry);
     return nextEntry;
   }
-  /** Promote clean unconfirmed `unavailable` restore evidence to replay-eligible `blocked` after Core proves `current`. */
-  async promoteRestoredToBlocked(entry) {
-    if (this.status.kind !== "restore-blocked" || this.status.classification !== "unavailable" || this.status.validatedEntry !== entry) {
+  /** Promote clean unconfirmed `unavailable` or `stale` restore evidence to replay-eligible `blocked` after Core proves `current`. */
+  async promoteRestoredToBlocked(entry, expectedClassification = "unavailable") {
+    if (this.status.kind !== "restore-blocked" || this.status.classification !== expectedClassification || this.status.validatedEntry !== entry) {
       throw new Error("The restored recovery evidence changed before re-classification.");
     }
     if (entry.record.confirmation !== null) {
@@ -58561,14 +58602,90 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     await this.persistSlotUnchecked(nextEntry.record, { kind: "record", entry: nextEntry }, nextEntry);
     return nextEntry;
   }
-  /** Promote re-verified `unavailable` AI prepare evidence to `ai-prepare`. */
-  async promoteRestoredPrepare(prepare, phase) {
-    if (this.status.kind !== "restore-blocked" || this.status.classification !== "unavailable" || this.status.validatedPrepare !== prepare) {
+  /** Promote re-verified `unavailable` or `stale` AI prepare evidence to `ai-prepare`. */
+  async promoteRestoredPrepare(prepare, phase, expectedClassification = "unavailable") {
+    if (this.status.kind !== "restore-blocked" || this.status.classification !== expectedClassification || this.status.validatedPrepare !== prepare) {
       throw new Error("The restored AI prepare evidence changed before promotion.");
     }
     const next = { ...prepare, phase, last_error: null };
     await this.persistSlotUnchecked(next, { kind: "ai-prepare", record: next }, null);
     return next;
+  }
+  /**
+   * Two-phase durable archival for definitively stale unconfirmed intents:
+   * 1) Persist archive entry while active slot remains blocked (and verify durability).
+   * 2) Clear active `gatewayRecovery` slot only after archival is proven durable.
+   */
+  async archiveStaleIntent(expectedEvidence, reason, verifyArchived) {
+    const active = this.status;
+    if (active.kind !== "restore-blocked" || active.classification !== "stale" || active.evidence !== expectedEvidence || !active.validatedPrepare && (!active.validatedEntry || active.validatedEntry.record.confirmation !== null)) {
+      throw new Error("Only a verified stale unconfirmed intent can be archived.");
+    }
+    const digest = await evidenceSha256(active.evidence);
+    const capability = active.validatedEntry ? active.validatedEntry.envelope.capability : `ai-action-prepare (${active.validatedPrepare.action_id})`;
+    const requestId = active.validatedEntry ? active.validatedEntry.envelope.request_id : active.validatedPrepare.request_id;
+    const idempotencyKey = active.validatedEntry ? active.validatedEntry.envelope.idempotency_key : null;
+    const createdAt = active.validatedEntry ? active.validatedEntry.record.created_at : active.validatedPrepare.created_at;
+    const archiveId = `archive-${digest.slice("sha256:".length, "sha256:".length + 16)}`;
+    const previousArchive = structuredClone(this.settings.gatewayRecoveryArchive ?? []);
+    const normalized = normalizeGatewayRecoveryArchive(previousArchive);
+    const existing = normalized.find((item) => item.archive_id === archiveId);
+    const archiveEntry = existing ?? {
+      schema_version: 1,
+      archive_id: archiveId,
+      archived_at: (/* @__PURE__ */ new Date()).toISOString(),
+      classification: "stale",
+      status: "abandoned-not-replayed",
+      capability,
+      request_id: requestId,
+      idempotency_key: idempotencyKey,
+      created_at: createdAt,
+      reason,
+      evidence_sha256: digest,
+      evidence: structuredClone(active.evidence)
+    };
+    const versionPhase1 = ++this.saveVersion;
+    if (!existing) {
+      this.settings.gatewayRecoveryArchive = [...normalized, archiveEntry];
+      try {
+        await this.persist();
+      } catch (error) {
+        if (this.saveVersion === versionPhase1) {
+          this.settings.gatewayRecoveryArchive = previousArchive;
+        }
+        throw error;
+      }
+      if (this.saveVersion !== versionPhase1) {
+        throw new Error("The Gateway recovery state changed while persisting archive evidence.");
+      }
+    }
+    if (verifyArchived && !await verifyArchived(archiveEntry)) {
+      if (this.saveVersion === versionPhase1) {
+        this.settings.gatewayRecoveryArchive = previousArchive;
+      }
+      throw new Error("Archive evidence could not be verified on disk; active write block preserved.");
+    }
+    const previousSlot = this.settings.gatewayRecovery;
+    const previousCurrent = this.current;
+    const previousStatus = this.status;
+    const versionPhase2 = ++this.saveVersion;
+    this.settings.gatewayRecovery = null;
+    this.current = null;
+    this.status = { kind: "clear" };
+    try {
+      await this.persist();
+    } catch (error) {
+      if (this.saveVersion === versionPhase2) {
+        this.settings.gatewayRecovery = previousSlot;
+        this.current = previousCurrent;
+        this.status = previousStatus;
+      }
+      throw error;
+    }
+    if (this.saveVersion !== versionPhase2) {
+      throw new Error("The Gateway recovery state changed while clearing the stale slot.");
+    }
+    return archiveEntry;
   }
   async writeSlot(slot, status, entry) {
     if (this.status.kind === "malformed" || this.status.kind === "restore-blocked") {
@@ -58929,7 +59046,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:e22972cf5324a8a05ae84d98354028dff51da8157e87eaee6e5e6ef9dae54df2" : "unavailable";
+  return true ? "sha256:c739dbe59f6effba5ff785a9caa724fab817a7b32dab541e17006d62ccd2784f" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -61396,56 +61513,98 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
     );
     if (state.kind === "clear") {
       panel.createEl("p", { text: "No unresolved Gateway write." });
-      return;
-    }
-    const rows2 = gatewayRecoverySummary(state) ?? [];
-    factList(panel, rows2);
-    const actions = root.createDiv({ cls: "los-actions" });
-    if (state.kind === "record" || state.kind === "restore-blocked" && state.validatedEntry) {
-      const requestId = state.kind === "record" ? state.entry.envelope.request_id : state.validatedEntry?.envelope.request_id ?? null;
-      if (requestId !== null) {
-        button(actions, "Open operation", () => this.openOperation(requestId), "info");
+    } else {
+      const rows2 = gatewayRecoverySummary(state) ?? [];
+      factList(panel, rows2);
+      if (state.kind === "restore-blocked") {
+        const guidance = {
+          stale: "Core confirmed no receipt exists and guards have changed. Review details below and confirm archival to clear the active lock without replaying.",
+          "inconsistent-confirmation": "This record carries a prior confirmation receipt that Core does not confirm. Execution and archival are blocked; use Check Core receipt or inspect operation logs.",
+          conflict: "Core reported a receipt or identity conflict. Execution and archival remain blocked pending manual investigation.",
+          unavailable: "Core history was temporarily unavailable. Re-check Core evidence once Core is reachable."
+        };
+        panel.createEl("p", { cls: "los-micro", text: guidance[state.classification] ?? state.error });
+      } else if (state.kind === "malformed") {
+        panel.createEl("p", {
+          cls: "los-micro",
+          text: "This record failed structural or integrity verification. It remains non-executable and cannot be auto-cleared."
+        });
       }
-    }
-    if (state.kind === "restore-blocked") {
-      if ((state.classification === "unavailable" || state.classification === "inconsistent-confirmation") && (state.validatedEntry || state.validatedPrepare)) {
+      const actions = root.createDiv({ cls: "los-actions" });
+      if (state.kind === "record" || state.kind === "restore-blocked" && state.validatedEntry) {
+        const requestId = state.kind === "record" ? state.entry.envelope.request_id : state.validatedEntry?.envelope.request_id ?? null;
+        if (requestId !== null) {
+          button(actions, "Open operation", () => this.openOperation(requestId), "info");
+        }
+      }
+      if (state.kind === "restore-blocked") {
+        if (canArchiveStaleRecovery(state)) {
+          button(
+            actions,
+            "Review & archive stale intent",
+            () => {
+              new StaleRecoveryArchiveModal(this.app, this.plugin, state, () => this.render()).open();
+            },
+            "info"
+          );
+        }
+        if ((state.classification === "unavailable" || state.classification === "inconsistent-confirmation") && (state.validatedEntry || state.validatedPrepare)) {
+          button(
+            actions,
+            state.classification === "unavailable" ? "Re-check Core evidence" : "Check Core receipt",
+            () => void this.plugin.recheckRestoredEvidence(),
+            "info"
+          );
+        }
+      } else if (state.kind === "record" && state.entry.record.phase !== "confirmed" && state.entry.record.confirmation === null) {
         button(
           actions,
-          state.classification === "unavailable" ? "Re-check Core evidence" : "Check Core receipt",
-          () => void this.plugin.recheckRestoredEvidence(),
+          "Retry exact request",
+          () => void this.plugin.retryRecoveredWrite(),
+          "info"
+        );
+      } else if (state.kind === "record") {
+        button(
+          actions,
+          "Finish confirmed write",
+          () => void this.plugin.retryRecoveredWrite(),
+          "info"
+        );
+      } else if (state.kind === "ai-prepare") {
+        button(
+          actions,
+          "Retry exact request",
+          () => void this.plugin.retryRecoveredWrite(),
           "info"
         );
       }
-    } else if (state.kind === "record" && state.entry.record.phase !== "confirmed" && state.entry.record.confirmation === null) {
       button(
         actions,
-        "Retry exact request",
-        () => void this.plugin.retryRecoveredWrite(),
-        "info"
-      );
-    } else if (state.kind === "record") {
-      button(
-        actions,
-        "Finish confirmed write",
-        () => void this.plugin.retryRecoveredWrite(),
-        "info"
-      );
-    } else if (state.kind === "ai-prepare") {
-      button(
-        actions,
-        "Retry exact request",
-        () => void this.plugin.retryRecoveredWrite(),
-        "info"
+        "Copy recovery summary",
+        () => this.plugin.copyText(
+          rows2.map(([label, value]) => `${label}: ${value}`).join("\n")
+        ),
+        "quiet"
       );
     }
-    button(
-      actions,
-      "Copy recovery summary",
-      () => this.plugin.copyText(
-        rows2.map(([label, value]) => `${label}: ${value}`).join("\n")
-      ),
-      "quiet"
-    );
+    const archived = this.plugin.archivedRecovery();
+    if (archived.length > 0) {
+      const archiveDetails = disclosure(
+        root,
+        `Archived non-executable intents (${archived.length})`,
+        "Reviewed stale intents kept for audit; never replayable or executable."
+      );
+      for (const entry of archived.slice().reverse()) {
+        factList(archiveDetails, [
+          ["Archive ID", entry.archive_id],
+          ["Status", entry.status],
+          ["Archived", entry.archived_at],
+          ["Capability", entry.capability],
+          ["Request ID", entry.request_id ?? "none"],
+          ["Evidence digest", entry.evidence_sha256]
+        ]);
+      }
+    }
   }
   renderLegacy(root) {
     const header = section(
@@ -61527,6 +61686,71 @@ Failed: ${errorMessage(error)}
 Tried: ${resolved.attempted.join(", ")}`;
     }
     this.render();
+  }
+};
+var StaleRecoveryArchiveModal = class extends import_obsidian21.Modal {
+  constructor(app, plugin, state, onDone) {
+    super(app);
+    this.plugin = plugin;
+    this.state = state;
+    this.onDone = onDone;
+  }
+  restoreAccessibility = null;
+  archiving = false;
+  showingDetails = false;
+  onOpen() {
+    const root = this.contentEl;
+    root.empty();
+    root.addClass("los-root", "los-stale-archive-modal");
+    const heading = root.createEl("h2", {
+      text: "Review & archive stale unresolved request",
+      attr: { id: "los-stale-archive-heading" }
+    });
+    root.createEl("p", {
+      text: "Archiving stores this stale intent locally as abandoned non-executable evidence (never creating a Core receipt or write) and clears the active recovery block."
+    });
+    factList(root, gatewayRecoverySummary(this.state) ?? []);
+    const detailsContainer = root.createDiv({ cls: "los-stale-archive-details" });
+    const renderDetails2 = () => {
+      detailsContainer.empty();
+      if (!this.showingDetails) return;
+      const pre = detailsContainer.createEl("pre", { cls: "los-micro" });
+      pre.setText(JSON.stringify(this.state.evidence, null, 2));
+    };
+    const actions = root.createDiv({ cls: "los-actions" });
+    const toggleBtn = button(actions, "Show stored request details", () => {
+      this.showingDetails = !this.showingDetails;
+      toggleBtn.setText(this.showingDetails ? "Hide stored request details" : "Show stored request details");
+      renderDetails2();
+    }, "quiet");
+    const confirmBtn = button(actions, "Confirm & archive stale intent", async () => {
+      if (this.archiving) return;
+      this.archiving = true;
+      confirmBtn.disabled = true;
+      confirmBtn.setText("Archiving\u2026");
+      try {
+        await this.plugin.archiveStaleRecovery();
+        this.close();
+        this.onDone();
+      } catch (error) {
+        this.archiving = false;
+        confirmBtn.disabled = false;
+        confirmBtn.setText("Confirm & archive stale intent");
+        new import_obsidian21.Notice(errorMessage(error));
+      }
+    }, "cta");
+    const cancelBtn = button(actions, "Cancel", () => this.close(), "quiet");
+    this.restoreAccessibility = makeModalAccessible(root, {
+      close: () => this.close(),
+      hostClass: "los-modal--stale-archive",
+      initialFocus: () => cancelBtn,
+      labelledBy: heading.id
+    });
+  }
+  onClose() {
+    this.restoreAccessibility?.();
+    this.restoreAccessibility = null;
+    this.contentEl.empty();
   }
 };
 
@@ -63806,6 +64030,17 @@ async function projectPluginStateForRestore(saved, env) {
   if ("atlasRecentConcepts" in source) report.dropped.push("atlasRecentConcepts (derived; rebuilds from use)");
   if ("navigation" in source) report.dropped.push("navigation (derived session state; starts from defaults)");
   settings.atlasRecentConcepts = [];
+  const rawArchive = source.gatewayRecoveryArchive;
+  settings.gatewayRecoveryArchive = normalizeGatewayRecoveryArchive(rawArchive);
+  if (Array.isArray(rawArchive) && rawArchive.length > 0) {
+    if (settings.gatewayRecoveryArchive.length === rawArchive.length) {
+      report.restored.push("gatewayRecoveryArchive");
+    } else {
+      report.normalized.push("gatewayRecoveryArchive (dropped malformed archive entry)");
+    }
+  } else if (rawArchive !== void 0 && !Array.isArray(rawArchive)) {
+    report.normalized.push("gatewayRecoveryArchive (not an array; reset to empty)");
+  }
   const rawRecovery = source.gatewayRecovery ?? null;
   if (rawRecovery === null) {
     settings.gatewayRecovery = null;
@@ -65608,7 +65843,8 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       ...DEFAULT_SETTINGS,
       ...savedSettings,
       uiDesign: savedUiDesign === BASE_VIEWS_DESIGN_ID ? BASE_VIEWS_DESIGN_ID : normalizeInterfaceDesign(savedUiDesign),
-      uiDrafts: normalizeUiDrafts(savedSettings.uiDrafts)
+      uiDrafts: normalizeUiDrafts(savedSettings.uiDrafts),
+      gatewayRecoveryArchive: normalizeGatewayRecoveryArchive(savedSettings.gatewayRecoveryArchive)
     };
     this.drafts = new DraftStore(this.settings, () => this.persistSettings());
     this.recovery = new SettingsGatewayRecoveryStore(
@@ -65884,6 +66120,111 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
   /** Metadata about an unresolved write, for Diagnostics. Never payload text. */
   gatewayRecoveryState() {
     return this.recovery.state;
+  }
+  /** Archived stale intents that were reviewed and removed from active recovery. */
+  archivedRecovery() {
+    return this.recovery.archivedEntries();
+  }
+  /**
+   * Archive a definitively stale unconfirmed restore intent after live Core
+   * re-verification confirms the receipt is still absent and guards are stale.
+   */
+  async archiveStaleRecovery() {
+    const state = this.recovery.state;
+    if (!canArchiveStaleRecovery(state)) {
+      new import_obsidian28.Notice("Only a verified stale unconfirmed request can be archived.");
+      return;
+    }
+    const { evidence: evidence2, validatedEntry, validatedPrepare, error: storedReason } = state;
+    await this.gateway.enqueue(async () => {
+      const current = this.recovery.state;
+      if (current !== state || !canArchiveStaleRecovery(current)) {
+        throw new Error("The active recovery state changed before archival began.");
+      }
+      let confirmedReason = storedReason;
+      if (validatedEntry) {
+        const verification = await this.gateway.verifyRestoredEnvelope(validatedEntry);
+        if (verification.status === "committed") {
+          if (!verification.confirmation) {
+            throw new GatewayError(
+              "Core confirmed the request without returning a receipt.",
+              null,
+              { code: "UNVERIFIED_CONFIRMATION", retryable: false }
+            );
+          }
+          await this.recovery.promoteRestoredToConfirmed(
+            "stale",
+            validatedEntry,
+            verification.confirmation
+          );
+          await this.finishConfirmedWrite(verification.confirmation);
+          return;
+        }
+        if (verification.status === "current") {
+          await this.recovery.promoteRestoredToBlocked(validatedEntry, "stale");
+          throw new Error("Core guards now match the stored request; it moved to replay-eligible instead of archiving.");
+        }
+        if (verification.status !== "stale") {
+          await this.recovery.markRestoreBlocked(
+            verification.status,
+            evidence2,
+            verification.reason,
+            evidence2
+          );
+          throw new Error(verification.reason);
+        }
+        confirmedReason = verification.reason || storedReason;
+      } else if (validatedPrepare) {
+        const verification = await this.aiActions.verifyRestoredPrepare(validatedPrepare);
+        if (verification.status === "committed") {
+          const nextPrepare = await this.recovery.promoteRestoredPrepare(validatedPrepare, "recovering", "stale");
+          await this.gateway.call(["generate"], { expectJson: false });
+          await this.recovery.clearAiPrepare(nextPrepare);
+          await this.reloadStore();
+          return;
+        }
+        if (verification.status === "current") {
+          await this.recovery.promoteRestoredPrepare(validatedPrepare, "blocked", "stale");
+          throw new Error("Core snapshot now matches the stored AI prepare request; it moved to replay-eligible instead of archiving.");
+        }
+        if (verification.status !== "stale") {
+          await this.recovery.markRestoreBlocked(
+            verification.status,
+            evidence2,
+            verification.reason,
+            evidence2
+          );
+          throw new Error(verification.reason);
+        }
+        confirmedReason = verification.reason || storedReason;
+      }
+      const verifyArchivedOnDisk = async (entry) => {
+        const dir = this.manifest?.dir;
+        if (!dir) return true;
+        const dataPath = `${dir}/data.json`;
+        const adapter = this.app.vault.adapter;
+        if (!await adapter.exists(dataPath)) return true;
+        const raw = await adapter.read(dataPath);
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+        const archived = normalizeGatewayRecoveryArchive(
+          parsed.gatewayRecoveryArchive
+        );
+        return archived.some(
+          (row2) => row2.archive_id === entry.archive_id && row2.evidence_sha256 === entry.evidence_sha256
+        );
+      };
+      await this.recovery.archiveStaleIntent(evidence2, confirmedReason, verifyArchivedOnDisk);
+    }).catch((error) => {
+      this.recoveryBlocked = this.recovery.unresolved;
+      this.redrawApplicationViews();
+      throw error;
+    });
+    this.recoveryBlocked = this.recovery.unresolved;
+    this.redrawApplicationViews();
+    new import_obsidian28.Notice(
+      this.recovery.unresolved ? "Recovery state updated; open Diagnostics \u2192 Gateway recovery for details." : "Stale unresolved request archived as non-executable evidence; canonical writes are unblocked."
+    );
   }
   /**
    * Retry the *same* request from Diagnostics. It never creates a new one:
