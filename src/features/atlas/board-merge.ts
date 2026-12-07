@@ -18,12 +18,20 @@ export interface NodeGeometry {
   height: number;
 }
 
+export interface PendingObjectEvidence {
+  id: string;
+  kind: 'node' | 'edge';
+  beforeSha256: string | null;
+  afterSha256: string | null;
+}
+
 export interface PendingBoardRefresh {
   before_working_sha256: string;
   after_working_sha256: string;
   target_template_sha256: string;
   after_managed_ids: string[];
   after_template_geometry?: Record<string, NodeGeometry>;
+  object_evidence?: PendingObjectEvidence[];
 }
 
 export interface BoardSidecar {
@@ -629,6 +637,15 @@ function validPendingRefresh(raw: unknown): raw is PendingBoardRefresh {
   if (typeof p.target_template_sha256 !== 'string' || !HEX64_RE.test(p.target_template_sha256)) return false;
   if (!validManagedIds(p.after_managed_ids)) return false;
   if (p.after_template_geometry !== undefined && !validGeometryMap(p.after_template_geometry)) return false;
+  if (p.object_evidence !== undefined) {
+    if (!Array.isArray(p.object_evidence)) return false;
+    for (const row of p.object_evidence as Array<Record<string, unknown>>) {
+      if (!row || typeof row !== 'object' || typeof row.id !== 'string' || !isReserved(row.id)) return false;
+      if (row.kind !== 'node' && row.kind !== 'edge') return false;
+      if (row.beforeSha256 !== null && (typeof row.beforeSha256 !== 'string' || !HEX64_RE.test(row.beforeSha256))) return false;
+      if (row.afterSha256 !== null && (typeof row.afterSha256 !== 'string' || !HEX64_RE.test(row.afterSha256))) return false;
+    }
+  }
   return true;
 }
 
