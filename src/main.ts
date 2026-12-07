@@ -21,7 +21,7 @@ import {
   type UnitNoteDraft,
 } from './application/draft-store';
 import type { AbilityDraft } from './application/ability-drafts';
-import { projectPluginStateForRestore, verifiedPluginState } from './application/plugin-state-restore';
+import { projectPluginStateForRestore, RESTORE_STAGING_DIR, verifiedPluginState } from './application/plugin-state-restore';
 import { AbilityHorizon } from './application/ability-horizon';
 import { PracticeSessionStore } from './application/practice-state';
 import { ShelvingChoiceStore } from './features/shelving/selection';
@@ -217,7 +217,10 @@ export class LearningOSUI extends Plugin implements AppSurface {
     const { dir } = this.manifest ?? {};
     if (!dir) return;
     const adapter = this.app.vault.adapter;
-    const staging = `${dir}/restore-plugin-state`;
+    const staging = RESTORE_STAGING_DIR;
+    if (await adapter.exists(`${dir}/restore-plugin-state`)) {
+      throw new Error('Legacy restore staging inside the plugin directory must be moved to .obsidian/learningos-ui-restore/ before restore.');
+    }
     // The operator stages a verified backup separately from the active file.
     // An active file always wins, including after a successful first load.
     if (!await adapter.exists(staging) || await adapter.exists(`${dir}/data.json`)) return;

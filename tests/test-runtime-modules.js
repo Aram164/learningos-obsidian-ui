@@ -25,7 +25,7 @@ const {
   buildAbilityObservationPayload,
   buildAbilityCandidatePayload,
 } = load('src/application/ability-draft-ownership.ts');
-const { projectPluginStateForRestore } = load('src/application/plugin-state-restore.ts');
+const { projectPluginStateForRestore, verifiedPluginState, strictParseJson, RESTORE_STAGING_DIR } = load('src/application/plugin-state-restore.ts');
 const {
   MemoryGatewayRecoveryStore,
   SettingsGatewayRecoveryStore,
@@ -4722,6 +4722,35 @@ function routerPlugin(settings = {}) {
     assert.ok(res.report.dropped.some((s) => s.startsWith('atlasRecentConcepts')));
     assert.ok(res.report.dropped.some((s) => s.startsWith('navigation')));
     assert.ok(res.report.dropped.some((s) => s.startsWith('unknownFutureField')));
+  });
+
+  await test('R05 verifiedPluginState enforces strict manifest, aggregate, and provenance binding', async () => {
+    const crypto = require('node:crypto');
+    const canon = (v) => {
+      if (v === null || typeof v !== 'object') return JSON.stringify(v);
+      if (Array.isArray(v)) return `[${v.map(canon).join(',')}]`;
+      return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}`;
+    };
+    const stateText = JSON.stringify({ uiDrafts: {}, pinHome: true });
+    const digest = crypto.createHash('sha256').update(stateText).digest('hex');
+    const entries = [{ root: 'core', path: '.obsidian/plugins/learningos-ui/data.json', sha256: `sha256:${digest}`, size: Buffer.byteLength(stateText) }];
+    const manifest = (over = {}) => JSON.stringify({
+      schema_version: 1, type: 'backup-manifest', generated_at: '2026-12-07T00:00:00.000Z',
+      roots: ['core', 'materials', 'ui'], materials_aliases: {},
+      plugin_state: { declared: true, present: true, path: '.obsidian/plugins/learningos-ui/data.json' },
+      provenance: { core: { revision: 'x', dirty: false }, ui: { revision: 'y', dirty: false }, data_contract_version: 70 },
+      entries, aggregate_sha256: `sha256:${crypto.createHash('sha256').update(canon(entries)).digest('hex')}`,
+      ...over,
+    });
+    assert.equal(RESTORE_STAGING_DIR, '.obsidian/learningos-ui-restore');
+    assert.deepEqual(verifiedPluginState(manifest(), stateText), JSON.parse(stateText));
+    assert.throws(() => verifiedPluginState(manifest({ aggregate_sha256: `sha256:${'0'.repeat(64)}` }), stateText), /aggregate/);
+    assert.throws(() => verifiedPluginState(manifest({ plugin_state: { declared: true, present: false, path: '.obsidian/plugins/learningos-ui/data.json', coverage: 'excluded-by-operator', reason: 'operator-skipped' } }), stateText), /excluded/);
+    assert.throws(() => verifiedPluginState(manifest(), stateText, { expectedContractVersion: 71 }), /contract/);
+    assert.throws(() => verifiedPluginState(manifest(), '{"api_key":"x"}'), /malformed/);
+    assert.throws(() => strictParseJson('{"a":1,"a":2}'), /malformed/);
+    assert.throws(() => strictParseJson('{"a":NaN}'), /malformed/);
+    assert.throws(() => strictParseJson('{"gatewayRecovery":{"envelope_json":"{\\"client_secret\\":\\"x\\"}"}}'), /malformed/);
   });
 
   if (failures) {

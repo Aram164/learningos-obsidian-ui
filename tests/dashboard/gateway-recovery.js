@@ -36,6 +36,28 @@ const {
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
+function canonicalJson(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(',')}}`;
+}
+function fullBackupManifest(statePath, source) {
+  const digest = require('node:crypto').createHash('sha256').update(source).digest('hex');
+  const entries = [{ root: 'core', path: statePath, sha256: `sha256:${digest}`, size: Buffer.byteLength(source) }];
+  const aggregate = require('node:crypto').createHash('sha256').update(canonicalJson(entries)).digest('hex');
+  return JSON.stringify({
+    schema_version: 1, type: 'backup-manifest',
+    generated_at: '2026-12-07T00:00:00.000Z',
+    roots: ['core', 'materials', 'ui'],
+    materials_aliases: {},
+    plugin_state: { declared: true, present: true, path: statePath },
+    provenance: { core: { revision: 'test', dirty: false }, ui: { revision: 'test', dirty: false }, data_contract_version: 70 },
+    entries, aggregate_sha256: `sha256:${aggregate}`,
+  });
+}
+const RESTORE_DIR = '.obsidian/learningos-ui-restore';
+
 /** Run one real capture and keep the record exactly as it was before sending. */
 async function preparedFixture() {
   const { plugin } = await build();
@@ -75,13 +97,9 @@ module.exports = async function run() {
     const digest = require('node:crypto').createHash('sha256').update(source).digest('hex');
     const statePath = `${pluginDir}/data.json`;
     const files = new Map([
-      [`${pluginDir}/restore-plugin-state`, 'directory'],
-      [`${pluginDir}/restore-plugin-state/data.json`, source],
-      [`${pluginDir}/restore-plugin-state/manifest.json`, JSON.stringify({
-        schema_version: 1, type: 'backup-manifest',
-        plugin_state: { declared: true, present: true, path: statePath },
-        entries: [{ root: 'core', path: statePath, sha256: `sha256:${digest}`, size: Buffer.byteLength(source) }],
-      })],
+      [`${RESTORE_DIR}`, 'directory'],
+      [`${RESTORE_DIR}/data.json`, source],
+      [`${RESTORE_DIR}/manifest.json`, fullBackupManifest(statePath, source)],
     ]);
     const calls = [];
     const start = async () => {
@@ -1004,13 +1022,9 @@ module.exports = async function run() {
       const digest = require('node:crypto').createHash('sha256').update(source).digest('hex');
       const statePath = `${pluginDir}/data.json`;
       const files = new Map([
-        [`${pluginDir}/restore-plugin-state`, 'directory'],
-        [`${pluginDir}/restore-plugin-state/data.json`, source],
-        [`${pluginDir}/restore-plugin-state/manifest.json`, JSON.stringify({
-          schema_version: 1, type: 'backup-manifest',
-          plugin_state: { declared: true, present: true, path: statePath },
-          entries: [{ root: 'core', path: statePath, sha256: `sha256:${digest}`, size: Buffer.byteLength(source) }],
-        })],
+        [`${RESTORE_DIR}`, 'directory'],
+        [`${RESTORE_DIR}/data.json`, source],
+        [`${RESTORE_DIR}/manifest.json`, fullBackupManifest(statePath, source)],
       ]);
       const start = async (overrideRunLos = runLosImpl) => {
         const app = makeApp(FIXTURE);
@@ -1296,13 +1310,9 @@ module.exports = async function run() {
       const digest = require('node:crypto').createHash('sha256').update(source).digest('hex');
       const statePath = `${pluginDir}/data.json`;
       const files = new Map([
-        [`${pluginDir}/restore-plugin-state`, 'directory'],
-        [`${pluginDir}/restore-plugin-state/data.json`, source],
-        [`${pluginDir}/restore-plugin-state/manifest.json`, JSON.stringify({
-          schema_version: 1, type: 'backup-manifest',
-          plugin_state: { declared: true, present: true, path: statePath },
-          entries: [{ root: 'core', path: statePath, sha256: `sha256:${digest}`, size: Buffer.byteLength(source) }],
-        })],
+        [`${RESTORE_DIR}`, 'directory'],
+        [`${RESTORE_DIR}/data.json`, source],
+        [`${RESTORE_DIR}/manifest.json`, fullBackupManifest(statePath, source)],
         ...Object.entries(extraFiles),
       ]);
       const start = async (overrideFn = runLosOverride) => {

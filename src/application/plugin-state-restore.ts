@@ -66,22 +66,203 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const BACKUP_STATE_PATH = '.obsidian/plugins/learningos-ui/data.json';
+export const RESTORE_STAGING_DIR = '.obsidian/learningos-ui-restore';
 
-export function verifiedPluginState(manifestText: string, stateText: string): Record<string, unknown> {
-  const inventory: unknown = JSON.parse(manifestText);
+const SENSITIVE_PLUGIN_STATE_KEYS = new Set([
+  'apikey', 'token', 'accesstoken', 'refreshtoken', 'authtoken', 'bearertoken',
+  'apitoken', 'secret', 'clientsecret', 'apisecret', 'password', 'passphrase',
+  'credential', 'credentials', 'authorization', 'privatekey', 'cookie',
+]);
+const MAX_JSON_DEPTH = 100;
+
+/** Strict RFC 8259 parser: rejects NaN/Infinity, duplicate keys, excess depth. */
+export function strictParseJson(text: string): unknown {
+  let i = 0;
+  const fail = (): never => { throw new Error('malformed JSON'); };
+  const ws = (): void => { while (i < text.length && ' \t\n\r'.includes(text[i]!)) i += 1; };
+  function parseValue(depth: number): unknown {
+    if (depth > MAX_JSON_DEPTH) fail();
+    ws();
+    const c = text[i];
+    if (c === '{') return parseObject(depth);
+    if (c === '[') return parseArray(depth);
+    if (c === '"') return parseString();
+    if (c === 't') { expect('true'); return true; }
+    if (c === 'f') { expect('false'); return false; }
+    if (c === 'n') { expect('null'); return null; }
+    return parseNumber();
+  }
+  function expect(lit: string): void {
+    if (text.slice(i, i + lit.length) !== lit) fail();
+    i += lit.length;
+  }
+  function parseString(): string {
+    if (text[i] !== '"') fail();
+    i += 1;
+    let out = '';
+    while (i < text.length) {
+      const c = text[i]!;
+      if (c === '"') { i += 1; return out; }
+      if (c === '\\') {
+        const e = text[i + 1];
+        if (e === 'u') {
+          const hex = text.slice(i + 2, i + 6);
+          if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail();
+          out += String.fromCharCode(parseInt(hex, 16));
+          i += 6;
+        } else if (e !== undefined && '"\\/bfnrt'.includes(e)) {
+          out += ({ '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' } as Record<string, string>)[e];
+          i += 2;
+        } else fail();
+      } else if (c < ' ') fail();
+      else { out += c; i += 1; }
+    }
+    return fail();
+  }
+  function parseNumber(): number {
+    const m = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text.slice(i));
+    if (!m) return fail();
+    i += m[0]!.length;
+    const n = Number(m[0]);
+    if (!Number.isFinite(n)) fail();
+    return n;
+  }
+  function parseObject(depth: number): Record<string, unknown> {
+    i += 1;
+    const obj: Record<string, unknown> = {};
+    ws();
+    if (text[i] === '}') { i += 1; return obj; }
+    for (;;) {
+      ws();
+      const key = parseString();
+      if (key in obj) fail();
+      const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (SENSITIVE_PLUGIN_STATE_KEYS.has(normalized)) {
+        throw new Error('plugin state carries a credential-bearing field');
+      }
+      ws();
+      if (text[i] !== ':') fail();
+      i += 1;
+      obj[key] = parseValue(depth + 1);
+      ws();
+      if (text[i] === ',') { i += 1; continue; }
+      if (text[i] === '}') { i += 1; return obj; }
+      fail();
+    }
+  }
+  function parseArray(depth: number): unknown[] {
+    i += 1;
+    const arr: unknown[] = [];
+    ws();
+    if (text[i] === ']') { i += 1; return arr; }
+    for (;;) {
+      arr.push(parseValue(depth + 1));
+      ws();
+      if (text[i] === ',') { i += 1; continue; }
+      if (text[i] === ']') { i += 1; return arr; }
+      fail();
+    }
+  }
+  const value = parseValue(0);
+  ws();
+  if (i !== text.length) fail();
+  validateEnvelopeJson(value);
+  return value;
+}
+
+function validateEnvelopeJson(value: unknown): void {
+  const pending: unknown[] = [value];
+  while (pending.length) {
+    const cur = pending.pop();
+    if (isRecord(cur)) {
+      for (const [k, v] of Object.entries(cur)) {
+        if (k === 'envelope_json') {
+          if (typeof v !== 'string') throw new Error('malformed JSON');
+          const inner = strictParseJsonInner(v);
+          if (!isRecord(inner)) throw new Error('malformed JSON');
+        } else pending.push(v);
+      }
+    } else if (Array.isArray(cur)) pending.push(...cur);
+  }
+}
+function strictParseJsonInner(text: string): unknown {
+  // Reuse strict parser without recursive envelope expansion loops.
+  const saved = text;
+  try { return strictParseJson(saved); } catch { throw new Error('malformed JSON'); }
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) as string;
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  const keys = Object.keys(value as Record<string, unknown>).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson((value as Record<string, unknown>)[k])}`).join(',')}}`;
+}
+
+export interface VerifiedPluginStateOptions {
+  readonly expectedContractVersion?: number | null;
+}
+
+export function verifiedPluginState(
+  manifestText: string,
+  stateText: string,
+  options: VerifiedPluginStateOptions = {},
+): Record<string, unknown> {
+  let inventory: unknown;
+  let state: unknown;
+  try {
+    inventory = strictParseJson(manifestText);
+    state = strictParseJson(stateText);
+  } catch {
+    throw new Error('The staged backup manifest or plugin state is malformed or credential-bearing.');
+  }
+  if (isRecord(inventory) && isRecord(inventory.plugin_state)
+    && inventory.plugin_state.coverage === 'excluded-by-operator') {
+    throw new Error('This backup excluded plugin state by operator decision; there is no plugin state to restore.');
+  }
   if (!isRecord(inventory) || inventory.schema_version !== 1 || inventory.type !== 'backup-manifest'
+    || typeof inventory.generated_at !== 'string' || !Number.isFinite(Date.parse(inventory.generated_at))
+    || !Array.isArray(inventory.roots)
     || !isRecord(inventory.plugin_state) || inventory.plugin_state.path !== BACKUP_STATE_PATH
     || inventory.plugin_state.declared !== true || inventory.plugin_state.present !== true
     || !Array.isArray(inventory.entries)) {
     throw new Error('The backup inventory does not declare plugin state.');
   }
-  const rows = inventory.entries.filter((row: unknown) => isRecord(row)
-    && row.root === 'core' && row.path === BACKUP_STATE_PATH);
-  if (rows.length !== 1 || rows[0].size !== new TextEncoder().encode(stateText).byteLength
-    || rows[0].sha256 !== `sha256:${sha256Hex(stateText)}`) {
+  const rootSets = ['core,materials,ui', 'core,materials,reading-memory,ui'];
+  if (!rootSets.includes([...inventory.roots as string[]].sort().join(','))) {
+    throw new Error('The backup inventory roots are not a recognized backup.');
+  }
+  if (!isRecord(inventory.provenance) || !isRecord(inventory.provenance.core)
+    || !isRecord(inventory.provenance.ui)
+    || !(typeof inventory.provenance.data_contract_version === 'number'
+      || inventory.provenance.data_contract_version === null)) {
+    throw new Error('The backup inventory lacks provenance binding.');
+  }
+  if (options.expectedContractVersion != null
+    && inventory.provenance.data_contract_version !== options.expectedContractVersion) {
+    throw new Error('The backup data contract does not match this plugin build.');
+  }
+  const seen = new Set<string>();
+  for (const row of inventory.entries as unknown[]) {
+    if (!isRecord(row) || !['core', 'materials', 'reading-memory', 'ui'].includes(String(row.root))
+      || typeof row.path !== 'string' || !row.path || row.path.startsWith('/')
+      || row.path.split('/').includes('..')
+      || typeof row.size !== 'number' || !Number.isSafeInteger(row.size) || (row.size as number) < 0
+      || typeof row.sha256 !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(row.sha256)) {
+      throw new Error('The backup inventory contains a malformed entry.');
+    }
+    const id = `${row.root}\n${row.path}`;
+    if (seen.has(id)) throw new Error('The backup inventory contains duplicate entries.');
+    seen.add(id);
+  }
+  if (typeof inventory.aggregate_sha256 !== 'string'
+    || inventory.aggregate_sha256 !== `sha256:${sha256Hex(canonicalJson(inventory.entries))}`) {
+    throw new Error('The backup inventory aggregate digest does not match its entries.');
+  }
+  const rows = (inventory.entries as Record<string, unknown>[]).filter((row) => row.root === 'core' && row.path === BACKUP_STATE_PATH);
+  if (rows.length !== 1 || rows[0]!.size !== new TextEncoder().encode(stateText).byteLength
+    || rows[0]!.sha256 !== `sha256:${sha256Hex(stateText)}`) {
     throw new Error('The staged plugin state differs from its backup inventory.');
   }
-  const state: unknown = JSON.parse(stateText);
   if (!isRecord(state)) throw new Error('The staged plugin state must be a JSON object.');
   return state;
 }

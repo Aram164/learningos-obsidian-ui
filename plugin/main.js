@@ -59046,7 +59046,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:a94aea4eab05401e5b2114adb020ff9fc36413451a28077dc888e8eae1b05017" : "unavailable";
+  return true ? "sha256:aec5af28556547628eda1a03dc887a6a997f8f79b076b9466a0a586f40b75d50" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -63889,16 +63889,228 @@ function isRecord2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 var BACKUP_STATE_PATH = ".obsidian/plugins/learningos-ui/data.json";
-function verifiedPluginState(manifestText, stateText) {
-  const inventory = JSON.parse(manifestText);
-  if (!isRecord2(inventory) || inventory.schema_version !== 1 || inventory.type !== "backup-manifest" || !isRecord2(inventory.plugin_state) || inventory.plugin_state.path !== BACKUP_STATE_PATH || inventory.plugin_state.declared !== true || inventory.plugin_state.present !== true || !Array.isArray(inventory.entries)) {
+var RESTORE_STAGING_DIR = ".obsidian/learningos-ui-restore";
+var SENSITIVE_PLUGIN_STATE_KEYS = /* @__PURE__ */ new Set([
+  "apikey",
+  "token",
+  "accesstoken",
+  "refreshtoken",
+  "authtoken",
+  "bearertoken",
+  "apitoken",
+  "secret",
+  "clientsecret",
+  "apisecret",
+  "password",
+  "passphrase",
+  "credential",
+  "credentials",
+  "authorization",
+  "privatekey",
+  "cookie"
+]);
+var MAX_JSON_DEPTH = 100;
+function strictParseJson(text4) {
+  let i = 0;
+  const fail = () => {
+    throw new Error("malformed JSON");
+  };
+  const ws = () => {
+    while (i < text4.length && " 	\n\r".includes(text4[i])) i += 1;
+  };
+  function parseValue(depth) {
+    if (depth > MAX_JSON_DEPTH) fail();
+    ws();
+    const c = text4[i];
+    if (c === "{") return parseObject(depth);
+    if (c === "[") return parseArray(depth);
+    if (c === '"') return parseString();
+    if (c === "t") {
+      expect("true");
+      return true;
+    }
+    if (c === "f") {
+      expect("false");
+      return false;
+    }
+    if (c === "n") {
+      expect("null");
+      return null;
+    }
+    return parseNumber();
+  }
+  function expect(lit) {
+    if (text4.slice(i, i + lit.length) !== lit) fail();
+    i += lit.length;
+  }
+  function parseString() {
+    if (text4[i] !== '"') fail();
+    i += 1;
+    let out = "";
+    while (i < text4.length) {
+      const c = text4[i];
+      if (c === '"') {
+        i += 1;
+        return out;
+      }
+      if (c === "\\") {
+        const e = text4[i + 1];
+        if (e === "u") {
+          const hex2 = text4.slice(i + 2, i + 6);
+          if (!/^[0-9a-fA-F]{4}$/.test(hex2)) fail();
+          out += String.fromCharCode(parseInt(hex2, 16));
+          i += 6;
+        } else if (e !== void 0 && '"\\/bfnrt'.includes(e)) {
+          out += { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "	" }[e];
+          i += 2;
+        } else fail();
+      } else if (c < " ") fail();
+      else {
+        out += c;
+        i += 1;
+      }
+    }
+    return fail();
+  }
+  function parseNumber() {
+    const m = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text4.slice(i));
+    if (!m) return fail();
+    i += m[0].length;
+    const n = Number(m[0]);
+    if (!Number.isFinite(n)) fail();
+    return n;
+  }
+  function parseObject(depth) {
+    i += 1;
+    const obj = {};
+    ws();
+    if (text4[i] === "}") {
+      i += 1;
+      return obj;
+    }
+    for (; ; ) {
+      ws();
+      const key = parseString();
+      if (key in obj) fail();
+      const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (SENSITIVE_PLUGIN_STATE_KEYS.has(normalized)) {
+        throw new Error("plugin state carries a credential-bearing field");
+      }
+      ws();
+      if (text4[i] !== ":") fail();
+      i += 1;
+      obj[key] = parseValue(depth + 1);
+      ws();
+      if (text4[i] === ",") {
+        i += 1;
+        continue;
+      }
+      if (text4[i] === "}") {
+        i += 1;
+        return obj;
+      }
+      fail();
+    }
+  }
+  function parseArray(depth) {
+    i += 1;
+    const arr = [];
+    ws();
+    if (text4[i] === "]") {
+      i += 1;
+      return arr;
+    }
+    for (; ; ) {
+      arr.push(parseValue(depth + 1));
+      ws();
+      if (text4[i] === ",") {
+        i += 1;
+        continue;
+      }
+      if (text4[i] === "]") {
+        i += 1;
+        return arr;
+      }
+      fail();
+    }
+  }
+  const value = parseValue(0);
+  ws();
+  if (i !== text4.length) fail();
+  validateEnvelopeJson(value);
+  return value;
+}
+function validateEnvelopeJson(value) {
+  const pending = [value];
+  while (pending.length) {
+    const cur = pending.pop();
+    if (isRecord2(cur)) {
+      for (const [k, v] of Object.entries(cur)) {
+        if (k === "envelope_json") {
+          if (typeof v !== "string") throw new Error("malformed JSON");
+          const inner = strictParseJsonInner(v);
+          if (!isRecord2(inner)) throw new Error("malformed JSON");
+        } else pending.push(v);
+      }
+    } else if (Array.isArray(cur)) pending.push(...cur);
+  }
+}
+function strictParseJsonInner(text4) {
+  const saved = text4;
+  try {
+    return strictParseJson(saved);
+  } catch {
+    throw new Error("malformed JSON");
+  }
+}
+function canonicalJson2(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson2).join(",")}]`;
+  const keys = Object.keys(value).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson2(value[k])}`).join(",")}}`;
+}
+function verifiedPluginState(manifestText, stateText, options = {}) {
+  let inventory;
+  let state;
+  try {
+    inventory = strictParseJson(manifestText);
+    state = strictParseJson(stateText);
+  } catch {
+    throw new Error("The staged backup manifest or plugin state is malformed or credential-bearing.");
+  }
+  if (isRecord2(inventory) && isRecord2(inventory.plugin_state) && inventory.plugin_state.coverage === "excluded-by-operator") {
+    throw new Error("This backup excluded plugin state by operator decision; there is no plugin state to restore.");
+  }
+  if (!isRecord2(inventory) || inventory.schema_version !== 1 || inventory.type !== "backup-manifest" || typeof inventory.generated_at !== "string" || !Number.isFinite(Date.parse(inventory.generated_at)) || !Array.isArray(inventory.roots) || !isRecord2(inventory.plugin_state) || inventory.plugin_state.path !== BACKUP_STATE_PATH || inventory.plugin_state.declared !== true || inventory.plugin_state.present !== true || !Array.isArray(inventory.entries)) {
     throw new Error("The backup inventory does not declare plugin state.");
   }
-  const rows2 = inventory.entries.filter((row2) => isRecord2(row2) && row2.root === "core" && row2.path === BACKUP_STATE_PATH);
+  const rootSets = ["core,materials,ui", "core,materials,reading-memory,ui"];
+  if (!rootSets.includes([...inventory.roots].sort().join(","))) {
+    throw new Error("The backup inventory roots are not a recognized backup.");
+  }
+  if (!isRecord2(inventory.provenance) || !isRecord2(inventory.provenance.core) || !isRecord2(inventory.provenance.ui) || !(typeof inventory.provenance.data_contract_version === "number" || inventory.provenance.data_contract_version === null)) {
+    throw new Error("The backup inventory lacks provenance binding.");
+  }
+  if (options.expectedContractVersion != null && inventory.provenance.data_contract_version !== options.expectedContractVersion) {
+    throw new Error("The backup data contract does not match this plugin build.");
+  }
+  const seen = /* @__PURE__ */ new Set();
+  for (const row2 of inventory.entries) {
+    if (!isRecord2(row2) || !["core", "materials", "reading-memory", "ui"].includes(String(row2.root)) || typeof row2.path !== "string" || !row2.path || row2.path.startsWith("/") || row2.path.split("/").includes("..") || typeof row2.size !== "number" || !Number.isSafeInteger(row2.size) || row2.size < 0 || typeof row2.sha256 !== "string" || !/^sha256:[0-9a-f]{64}$/.test(row2.sha256)) {
+      throw new Error("The backup inventory contains a malformed entry.");
+    }
+    const id = `${row2.root}
+${row2.path}`;
+    if (seen.has(id)) throw new Error("The backup inventory contains duplicate entries.");
+    seen.add(id);
+  }
+  if (typeof inventory.aggregate_sha256 !== "string" || inventory.aggregate_sha256 !== `sha256:${sha256Hex(canonicalJson2(inventory.entries))}`) {
+    throw new Error("The backup inventory aggregate digest does not match its entries.");
+  }
+  const rows2 = inventory.entries.filter((row2) => row2.root === "core" && row2.path === BACKUP_STATE_PATH);
   if (rows2.length !== 1 || rows2[0].size !== new TextEncoder().encode(stateText).byteLength || rows2[0].sha256 !== `sha256:${sha256Hex(stateText)}`) {
     throw new Error("The staged plugin state differs from its backup inventory.");
   }
-  const state = JSON.parse(stateText);
   if (!isRecord2(state)) throw new Error("The staged plugin state must be a JSON object.");
   return state;
 }
@@ -65790,7 +66002,10 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     const { dir } = this.manifest ?? {};
     if (!dir) return;
     const adapter = this.app.vault.adapter;
-    const staging = `${dir}/restore-plugin-state`;
+    const staging = RESTORE_STAGING_DIR;
+    if (await adapter.exists(`${dir}/restore-plugin-state`)) {
+      throw new Error("Legacy restore staging inside the plugin directory must be moved to .obsidian/learningos-ui-restore/ before restore.");
+    }
     if (!await adapter.exists(staging) || await adapter.exists(`${dir}/data.json`)) return;
     const source = verifiedPluginState(
       await adapter.read(`${staging}/manifest.json`),
