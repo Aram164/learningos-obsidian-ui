@@ -437,6 +437,7 @@ declare module 'node:fs' {
     readonly O_CREAT: number;
     readonly O_EXCL: number;
     readonly O_RDONLY: number;
+    readonly O_NOFOLLOW?: number;
   };
   export function accessSync(path: string, mode: number): void;
   export function existsSync(
@@ -488,7 +489,7 @@ declare module 'node:fs' {
 
   export function mkdirSync(
     path: string,
-    options?: { recursive?: boolean },
+    options?: { recursive?: boolean; mode?: number },
   ): string | undefined;
 
   export function appendFileSync(
@@ -510,6 +511,8 @@ declare module 'node:fs' {
 declare module 'node:fs/promises' {
   export interface FileHandle {
     writeFile(data: string, encoding: 'utf8'): Promise<void>;
+    readFile(encoding: 'utf8'): Promise<string>;
+    stat(): Promise<Stats>;
     sync(): Promise<void>;
     close(): Promise<void>;
   }
@@ -517,6 +520,7 @@ declare module 'node:fs/promises' {
   export function open(path: string, flags: number, mode?: number): Promise<FileHandle>;
 
   export function link(existingPath: string, newPath: string): Promise<void>;
+  export function rename(oldPath: string, newPath: string): Promise<void>;
   export function unlink(path: string): Promise<void>;
 
   export interface Stats {
@@ -552,6 +556,7 @@ declare module 'node:crypto' {
   }
 
   export function randomBytes(size: number): RandomBytes;
+  export function randomUUID(): string;
 }
 
 declare module 'node:os' {
@@ -594,6 +599,7 @@ declare module 'node:path' {
 
 declare module 'node:process' {
   const process: {
+    readonly pid: number;
     readonly platform: string;
     readonly env: Record<string, string | undefined>;
   };

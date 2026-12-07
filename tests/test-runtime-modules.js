@@ -27,6 +27,13 @@ const {
 } = load('src/application/ability-draft-ownership.ts');
 const { projectPluginStateForRestore, verifiedPluginState, strictParseJson, RESTORE_STAGING_DIR, createExclusiveFile } = load('src/application/plugin-state-restore.ts');
 const {
+  replaceFileAtomically,
+  compareAndReplaceFileAtomically,
+  ensureSafeVaultPath,
+  UncertainDurabilityError,
+  ExclusiveFileExistsError,
+} = load('src/infrastructure/exclusive-file.ts');
+const {
   MemoryGatewayRecoveryStore,
   SettingsGatewayRecoveryStore,
   clearDraftsOwnedBy,
@@ -4832,6 +4839,73 @@ function routerPlugin(settings = {}) {
       const results = await Promise.allSettled([createExclusiveFile(race, 'a'), createExclusiveFile(race, 'b')]);
       assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
       assert.equal(results.filter((r) => r.status === 'rejected').length, 1);
+    } finally {
+      fsx.rmSync(dirx, { recursive: true, force: true });
+    }
+  });
+
+  await test('F01 createExclusiveFile EEXIST temp collision preserves pre-existing sentinel and target', async () => {
+    const fsx = require('node:fs');
+    const osx = require('node:os');
+    const pathx = require('node:path');
+    const dirx = fsx.mkdtempSync(pathx.join(osx.tmpdir(), 'los-f01-'));
+    try {
+      const sentinelTemp = pathx.join(dirx, '.los-sentinel.tmp');
+      const target = pathx.join(dirx, 'data.json');
+      fsx.writeFileSync(sentinelTemp, 'sentinel-owner-bytes', 'utf8');
+      await assert.rejects(
+        () => createExclusiveFile(target, 'new-content', { tempPath: sentinelTemp }),
+        (err) => err && err.code === 'EEXIST',
+      );
+      assert.equal(fsx.readFileSync(sentinelTemp, 'utf8'), 'sentinel-owner-bytes', 'unowned temp sentinel must not be unlinked or modified');
+      assert.equal(fsx.existsSync(target), false, 'target must not be created on EEXIST temp collision');
+
+      // Also verify replaceFileAtomically refuses EEXIST temp collision without touching sentinel or existing target.
+      fsx.writeFileSync(target, 'existing-target-bytes', 'utf8');
+      await assert.rejects(
+        () => replaceFileAtomically(target, 'replacement-bytes', { tempPath: sentinelTemp }),
+        (err) => err && err.code === 'EEXIST',
+      );
+      assert.equal(fsx.readFileSync(sentinelTemp, 'utf8'), 'sentinel-owner-bytes');
+      assert.equal(fsx.readFileSync(target, 'utf8'), 'existing-target-bytes');
+    } finally {
+      fsx.rmSync(dirx, { recursive: true, force: true });
+    }
+  });
+
+  await test('F01/G03 atomic primitives verify CAS, symlinks, and surface directory sync uncertainty', async () => {
+    const fsx = require('node:fs');
+    const osx = require('node:os');
+    const pathx = require('node:path');
+    const dirx = fsx.mkdtempSync(pathx.join(osx.tmpdir(), 'los-atomic-'));
+    try {
+      const target = ensureSafeVaultPath(dirx, 'boards/atlas/.state/domain/ml.settlement.json');
+      assert.equal(await compareAndReplaceFileAtomically(target, null, '{"phase":"prepared"}\n'), true);
+      assert.equal(await compareAndReplaceFileAtomically(target, null, '{"phase":"prepared2"}\n'), false);
+      assert.equal(await compareAndReplaceFileAtomically(target, '{"phase":"wrong"}\n', '{"phase":"verified"}\n'), false);
+      assert.equal(await compareAndReplaceFileAtomically(target, '{"phase":"prepared"}\n', '{"phase":"verified"}\n'), true);
+      assert.equal(fsx.readFileSync(target, 'utf8'), '{"phase":"verified"}\n');
+
+      // G03: dirSync failure after publication surfaces UncertainDurabilityError instead of claiming success.
+      await assert.rejects(
+        () => replaceFileAtomically(target, '{"phase":"next"}\n', {
+          syncDirectory: async () => { throw new Error('EIO on dir fsync'); },
+        }),
+        (err) => err instanceof UncertainDurabilityError && err.published === true,
+      );
+      assert.equal(fsx.readFileSync(target, 'utf8'), '{"phase":"next"}\n');
+
+      // Symlink refusal at target or intermediate directory.
+      const outside = pathx.join(dirx, 'outside.txt');
+      fsx.writeFileSync(outside, 'outside', 'utf8');
+      const linkTarget = pathx.join(dirx, 'linked.json');
+      fsx.symlinkSync(outside, linkTarget);
+      await assert.rejects(() => replaceFileAtomically(linkTarget, 'tamper'), /symlink/);
+      await assert.rejects(() => createExclusiveFile(linkTarget, 'tamper'), /symlink/);
+      assert.equal(fsx.readFileSync(outside, 'utf8'), 'outside');
+      const linkDir = pathx.join(dirx, 'linked-dir');
+      fsx.symlinkSync(dirx, linkDir);
+      assert.throws(() => ensureSafeVaultPath(dirx, 'linked-dir/sub/file.json'), /symlink/);
     } finally {
       fsx.rmSync(dirx, { recursive: true, force: true });
     }
