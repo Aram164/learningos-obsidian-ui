@@ -58629,7 +58629,17 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     const archiveId = `archive-${digest.slice("sha256:".length, "sha256:".length + 16)}`;
     const previousArchive = structuredClone(this.settings.gatewayRecoveryArchive ?? []);
     const normalized = normalizeGatewayRecoveryArchive(previousArchive);
-    const existing = normalized.find((item) => item.archive_id === archiveId);
+    const conflicting = normalized.find(
+      (item) => item.archive_id === archiveId && item.evidence_sha256 !== digest
+    );
+    if (conflicting) {
+      throw new Error("An existing archive entry has the same archive ID but different evidence; integrity conflict, active write block preserved.");
+    }
+    const duplicates = normalized.filter((item) => item.archive_id === archiveId);
+    if (duplicates.length > 1) {
+      throw new Error("Duplicate archive entries share an archive ID; integrity conflict, active write block preserved.");
+    }
+    const existing = normalized.find((item) => item.evidence_sha256 === digest);
     const archiveEntry = existing ?? {
       schema_version: 1,
       archive_id: archiveId,
@@ -58659,7 +58669,7 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
         throw new Error("The Gateway recovery state changed while persisting archive evidence.");
       }
     }
-    if (verifyArchived && !await verifyArchived(archiveEntry)) {
+    if (!await verifyArchived(archiveEntry)) {
       if (this.saveVersion === versionPhase1) {
         this.settings.gatewayRecoveryArchive = previousArchive;
       }
@@ -59046,7 +59056,7 @@ var import_node_process = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:7c414fcfa5ead56bd1f4ba320c0bf6787c1c22d20e11bb6f686974d803add541" : "unavailable";
+  return true ? "sha256:1c5cab80a22ea1243cb80d3a91a52dd555ed8a6b5ea7d137dd9f1947a68dfc1e" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 21 : 0;
@@ -63884,36 +63894,36 @@ async function createExclusiveFile(target, text4) {
     nodePath3.dirname(target),
     `.los-restore-${Date.now()}-${Math.floor(Math.random() * 1e9)}.tmp`
   );
-  let handle;
+  let published = false;
   try {
-    handle = await (0, import_promises2.open)(temp, fs3.constants.O_WRONLY | fs3.constants.O_CREAT | fs3.constants.O_EXCL, 384);
-  } catch (error) {
-    throw error;
-  }
-  try {
-    if (fs3.lstatSync(temp).isSymbolicLink()) {
-      throw new Error("Plugin state temp file is a symlink; refusing restore publication.");
+    const handle = await (0, import_promises2.open)(temp, fs3.constants.O_WRONLY | fs3.constants.O_CREAT | fs3.constants.O_EXCL, 384);
+    try {
+      if (fs3.lstatSync(temp).isSymbolicLink()) {
+        throw new Error("Plugin state temp file is a symlink; refusing restore publication.");
+      }
+      await handle.writeFile(text4, "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
     }
-    await handle.writeFile(text4, "utf8");
-    await handle.sync();
+    try {
+      await (0, import_promises2.link)(temp, target);
+      published = true;
+    } catch (error) {
+      if (error.code === "EEXIST") {
+        throw new Error("Plugin state appeared during restore.");
+      }
+      throw error;
+    }
+    const dirHandle = await (0, import_promises2.open)(nodePath3.dirname(target), fs3.constants.O_RDONLY);
+    try {
+      await dirHandle.sync();
+    } finally {
+      await dirHandle.close();
+    }
   } finally {
-    await handle.close();
-  }
-  try {
-    await (0, import_promises2.link)(temp, target);
-  } catch (error) {
+    void published;
     await (0, import_promises2.unlink)(temp).catch(() => void 0);
-    if (error.code === "EEXIST") {
-      throw new Error("Plugin state appeared during restore.");
-    }
-    throw error;
-  }
-  await (0, import_promises2.unlink)(temp).catch(() => void 0);
-  const dirHandle = await (0, import_promises2.open)(nodePath3.dirname(target), fs3.constants.O_RDONLY);
-  try {
-    await dirHandle.sync();
-  } finally {
-    await dirHandle.close();
   }
 }
 
@@ -66510,19 +66520,26 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       }
       const verifyArchivedOnDisk = async (entry) => {
         const dir = this.manifest?.dir;
-        if (!dir) return true;
+        if (!dir) return false;
         const dataPath = `${dir}/data.json`;
         const adapter = this.app.vault.adapter;
-        if (!await adapter.exists(dataPath)) return true;
-        const raw = await adapter.read(dataPath);
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
-        const archived = normalizeGatewayRecoveryArchive(
-          parsed.gatewayRecoveryArchive
-        );
-        return archived.some(
-          (row2) => row2.archive_id === entry.archive_id && row2.evidence_sha256 === entry.evidence_sha256
-        );
+        try {
+          if (!await adapter.exists(dataPath)) return false;
+          const raw = await adapter.read(dataPath);
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+          const archived = normalizeGatewayRecoveryArchive(
+            parsed.gatewayRecoveryArchive
+          );
+          const matches3 = archived.filter((row3) => row3.archive_id === entry.archive_id);
+          if (matches3.length !== 1) return false;
+          const row2 = matches3[0];
+          if (row2.evidence_sha256 !== entry.evidence_sha256) return false;
+          if (row2.capability !== entry.capability || row2.request_id !== entry.request_id) return false;
+          return await evidenceSha256(row2.evidence) === entry.evidence_sha256;
+        } catch {
+          return false;
+        }
       };
       await this.recovery.archiveStaleIntent(evidence2, confirmedReason, verifyArchivedOnDisk);
     }).catch((error) => {
