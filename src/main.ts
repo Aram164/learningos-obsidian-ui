@@ -110,6 +110,21 @@ function cloneSettings(settings: LearningOSSettings): LearningOSSettings {
  * declared contract between them; this clause is what fails the build if the
  * two drift apart in either direction.
  */
+function restoreBlockedNotice(classification: string): string {
+  switch (classification) {
+    case 'stale':
+      return 'LearningOS restored an unresolved write whose Core guards are stale and will not replay it. Open Diagnostics → Gateway recovery.';
+    case 'inconsistent-confirmation':
+      return 'LearningOS found a persisted confirmation that has no matching Core receipt; execution is refused. Open Diagnostics → Gateway recovery.';
+    case 'conflict':
+      return 'Core reported a receipt or identity conflict for an unresolved write; execution is refused. Open Diagnostics → Gateway recovery.';
+    case 'unavailable':
+      return 'Core history was unavailable while checking an unresolved write. Open Diagnostics → Gateway recovery to re-check Core evidence.';
+    default:
+      return 'LearningOS found an unreadable record of an unfinished write and will not send anything until it is reviewed. Open Diagnostics → Gateway recovery.';
+  }
+}
+
 export class LearningOSUI extends Plugin implements AppSurface {
   declare store: ManifestStore;
   declare nav: AppNavigator;
@@ -229,8 +244,8 @@ export class LearningOSUI extends Plugin implements AppSurface {
         if (!stage || stage.unit_id !== unitId) return null;
         return Array.isArray(stage.done_when) ? stage.done_when.filter((item): item is string => typeof item === 'string') : [];
       },
-      verifyGateway: (entry) => this.gateway.inspectRestoredEnvelope(entry),
-      verifyAiPrepare: (record) => this.aiActions.inspectRestoredPrepare(record),
+      verifyGateway: (entry) => this.gateway.verifyRestoredEnvelope(entry),
+      verifyAiPrepare: (record) => this.aiActions.verifyRestoredPrepare(record),
     });
     if (!this.isLifecycleActive()) return;
     if (await adapter.exists(`${dir}/data.json`)) throw new Error('Plugin state appeared during restore.');
@@ -346,6 +361,11 @@ export class LearningOSUI extends Plugin implements AppSurface {
     if (state.kind === 'malformed') {
       this.recoveryBlocked = true;
       this.notify('LearningOS found an unreadable record of an unfinished write and will not send anything until it is reviewed. Open Diagnostics → Gateway recovery.');
+      return;
+    }
+    if (state.kind === 'restore-blocked') {
+      this.recoveryBlocked = true;
+      this.notify(restoreBlockedNotice(state.classification));
       return;
     }
     if (state.kind === 'ai-prepare') {
@@ -592,20 +612,65 @@ export class LearningOSUI extends Plugin implements AppSurface {
       new Notice('There is no unresolved Gateway write.');
       return;
     }
-    if (this.recovery.state.kind === 'malformed') {
+    const state = this.recovery.state;
+    if (state.kind === 'malformed') {
       new Notice('The stored record is unreadable, so LearningOS cannot replay it. It is kept exactly as written.');
       return;
     }
-    if (this.recovery.state.kind === 'ai-prepare') {
+    if (state.kind === 'restore-blocked') {
+      new Notice(state.error);
+      return;
+    }
+    if (state.kind === 'ai-prepare') {
       await this.settleInterruptedPrepare();
       return;
     }
     try {
       await this.gateway.enqueue(async () => {
         const stored = this.recovery.replayable();
-        const outcome = stored?.record.confirmation
-          ? await this.gateway.verifyConfirmedEnvelope()
-          : await this.gateway.recoverPreparedEnvelope();
+        if (!stored) return;
+        if (stored.record.confirmation !== null) {
+          const outcome = await this.gateway.verifyConfirmedEnvelope();
+          const confirmation = await this.gateway.settle(outcome);
+          await this.finishConfirmedWrite(confirmation);
+          return;
+        }
+        const evidence = await this.gateway.verifyRestoredEnvelope(stored);
+        if (evidence.status === 'committed') {
+          if (!evidence.confirmation) {
+            throw new GatewayError(
+              'Core confirmed the request without returning a receipt.',
+              null,
+              { code: 'UNVERIFIED_CONFIRMATION', retryable: false },
+            );
+          }
+          const confirmation = await this.gateway.settle({
+            outcome: 'confirmed',
+            confirmation: evidence.confirmation,
+            recoveryOwner: stored,
+          });
+          await this.finishConfirmedWrite(confirmation);
+          return;
+        }
+        if (evidence.status === 'stale' || evidence.status === 'conflict') {
+          await this.recovery.markRestoreBlocked(
+            evidence.status,
+            stored.record,
+            evidence.reason,
+            stored,
+          );
+          throw new GatewayError(
+            evidence.reason ?? restoreBlockedNotice(evidence.status),
+            null,
+            { code: evidence.status === 'stale' ? 'STALE_SNAPSHOT' : 'IDEMPOTENCY_CONFLICT', retryable: false },
+          );
+        }
+        if (evidence.status === 'malformed' || evidence.status === 'unavailable') {
+          const code = evidence.status === 'malformed' ? 'INVALID_REQUEST' : 'UNCONFIRMED';
+          await this.recovery.markBlocked({ code, message: evidence.reason }, stored);
+          throw new GatewayError(evidence.reason, null, { code, retryable: false });
+        }
+        const outcome = await this.gateway.recoverPreparedEnvelope();
         const confirmation = await this.gateway.settle(outcome);
         await this.finishConfirmedWrite(confirmation);
       });
@@ -614,13 +679,112 @@ export class LearningOSUI extends Plugin implements AppSurface {
       new Notice('The recovered Gateway write is settled.');
     } catch (error: unknown) {
       this.recoveryBlocked = this.recovery.unresolved;
+      this.redrawApplicationViews();
       if (!this.recovery.unresolved) {
         this.practiceState?.noteGatewaySettlement({
           kind: 'settled-without-confirmation',
           message: errorMessage(error),
         });
-        this.redrawApplicationViews();
       }
+      new Notice(errorMessage(error));
+    }
+  }
+
+  /** Re-check Core read-only evidence for `unavailable` or `inconsistent-confirmation` restore blocks. */
+  async recheckRestoredEvidence(): Promise<void> {
+    const state = this.recovery.state;
+    if (state.kind !== 'restore-blocked'
+      || (state.classification !== 'unavailable' && state.classification !== 'inconsistent-confirmation')) {
+      new Notice('No re-checkable restore evidence is pending.');
+      return;
+    }
+    const { classification, evidence, validatedEntry, validatedPrepare } = state;
+    if (!validatedEntry && !validatedPrepare) {
+      new Notice('The stored restore evidence could not be validated locally and cannot be queried.');
+      return;
+    }
+    try {
+      await this.gateway.enqueue(async () => {
+        if (validatedEntry) {
+          const verification = await this.gateway.verifyRestoredEnvelope(validatedEntry);
+          if (verification.status === 'committed') {
+            if (!verification.confirmation) {
+              throw new GatewayError(
+                'Core confirmed the request without returning a receipt.',
+                null,
+                { code: 'UNVERIFIED_CONFIRMATION', retryable: false },
+              );
+            }
+            await this.recovery.promoteRestoredToConfirmed(
+              classification,
+              validatedEntry,
+              verification.confirmation,
+            );
+            await this.finishConfirmedWrite(verification.confirmation);
+            return;
+          }
+          if (validatedEntry.record.confirmation !== null) {
+            const nextKind = verification.status === 'current' || verification.status === 'stale'
+              ? 'inconsistent-confirmation'
+              : verification.status;
+            const nextReason = verification.status === 'current' || verification.status === 'stale'
+              ? 'Persisted confirmation still has no matching Core receipt; execution remains refused.'
+              : verification.reason;
+            await this.recovery.markRestoreBlocked(nextKind, evidence, nextReason, evidence);
+            throw new GatewayError(nextReason, null, { code: 'UNCONFIRMED', retryable: false });
+          }
+          if (verification.status === 'current') {
+            await this.recovery.promoteRestoredToBlocked(validatedEntry);
+            return;
+          }
+          await this.recovery.markRestoreBlocked(
+            verification.status,
+            evidence,
+            verification.reason,
+            evidence,
+          );
+          throw new GatewayError(
+            verification.reason ?? restoreBlockedNotice(verification.status),
+            null,
+            { code: 'UNCONFIRMED', retryable: false },
+          );
+        }
+        if (validatedPrepare && classification === 'unavailable') {
+          const verification = await this.aiActions.verifyRestoredPrepare(validatedPrepare);
+          if (verification.status === 'committed') {
+            const nextPrepare = await this.recovery.promoteRestoredPrepare(validatedPrepare, 'recovering');
+            await this.gateway.call(['generate'], { expectJson: false });
+            await this.recovery.clearAiPrepare(nextPrepare);
+            await this.reloadStore();
+            return;
+          }
+          if (verification.status === 'current') {
+            await this.recovery.promoteRestoredPrepare(validatedPrepare, 'blocked');
+            return;
+          }
+          await this.recovery.markRestoreBlocked(
+            verification.status,
+            evidence,
+            verification.reason,
+            evidence,
+          );
+          throw new GatewayError(
+            verification.reason ?? restoreBlockedNotice(verification.status),
+            null,
+            { code: 'UNCONFIRMED', retryable: false },
+          );
+        }
+      });
+      this.recoveryBlocked = this.recovery.unresolved;
+      this.redrawApplicationViews();
+      new Notice(
+        this.recovery.unresolved
+          ? 'Core evidence was updated; open Diagnostics → Gateway recovery for next steps.'
+          : 'Core confirmed the prior write and LearningOS settled recovery.',
+      );
+    } catch (error: unknown) {
+      this.recoveryBlocked = this.recovery.unresolved;
+      this.redrawApplicationViews();
       new Notice(errorMessage(error));
     }
   }

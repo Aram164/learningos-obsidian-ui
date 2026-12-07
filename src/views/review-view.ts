@@ -19,7 +19,7 @@ import type { ReviewHost, ReviewPlugin } from '../features/review/ports';
 import { CONTRACT_VERSION, VIEW_DIAGNOSTICS, VIEW_REVIEW } from '../constants';
 import type { AppSurface } from '../app/surface';
 import type { BuildInfo } from '../infrastructure/build-info';
-import { errorMessage, isRecord } from '../projection/readers';
+import { errorMessage } from '../projection/readers';
 import { gatewayRecoverySummary } from '../application/gateway-recovery';
 import {
   asHealthReport,
@@ -55,6 +55,7 @@ type DiagnosticsPlugin = Pick<
   | 'generate'
   | 'manifest'
   | 'readBuildInfo'
+  | 'recheckRestoredEvidence'
   | 'resolvePython'
   | 'retryRecoveredWrite'
   | 'runtimeBuildIdentity'
@@ -885,23 +886,26 @@ export class DiagnosticsView extends ItemView {
     const rows = gatewayRecoverySummary(state) ?? [];
     factList(panel, rows);
     const actions = root.createDiv({ cls: 'los-actions' });
-    if (state.kind === 'record') {
-      // The recovery record owns the exact envelope bytes; its request id is
-      // the direct path to the full causal explanation. Unparseable bytes
-      // hide the button rather than opening a wrong operation.
-      let requestId: string | null = null;
-      try {
-        const envelope: unknown = JSON.parse(state.entry.record.envelope_json);
-        if (isRecord(envelope) && typeof envelope.request_id === 'string') {
-          requestId = envelope.request_id;
-        }
-      } catch (_) { requestId = null; }
+    if (state.kind === 'record' || (state.kind === 'restore-blocked' && state.validatedEntry)) {
+      const requestId = state.kind === 'record'
+        ? state.entry.envelope.request_id
+        : state.validatedEntry?.envelope.request_id ?? null;
       if (requestId !== null) {
-        const target = requestId;
-        button(actions, 'Open operation', () => this.openOperation(target), 'info');
+        button(actions, 'Open operation', () => this.openOperation(requestId), 'info');
       }
     }
-    if (state.kind === 'record' && state.entry.record.phase !== 'confirmed') {
+    if (state.kind === 'restore-blocked') {
+      if ((state.classification === 'unavailable' || state.classification === 'inconsistent-confirmation')
+        && (state.validatedEntry || state.validatedPrepare)) {
+        button(
+          actions,
+          state.classification === 'unavailable' ? 'Re-check Core evidence' : 'Check Core receipt',
+          () => void this.plugin.recheckRestoredEvidence(),
+          'info',
+        );
+      }
+    } else if (state.kind === 'record' && state.entry.record.phase !== 'confirmed'
+      && state.entry.record.confirmation === null) {
       button(
         actions,
         'Retry exact request',
@@ -912,6 +916,13 @@ export class DiagnosticsView extends ItemView {
       button(
         actions,
         'Finish confirmed write',
+        () => void this.plugin.retryRecoveredWrite(),
+        'info',
+      );
+    } else if (state.kind === 'ai-prepare') {
+      button(
+        actions,
+        'Retry exact request',
         () => void this.plugin.retryRecoveredWrite(),
         'info',
       );

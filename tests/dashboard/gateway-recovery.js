@@ -994,4 +994,291 @@ module.exports = async function run() {
       fs.rmSync(intentsRoot, { recursive: true, force: true });
     }
   }
+
+  heading('R01 decision matrix, confirmation preservation, and fresh guard recheck');
+
+  {
+    const mountRestoredPlugin = async (savedData, runLosImpl) => {
+      const pluginDir = '.obsidian/plugins/learningos-ui';
+      const source = JSON.stringify(savedData);
+      const digest = require('node:crypto').createHash('sha256').update(source).digest('hex');
+      const statePath = `${pluginDir}/data.json`;
+      const files = new Map([
+        [`${pluginDir}/restore-plugin-state`, 'directory'],
+        [`${pluginDir}/restore-plugin-state/data.json`, source],
+        [`${pluginDir}/restore-plugin-state/manifest.json`, JSON.stringify({
+          schema_version: 1, type: 'backup-manifest',
+          plugin_state: { declared: true, present: true, path: statePath },
+          entries: [{ root: 'core', path: statePath, sha256: `sha256:${digest}`, size: Buffer.byteLength(source) }],
+        })],
+      ]);
+      const start = async (overrideRunLos = runLosImpl) => {
+        const app = makeApp(FIXTURE);
+        const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test', dir: pluginDir });
+        app._plugin = plugin;
+        const adapter = app.vault.adapter;
+        const { exists, read } = adapter;
+        adapter.exists = async (target) => files.has(target) || exists.call(adapter, target);
+        adapter.read = async (target) => files.get(target) ?? read.call(adapter, target);
+        adapter.write = async (target, value) => files.set(target, value);
+        plugin.loadData = async () => (files.has(statePath) ? JSON.parse(files.get(statePath)) : null);
+        plugin.runLos = overrideRunLos;
+        await plugin.onload();
+        return plugin;
+      };
+      return { start, files, statePath };
+    };
+
+    const makeConfirmed = (phase = 'confirmed', txId = 'tx-fixture') => ({
+      ...clone(prepared),
+      phase,
+      confirmation: { ...gatewayConfirmation(JSON.parse(envelopeJson)), transaction_id: txId },
+    });
+
+    // Rows 4 & 4b: Confirmed (phase='confirmed' or 'blocked' with confirmation) + Core missing receipt (current OR stale)
+    for (const [label, guardsCurrent] of [['current', true], ['stale', false]]) {
+      for (const phase of ['confirmed', 'blocked']) {
+        const rawRecord = makeConfirmed(phase);
+        const dispatchCalls = [];
+        let receiptAvailable = false;
+        const { start } = await mountRestoredPlugin({
+          uiDrafts: { inbox: { title: 'Recovered', text: 'a thought worth recovering' } },
+          gatewayRecovery: rawRecord,
+        }, (args, callback, stdin) => {
+          if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+          if (args[0] === 'projection-observe') {
+            return callback(null, JSON.stringify({
+              write_completed: true, settled: true, current_snapshot_id: FIXTURE_SNAPSHOT, reason: 'ready',
+            }), '');
+          }
+          if (stdin) dispatchCalls.push({ args: args.slice(), stdin });
+          const request = JSON.parse(stdin);
+          if (receiptAvailable) {
+            return callback(null, JSON.stringify({ ...gatewayConfirmation(request), replayed: true }), '');
+          }
+          const result = gatewayRefusal(request, 'UNCONFIRMED', 'no committed receipt exists');
+          result.error.details = { receipt_absent: true, guards_current: guardsCurrent };
+          return callback(Object.assign(new Error('miss'), { code: 2 }), JSON.stringify(result), '');
+        });
+
+        const plugin = await start();
+        const stored = plugin.settings.gatewayRecovery;
+        check(`R01 ${phase} + missing receipt (${label}) stays inconsistent-confirmation without downgrade`,
+          stored?.restore_blocked === 'inconsistent-confirmation'
+          && stored?.evidence?.confirmation?.transaction_id === 'tx-fixture'
+          && stored?.evidence?.phase === phase
+          && plugin.gatewayRecoveryState().kind === 'restore-blocked'
+          && plugin.recovery.replayable() === null
+          && dispatchCalls.every((c) => c.args.includes('--replay-only')));
+
+        await plugin.retryRecoveredWrite();
+        const directBlocked = await plugin.gateway.recoverPreparedEnvelope();
+        check(`R01 ${phase} + missing receipt (${label}) blocks mutation on retryRecoveredWrite and direct recover`,
+          directBlocked.outcome === 'ambiguous'
+          && dispatchCalls.every((c) => c.args.includes('--replay-only')));
+
+        await plugin.app.workspace._ready();
+        await plugin.nav.openDiagnostics();
+        const diagEl = plugin.app.workspace.getLeavesOfType(VIEW.diagnostics)[0].view.contentEl;
+        check(`R01 ${phase} (${label}) Diagnostics shows Check Core receipt and hides Retry exact request`,
+          Boolean(diagEl.findText('los-btn', 'Check Core receipt'))
+          && diagEl.findText('los-btn', 'Retry exact request') === null);
+
+        if (label === 'current' && phase === 'confirmed') {
+          receiptAvailable = true;
+          diagEl.findText('los-btn', 'Check Core receipt').fire('click');
+          await waitFor(() => plugin.settings.gatewayRecovery === null && !plugin.gateway.isBusy);
+          check('R01 inconsistent-confirmation settles cleanly via receipt-only re-check when matching receipt appears',
+            plugin.settings.gatewayRecovery === null
+            && plugin.getInboxDraft().text === ''
+            && dispatchCalls.every((c) => c.args.includes('--replay-only')));
+        }
+        plugin.onunload();
+      }
+    }
+
+    // Row 5: Receipt conflict (different transaction_id or IDEMPOTENCY_CONFLICT)
+    {
+      const rawRecord = makeConfirmed('confirmed', 'tx-original');
+      const { start } = await mountRestoredPlugin({ gatewayRecovery: rawRecord }, (args, callback, stdin) => {
+        if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+        const request = JSON.parse(stdin);
+        return callback(null, JSON.stringify({
+          ...gatewayConfirmation(request), replayed: true, transaction_id: 'tx-different',
+        }), '');
+      });
+      const plugin = await start();
+      check('R01 confirmed receipt conflict classifies as conflict without clearing',
+        plugin.settings.gatewayRecovery?.restore_blocked === 'conflict'
+        && plugin.gatewayRecoveryState().kind === 'restore-blocked'
+        && plugin.recovery.unresolved === true);
+      plugin.onunload();
+    }
+
+    // Row 5b: IDEMPOTENCY_CONFLICT on --replay-only
+    {
+      const calls = [];
+      const { start } = await mountRestoredPlugin({ gatewayRecovery: clone(prepared) }, (args, callback, stdin) => {
+        calls.push(args.slice());
+        if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+        const request = JSON.parse(stdin);
+        const refusal = gatewayRefusal(request, 'IDEMPOTENCY_CONFLICT', 'key already used for different payload');
+        return callback(Object.assign(new Error('conflict'), { code: 2 }), JSON.stringify(refusal), '');
+      });
+      const plugin = await start();
+      check('R01 IDEMPOTENCY_CONFLICT classifies as conflict, never miss or malformed',
+        plugin.settings.gatewayRecovery?.restore_blocked === 'conflict'
+        && plugin.gatewayRecoveryState().kind === 'restore-blocked'
+        && plugin.recovery.replayable() === null);
+      await plugin.retryRecoveredWrite();
+      check('R01 conflict refuses subsequent retry without mutable Core dispatch',
+        calls.filter((a) => a[0] === 'ui-capability').length === 1);
+      plugin.onunload();
+    }
+
+    // Row 6: Core unavailable at restore -> unavailable, then recheck promotes unconfirmed -> blocked -> explicit retry
+    {
+      let mode = 'unavailable';
+      const capCalls = [];
+      const { start } = await mountRestoredPlugin({
+        uiDrafts: { inbox: { title: 'Recovered', text: 'a thought worth recovering' } },
+        gatewayRecovery: clone(prepared),
+      }, (args, callback, stdin) => {
+        if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+        if (args[0] === 'projection-observe') {
+          return callback(null, JSON.stringify({
+            write_completed: true, settled: true, current_snapshot_id: FIXTURE_SNAPSHOT, reason: 'ready',
+          }), '');
+        }
+        if (args[0] === 'health-report') {
+          return callback(null, JSON.stringify(HEALTH_REPORT_FIXTURE), '');
+        }
+        if (stdin) capCalls.push({ args: args.slice(), stdin });
+        if (mode === 'unavailable') {
+          return callback(Object.assign(new Error('Core offline'), { code: 1 }), '', 'offline');
+        }
+        const request = JSON.parse(stdin);
+        if (mode === 'current') {
+          const miss = gatewayRefusal(request, 'UNCONFIRMED', 'no committed receipt exists');
+          miss.error.details = { receipt_absent: true, guards_current: true };
+          return callback(Object.assign(new Error('miss'), { code: 2 }), JSON.stringify(miss), '');
+        }
+        return callback(null, JSON.stringify({ ...gatewayConfirmation(request), replayed: false }), '');
+      });
+      const plugin = await start();
+      check('R01 Core transport failure at restore preserves unavailable instead of malformed',
+        plugin.settings.gatewayRecovery?.restore_blocked === 'unavailable'
+        && plugin.gatewayRecoveryState().kind === 'restore-blocked'
+        && plugin.recovery.replayable() === null);
+      await plugin.app.workspace._ready();
+      await plugin.nav.openDiagnostics();
+      let diagView = plugin.app.workspace.getLeavesOfType(VIEW.diagnostics)[0].view;
+      check('R01 unavailable Diagnostics offers Re-check Core evidence and no Retry exact request',
+        Boolean(diagView.contentEl.findText('los-btn', 'Re-check Core evidence'))
+        && diagView.contentEl.findText('los-btn', 'Retry exact request') === null);
+
+      mode = 'current';
+      diagView.contentEl.findText('los-btn', 'Re-check Core evidence').fire('click');
+      await waitFor(() => plugin.gatewayRecoveryState().kind === 'record' && !plugin.gateway.isBusy);
+      check('R01 recheck when Core becomes available and current promotes cleanly without auto-executing handler',
+        plugin.gatewayRecoveryState().kind === 'record'
+        && plugin.settings.gatewayRecovery?.phase === 'blocked'
+        && capCalls.every((c) => c.args.includes('--replay-only')));
+
+      // Inject Core staleness AFTER restore/recheck BEFORE explicit Diagnostics click!
+      const stalePrecheckCalls = [];
+      plugin.runLos = (args, callback, stdin) => {
+        if (stdin) stalePrecheckCalls.push(args.slice());
+        const request = JSON.parse(stdin);
+        const miss = gatewayRefusal(request, 'UNCONFIRMED', 'snapshot changed');
+        miss.error.details = { receipt_absent: true, guards_current: false };
+        return callback(Object.assign(new Error('miss'), { code: 2 }), JSON.stringify(miss), '');
+      };
+      await plugin.retryRecoveredWrite();
+      check('R01 explicit retry rechecks Core guards first and refuses mutable execution when stale',
+        stalePrecheckCalls.length === 1
+        && stalePrecheckCalls[0].includes('--replay-only')
+        && plugin.settings.gatewayRecovery?.restore_blocked === 'stale'
+        && plugin.gatewayRecoveryState().kind === 'restore-blocked');
+      plugin.onunload();
+    }
+
+    // Defense-in-depth: direct recoverPreparedEnvelope on confirmation !== null, and verifyConfirmedEnvelope conflict
+    {
+      const rawRecord = makeConfirmed('blocked', 'tx-stored');
+      const { plugin } = await build({
+        settings: { gatewayRecovery: rawRecord },
+        runLosOverride: (args, callback, stdin) => {
+          if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+          const request = JSON.parse(stdin);
+          return callback(null, JSON.stringify({
+            ...gatewayConfirmation(request), replayed: true, transaction_id: 'tx-mismatch',
+          }), '');
+        },
+      });
+      const direct = await plugin.gateway.recoverPreparedEnvelope();
+      check('R01 direct recoverPreparedEnvelope refuses confirmed records with CONFIRMATION_PRESENT',
+        direct.outcome === 'ambiguous' && direct.error.code === 'CONFIRMATION_PRESENT');
+      const verified = await plugin.gateway.verifyConfirmedEnvelope();
+      check('R01 verifyConfirmedEnvelope rejects mismatched Core transaction_id as CONFIRMATION_CONFLICT',
+        verified.outcome === 'ambiguous' && verified.error.code === 'CONFIRMATION_CONFLICT');
+      plugin.onunload();
+    }
+
+    // AI prepare V3 restore verification matrix (unavailable, conflict, current, stale, committed)
+    {
+      const aiPrepareRecord = {
+        schema_version: 3, kind: 'ai-prepare', phase: 'prepared',
+        request_id: 'ai-request-20261207-000001-aa11bb22', action_id: 'garden.shelve',
+        target_kind: 'garden-note', target_id: 'garden-note-fixture-soft-knn',
+        provider: 'manual-bundle', expected_snapshot: FIXTURE_SNAPSHOT,
+        created_at: '2026-12-07T00:00:00.000Z', last_error: null,
+      };
+      const aiCases = [
+        ['unavailable', (args, cb) => cb(new Error('offline'), '', 'offline')],
+        ['conflict', (args, cb) => {
+          if (args[0] === 'ai-action-status') {
+            return cb(null, JSON.stringify({
+              ok: true,
+              request: {
+                id: aiPrepareRecord.request_id, action_id: 'garden.shelve',
+                target: { kind: 'garden-note', id: 'other-note' },
+                provider: 'manual-bundle', verified_prepare_snapshot: FIXTURE_SNAPSHOT,
+                bundle_path: `operations/ai-actions/requests/${aiPrepareRecord.request_id}`,
+              },
+            }), '');
+          }
+          return cb(null, JSON.stringify({ ok: true }), '');
+        }],
+        ['current', (args, cb) => {
+          if (args[0] === 'ai-action-status') {
+            return cb(Object.assign(new Error('miss'), { code: 1 }), '', JSON.stringify({
+              error: { code: 'INVALID_REQUEST', details: { reason: 'NOT_FOUND' } },
+            }));
+          }
+          if (args[0] === 'bootstrap') return cb(null, JSON.stringify({ snapshot_id: FIXTURE_SNAPSHOT }), '');
+          return cb(null, JSON.stringify({ ok: true }), '');
+        }],
+        ['stale', (args, cb) => {
+          if (args[0] === 'ai-action-status') {
+            return cb(Object.assign(new Error('miss'), { code: 1 }), '', JSON.stringify({
+              error: { code: 'INVALID_REQUEST', details: { reason: 'NOT_FOUND' } },
+            }));
+          }
+          if (args[0] === 'bootstrap') return cb(null, JSON.stringify({ snapshot_id: `sha256:${'f'.repeat(64)}` }), '');
+          return cb(null, JSON.stringify({ ok: true }), '');
+        }],
+      ];
+      for (const [expectedStatus, responder] of aiCases) {
+        const app = makeApp(FIXTURE);
+        const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test' });
+        app._plugin = plugin;
+        plugin.runLos = responder;
+        await plugin.onload();
+        const actual = await plugin.aiActions.inspectRestoredPrepare(aiPrepareRecord);
+        check(`R01 AI V3 verifyRestoredPrepare distinguishes ${expectedStatus}`, actual === expectedStatus);
+        plugin.onunload();
+      }
+    }
+  }
 };

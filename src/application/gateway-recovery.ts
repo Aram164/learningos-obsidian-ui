@@ -103,6 +103,98 @@ export interface GatewayRecoveryRecordV3 {
   last_error: GatewayRecoveryErrorV1 | null;
 }
 
+export type RestoreVerificationStatus =
+  | 'committed'
+  | 'current'
+  | 'stale'
+  | 'conflict'
+  | 'unavailable'
+  | 'malformed';
+
+export type RestoreVerificationResult =
+  | { readonly status: 'committed'; readonly confirmation?: GatewaySuccessV2 }
+  | { readonly status: 'current' }
+  | { readonly status: 'stale'; readonly reason?: string }
+  | { readonly status: 'conflict'; readonly reason: string; readonly confirmation?: GatewaySuccessV2 }
+  | { readonly status: 'unavailable'; readonly reason: string }
+  | { readonly status: 'malformed'; readonly reason: string };
+
+export type RestoreBlockedKind =
+  | 'stale'
+  | 'inconsistent-confirmation'
+  | 'conflict'
+  | 'unavailable'
+  | 'malformed';
+
+export interface RestoreBlockedRecord {
+  readonly restore_blocked: RestoreBlockedKind;
+  readonly evidence: unknown;
+  readonly reason?: string;
+}
+
+const RESTORE_BLOCKED_KINDS = new Set<RestoreBlockedKind>([
+  'stale',
+  'inconsistent-confirmation',
+  'conflict',
+  'unavailable',
+  'malformed',
+]);
+
+/** Compare persisted and replayed receipt identities across all binding fields. */
+export function sameReceiptIdentity(a: GatewaySuccessV2, b: GatewaySuccessV2): boolean {
+  return a.ok === true
+    && b.ok === true
+    && a.capability === b.capability
+    && a.request_id === b.request_id
+    && a.idempotency_key === b.idempotency_key
+    && a.transaction_id === b.transaction_id
+    && a.receipt_path === b.receipt_path
+    && a.snapshot_after === b.snapshot_after;
+}
+
+/** Strict parse of a restore-blocked wrapper persisted in `gatewayRecovery`. */
+export function parseRestoreBlockedRecord(value: unknown): RestoreBlockedRecord | null {
+  const candidate = record(value);
+  if (!candidate) return null;
+  const keys = Object.keys(candidate);
+  if (!keys.includes('restore_blocked') || !keys.includes('evidence')) return null;
+  if (!keys.every((key) => key === 'restore_blocked' || key === 'evidence' || key === 'reason')) return null;
+  const kind = candidate.restore_blocked;
+  if (typeof kind !== 'string' || !RESTORE_BLOCKED_KINDS.has(kind as RestoreBlockedKind)) return null;
+  if ('reason' in candidate && typeof candidate.reason !== 'string') return null;
+  return {
+    restore_blocked: kind as RestoreBlockedKind,
+    evidence: candidate.evidence,
+    ...(typeof candidate.reason === 'string' ? { reason: candidate.reason } : {}),
+  };
+}
+
+/** Format a restore-blocked record consistently without dropping raw evidence. */
+export function makeRestoreBlockedRecord(
+  classification: RestoreBlockedKind,
+  evidence: unknown,
+  reason?: string,
+): RestoreBlockedRecord {
+  return reason
+    ? { restore_blocked: classification, evidence, reason }
+    : { restore_blocked: classification, evidence };
+}
+
+function defaultRestoreBlockedMessage(classification: RestoreBlockedKind): string {
+  switch (classification) {
+    case 'stale':
+      return 'The restored request has stale Core guards and is retained as non-executable evidence.';
+    case 'inconsistent-confirmation':
+      return 'The persisted confirmation receipt has no matching Core receipt; downgraded execution is refused.';
+    case 'conflict':
+      return 'Core reported a conflicting receipt or identity for this request; execution is refused.';
+    case 'unavailable':
+      return 'Core history could not be checked when inspecting this record. Re-check Core evidence before continuing.';
+    case 'malformed':
+      return 'Core could not verify the restored request. It is retained as non-executable evidence.';
+  }
+}
+
 /** Core's `REQUEST_ID_PATTERN` (store/ai_actions/support.py). */
 export const AI_REQUEST_ID_PATTERN = /^ai-request-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -116,6 +208,14 @@ export type GatewayRecoveryState =
   | { readonly kind: 'clear' }
   | { readonly kind: 'record'; readonly entry: GatewayRecoveryEntry }
   | { readonly kind: 'ai-prepare'; readonly record: GatewayRecoveryRecordV3 }
+  | {
+      readonly kind: 'restore-blocked';
+      readonly classification: Exclude<RestoreBlockedKind, 'malformed'>;
+      readonly error: string;
+      readonly evidence: unknown;
+      readonly validatedEntry: GatewayRecoveryEntry | null;
+      readonly validatedPrepare: GatewayRecoveryRecordV3 | null;
+    }
   | { readonly kind: 'malformed'; readonly error: string };
 
 export type GatewayRecoveryValidation =
@@ -502,13 +602,32 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
       this.status = { kind: 'clear' };
       return this.status;
     }
-    const restored = record(raw)?.restore_blocked;
-    if (restored === 'stale' || restored === 'malformed') {
+    const blocked = parseRestoreBlockedRecord(raw);
+    if (blocked) {
+      if (blocked.restore_blocked === 'malformed') {
+        this.current = null;
+        this.saveVersion += 1;
+        this.status = {
+          kind: 'malformed',
+          error: blocked.reason || defaultRestoreBlockedMessage('malformed'),
+        };
+        return this.status;
+      }
+      const { validatedEntry, validatedPrepare } = await this.validateRestoreEvidence(
+        blocked.restore_blocked,
+        blocked.evidence,
+      );
+      if (version !== this.saveVersion || this.settings.gatewayRecovery !== raw) return this.status;
       this.current = null;
       this.saveVersion += 1;
-      this.status = { kind: 'malformed', error: restored === 'stale'
-        ? 'The restored request has stale Core guards and is retained as non-executable evidence.'
-        : 'Core could not verify the restored request. It is retained as non-executable evidence.' };
+      this.status = {
+        kind: 'restore-blocked',
+        classification: blocked.restore_blocked,
+        error: blocked.reason || defaultRestoreBlockedMessage(blocked.restore_blocked),
+        evidence: blocked.evidence,
+        validatedEntry,
+        validatedPrepare,
+      };
       return this.status;
     }
     if (record(raw)?.schema_version === 3) {
@@ -596,14 +715,133 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     return stored;
   }
 
+  private async validateRestoreEvidence(
+    classification: RestoreBlockedKind,
+    evidence: unknown,
+  ): Promise<{ validatedEntry: GatewayRecoveryEntry | null; validatedPrepare: GatewayRecoveryRecordV3 | null }> {
+    let validatedEntry: GatewayRecoveryEntry | null = null;
+    let validatedPrepare: GatewayRecoveryRecordV3 | null = null;
+    if (classification === 'malformed') return { validatedEntry, validatedPrepare };
+    const evidenceRecord = record(evidence);
+    if (evidenceRecord && evidenceRecord.schema_version === 3) {
+      const prepare = validateAiPrepareRecord(evidenceRecord);
+      if (prepare.ok) validatedPrepare = prepare.record;
+    } else if (evidence !== null && evidence !== undefined) {
+      const validated = await validateGatewayRecoveryRecord(evidence);
+      if (validated.ok) validatedEntry = validated.entry;
+    }
+    return { validatedEntry, validatedPrepare };
+  }
+
+  /** Transition `record` or `restore-blocked` evidence into a typed non-executable blocked state. */
+  async markRestoreBlocked(
+    classification: RestoreBlockedKind,
+    evidence: unknown,
+    reason?: string,
+    expected?: GatewayRecoveryEntry | GatewayRecoveryRecordV3 | unknown,
+  ): Promise<void> {
+    if (expected !== undefined) {
+      if (this.status.kind === 'record') {
+        if (this.status.entry !== expected && this.status.entry.record !== expected) {
+          throw new Error('The Gateway recovery request changed; the stale reclassification was ignored.');
+        }
+      } else if (this.status.kind === 'restore-blocked') {
+        if (this.status.evidence !== expected && this.status.validatedEntry !== expected && this.status.validatedPrepare !== expected) {
+          throw new Error('The restored recovery evidence changed; the update was ignored.');
+        }
+      }
+    }
+    const raw = makeRestoreBlockedRecord(classification, evidence, reason);
+    const { validatedEntry, validatedPrepare } = await this.validateRestoreEvidence(classification, evidence);
+    const nextStatus: GatewayRecoveryState = classification === 'malformed'
+      ? { kind: 'malformed', error: reason || defaultRestoreBlockedMessage('malformed') }
+      : {
+          kind: 'restore-blocked',
+          classification,
+          error: reason || defaultRestoreBlockedMessage(classification),
+          evidence,
+          validatedEntry,
+          validatedPrepare,
+        };
+    await this.persistSlotUnchecked(raw, nextStatus, null);
+  }
+
+  /** Promote re-verified restore-blocked evidence with a Core-proven receipt to confirmed settlement. */
+  async promoteRestoredToConfirmed(
+    expectedClassification: 'inconsistent-confirmation' | 'unavailable',
+    entry: GatewayRecoveryEntry,
+    confirmation: GatewaySuccessV2,
+  ): Promise<GatewayRecoveryEntry> {
+    if (this.status.kind !== 'restore-blocked'
+      || this.status.classification !== expectedClassification
+      || this.status.validatedEntry !== entry) {
+      throw new Error('The restored recovery evidence changed before Core receipt promotion.');
+    }
+    asGatewaySuccessV2(confirmation, {
+      requestId: entry.envelope.request_id,
+      idempotencyKey: entry.envelope.idempotency_key,
+      capability: entry.envelope.capability,
+    });
+    if (entry.record.confirmation && !sameReceiptIdentity(confirmation, entry.record.confirmation)) {
+      throw new Error('Core receipt differs from the persisted confirmation.');
+    }
+    const nextEntry: GatewayRecoveryEntry = {
+      record: { ...entry.record, phase: 'confirmed', confirmation, last_error: null },
+      envelope: entry.envelope,
+    };
+    await this.persistSlotUnchecked(nextEntry.record, { kind: 'record', entry: nextEntry }, nextEntry);
+    return nextEntry;
+  }
+
+  /** Promote clean unconfirmed `unavailable` restore evidence to replay-eligible `blocked` after Core proves `current`. */
+  async promoteRestoredToBlocked(entry: GatewayRecoveryEntry): Promise<GatewayRecoveryEntry> {
+    if (this.status.kind !== 'restore-blocked'
+      || this.status.classification !== 'unavailable'
+      || this.status.validatedEntry !== entry) {
+      throw new Error('The restored recovery evidence changed before re-classification.');
+    }
+    if (entry.record.confirmation !== null) {
+      throw new Error('A record carrying a persisted confirmation cannot become replay-eligible.');
+    }
+    const nextEntry: GatewayRecoveryEntry = {
+      record: { ...entry.record, phase: 'blocked', confirmation: null, last_error: null },
+      envelope: entry.envelope,
+    };
+    await this.persistSlotUnchecked(nextEntry.record, { kind: 'record', entry: nextEntry }, nextEntry);
+    return nextEntry;
+  }
+
+  /** Promote re-verified `unavailable` AI prepare evidence to `ai-prepare`. */
+  async promoteRestoredPrepare(
+    prepare: GatewayRecoveryRecordV3,
+    phase: 'recovering' | 'blocked',
+  ): Promise<GatewayRecoveryRecordV3> {
+    if (this.status.kind !== 'restore-blocked'
+      || this.status.classification !== 'unavailable'
+      || this.status.validatedPrepare !== prepare) {
+      throw new Error('The restored AI prepare evidence changed before promotion.');
+    }
+    const next: GatewayRecoveryRecordV3 = { ...prepare, phase, last_error: null };
+    await this.persistSlotUnchecked(next, { kind: 'ai-prepare', record: next }, null);
+    return next;
+  }
+
   private async writeSlot(
     slot: GatewayRecoveryRecord | GatewayRecoveryRecordV3 | null,
     status: GatewayRecoveryState,
     entry: GatewayRecoveryEntry | null,
   ): Promise<void> {
-    if (this.status.kind === 'malformed') {
-      throw new Error('A malformed Gateway recovery record is unresolved; nothing was written.');
+    if (this.status.kind === 'malformed' || this.status.kind === 'restore-blocked') {
+      throw new Error('An unresolved blocked Gateway recovery record cannot be overwritten; nothing was written.');
     }
+    await this.persistSlotUnchecked(slot, status, entry);
+  }
+
+  private async persistSlotUnchecked(
+    slot: GatewayRecoveryRecord | GatewayRecoveryRecordV3 | RestoreBlockedRecord | null,
+    status: GatewayRecoveryState,
+    entry: GatewayRecoveryEntry | null,
+  ): Promise<void> {
     const previousSlot = this.settings.gatewayRecovery;
     const previousCurrent = this.current;
     const previousStatus = this.status;
@@ -875,6 +1113,38 @@ export function gatewayRecoverySummary(
       ['Phase', 'blocked'],
       ['Validation error', state.error],
     ];
+  }
+  if (state.kind === 'restore-blocked') {
+    const rows: Array<readonly [string, string]> = [
+      ['Classification', state.classification],
+    ];
+    if (state.validatedEntry) {
+      const { record: stored, envelope } = state.validatedEntry;
+      rows.push(
+        ['Capability', envelope.capability],
+        ['Phase', 'blocked (non-executable)'],
+        ['Created', stored.created_at],
+        ['Request ID', envelope.request_id],
+        ['Idempotency key', envelope.idempotency_key],
+        ['Persisted confirmation', stored.confirmation ? 'present (unverified against Core)' : 'none'],
+      );
+    } else if (state.validatedPrepare) {
+      const stored = state.validatedPrepare;
+      rows.push(
+        ['Capability', `ai-action-prepare (${stored.action_id})`],
+        ['Phase', 'blocked (non-executable)'],
+        ['Created', stored.created_at],
+        ['Request ID', stored.request_id],
+        ['Target', `${stored.target_kind} ${stored.target_id}`],
+      );
+    } else {
+      rows.push(
+        ['Capability', 'unreadable'],
+        ['Phase', 'blocked (non-executable)'],
+      );
+    }
+    rows.push(['Reason', state.error]);
+    return rows;
   }
   if (state.kind === 'ai-prepare') {
     const stored = state.record;

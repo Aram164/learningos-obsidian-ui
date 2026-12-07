@@ -28,6 +28,7 @@ import {
 import {
   GATEWAY_SCHEMA_VERSION,
   asGatewayFailureV2,
+  asGatewayRequestV2,
   asGatewaySuccessV2,
   gatewayApprovalSubject,
   gatewaySubjectSha256,
@@ -43,10 +44,13 @@ import {
 } from './contracts/gateway-v2';
 import {
   MemoryGatewayRecoveryStore,
+  sameReceiptIdentity,
   type GatewayDraftOwnerRef,
   type GatewayRecoveryEntry,
   type GatewayRecoveryErrorV1,
   type GatewayRecoveryPort,
+  type RestoreVerificationResult,
+  type RestoreVerificationStatus,
 } from './application/gateway-recovery';
 import {
   childAttemptContext,
@@ -720,6 +724,16 @@ export class GatewayClient {
         error: { code: 'RECOVERY_REQUIRED', message: 'There is no replayable Gateway request.' },
       };
     }
+    if (entry.record.confirmation !== null) {
+      return {
+        outcome: 'ambiguous',
+        recoveryOwner: entry,
+        error: {
+          code: 'CONFIRMATION_PRESENT',
+          message: 'A record carrying a persisted confirmation cannot be re-executed; verify its receipt instead.',
+        },
+      };
+    }
     await this.recovery.markRecovering(interruptingError ?? entry.record.last_error, entry);
     const result = await this.dispatchPreparedEnvelope(
       entry.record.envelope_json, trace === undefined ? {} : { trace });
@@ -768,6 +782,16 @@ export class GatewayClient {
       trace === undefined ? { replayOnly: true } : { replayOnly: true, trace },
     );
     if (result.outcome === 'confirmed' && result.confirmation.replayed) {
+      if (!sameReceiptIdentity(result.confirmation, entry.record.confirmation)) {
+        return {
+          outcome: 'ambiguous',
+          recoveryOwner: result.recoveryOwner ?? null,
+          error: {
+            code: 'CONFIRMATION_CONFLICT',
+            message: 'Core returned a different receipt than the persisted confirmation.',
+          },
+        };
+      }
       return result;
     }
     if (result.outcome === 'confirmed') {
@@ -793,17 +817,73 @@ export class GatewayClient {
     return result;
   }
 
-  /** Classify an imported intent without dispatching its capability handler. */
-  async inspectRestoredEnvelope(entry: GatewayRecoveryEntry): Promise<'committed' | 'current' | 'stale' | 'malformed'> {
-    const result = await this.dispatchPreparedEnvelope(entry.record.envelope_json, { replayOnly: true });
-    if (result.outcome === 'confirmed' && result.confirmation.replayed) return 'committed';
-    if (result.outcome === 'refused' && result.failure.error.code === 'UNCONFIRMED') {
-      const details = result.failure.error.details;
-      if (details?.receipt_absent === true && typeof details.guards_current === 'boolean') {
-        return details.guards_current ? 'current' : 'stale';
-      }
+  /** Classify an imported or stored intent without dispatching its capability handler. */
+  async verifyRestoredEnvelope(
+    entry: { record: { envelope_json: string; confirmation?: GatewaySuccessV2 | null } },
+  ): Promise<RestoreVerificationResult> {
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(entry.record.envelope_json);
+    } catch (_) {
+      return { status: 'malformed', reason: 'The persisted envelope is not readable JSON.' };
     }
-    return 'malformed';
+    const envelope = asGatewayRequestV2(parsed);
+    if (!envelope) {
+      return { status: 'malformed', reason: 'The persisted envelope is not a complete Gateway V2 request.' };
+    }
+    const recomputed = await gatewaySubjectSha256(gatewayApprovalSubject(
+      envelope.capability,
+      envelope.expected_snapshot,
+      envelope.expected_revisions,
+      envelope.payload,
+    ));
+    if (recomputed !== envelope.approval.subject_sha256) {
+      return { status: 'malformed', reason: 'The persisted envelope no longer matches the approval it carries.' };
+    }
+
+    const result = await this.dispatchPreparedEnvelope(entry.record.envelope_json, { replayOnly: true });
+    if (result.outcome === 'confirmed') {
+      if (!result.confirmation.replayed) {
+        return {
+          status: 'malformed',
+          reason: 'Core returned a non-replay response to a receipt-only lookup.',
+        };
+      }
+      if (entry.record.confirmation && !sameReceiptIdentity(result.confirmation, entry.record.confirmation)) {
+        return {
+          status: 'conflict',
+          confirmation: result.confirmation,
+          reason: 'Core receipt differs from the persisted confirmation.',
+        };
+      }
+      return { status: 'committed', confirmation: result.confirmation };
+    }
+    if (result.outcome === 'refused') {
+      const { code, message, details } = result.failure.error;
+      if (code === 'UNCONFIRMED') {
+        if (details?.receipt_absent === true && typeof details.guards_current === 'boolean') {
+          return details.guards_current
+            ? { status: 'current' }
+            : { status: 'stale', reason: message || 'Core guards no longer match the stored request.' };
+        }
+        return {
+          status: 'malformed',
+          reason: message || 'Core returned incomplete receipt-absence details.',
+        };
+      }
+      return { status: 'malformed', reason: `${code}: ${message}` };
+    }
+    if (result.error.code === 'IDEMPOTENCY_CONFLICT') {
+      return { status: 'conflict', reason: `${result.error.code}: ${result.error.message}` };
+    }
+    return { status: 'unavailable', reason: `${result.error.code}: ${result.error.message}` };
+  }
+
+  /** Classify an imported intent without dispatching its capability handler. */
+  async inspectRestoredEnvelope(
+    entry: { record: { envelope_json: string; confirmation?: GatewaySuccessV2 | null } },
+  ): Promise<RestoreVerificationStatus> {
+    return (await this.verifyRestoredEnvelope(entry)).status;
   }
 
   /**

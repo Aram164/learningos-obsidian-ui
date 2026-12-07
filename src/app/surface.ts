@@ -101,6 +101,7 @@ export interface AppSurface {
   notify(message: string): void;
   gatewayRecoveryState(): GatewayRecoveryState;
   retryRecoveredWrite(): Promise<void>;
+  recheckRestoredEvidence(): Promise<void>;
   generate(): Promise<void>;
   reviewSessionEnd(): Promise<unknown>;
   askAiScoped(

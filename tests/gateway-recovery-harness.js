@@ -190,6 +190,55 @@ scenarios.textCaptureReplay = async () => {
   const invalid = new GatewayClient({ runLos: () => assert.fail('prepare only'), store: { snapshotId: inspect.snapshot } });
   const malformed = await invalid.prepareCapability('capture.create', { unexpected: true }, inspect.snapshot, {});
   assert.equal(await inspect.gateway.inspectRestoredEnvelope(entry(malformed)), 'malformed');
+
+  // R01: Real Core conflict (same idempotency key, different payload) -> conflict without mutations.
+  const { gatewayApprovalSubject, gatewaySubjectSha256 } = load('src/contracts/gateway-v2.ts');
+  const { projectPluginStateForRestore } = load('src/application/plugin-state-restore.ts');
+  const { emptyUiDrafts: freshDrafts } = load('src/application/draft-store.ts');
+  const origEnv = JSON.parse(sent[0]);
+  const conflictPayload = { text: 'different payload reusing committed key' };
+  const conflictSubject = gatewayApprovalSubject(
+    origEnv.capability, origEnv.expected_snapshot, origEnv.expected_revisions, conflictPayload,
+  );
+  const conflictEnv = {
+    ...origEnv,
+    request_id: `${origEnv.request_id}-conflict`,
+    payload: conflictPayload,
+    approval: {
+      kind: origEnv.approval.kind,
+      subject_sha256: await gatewaySubjectSha256(conflictSubject),
+    },
+  };
+  assert.equal(await inspect.gateway.inspectRestoredEnvelope(entry(JSON.stringify(conflictEnv))), 'conflict');
+
+  // R01: Confirmed historical record + real Core missing receipt + current guards -> inconsistent-confirmation.
+  const confirmedUnbackedRecord = {
+    schema_version: 1,
+    phase: 'confirmed',
+    created_at: new Date().toISOString(),
+    envelope_json: current,
+    confirmation: {
+      ...confirmation,
+      capability: JSON.parse(current).capability,
+      request_id: JSON.parse(current).request_id,
+      idempotency_key: JSON.parse(current).idempotency_key,
+    },
+    last_error: null,
+  };
+  const restoreResult = await projectPluginStateForRestore(
+    { gatewayRecovery: confirmedUnbackedRecord, uiDrafts: freshDrafts() },
+    {
+      executableExists: () => false,
+      providerIds: new Set(['manual-bundle']),
+      stageCriteria: () => [],
+      verifyGateway: (item) => inspect.gateway.verifyRestoredEnvelope(item),
+      verifyAiPrepare: async () => 'malformed',
+    },
+  );
+  assert.equal(restoreResult.report.gatewayAction, 'blocked-inconsistent');
+  assert.equal(restoreResult.settings.gatewayRecovery.restore_blocked, 'inconsistent-confirmation');
+  assert.equal(restoreResult.settings.gatewayRecovery.evidence.confirmation.transaction_id, confirmation.transaction_id);
+
   return {
     capability: 'capture.create',
     transaction_id: confirmation.transaction_id,

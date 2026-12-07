@@ -5,8 +5,10 @@ import { sha256Hex } from '../infrastructure/text-hash';
 import { asAbilityDraft } from './ability-drafts';
 import { criterionKeys, emptyUiDrafts, normalizeUiDrafts, type LearningOSUiDrafts } from './draft-store';
 import {
-  clearDraftsOwnedBy, validateAiPrepareRecord, validateGatewayRecoveryRecord,
+  clearDraftsOwnedBy, makeRestoreBlockedRecord, parseRestoreBlockedRecord, sameReceiptIdentity,
+  validateAiPrepareRecord, validateGatewayRecoveryRecord,
   type GatewayRecoveryEntry, type GatewayRecoveryRecordV3,
+  type RestoreVerificationResult, type RestoreVerificationStatus,
 } from './gateway-recovery';
 
 /**
@@ -21,14 +23,14 @@ import {
  * history (committed), replay-eligible (current, reviewed replay only),
  * blocked-intent (stale) or blocked-evidence (malformed).
  */
-export type GatewayDisposition = 'clear' | 'committed' | 'current' | 'stale' | 'malformed';
+export type GatewayDisposition = RestoreVerificationStatus;
 
 export interface RestoreEnvironment {
   readonly executableExists: (path: string) => boolean;
   readonly providerIds: ReadonlySet<string>;
   readonly stageCriteria: (unitId: string, stageId: string) => readonly string[] | null;
-  readonly verifyGateway: (entry: GatewayRecoveryEntry) => Promise<'committed' | 'current' | 'stale' | 'malformed'>;
-  readonly verifyAiPrepare: (record: GatewayRecoveryRecordV3) => Promise<'committed' | 'current' | 'stale' | 'malformed'>;
+  readonly verifyGateway: (entry: GatewayRecoveryEntry) => Promise<RestoreVerificationStatus | RestoreVerificationResult>;
+  readonly verifyAiPrepare: (record: GatewayRecoveryRecordV3) => Promise<RestoreVerificationStatus | RestoreVerificationResult>;
 }
 
 export interface PluginStateRestoreReport {
@@ -37,7 +39,15 @@ export interface PluginStateRestoreReport {
   readonly reset: string[];
   readonly dropped: string[];
   readonly blocked: string[];
-  readonly gatewayAction: 'clear' | 'history' | 'replay-eligible' | 'blocked-intent' | 'blocked-evidence';
+  readonly gatewayAction:
+    | 'clear'
+    | 'history'
+    | 'replay-eligible'
+    | 'blocked-intent'
+    | 'blocked-inconsistent'
+    | 'blocked-conflict'
+    | 'blocked-unavailable'
+    | 'blocked-evidence';
 }
 
 export interface PluginStateRestoreResult {
@@ -113,6 +123,58 @@ function verifiedDrafts(value: unknown, env: RestoreEnvironment): LearningOSUiDr
   return normalizeUiDrafts(drafts);
 }
 
+function normalizeRestoreVerification(
+  outcome: RestoreVerificationStatus | RestoreVerificationResult,
+): RestoreVerificationResult {
+  if (typeof outcome === 'string') {
+    if (outcome === 'committed' || outcome === 'current') return { status: outcome };
+    if (outcome === 'stale') return { status: 'stale' };
+    if (outcome === 'conflict') {
+      return { status: 'conflict', reason: 'Core reported a receipt or identity conflict.' };
+    }
+    if (outcome === 'unavailable') {
+      return { status: 'unavailable', reason: 'Core history could not be verified during restore.' };
+    }
+    return { status: 'malformed', reason: 'Core could not verify the restored request.' };
+  }
+  return outcome;
+}
+
+function applyRestoreBlockedClassification(
+  settings: LearningOSSettings,
+  report: {
+    blocked: string[];
+    gatewayAction: PluginStateRestoreReport['gatewayAction'];
+  },
+  classification: 'stale' | 'inconsistent-confirmation' | 'conflict' | 'unavailable' | 'malformed',
+  evidence: unknown,
+  reason?: string,
+): void {
+  settings.gatewayRecovery = makeRestoreBlockedRecord(classification, evidence, reason);
+  switch (classification) {
+    case 'stale':
+      report.gatewayAction = 'blocked-intent';
+      report.blocked.push('gatewayRecovery (stale context; user intent preserved, reassessment required before any mutation)');
+      break;
+    case 'inconsistent-confirmation':
+      report.gatewayAction = 'blocked-inconsistent';
+      report.blocked.push('gatewayRecovery (persisted confirmation has no matching Core receipt; downgraded execution refused)');
+      break;
+    case 'conflict':
+      report.gatewayAction = 'blocked-conflict';
+      report.blocked.push('gatewayRecovery (Core receipt conflict; raw evidence preserved for investigation)');
+      break;
+    case 'unavailable':
+      report.gatewayAction = 'blocked-unavailable';
+      report.blocked.push('gatewayRecovery (Core history unavailable during restore; re-check Core evidence before continuing)');
+      break;
+    case 'malformed':
+      report.gatewayAction = 'blocked-evidence';
+      report.blocked.push('gatewayRecovery (malformed; execution refused, raw evidence preserved for Diagnostics)');
+      break;
+  }
+}
+
 export async function projectPluginStateForRestore(
   saved: unknown,
   env: RestoreEnvironment,
@@ -182,53 +244,89 @@ export async function projectPluginStateForRestore(
   if ('atlasRecentConcepts' in source) report.dropped.push('atlasRecentConcepts (derived; rebuilds from use)');
   if ('navigation' in source) report.dropped.push('navigation (derived session state; starts from defaults)');
   settings.atlasRecentConcepts = [];
-  // Class C: validate the saved record before asking Core about its exact intent.
+  // Class C: classify historical confirmation before deciding restore eligibility.
   const rawRecovery = source.gatewayRecovery ?? null;
-  let gatewayDisposition: GatewayDisposition = rawRecovery === null ? 'clear' : 'malformed';
-  let entry: GatewayRecoveryEntry | null = null;
-  let prepare: GatewayRecoveryRecordV3 | null = null;
-  if (isRecord(rawRecovery) && rawRecovery.schema_version === 3) {
-    const validated = validateAiPrepareRecord(rawRecovery);
-    if (validated.ok) {
-      prepare = validated.record;
-      gatewayDisposition = await env.verifyAiPrepare(prepare);
+  if (rawRecovery === null) {
+    settings.gatewayRecovery = null;
+    report.gatewayAction = 'clear';
+  } else {
+    let recordToInspect: unknown = rawRecovery;
+    let preservedBlocked = parseRestoreBlockedRecord(rawRecovery);
+    if (preservedBlocked && preservedBlocked.restore_blocked === 'unavailable') {
+      recordToInspect = preservedBlocked.evidence;
+      preservedBlocked = null;
     }
-  } else if (rawRecovery !== null) {
-    const validated = await validateGatewayRecoveryRecord(rawRecovery);
-    if (validated.ok) {
-      entry = validated.entry;
-      gatewayDisposition = await env.verifyGateway(entry);
+
+    if (preservedBlocked) {
+      applyRestoreBlockedClassification(
+        settings,
+        report,
+        preservedBlocked.restore_blocked,
+        preservedBlocked.evidence,
+        preservedBlocked.reason,
+      );
+    } else if (isRecord(recordToInspect) && recordToInspect.schema_version === 3) {
+      const validated = validateAiPrepareRecord(recordToInspect);
+      if (!validated.ok) {
+        applyRestoreBlockedClassification(settings, report, 'malformed', rawRecovery, validated.error);
+      } else {
+        const prepare = validated.record;
+        const verification = normalizeRestoreVerification(await env.verifyAiPrepare(prepare));
+        if (verification.status === 'committed') {
+          settings.gatewayRecovery = null;
+          report.gatewayAction = 'history';
+          report.normalized.push('gatewayRecovery (already committed in Core receipts; reconciled as history, not replayed)');
+        } else if (verification.status === 'current') {
+          settings.gatewayRecovery = { ...prepare, phase: 'blocked', last_error: null };
+          report.gatewayAction = 'replay-eligible';
+          report.blocked.push('gatewayRecovery (current but unresolved; eligible for reviewed replay only, never automatic execution)');
+        } else {
+          applyRestoreBlockedClassification(settings, report, verification.status, rawRecovery, verification.reason);
+        }
+      }
+    } else {
+      const validated = await validateGatewayRecoveryRecord(recordToInspect);
+      if (!validated.ok) {
+        applyRestoreBlockedClassification(settings, report, 'malformed', rawRecovery, validated.error);
+      } else {
+        const entry = validated.entry;
+        const hasConfirmation = entry.record.confirmation !== null;
+        const verification = normalizeRestoreVerification(await env.verifyGateway(entry));
+        if (verification.status === 'committed') {
+          if (hasConfirmation && verification.confirmation
+              && !sameReceiptIdentity(verification.confirmation, entry.record.confirmation!)) {
+            applyRestoreBlockedClassification(
+              settings,
+              report,
+              'conflict',
+              rawRecovery,
+              'Core receipt differs from the persisted confirmation.',
+            );
+          } else {
+            clearDraftsOwnedBy(drafts, entry.envelope,
+              entry.record.schema_version === 2 ? entry.record.draft_owner : null, entry.record.created_at);
+            settings.gatewayRecovery = null;
+            report.gatewayAction = 'history';
+            report.normalized.push('gatewayRecovery (already committed in Core receipts; reconciled as history, not replayed)');
+          }
+        } else if (hasConfirmation) {
+          if (verification.status === 'current' || verification.status === 'stale') {
+            const reason = verification.status === 'current'
+              ? 'Persisted confirmation has no matching Core receipt (even though Core guards are current); downgraded execution is refused.'
+              : 'Persisted confirmation has no matching Core receipt and Core guards are stale; execution is refused.';
+            applyRestoreBlockedClassification(settings, report, 'inconsistent-confirmation', rawRecovery, reason);
+          } else {
+            applyRestoreBlockedClassification(settings, report, verification.status, rawRecovery, verification.reason);
+          }
+        } else if (verification.status === 'current') {
+          settings.gatewayRecovery = { ...entry.record, phase: 'blocked', confirmation: null, last_error: null };
+          report.gatewayAction = 'replay-eligible';
+          report.blocked.push('gatewayRecovery (current but unresolved; eligible for reviewed replay only, never automatic execution)');
+        } else {
+          applyRestoreBlockedClassification(settings, report, verification.status, rawRecovery, verification.reason);
+        }
+      }
     }
-  }
-  switch (gatewayDisposition) {
-    case 'clear':
-      settings.gatewayRecovery = null;
-      report.gatewayAction = 'clear';
-      break;
-    case 'committed':
-      if (entry) clearDraftsOwnedBy(drafts, entry.envelope,
-        entry.record.schema_version === 2 ? entry.record.draft_owner : null, entry.record.created_at);
-      settings.gatewayRecovery = null;
-      report.gatewayAction = 'history';
-      report.normalized.push('gatewayRecovery (already committed in Core receipts; reconciled as history, not replayed)');
-      break;
-    case 'current':
-      settings.gatewayRecovery = entry
-        ? { ...entry.record, phase: 'blocked', confirmation: null, last_error: null }
-        : { ...prepare, phase: 'blocked', last_error: null };
-      report.gatewayAction = 'replay-eligible';
-      report.blocked.push('gatewayRecovery (current but unresolved; eligible for reviewed replay only, never automatic execution)');
-      break;
-    case 'stale':
-      settings.gatewayRecovery = { restore_blocked: 'stale', evidence: rawRecovery };
-      report.gatewayAction = 'blocked-intent';
-      report.blocked.push('gatewayRecovery (stale context; user intent preserved, reassessment required before any mutation)');
-      break;
-    case 'malformed':
-      settings.gatewayRecovery = { restore_blocked: 'malformed', evidence: rawRecovery };
-      report.gatewayAction = 'blocked-evidence';
-      report.blocked.push('gatewayRecovery (malformed; execution refused, raw evidence preserved for Diagnostics)');
-      break;
   }
 
   // Whole-file rule: unknown top-level keys are reported, not adopted.

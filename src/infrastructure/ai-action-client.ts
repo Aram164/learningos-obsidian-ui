@@ -8,6 +8,8 @@ import type { ManifestStore } from '../manifest-store';
 import type {
   GatewayRecoveryErrorV1,
   GatewayRecoveryRecordV3,
+  RestoreVerificationResult,
+  RestoreVerificationStatus,
   SettingsGatewayRecoveryStore,
 } from '../application/gateway-recovery';
 
@@ -177,19 +179,52 @@ export class AIActionClient {
       && target?.kind === intent.target_kind && target.id === intent.target_id
       && request.provider === intent.provider
       && request.verified_prepare_snapshot === intent.expected_snapshot
-      && typeof request.bundle_path === 'string';
+      && typeof request.bundle_path === 'string'
+      && request.bundle_path.length > 0;
   }
 
-  async inspectRestoredPrepare(intent: GatewayRecoveryRecordV3): Promise<'committed' | 'current' | 'stale' | 'malformed'> {
+  async verifyRestoredPrepare(intent: GatewayRecoveryRecordV3): Promise<RestoreVerificationResult> {
+    let request: ProjectionRecord | null = null;
     try {
-      const request = await this.observedPrepare(intent);
-      if (request) return this.matchesPrepare(request, intent) ? 'committed' : 'malformed';
-      const current = await this.plugin.gateway.call(['bootstrap', '--brief', '--json']);
-      if (typeof current.snapshot_id !== 'string') return 'malformed';
-      return current.snapshot_id === intent.expected_snapshot ? 'current' : 'stale';
-    } catch (_) {
-      return 'malformed';
+      request = await this.observedPrepare(intent);
+    } catch (error: unknown) {
+      return {
+        status: 'unavailable',
+        reason: error instanceof Error ? error.message : String(error),
+      };
     }
+    if (request) {
+      return this.matchesPrepare(request, intent)
+        ? { status: 'committed' }
+        : {
+            status: 'conflict',
+            reason: 'Core holds a conflicting or incomplete AI prepare request for this request_id.',
+          };
+    }
+    try {
+      const current = await this.plugin.gateway.call(['bootstrap', '--brief', '--json']);
+      if (typeof current.snapshot_id !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(current.snapshot_id)) {
+        return {
+          status: 'unavailable',
+          reason: 'Core bootstrap did not report a valid current snapshot_id.',
+        };
+      }
+      return current.snapshot_id === intent.expected_snapshot
+        ? { status: 'current' }
+        : {
+            status: 'stale',
+            reason: 'Core snapshot changed since the AI prepare request was recorded.',
+          };
+    } catch (error: unknown) {
+      return {
+        status: 'unavailable',
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
+  async inspectRestoredPrepare(intent: GatewayRecoveryRecordV3): Promise<RestoreVerificationStatus> {
+    return (await this.verifyRestoredPrepare(intent)).status;
   }
 
   /**
