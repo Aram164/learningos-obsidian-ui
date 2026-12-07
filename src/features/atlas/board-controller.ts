@@ -221,6 +221,65 @@ export class BoardController {
     return this.enqueue(() => this.refreshBoardNow(entry, templateText, previewText, ownershipText));
   }
 
+  /**
+   * Reviewed third-digest reconciliation (R09/RF-1): when the working board
+   * matches neither the pre- nor post-refresh digest, the operator reviews
+   * the current bytes and confirms their digest. Evidence is archived
+   * non-destructively, the working board is left byte-identical, and the
+   * sidecar settles to its pre-refresh ownership (no unowned ids adopted).
+   */
+  reconcileDivergedBoard(
+    entry: BoardCatalogEntry,
+    reviewedWorkingSha256: string,
+  ): Promise<BoardResult> {
+    return this.enqueue(async () => {
+      if (!validPaths(entry)) return { ok: false, reason: 'Board paths do not match the selected scope.' };
+      const statePath = sidecarPath(entry);
+      const [sidecarText, workingText] = await Promise.all([
+        this.port.read(statePath), this.port.read(entry.working_path),
+      ]);
+      if (sidecarText === null || workingText === null) {
+        return { ok: false, reason: 'Board or ownership record is unavailable.' };
+      }
+      const sidecar = parseSidecar(sidecarText);
+      if (!sidecar?.pending_refresh) {
+        return { ok: false, reason: 'There is no interrupted board refresh to reconcile.' };
+      }
+      const currentSha = sha256Hex(workingText);
+      if (currentSha !== reviewedWorkingSha256) {
+        return { ok: false, reason: 'Board changed since review. Review the current board again.' };
+      }
+      const pending = sidecar.pending_refresh;
+      if (currentSha === pending.before_working_sha256 || currentSha === pending.after_working_sha256) {
+        return { ok: false, reason: 'Board matches a known refresh digest; reopen it to settle normally.' };
+      }
+      const evidencePath = `${statePath}.evidence-${currentSha.slice(0, 12)}.json`;
+      if (await this.port.read(evidencePath) === null) {
+        await this.port.create(evidencePath, JSON.stringify({
+          kind: 'atlas-diverged-refresh-evidence',
+          working_path: entry.working_path,
+          working_sha256: currentSha,
+          pending_refresh: pending,
+          template_sha256: sidecar.template_sha256,
+          managed_ids: sidecar.managed_ids,
+        }) + '\n');
+      }
+      const settledText = JSON.stringify(sidecarFor(
+        sidecar.template_sha256, sidecar.managed_ids, sidecar.template_geometry,
+      )) + '\n';
+      const settled = await this.port.process(statePath, (latest) =>
+        latest === sidecarText ? settledText : null);
+      if (!settled) {
+        return { ok: false, reason: 'Diverged board ownership could not be settled. Try again.' };
+      }
+      const recheck = await this.port.read(entry.working_path);
+      if (recheck === null || sha256Hex(recheck) !== currentSha) {
+        return { ok: false, reason: 'Board changed during reconciliation. Review it before opening.' };
+      }
+      return { ok: true, action: 'refreshed' };
+    });
+  }
+
   private async openBoardNow(entry: BoardCatalogEntry, templateText: string | null): Promise<BoardResult> {
     if (!validPaths(entry)) return { ok: false, reason: 'Board paths do not match the selected scope.' };
     const existing = await this.port.read(entry.working_path);
@@ -237,6 +296,13 @@ export class BoardController {
         const reconciled = resolveSidecarState(sidecar, sha256Hex(existing));
         if (!reconciled.ok) return reconciled;
         if (reconciled.state !== 'clean') {
+          // Recheck the working digest before clearing the journal: settling
+          // the sidecar first would destroy the pending_refresh evidence if
+          // the board changed underneath us.
+          const preCheck = await this.port.read(entry.working_path);
+          if (preCheck === null || sha256Hex(preCheck) !== sha256Hex(existing)) {
+            return { ok: false, reason: 'Board changed during recovery. Review it before opening.' };
+          }
           const settledText = JSON.stringify(reconciled.settledSidecar) + '\n';
           const settled = await this.port.process(statePath, (latest) =>
             latest === ownershipText ? settledText : null);

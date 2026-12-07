@@ -973,6 +973,25 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
         assert.equal(opens(), 0);
         assert.equal(snapshot(port), frozen);
       }
+      // R09-RF1: third digest dead-ends opening, but reviewed reconciliation
+      // archives evidence, leaves working bytes intact, and settles ownership.
+      {
+        const { port, controller, entry } = await mkPending('module-open-r09rf1',
+          (port, e) => port.files.set(e.working_path, port.files.get(e.working_path) + ' '));
+        const refused = await controller.openBoard(entry, null);
+        assert.equal(refused.ok, false);
+        assert.ok(sidecarOf(port, entry).pending_refresh, 'journal retained across divergence');
+        const currentSha = sha(port.files.get(entry.working_path));
+        const wrong = await controller.reconcileDivergedBoard(entry, 'f'.repeat(64));
+        assert.equal(wrong.ok, false);
+        assert.ok(sidecarOf(port, entry).pending_refresh, 'unreviewed digest must not settle');
+        const before = port.files.get(entry.working_path);
+        const done = await controller.reconcileDivergedBoard(entry, currentSha);
+        assert.equal(done.ok, true);
+        assert.equal(port.files.get(entry.working_path), before, 'working board untouched');
+        assert.equal(sidecarOf(port, entry).pending_refresh, undefined);
+        assert.ok([...port.files.keys()].some((k) => k.includes('.evidence-')), 'evidence archived');
+      }
       // R05: sidecar changes during recovery (CAS refusal) -> no open.
       {
         const { port, controller, entry, opens } = await mkPending('module-open-r05');
