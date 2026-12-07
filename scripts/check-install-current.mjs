@@ -125,6 +125,64 @@ export function provenanceProblems({ builtInfo: built, coreHead, uiHead }) {
  * punished: the recorded revision is what provenance means, and a dirty
  * sibling must never read as a mismatched-by-revision alone.
  */
+/**
+ * Deployment classification (operational assurance P1). Distinct from the
+ * provenance problem list: it names *how* a mismatch matters. A revision gap
+ * whose Core delta touches neither system/contracts nor system/schema and
+ * whose manifest contract version still matches the selected Core is
+ * compatible-stale hygiene, not incompatibility. Anything that cannot be
+ * established is unverified, never healthy. Native runtime identity is never
+ * inferred here: files on disk say nothing about the running process.
+ */
+export function classifyDeployment({
+  builtInfo: built, coreHead, uiHead, assetsMatch = true,
+  contractDeltaTouched = null, manifestVersionMatches = null,
+}) {
+  const coreRecorded = typeof built?.core_revision === 'string' ? built.core_revision : null;
+  const uiRecorded = typeof built?.source_revision === 'string' ? built.source_revision : null;
+  if (!built || typeof built !== 'object' || !coreRecorded || !uiRecorded
+    || !/^[0-9a-f]{40}$/.test(coreRecorded) || !/^[0-9a-f]{40}$/.test(uiRecorded)) {
+    return { state: 'MALFORMED', reasons: ['build-info.json is missing or records no full Core/UI revision'] };
+  }
+  if (coreHead === null || uiHead === null) {
+    return { state: 'UNVERIFIED', reasons: ['a selected checkout HEAD could not be read'] };
+  }
+  if (!assetsMatch) {
+    return { state: 'INCOMPATIBLE', reasons: ['installed asset bytes differ from the built assets'] };
+  }
+  if (coreRecorded === coreHead && uiRecorded === uiHead) {
+    return { state: 'HEALTHY', reasons: ['installed assets and recorded provenance match the selected pair'] };
+  }
+  if (manifestVersionMatches === false) {
+    return { state: 'INCOMPATIBLE', reasons: ['manifest contract version does not match the selected Core'] };
+  }
+  if (contractDeltaTouched === true) {
+    return { state: 'INCOMPATIBLE', reasons: ['the Core delta since the recorded revision touches contracts or schemas'] };
+  }
+  if (contractDeltaTouched === false && manifestVersionMatches === true) {
+    return {
+      state: 'STALE-COMPATIBLE',
+      reasons: ['recorded provenance is behind the selected pair, but no contract/schema delta and the manifest contract still matches'],
+    };
+  }
+  return { state: 'UNVERIFIED', reasons: ['the contract relevance of the provenance delta could not be established'] };
+}
+
+export function coreManifestContractVersion(coreRepository, { readFile = fs.readFileSync } = {}) {
+  try {
+    const text = String(readFile(path.join(coreRepository, 'system/contracts/manifest-contract.yaml'), 'utf8'));
+    const match = text.match(/^contract_version:\s*(\d+)\s*$/m);
+    return match ? Number(match[1]) : null;
+  } catch { return null; }
+}
+
+export function contractDeltaTouched(coreRepository, fromSha, toSha, { git = spawnGit } = {}) {
+  if (!fromSha || !toSha || fromSha === toSha) return false;
+  const result = git(coreRepository, ['diff', '--name-only', `${fromSha}..${toSha}`, '--', 'system/contracts', 'system/schema']);
+  if (result.status !== 0) return null;
+  return String(result.stdout ?? '').trim().length > 0;
+}
+
 export function provenanceFacts({ builtInfo: built }) {
   const facts = [];
   if (built?.core_dirty !== false) {
@@ -304,6 +362,18 @@ function main() {
   for (const fact of provenanceFacts({ builtInfo })) {
     console.log(`install: ${fact}`);
   }
+  const declaredManifest = coreManifestContractVersion(targets.coreRepository);
+  const manifestVersionMatches = declaredManifest === null
+    || typeof builtInfo.manifest_contract_version !== 'number'
+    ? null : builtInfo.manifest_contract_version === declaredManifest;
+  const deployment = classifyDeployment({
+    builtInfo, coreHead, uiHead, assetsMatch: !problems.length,
+    contractDeltaTouched: contractDeltaTouched(targets.coreRepository, builtInfo.core_revision, coreHead),
+    manifestVersionMatches,
+  });
+  console.log(`install: deployment: ${deployment.state} — ${deployment.reasons.join('; ')}`);
+  console.log(`install: contracts: manifest declared=${declaredManifest ?? 'unknown'} built=${builtInfo.manifest_contract_version ?? 'unknown'}`);
+  console.log('install: runtime: UNVERIFIED — file comparison does not establish the running Obsidian process; use check-live-app with Diagnostics open');
 
   if (!problems.length && !provenance.length) {
     console.log(`install: installed files match this build ✓ (${assetRows.length} shipped files match; `

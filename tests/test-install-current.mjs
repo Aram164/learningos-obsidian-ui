@@ -15,6 +15,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  classifyDeployment,
+  contractDeltaTouched,
+  coreManifestContractVersion,
   currentGitHead,
   provenanceFacts,
   provenanceProblems,
@@ -229,6 +232,36 @@ test('CLI main executes when invoked via symlink inside a path containing spaces
   } finally {
     fs.rmSync(spaceDir, { recursive: true, force: true });
   }
+});
+
+// P1 deployment classification: five states, never inferred healthy.
+const goodInfo = { core_revision: CORE, source_revision: UI, manifest_contract_version: 21 };
+test('P1 healthy: assets and provenance match the selected pair', () => {
+  assert.equal(classifyDeployment({ builtInfo: goodInfo, coreHead: CORE, uiHead: UI }).state, 'HEALTHY');
+});
+test('P1 compatible-stale: non-contract delta and manifest still matches', () => {
+  assert.equal(classifyDeployment({
+    builtInfo: goodInfo, coreHead: OTHER_CORE, uiHead: UI,
+    contractDeltaTouched: false, manifestVersionMatches: true,
+  }).state, 'STALE-COMPATIBLE');
+});
+test('P1 incompatible: contract delta, manifest mismatch, or asset mismatch', () => {
+  assert.equal(classifyDeployment({ builtInfo: goodInfo, coreHead: OTHER_CORE, uiHead: UI, contractDeltaTouched: true, manifestVersionMatches: true }).state, 'INCOMPATIBLE');
+  assert.equal(classifyDeployment({ builtInfo: goodInfo, coreHead: OTHER_CORE, uiHead: UI, contractDeltaTouched: false, manifestVersionMatches: false }).state, 'INCOMPATIBLE');
+  assert.equal(classifyDeployment({ builtInfo: goodInfo, coreHead: CORE, uiHead: UI, assetsMatch: false }).state, 'INCOMPATIBLE');
+});
+test('P1 malformed and unverified are never healthy', () => {
+  assert.equal(classifyDeployment({ builtInfo: {}, coreHead: CORE, uiHead: UI }).state, 'MALFORMED');
+  assert.equal(classifyDeployment({ builtInfo: { core_revision: 'short', source_revision: UI }, coreHead: CORE, uiHead: UI }).state, 'MALFORMED');
+  assert.equal(classifyDeployment({ builtInfo: goodInfo, coreHead: null, uiHead: UI }).state, 'UNVERIFIED');
+  assert.equal(classifyDeployment({ builtInfo: goodInfo, coreHead: OTHER_CORE, uiHead: UI, contractDeltaTouched: null, manifestVersionMatches: true }).state, 'UNVERIFIED');
+});
+test('P1 helpers read declared manifest version and contract delta via injected seams', () => {
+  assert.equal(coreManifestContractVersion('/core', { readFile: () => 'contract_version: 21\n' }), 21);
+  assert.equal(coreManifestContractVersion('/core', { readFile: () => { throw new Error('x'); } }), null);
+  assert.equal(contractDeltaTouched('/core', CORE, OTHER_CORE, { git: () => ({ status: 0, stdout: '' }) }), false);
+  assert.equal(contractDeltaTouched('/core', CORE, OTHER_CORE, { git: () => ({ status: 0, stdout: 'system/schema/x.json\n' }) }), true);
+  assert.equal(contractDeltaTouched('/core', CORE, OTHER_CORE, { git: () => ({ status: 1, stdout: '' }) }), null);
 });
 
 if (failures) {
