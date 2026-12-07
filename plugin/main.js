@@ -46342,7 +46342,7 @@ async function cleanupOwnedTemporaryFile(tempPath, ownsTemporaryFile) {
   if (!ownsTemporaryFile) return;
   await (0, import_promises.unlink)(tempPath).catch(() => void 0);
 }
-async function ensureSafeVaultPath(basePath, relativeFilePath) {
+function validateVaultBaseAndSegments(basePath, relativeFilePath) {
   const baseStat = (0, import_node_fs.lstatSync)(basePath);
   if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
     throw new Error("Vault base path is a symlink or not a directory.");
@@ -46352,15 +46352,37 @@ async function ensureSafeVaultPath(basePath, relativeFilePath) {
   if (segments.length === 0 || segments.some((segment2) => !segment2 || segment2 === "." || segment2 === ".." || segment2.includes("\\") || segment2.includes("\0"))) {
     throw new Error(`Unsafe vault-relative path: ${relativeFilePath}`);
   }
+  return { realBase, segments };
+}
+async function ensureSafeVaultPath(basePath, relativeFilePath, options = {}) {
+  const { realBase, segments } = validateVaultBaseAndSegments(basePath, relativeFilePath);
   let cursor = realBase;
   for (const dirSegment of segments.slice(0, -1)) {
+    const parentDir = cursor;
     cursor = nodePath.join(cursor, dirSegment);
-    const existing = (0, import_node_fs.lstatSync)(cursor, { throwIfNoEntry: false });
+    let existing = (0, import_node_fs.lstatSync)(cursor, { throwIfNoEntry: false });
     if (!existing) {
-      await (0, import_promises.mkdir)(cursor, { mode: 448 });
-    } else if (existing.isSymbolicLink() || !existing.isDirectory()) {
+      try {
+        if (options.createDir) {
+          await options.createDir(cursor);
+        } else {
+          await (0, import_promises.mkdir)(cursor, { mode: 448 });
+        }
+      } catch (error) {
+        if (error.code !== "EEXIST") {
+          throw error;
+        }
+      }
+      existing = (0, import_node_fs.lstatSync)(cursor, { throwIfNoEntry: false });
+    }
+    if (!existing || existing.isSymbolicLink() || !existing.isDirectory()) {
       throw new Error(`Refusing persistence through symlinked or non-directory segment: ${dirSegment}`);
     }
+    const resolvedCursor = (0, import_node_fs.realpathSync)(cursor);
+    if (resolvedCursor !== realBase && !resolvedCursor.startsWith(`${realBase}${nodePath.sep}`)) {
+      throw new Error("Resolved vault path escapes vault base directory.");
+    }
+    await syncDirectoryHandle(parentDir, options.syncDirectory);
   }
   const resolvedParent = (0, import_node_fs.realpathSync)(cursor);
   if (resolvedParent !== realBase && !resolvedParent.startsWith(`${realBase}${nodePath.sep}`)) {
@@ -46411,12 +46433,14 @@ async function createExclusiveFile(target, text4, options = {}) {
     }
     try {
       await syncDirectoryHandle(dir, options.syncDirectory);
+      const reader = options.verifyRead ?? readRegularFileNoFollow;
+      const persisted = await reader(target);
+      if (persisted !== text4) {
+        throw new Error("Exclusive publication verification failed: persisted bytes do not match.");
+      }
     } catch (error) {
+      if (error instanceof UncertainDurabilityError) throw error;
       throw new UncertainDurabilityError(error);
-    }
-    const persisted = await readRegularFileNoFollow(target);
-    if (persisted !== text4) {
-      throw new Error("Exclusive publication verification failed: persisted bytes do not match.");
     }
   } finally {
     await cleanupOwnedTemporaryFile(temp, ownsTemporaryFile);
@@ -46451,12 +46475,14 @@ async function replaceFileAtomically(target, text4, options = {}) {
     ownsTemporaryFile = false;
     try {
       await syncDirectoryHandle(dir, options.syncDirectory);
+      const reader = options.verifyRead ?? readRegularFileNoFollow;
+      const persisted = await reader(target);
+      if (persisted !== text4) {
+        throw new Error("Atomic replacement verification failed: persisted bytes do not match.");
+      }
     } catch (error) {
+      if (error instanceof UncertainDurabilityError) throw error;
       throw new UncertainDurabilityError(error);
-    }
-    const persisted = await readRegularFileNoFollow(target);
-    if (persisted !== text4) {
-      throw new Error("Atomic replacement verification failed: persisted bytes do not match.");
     }
   } finally {
     await cleanupOwnedTemporaryFile(temp, ownsTemporaryFile);
@@ -46473,6 +46499,9 @@ async function compareAndReplaceFileAtomically(target, expectedText, nextText, o
       }
       if (options.syncDirectory !== void 0) {
         createOpts.syncDirectory = options.syncDirectory;
+      }
+      if (options.verifyRead !== void 0) {
+        createOpts.verifyRead = options.verifyRead;
       }
       await createExclusiveFile(target, nextText, createOpts);
       return true;
@@ -46516,12 +46545,14 @@ async function compareAndReplaceFileAtomically(target, expectedText, nextText, o
     ownsTemporaryFile = false;
     try {
       await syncDirectoryHandle(dir, options.syncDirectory);
+      const reader = options.verifyRead ?? readRegularFileNoFollow;
+      const persisted = await reader(target);
+      if (persisted !== nextText) {
+        throw new Error("Atomic journal verification failed: persisted bytes do not match.");
+      }
     } catch (error) {
+      if (error instanceof UncertainDurabilityError) throw error;
       throw new UncertainDurabilityError(error);
-    }
-    const persisted = await readRegularFileNoFollow(target);
-    if (persisted !== nextText) {
-      throw new Error("Atomic journal verification failed: persisted bytes do not match.");
     }
     return true;
   } finally {
@@ -61105,7 +61136,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:792862c6e2d998f74442d86e8d656992d6a56c5d31aab7a4299138e67473ae23" : "unavailable";
+  return true ? "sha256:3a8a8e9ccddb5d8ba4bd3dd02fb930b3867b56a55c9c008121b918a27743e92f" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
