@@ -2127,6 +2127,169 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
           assert.ok(node(parseBoard(port.files.get(entry.working_path)), 'user-post-note'));
         }
       }
+
+      // O03-O10: ownership authorization, owner decision A3, strict parsing and
+      // conservative geometry (plan §9 P4a/P4b/P4c).
+      {
+        // A pending refresh interrupted after the working write, then a user edit
+        // that makes the working digest a third value (reconciliation territory).
+        const divergedBoard = async (id) => {
+          const { port, controller, entry } = await setup(id);
+          port.faults.push({ path: entry.working_path, op: 'process', kind: 'mutate-after' });
+          assert.equal((await refreshVia(controller, entry)).ok, false);
+          const written = parseBoard(port.lastWritten.get(entry.working_path));
+          written.nodes.push(card('user-divergence-note', 99, 99));
+          port.files.set(entry.working_path, serializeBoard(written));
+          return { port, controller, entry };
+        };
+
+        // O03: a proposal reviewed for one board is refused on another board.
+        {
+          const a = await divergedBoard('module-o03-a');
+          const b = await divergedBoard('module-o03-b');
+          const previewA = await a.controller.previewReconciliation(a.entry);
+          assert.equal(previewA.ok, true, previewA.reason);
+          const prepA = a.controller.prepareReconciliationProposal(previewA, { approvedAdoptionIds: [] });
+          assert.equal(prepA.ok, true, prepA.reason);
+          const previewB = await b.controller.previewReconciliation(b.entry);
+          assert.equal(previewB.ok, true, previewB.reason);
+          const res = await b.controller.applyReconciliation(
+            previewB, { approvedAdoptionIds: [] }, prepA.proposal);
+          assert.equal(res.ok, false, 'cross-board proposal reuse must be refused');
+          assert.match(res.reason, /Proposed reconciliation ownership changed/);
+          assert.ok(sidecarOf(b.port, b.entry).pending_refresh, 'nothing settled on the other board');
+        }
+
+        // O04: approving reserved-object adoption without an explicitly reviewed
+        // proposal is refused before anything is written.
+        {
+          const { port, controller, entry } = await divergedBoard('module-o04');
+          const preview = await controller.previewReconciliation(entry);
+          assert.equal(preview.ok, true, preview.reason);
+          assert.ok(preview.adoptionCandidateIds.includes('los-concept-c'));
+          const frozen = snapshot(port);
+          const res = await controller.applyReconciliation(
+            preview, { approvedAdoptionIds: ['los-concept-c'] }, undefined);
+          assert.equal(res.ok, false);
+          assert.match(res.reason, /explicitly reviewed proposal/);
+          assert.equal(snapshot(port), frozen, 'refusal performs zero writes');
+        }
+
+        // O05 + O06 + O07: absent old ids leave managed ownership; unapproved
+        // reserved objects stay untouched and unowned; opening succeeds and the
+        // next managed refresh refuses with actionable manual-resolution copy.
+        {
+          const { port, controller, entry } = await mkPending('module-o05',
+            (p, e, { afterText }) => p.files.set(e.working_path, afterText));
+          const after = parseBoard(port.files.get(entry.working_path));
+          after.nodes = after.nodes.filter((n) => n.id !== 'los-concept-b');
+          after.nodes.push(card('user-removed-b-note', 77, 77));
+          port.files.set(entry.working_path, serializeBoard(after));
+
+          const preview = await controller.previewReconciliation(entry);
+          assert.equal(preview.ok, true, preview.reason);
+          assert.deepEqual(preview.establishedIds, ['los-group-domain-m', 'los-concept-a']);
+          assert.deepEqual([...preview.defaultPlan.targetManagedIds].sort(),
+            ['los-concept-a', 'los-group-domain-m'], 'O05 absent old ids are not retained');
+          const prep = controller.prepareReconciliationProposal(preview, { approvedAdoptionIds: [] });
+          assert.equal(prep.ok, true, prep.reason);
+          const applied = await controller.applyReconciliation(
+            preview, { approvedAdoptionIds: [] }, prep.proposal);
+          assert.equal(applied.ok, true, applied.reason);
+          const settledSc = sidecarOf(port, entry);
+          assert.equal(settledSc.managed_ids.includes('los-concept-b'), false, 'O05 absent id excluded');
+          assert.equal(settledSc.managed_ids.includes('los-concept-c'), false, 'O06 unapproved reserved object not adopted');
+          assert.ok(node(parseBoard(port.files.get(entry.working_path)), 'los-concept-c'),
+            'O06 unapproved reserved object untouched on Canvas');
+
+          assert.equal((await controller.openBoard(entry, null)).action, 'opened', 'O07 opening still succeeds');
+          const refused = await controller.previewRefresh(entry);
+          assert.equal(refused.ok, false, 'O07 managed refresh truthfully refuses');
+          assert.match(refused.reason, /unowned reserved object: los-concept-c/);
+          assert.match(refused.reason, /ordinary non-reserved Canvas card/);
+          assert.ok(sidecarOf(port, entry).pending_refresh === undefined, 'O07 refusal writes nothing');
+        }
+
+        // O08: strict JSON at authoritative boundaries — duplicate keys and
+        // non-finite numbers are refused even though JSON.parse would accept them.
+        {
+          const { port, controller, entry } = await setup('module-o08');
+          const scText = port.files.get(statePathOf(entry));
+          const dupSidecar = scText.replace('"schema_version":1', '"schema_version":1,"schema_version":1');
+          assert.equal(parseSidecar(dupSidecar), null, 'duplicate sidecar key refused');
+          port.files.set(statePathOf(entry), dupSidecar);
+          const res = await controller.openBoard(entry, null);
+          assert.equal(res.ok, false);
+          assert.match(res.reason, /ownership cannot be verified/);
+
+          assert.equal(parseBoard('{"nodes":[],"edges":[],"scale":1e999}'), null,
+            'non-finite board number refused');
+          assert.equal(parseBoard('{"nodes":[],"nodes":[],"edges":[]}'), null,
+            'duplicate board key refused');
+
+          // A prepared journal with a duplicate key is refused by inspection.
+          const crash = await mkPending('module-o08-journal',
+            (p, e, { afterText }) => p.files.set(e.working_path, afterText));
+          crash.port.faults.push({ path: statePathOf(crash.entry), op: 'sidecar', kind: 'throw-before' });
+          await assert.rejects(() => crash.controller.openBoard(crash.entry, null), /disk full/);
+          const journalText = crash.port.files.get(settlementJournalPath(crash.entry));
+          crash.port.files.set(settlementJournalPath(crash.entry),
+            journalText.replace('"phase":"prepared"', '"phase":"prepared","phase":"prepared"'));
+          const insp = await crash.controller.inspectBoardRecovery(crash.entry);
+          assert.equal(insp.kind, 'refused');
+        }
+
+        // O09: self-consistent hashes do not authorize ownership — evidence whose
+        // kind contradicts the reserved identity namespace is refused.
+        {
+          const { port, controller, entry } = await divergedBoard('module-o09');
+          const sc = sidecarOf(port, entry);
+          assert.ok(sc.pending_refresh.object_evidence.some((row) => row.id === 'los-concept-c'));
+          sc.pending_refresh.object_evidence = sc.pending_refresh.object_evidence.map((row) =>
+            (row.id === 'los-concept-c' ? { ...row, kind: 'edge' } : row));
+          port.files.set(statePathOf(entry), JSON.stringify(sc) + '\n');
+          const preview = await controller.previewReconciliation(entry);
+          assert.equal(preview.ok, false, 'kind/prefix contradiction is not authorized evidence');
+          assert.ok(sidecarOf(port, entry).pending_refresh, 'evidence left untouched');
+        }
+
+        // O10: geometry uncertainty created by a reconciliation persists across
+        // consecutive refreshes; the customized card never receives invented
+        // previous-template geometry.
+        {
+          const { port, controller, entry } = await divergedBoard('module-o10');
+          const preview = await controller.previewReconciliation(entry);
+          assert.equal(preview.ok, true, preview.reason);
+          const prep = controller.prepareReconciliationProposal(preview, { approvedAdoptionIds: [] });
+          assert.equal(prep.ok, true, prep.reason);
+          const applied = await controller.applyReconciliation(
+            preview, { approvedAdoptionIds: [] }, prep.proposal);
+          assert.equal(applied.ok, true, applied.reason);
+          const reconciled = sidecarOf(port, entry);
+          assert.ok(reconciled.geometry_uncertain_ids.includes('los-concept-a'),
+            'reconciliation records surviving pre-existing geometry as uncertain');
+
+          // The unapproved reserved object stays untouched on Canvas; remove it
+          // with an ordinary edit so a managed refresh is permitted again.
+          const moved = parseBoard(port.files.get(entry.working_path));
+          moved.nodes = moved.nodes.filter((n) => n.id !== 'los-concept-c');
+          Object.assign(node(moved, 'los-concept-a'), { x: 2222, y: 1111 });
+          port.files.set(entry.working_path, serializeBoard(moved));
+
+          for (const round of [1, 2]) {
+            const refreshed = await refreshVia(controller, entry);
+            assert.equal(refreshed.ok, true, `refresh ${round}: ${refreshed.reason}`);
+            const sc = sidecarOf(port, entry);
+            assert.ok(sc.geometry_uncertain_ids.includes('los-concept-a'),
+              `O10 uncertainty persists (refresh ${round})`);
+            assert.equal(sc.template_geometry['los-concept-a'], undefined,
+              `O10 no invented template geometry (refresh ${round})`);
+            assert.deepEqual(
+              box(node(parseBoard(port.files.get(entry.working_path)), 'los-concept-a')),
+              [2222, 1111, 320, 160], `O10 working geometry preserved (refresh ${round})`);
+          }
+        }
+      }
     }
   })().catch((err) => { console.error(err); process.exit(1); });
 }
