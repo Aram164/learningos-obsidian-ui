@@ -3,6 +3,7 @@
  * The vault port is the only host surface; tests drive a fake port.
  */
 import { sha256Hex } from '../../infrastructure/text-hash';
+import { strictParseJson } from '../../projection/strict-json';
 import {
   extractTemplateGeometry, mergeBoards, parseBoard, parseSidecar, resolveSidecarState,
   serializeBoard, sidecarFor, validateCanvasObjectIdentities,
@@ -305,6 +306,7 @@ export interface ReconciliationDecision {
 
 export interface ReconciliationProposal {
   readonly approvedAdoptionIds: readonly string[];
+  readonly establishedIds: readonly string[];
   readonly adoptionCandidateIds: readonly string[];
   readonly ambiguousIds: readonly string[];
   readonly authoredIds: readonly string[];
@@ -386,7 +388,10 @@ export function parseSettlementJournal(
   entry: BoardCatalogEntry,
 ): BoardSettlementJournal | null {
   try {
-    const raw = JSON.parse(text) as unknown;
+    const raw = strictParseJson(text, {
+      forbiddenNormalizedKeys: null,
+      validateEnvelopeJson: false,
+    }) as unknown;
     if (!isPlainRecord(raw)) return null;
     const keys = Object.keys(raw);
     if (keys.length !== JOURNAL_KEYS.size || !keys.every((k) => JOURNAL_KEYS.has(k))) return null;
@@ -415,7 +420,10 @@ export function parseSettlementEvidence(
   journal: BoardSettlementJournal,
 ): BoardSettlementEvidence | null {
   try {
-    const raw = JSON.parse(text) as unknown;
+    const raw = strictParseJson(text, {
+      forbiddenNormalizedKeys: null,
+      validateEnvelopeJson: false,
+    }) as unknown;
     if (!isPlainRecord(raw)) return null;
     if (!Object.keys(raw).every((k) => EVIDENCE_KEYS.has(k))) return null;
     if (raw.schema_version !== 1 || raw.kind !== 'atlas-settlement-evidence') return null;
@@ -528,6 +536,7 @@ function buildSettlementIntent(args: {
 }
 
 function finalizeReconciliationPlan(args: {
+  entry: BoardCatalogEntry;
   sidecar: BoardSidecar;
   sidecarSha256: string;
   workingSha256: string;
@@ -555,7 +564,10 @@ function finalizeReconciliationPlan(args: {
     seenApproved.add(id);
   }
   const approvedAdoptionIds = [...seenApproved].sort();
-  const targetManagedIds = [...new Set([...args.sidecar.managed_ids, ...approvedAdoptionIds])];
+  // Owner decision A3: surviving established ids plus explicitly approved
+  // adoption ids. Absent old ids are excluded and unapproved reserved objects
+  // never enter managed ownership.
+  const targetManagedIds = [...new Set([...args.establishedIds, ...approvedAdoptionIds])];
   const approvedNodeIds = approvedAdoptionIds.filter((id) => args.isNodeId(id));
 
   // Conservative mixed-generation policy (A03 + Amendment 05):
@@ -594,6 +606,10 @@ function finalizeReconciliationPlan(args: {
   const settledSidecarText = JSON.stringify(settledSidecar) + '\n';
   const settledSidecarSha256 = sha256Hex(settledSidecarText);
   const reviewedIdentitySha256 = sha256Hex(canonicalJson({
+    boardKind: args.entry.kind,
+    boardId: args.entry.id,
+    workingPath: args.entry.working_path,
+    sidecarPath: sidecarPath(args.entry),
     workingSha256: args.workingSha256,
     sidecarSha256: args.sidecarSha256,
     establishedIds: args.establishedIds,
@@ -602,6 +618,7 @@ function finalizeReconciliationPlan(args: {
     ambiguousIds: args.ambiguousIds,
     authoredIds: args.authoredIds,
     geometryUncertainIds,
+    targetManagedIds,
     targetTemplateSha256,
     proposedSidecarSha256: settledSidecarSha256,
   }));
@@ -625,6 +642,7 @@ function finalizeReconciliationPlan(args: {
 }
 
 function buildReconciliationPlanFromValidated(args: {
+  entry: BoardCatalogEntry;
   sidecar: BoardSidecar;
   sidecarSha256: string;
   workingBoard: CanvasData;
@@ -679,6 +697,7 @@ function buildReconciliationPlanFromValidated(args: {
   const authoredIds = [...presentIds].filter((id) => !beforeIds.has(id) && !afterManagedSet.has(id));
   const survivingPreExistingNodes = args.sidecar.managed_ids.filter((id) => workingNodeById.has(id));
   return finalizeReconciliationPlan({
+    entry: args.entry,
     sidecar: args.sidecar,
     sidecarSha256: args.sidecarSha256,
     workingSha256: args.workingSha256,
@@ -690,6 +709,58 @@ function buildReconciliationPlanFromValidated(args: {
     approvedAdoptionIds: args.approvedAdoptionIds,
     isNodeId: (id) => workingNodeById.has(id),
   });
+}
+
+/**
+ * The only permitted settled ownership for a given board state is derived here
+ * independently of the caller: promote-after / rollback-before from the pending
+ * record itself, reviewed-divergence by re-running the reviewed plan from the
+ * actual working bytes and the recorded approval ids. A caller-supplied
+ * transition that does not reproduce these bytes is refused.
+ */
+function rederiveSettledSidecarText(args: {
+  entry: BoardCatalogEntry;
+  sidecar: BoardSidecar;
+  sidecarText: string;
+  workingText: string;
+  workingSha256: string;
+  settlementKind: SettlementKind;
+  reviewedReconciliation?: ReviewedReconciliationRecord | undefined;
+}): string | null {
+  if (!args.sidecar.pending_refresh) return null;
+  if (args.settlementKind === 'promote-after' || args.settlementKind === 'rollback-before') {
+    const resolved = resolveSidecarState(args.sidecar, args.workingSha256);
+    if (!resolved.ok) return null;
+    if (args.settlementKind === 'promote-after' && resolved.state !== 'promoted-after') return null;
+    if (args.settlementKind === 'rollback-before' && resolved.state !== 'rolled-back-before') return null;
+    return JSON.stringify(resolved.settledSidecar) + '\n';
+  }
+  const reviewed = args.reviewedReconciliation;
+  if (!reviewed) return null;
+  const board = parseBoard(args.workingText);
+  if (!board) return null;
+  const rebuilt = buildReconciliationPlanFromValidated({
+    entry: args.entry,
+    sidecar: args.sidecar,
+    sidecarSha256: sha256Hex(args.sidecarText),
+    workingBoard: board,
+    workingSha256: args.workingSha256,
+    approvedAdoptionIds: reviewed.approved_adoption_ids,
+  });
+  if (!rebuilt.ok) return null;
+  const plan = rebuilt.plan;
+  const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
+    canonicalJson([...a]) === canonicalJson([...b]);
+  if (reviewed.reviewed_identity_sha256 !== plan.reviewedIdentitySha256
+    || !sameIds(reviewed.established_ids, plan.establishedIds)
+    || !sameIds(reviewed.adoption_candidate_ids, plan.adoptionCandidateIds)
+    || !sameIds(reviewed.approved_adoption_ids, plan.approvedAdoptionIds)
+    || !sameIds(reviewed.ambiguous_ids, plan.ambiguousIds)
+    || !sameIds(reviewed.authored_ids, plan.authoredIds)
+    || !sameIds(reviewed.geometry_uncertain_ids, plan.geometryUncertainIds)) {
+    return null;
+  }
+  return plan.settledSidecarText;
 }
 
 type TerminalDriftCause = 'journal' | 'working' | 'ownership' | 'evidence';
@@ -1333,6 +1404,7 @@ export class BoardController {
     }
     const evidenceById = new Map((pending.object_evidence ?? []).map((row) => [row.id, row]));
     const finalized = finalizeReconciliationPlan({
+      entry: preview.entry,
       sidecar,
       sidecarSha256: preview.sidecarSha256,
       workingSha256: preview.workingSha256,
@@ -1351,6 +1423,7 @@ export class BoardController {
       plan,
       proposal: {
         approvedAdoptionIds: plan.approvedAdoptionIds,
+        establishedIds: plan.establishedIds,
         adoptionCandidateIds: plan.adoptionCandidateIds,
         ambiguousIds: plan.ambiguousIds,
         authoredIds: plan.authoredIds,
@@ -1408,6 +1481,22 @@ export class BoardController {
     }
     if (preSidecar !== args.expectedSidecarText) {
       return { ok: false, reason: 'Board ownership changed before settlement could proceed.' };
+    }
+    const independentlySettled = rederiveSettledSidecarText({
+      entry: args.entry,
+      sidecar: args.expectedSidecar,
+      sidecarText: args.expectedSidecarText,
+      workingText: preWorking,
+      workingSha256: args.expectedWorkingSha256,
+      settlementKind: args.settlementKind,
+      reviewedReconciliation: args.reviewedReconciliation,
+    });
+    if (independentlySettled === null || independentlySettled !== args.settledSidecarText) {
+      return {
+        ok: false,
+        reason: 'Settlement ownership transition does not match the ownership independently derived from the board state; refusing.',
+        reasonCode: 'active-settlement-journal',
+      };
     }
 
     // Step 2: Archive immutable settlement evidence under full intent SHA-256.
@@ -1580,6 +1669,7 @@ export class BoardController {
     }
     const sidecarSha256 = sha256Hex(sidecarText);
     const computed = buildReconciliationPlanFromValidated({
+      entry,
       sidecar,
       sidecarSha256,
       workingBoard,
@@ -1637,6 +1727,14 @@ export class BoardController {
   ): Promise<BoardResult> {
     const { entry } = preview;
     const statePath = sidecarPath(entry);
+    // Approval of reserved-object adoption is only meaningful against an
+    // explicitly reviewed proposal bound to this exact board state.
+    if (decision.approvedAdoptionIds.length > 0 && expectedProposal === undefined) {
+      return {
+        ok: false,
+        reason: 'Adopting reserved objects requires an explicitly reviewed proposal. Review the reconciliation again.',
+      };
+    }
     const [sidecarText, workingText] = await Promise.all([
       this.port.read(statePath), this.port.read(entry.working_path),
     ]);
@@ -1652,6 +1750,7 @@ export class BoardController {
       return { ok: false, reason: 'Board or ownership record is malformed.' };
     }
     const recomputedDefault = buildReconciliationPlanFromValidated({
+      entry,
       sidecar,
       sidecarSha256: preview.sidecarSha256,
       workingBoard,
@@ -1659,14 +1758,23 @@ export class BoardController {
       approvedAdoptionIds: [],
     });
     if (!recomputedDefault.ok) return recomputedDefault;
-    if (recomputedDefault.plan.reviewedIdentitySha256 !== preview.defaultPlan.reviewedIdentitySha256
-      || recomputedDefault.plan.settledSidecarSha256 !== preview.defaultPlan.settledSidecarSha256
+    const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
+      canonicalJson([...a]) === canonicalJson([...b]);
+    const defaultPlan = recomputedDefault.plan;
+    if (defaultPlan.reviewedIdentitySha256 !== preview.defaultPlan.reviewedIdentitySha256
+      || defaultPlan.settledSidecarSha256 !== preview.defaultPlan.settledSidecarSha256
       || sha256Hex(JSON.stringify(preview.defaultPlan.settledSidecar) + '\n') !== preview.defaultPlan.settledSidecarSha256
-      || canonicalJson(preview.adoptionCandidateIds) !== canonicalJson(recomputedDefault.plan.adoptionCandidateIds)
-      || canonicalJson(preview.ambiguousIds) !== canonicalJson(recomputedDefault.plan.ambiguousIds)) {
+      || !sameIds(preview.establishedIds, defaultPlan.establishedIds)
+      || !sameIds(preview.adoptionCandidateIds, defaultPlan.adoptionCandidateIds)
+      || !sameIds(preview.ambiguousIds, defaultPlan.ambiguousIds)
+      || !sameIds(preview.authoredIds, defaultPlan.authoredIds)
+      || !sameIds(preview.geometryUncertainIds, defaultPlan.geometryUncertainIds)
+      || !sameIds(preview.defaultPlan.targetManagedIds, defaultPlan.targetManagedIds)
+      || preview.defaultPlan.targetTemplateSha256 !== defaultPlan.targetTemplateSha256) {
       return { ok: false, reason: 'Preview ownership record does not match the current board state. Review again.' };
     }
     const recomputed = buildReconciliationPlanFromValidated({
+      entry,
       sidecar,
       sidecarSha256: preview.sidecarSha256,
       workingBoard,
@@ -1680,7 +1788,13 @@ export class BoardController {
       if (expectedUnique.size !== expectedProposal.approvedAdoptionIds.length
         || canonicalJson([...expectedUnique].sort()) !== canonicalJson(plan.approvedAdoptionIds)
         || expectedProposal.proposedSidecarSha256 !== plan.settledSidecarSha256
-        || expectedProposal.reviewedIdentitySha256 !== plan.reviewedIdentitySha256) {
+        || expectedProposal.reviewedIdentitySha256 !== plan.reviewedIdentitySha256
+        || !sameIds(expectedProposal.establishedIds, plan.establishedIds)
+        || !sameIds(expectedProposal.adoptionCandidateIds, plan.adoptionCandidateIds)
+        || !sameIds(expectedProposal.ambiguousIds, plan.ambiguousIds)
+        || !sameIds(expectedProposal.authoredIds, plan.authoredIds)
+        || !sameIds(expectedProposal.geometryUncertainIds, plan.geometryUncertainIds)
+        || !sameIds(expectedProposal.targetManagedIds, plan.targetManagedIds)) {
         return {
           ok: false,
           reason: 'Proposed reconciliation ownership changed after review; approval invalidated. Review again.',
@@ -1984,7 +2098,7 @@ export class BoardController {
         ? settled
         : {
             ok: false,
-            reason: 'Board merged and verified, but ownership finalization was interrupted. Refresh again to recover.',
+            reason: 'Board merged and verified, but ownership finalization was interrupted. Reopen the board to finish recovery.',
           };
     }
     return { ok: true, action: 'refreshed' };

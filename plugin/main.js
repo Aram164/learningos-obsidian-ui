@@ -43393,6 +43393,202 @@ function sha256Hex(text4) {
   return (0, import_node_crypto.createHash)("sha256").update(new TextEncoder().encode(text4)).digest("hex");
 }
 
+// src/projection/strict-json.ts
+var SENSITIVE_PLUGIN_STATE_KEYS = /* @__PURE__ */ new Set([
+  "apikey",
+  "token",
+  "accesstoken",
+  "refreshtoken",
+  "authtoken",
+  "bearertoken",
+  "apitoken",
+  "secret",
+  "clientsecret",
+  "apisecret",
+  "password",
+  "passphrase",
+  "credential",
+  "credentials",
+  "authorization",
+  "privatekey",
+  "cookie"
+]);
+var MAX_JSON_DEPTH = 100;
+function isPlainJsonRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function validateEnvelopeJsonTree(value, forbiddenNormalizedKeys) {
+  const pending = [value];
+  while (pending.length) {
+    const cur = pending.pop();
+    if (isPlainJsonRecord(cur)) {
+      for (const [k, v] of Object.entries(cur)) {
+        if (k === "envelope_json") {
+          if (typeof v !== "string") throw new Error("malformed JSON");
+          let inner;
+          try {
+            inner = strictParseJson(v, {
+              forbiddenNormalizedKeys,
+              validateEnvelopeJson: true
+            });
+          } catch {
+            throw new Error("malformed JSON");
+          }
+          if (!isPlainJsonRecord(inner)) throw new Error("malformed JSON");
+        } else {
+          pending.push(v);
+        }
+      }
+    } else if (Array.isArray(cur)) {
+      pending.push(...cur);
+    }
+  }
+}
+function strictParseJson(text4, options = {}) {
+  const forbiddenNormalizedKeys = options.forbiddenNormalizedKeys === void 0 ? SENSITIVE_PLUGIN_STATE_KEYS : options.forbiddenNormalizedKeys;
+  const validateEnvelope = options.validateEnvelopeJson ?? true;
+  let i = 0;
+  const fail = () => {
+    throw new Error("malformed JSON");
+  };
+  const ws = () => {
+    while (i < text4.length && " 	\n\r".includes(text4[i])) i += 1;
+  };
+  function expect(lit) {
+    if (text4.slice(i, i + lit.length) !== lit) fail();
+    i += lit.length;
+  }
+  function parseString() {
+    if (text4[i] !== '"') fail();
+    i += 1;
+    let out = "";
+    while (i < text4.length) {
+      const c = text4[i];
+      if (c === '"') {
+        i += 1;
+        return out;
+      }
+      if (c === "\\") {
+        const e = text4[i + 1];
+        if (e === "u") {
+          const hex2 = text4.slice(i + 2, i + 6);
+          if (!/^[0-9a-fA-F]{4}$/.test(hex2)) fail();
+          out += String.fromCharCode(parseInt(hex2, 16));
+          i += 6;
+        } else if (e !== void 0 && '"\\/bfnrt'.includes(e)) {
+          out += { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "	" }[e];
+          i += 2;
+        } else {
+          fail();
+        }
+      } else if (c < " ") {
+        fail();
+      } else {
+        out += c;
+        i += 1;
+      }
+    }
+    return fail();
+  }
+  function parseNumber() {
+    const m = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text4.slice(i));
+    if (!m) return fail();
+    i += m[0].length;
+    const n = Number(m[0]);
+    if (!Number.isFinite(n)) fail();
+    return n;
+  }
+  function parseObject(depth) {
+    i += 1;
+    const obj = {};
+    ws();
+    if (text4[i] === "}") {
+      i += 1;
+      return obj;
+    }
+    for (; ; ) {
+      ws();
+      const key = parseString();
+      if (Object.prototype.hasOwnProperty.call(obj, key)) fail();
+      if (forbiddenNormalizedKeys) {
+        const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+        if (forbiddenNormalizedKeys.has(normalized)) {
+          throw new Error("plugin state carries a credential-bearing field");
+        }
+      }
+      ws();
+      if (text4[i] !== ":") fail();
+      i += 1;
+      Object.defineProperty(obj, key, {
+        value: parseValue(depth + 1),
+        enumerable: true,
+        writable: true,
+        configurable: true
+      });
+      ws();
+      if (text4[i] === ",") {
+        i += 1;
+        continue;
+      }
+      if (text4[i] === "}") {
+        i += 1;
+        return obj;
+      }
+      fail();
+    }
+  }
+  function parseArray(depth) {
+    i += 1;
+    const arr = [];
+    ws();
+    if (text4[i] === "]") {
+      i += 1;
+      return arr;
+    }
+    for (; ; ) {
+      arr.push(parseValue(depth + 1));
+      ws();
+      if (text4[i] === ",") {
+        i += 1;
+        continue;
+      }
+      if (text4[i] === "]") {
+        i += 1;
+        return arr;
+      }
+      fail();
+    }
+  }
+  function parseValue(depth) {
+    if (depth > MAX_JSON_DEPTH) fail();
+    ws();
+    const c = text4[i];
+    if (c === "{") return parseObject(depth);
+    if (c === "[") return parseArray(depth);
+    if (c === '"') return parseString();
+    if (c === "t") {
+      expect("true");
+      return true;
+    }
+    if (c === "f") {
+      expect("false");
+      return false;
+    }
+    if (c === "n") {
+      expect("null");
+      return null;
+    }
+    return parseNumber();
+  }
+  const value = parseValue(0);
+  ws();
+  if (i !== text4.length) fail();
+  if (validateEnvelope) {
+    validateEnvelopeJsonTree(value, forbiddenNormalizedKeys);
+  }
+  return value;
+}
+
 // src/features/atlas/board-merge.ts
 var RESERVED_PREFIXES = [
   "los-concept-",
@@ -43536,7 +43732,10 @@ function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplate
   }
   for (const id of [...workingNodeIds, ...workingEdgeIds]) {
     if (isReserved(id) && !previous.has(id)) {
-      return { ok: false, reason: `Board contains an unknown reserved object: ${id}.` };
+      return {
+        ok: false,
+        reason: `Board contains an unowned reserved object: ${id}. Unowned reserved objects remain untouched; remove or replace it with an ordinary non-reserved Canvas card before a managed refresh.`
+      };
     }
   }
   for (const node of [...workingNodes, ...templateNodes]) {
@@ -43808,7 +44007,10 @@ function mergeBoards(previousManagedIds, working, nextTemplate, previousTemplate
 }
 function parseBoard(text4) {
   try {
-    const value = JSON.parse(text4);
+    const value = strictParseJson(text4, {
+      forbiddenNormalizedKeys: null,
+      validateEnvelopeJson: false
+    });
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
     const objects = (items) => Array.isArray(items) && items.every((item) => item && typeof item === "object" && !Array.isArray(item));
     if (!objects(value.nodes) || !objects(value.edges)) return null;
@@ -43865,9 +44067,9 @@ var OBJECT_EVIDENCE_KEYS = /* @__PURE__ */ new Set([
   "beforeSha256",
   "afterSha256"
 ]);
-function validGeometryMap(raw) {
+function validGeometryMap(raw, allowedIds) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
-  return Object.entries(raw).every(([id, geom]) => typeof id === "string" && isReserved(id) && Boolean(geom) && typeof geom === "object" && !Array.isArray(geom) && validGeometry(geom) && Object.keys(geom).every((k) => k === "x" || k === "y" || k === "width" || k === "height"));
+  return Object.entries(raw).every(([id, geom]) => typeof id === "string" && isReserved(id) && allowedIds.has(id) && Boolean(geom) && typeof geom === "object" && !Array.isArray(geom) && validGeometry(geom) && Object.keys(geom).every((k) => k === "x" || k === "y" || k === "width" || k === "height"));
 }
 function validManagedIds(raw) {
   return Array.isArray(raw) && raw.every((id) => typeof id === "string" && isReserved(id)) && new Set(raw).size === raw.length;
@@ -43881,7 +44083,7 @@ function validPendingRefresh(raw) {
   if (typeof p.target_template_sha256 !== "string" || !HEX64_RE.test(p.target_template_sha256)) return false;
   if (!validManagedIds(p.after_managed_ids)) return false;
   const afterManagedSet = new Set(p.after_managed_ids);
-  if (p.after_template_geometry !== void 0 && !validGeometryMap(p.after_template_geometry)) return false;
+  if (p.after_template_geometry !== void 0 && !validGeometryMap(p.after_template_geometry, afterManagedSet)) return false;
   if (p.after_geometry_uncertain_ids !== void 0) {
     if (!validManagedIds(p.after_geometry_uncertain_ids)) return false;
     const uncertainSet = new Set(p.after_geometry_uncertain_ids);
@@ -43900,6 +44102,7 @@ function validPendingRefresh(raw) {
       if (seenEvidenceIds.has(row2.id)) return false;
       seenEvidenceIds.add(row2.id);
       if (row2.kind !== "node" && row2.kind !== "edge") return false;
+      if (row2.kind === "edge" !== row2.id.startsWith("los-rel-")) return false;
       if (row2.beforeSha256 !== null && (typeof row2.beforeSha256 !== "string" || !HEX64_RE.test(row2.beforeSha256))) return false;
       if (typeof row2.afterSha256 !== "string" || !HEX64_RE.test(row2.afterSha256)) return false;
     }
@@ -43908,14 +44111,17 @@ function validPendingRefresh(raw) {
 }
 function parseSidecar(text4) {
   try {
-    const value = JSON.parse(text4);
+    const value = strictParseJson(text4, {
+      forbiddenNormalizedKeys: null,
+      validateEnvelopeJson: false
+    });
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
     if (!Object.keys(value).every((k) => SIDECAR_KEYS.has(k))) return null;
     if (value.schema_version !== 1) return null;
     if (typeof value.template_sha256 !== "string" || !HEX64_RE.test(value.template_sha256)) return null;
     if (!validManagedIds(value.managed_ids)) return null;
     const managedSet = new Set(value.managed_ids);
-    if (value.template_geometry !== void 0 && !validGeometryMap(value.template_geometry)) return null;
+    if (value.template_geometry !== void 0 && !validGeometryMap(value.template_geometry, managedSet)) return null;
     if (value.geometry_uncertain_ids !== void 0) {
       if (!validManagedIds(value.geometry_uncertain_ids)) return null;
       const uncertainSet = new Set(value.geometry_uncertain_ids);
@@ -44115,7 +44321,10 @@ function isPlainRecord(value) {
 }
 function parseSettlementJournal(text4, entry) {
   try {
-    const raw = JSON.parse(text4);
+    const raw = strictParseJson(text4, {
+      forbiddenNormalizedKeys: null,
+      validateEnvelopeJson: false
+    });
     if (!isPlainRecord(raw)) return null;
     const keys = Object.keys(raw);
     if (keys.length !== JOURNAL_KEYS.size || !keys.every((k) => JOURNAL_KEYS.has(k))) return null;
@@ -44136,7 +44345,10 @@ function parseSettlementJournal(text4, entry) {
 }
 function parseSettlementEvidence(text4, journal) {
   try {
-    const raw = JSON.parse(text4);
+    const raw = strictParseJson(text4, {
+      forbiddenNormalizedKeys: null,
+      validateEnvelopeJson: false
+    });
     if (!isPlainRecord(raw)) return null;
     if (!Object.keys(raw).every((k) => EVIDENCE_KEYS.has(k))) return null;
     if (raw.schema_version !== 1 || raw.kind !== "atlas-settlement-evidence") return null;
@@ -44246,7 +44458,7 @@ function finalizeReconciliationPlan(args) {
     seenApproved.add(id);
   }
   const approvedAdoptionIds = [...seenApproved].sort();
-  const targetManagedIds = [.../* @__PURE__ */ new Set([...args.sidecar.managed_ids, ...approvedAdoptionIds])];
+  const targetManagedIds = [.../* @__PURE__ */ new Set([...args.establishedIds, ...approvedAdoptionIds])];
   const approvedNodeIds = approvedAdoptionIds.filter((id) => args.isNodeId(id));
   const pendingUncertain = new Set(pending.after_geometry_uncertain_ids ?? []);
   const geometryUncertainIds = [.../* @__PURE__ */ new Set([
@@ -44273,6 +44485,10 @@ function finalizeReconciliationPlan(args) {
   const settledSidecarText = JSON.stringify(settledSidecar) + "\n";
   const settledSidecarSha256 = sha256Hex(settledSidecarText);
   const reviewedIdentitySha256 = sha256Hex(canonicalJson2({
+    boardKind: args.entry.kind,
+    boardId: args.entry.id,
+    workingPath: args.entry.working_path,
+    sidecarPath: sidecarPath(args.entry),
     workingSha256: args.workingSha256,
     sidecarSha256: args.sidecarSha256,
     establishedIds: args.establishedIds,
@@ -44281,6 +44497,7 @@ function finalizeReconciliationPlan(args) {
     ambiguousIds: args.ambiguousIds,
     authoredIds: args.authoredIds,
     geometryUncertainIds,
+    targetManagedIds,
     targetTemplateSha256,
     proposedSidecarSha256: settledSidecarSha256
   }));
@@ -44348,6 +44565,7 @@ function buildReconciliationPlanFromValidated(args) {
   const authoredIds = [...presentIds].filter((id) => !beforeIds.has(id) && !afterManagedSet.has(id));
   const survivingPreExistingNodes = args.sidecar.managed_ids.filter((id) => workingNodeById.has(id));
   return finalizeReconciliationPlan({
+    entry: args.entry,
     sidecar: args.sidecar,
     sidecarSha256: args.sidecarSha256,
     workingSha256: args.workingSha256,
@@ -44359,6 +44577,35 @@ function buildReconciliationPlanFromValidated(args) {
     approvedAdoptionIds: args.approvedAdoptionIds,
     isNodeId: (id) => workingNodeById.has(id)
   });
+}
+function rederiveSettledSidecarText(args) {
+  if (!args.sidecar.pending_refresh) return null;
+  if (args.settlementKind === "promote-after" || args.settlementKind === "rollback-before") {
+    const resolved = resolveSidecarState(args.sidecar, args.workingSha256);
+    if (!resolved.ok) return null;
+    if (args.settlementKind === "promote-after" && resolved.state !== "promoted-after") return null;
+    if (args.settlementKind === "rollback-before" && resolved.state !== "rolled-back-before") return null;
+    return JSON.stringify(resolved.settledSidecar) + "\n";
+  }
+  const reviewed = args.reviewedReconciliation;
+  if (!reviewed) return null;
+  const board = parseBoard(args.workingText);
+  if (!board) return null;
+  const rebuilt = buildReconciliationPlanFromValidated({
+    entry: args.entry,
+    sidecar: args.sidecar,
+    sidecarSha256: sha256Hex(args.sidecarText),
+    workingBoard: board,
+    workingSha256: args.workingSha256,
+    approvedAdoptionIds: reviewed.approved_adoption_ids
+  });
+  if (!rebuilt.ok) return null;
+  const plan = rebuilt.plan;
+  const sameIds = (a, b) => canonicalJson2([...a]) === canonicalJson2([...b]);
+  if (reviewed.reviewed_identity_sha256 !== plan.reviewedIdentitySha256 || !sameIds(reviewed.established_ids, plan.establishedIds) || !sameIds(reviewed.adoption_candidate_ids, plan.adoptionCandidateIds) || !sameIds(reviewed.approved_adoption_ids, plan.approvedAdoptionIds) || !sameIds(reviewed.ambiguous_ids, plan.ambiguousIds) || !sameIds(reviewed.authored_ids, plan.authoredIds) || !sameIds(reviewed.geometry_uncertain_ids, plan.geometryUncertainIds)) {
+    return null;
+  }
+  return plan.settledSidecarText;
 }
 function sidecarMatchesCompletedOrStagedBase(currentSidecarText, restingSha, restingText) {
   if (sha256Hex(currentSidecarText) === restingSha) return true;
@@ -44947,6 +45194,7 @@ var BoardController = class {
     }
     const evidenceById = new Map((pending.object_evidence ?? []).map((row2) => [row2.id, row2]));
     const finalized = finalizeReconciliationPlan({
+      entry: preview.entry,
       sidecar,
       sidecarSha256: preview.sidecarSha256,
       workingSha256: preview.workingSha256,
@@ -44965,6 +45213,7 @@ var BoardController = class {
       plan,
       proposal: {
         approvedAdoptionIds: plan.approvedAdoptionIds,
+        establishedIds: plan.establishedIds,
         adoptionCandidateIds: plan.adoptionCandidateIds,
         ambiguousIds: plan.ambiguousIds,
         authoredIds: plan.authoredIds,
@@ -45007,6 +45256,22 @@ var BoardController = class {
     }
     if (preSidecar !== args.expectedSidecarText) {
       return { ok: false, reason: "Board ownership changed before settlement could proceed." };
+    }
+    const independentlySettled = rederiveSettledSidecarText({
+      entry: args.entry,
+      sidecar: args.expectedSidecar,
+      sidecarText: args.expectedSidecarText,
+      workingText: preWorking,
+      workingSha256: args.expectedWorkingSha256,
+      settlementKind: args.settlementKind,
+      reviewedReconciliation: args.reviewedReconciliation
+    });
+    if (independentlySettled === null || independentlySettled !== args.settledSidecarText) {
+      return {
+        ok: false,
+        reason: "Settlement ownership transition does not match the ownership independently derived from the board state; refusing.",
+        reasonCode: "active-settlement-journal"
+      };
     }
     const intent = buildSettlementIntent(args);
     try {
@@ -45173,6 +45438,7 @@ var BoardController = class {
     }
     const sidecarSha256 = sha256Hex(sidecarText);
     const computed = buildReconciliationPlanFromValidated({
+      entry,
       sidecar,
       sidecarSha256,
       workingBoard,
@@ -45215,6 +45481,12 @@ var BoardController = class {
   async applyReconciliationBody(preview, decision, expectedProposal) {
     const { entry } = preview;
     const statePath = sidecarPath(entry);
+    if (decision.approvedAdoptionIds.length > 0 && expectedProposal === void 0) {
+      return {
+        ok: false,
+        reason: "Adopting reserved objects requires an explicitly reviewed proposal. Review the reconciliation again."
+      };
+    }
     const [sidecarText, workingText] = await Promise.all([
       this.port.read(statePath),
       this.port.read(entry.working_path)
@@ -45228,6 +45500,7 @@ var BoardController = class {
       return { ok: false, reason: "Board or ownership record is malformed." };
     }
     const recomputedDefault = buildReconciliationPlanFromValidated({
+      entry,
       sidecar,
       sidecarSha256: preview.sidecarSha256,
       workingBoard,
@@ -45235,10 +45508,13 @@ var BoardController = class {
       approvedAdoptionIds: []
     });
     if (!recomputedDefault.ok) return recomputedDefault;
-    if (recomputedDefault.plan.reviewedIdentitySha256 !== preview.defaultPlan.reviewedIdentitySha256 || recomputedDefault.plan.settledSidecarSha256 !== preview.defaultPlan.settledSidecarSha256 || sha256Hex(JSON.stringify(preview.defaultPlan.settledSidecar) + "\n") !== preview.defaultPlan.settledSidecarSha256 || canonicalJson2(preview.adoptionCandidateIds) !== canonicalJson2(recomputedDefault.plan.adoptionCandidateIds) || canonicalJson2(preview.ambiguousIds) !== canonicalJson2(recomputedDefault.plan.ambiguousIds)) {
+    const sameIds = (a, b) => canonicalJson2([...a]) === canonicalJson2([...b]);
+    const defaultPlan = recomputedDefault.plan;
+    if (defaultPlan.reviewedIdentitySha256 !== preview.defaultPlan.reviewedIdentitySha256 || defaultPlan.settledSidecarSha256 !== preview.defaultPlan.settledSidecarSha256 || sha256Hex(JSON.stringify(preview.defaultPlan.settledSidecar) + "\n") !== preview.defaultPlan.settledSidecarSha256 || !sameIds(preview.establishedIds, defaultPlan.establishedIds) || !sameIds(preview.adoptionCandidateIds, defaultPlan.adoptionCandidateIds) || !sameIds(preview.ambiguousIds, defaultPlan.ambiguousIds) || !sameIds(preview.authoredIds, defaultPlan.authoredIds) || !sameIds(preview.geometryUncertainIds, defaultPlan.geometryUncertainIds) || !sameIds(preview.defaultPlan.targetManagedIds, defaultPlan.targetManagedIds) || preview.defaultPlan.targetTemplateSha256 !== defaultPlan.targetTemplateSha256) {
       return { ok: false, reason: "Preview ownership record does not match the current board state. Review again." };
     }
     const recomputed = buildReconciliationPlanFromValidated({
+      entry,
       sidecar,
       sidecarSha256: preview.sidecarSha256,
       workingBoard,
@@ -45249,7 +45525,7 @@ var BoardController = class {
     const plan = recomputed.plan;
     if (expectedProposal !== void 0) {
       const expectedUnique = new Set(expectedProposal.approvedAdoptionIds);
-      if (expectedUnique.size !== expectedProposal.approvedAdoptionIds.length || canonicalJson2([...expectedUnique].sort()) !== canonicalJson2(plan.approvedAdoptionIds) || expectedProposal.proposedSidecarSha256 !== plan.settledSidecarSha256 || expectedProposal.reviewedIdentitySha256 !== plan.reviewedIdentitySha256) {
+      if (expectedUnique.size !== expectedProposal.approvedAdoptionIds.length || canonicalJson2([...expectedUnique].sort()) !== canonicalJson2(plan.approvedAdoptionIds) || expectedProposal.proposedSidecarSha256 !== plan.settledSidecarSha256 || expectedProposal.reviewedIdentitySha256 !== plan.reviewedIdentitySha256 || !sameIds(expectedProposal.establishedIds, plan.establishedIds) || !sameIds(expectedProposal.adoptionCandidateIds, plan.adoptionCandidateIds) || !sameIds(expectedProposal.ambiguousIds, plan.ambiguousIds) || !sameIds(expectedProposal.authoredIds, plan.authoredIds) || !sameIds(expectedProposal.geometryUncertainIds, plan.geometryUncertainIds) || !sameIds(expectedProposal.targetManagedIds, plan.targetManagedIds)) {
         return {
           ok: false,
           reason: "Proposed reconciliation ownership changed after review; approval invalidated. Review again."
@@ -45527,7 +45803,7 @@ var BoardController = class {
     if (!settled.ok) {
       return settled.reasonCode ? settled : {
         ok: false,
-        reason: "Board merged and verified, but ownership finalization was interrupted. Refresh again to recover."
+        reason: "Board merged and verified, but ownership finalization was interrupted. Reopen the board to finish recovery."
       };
     }
     return { ok: true, action: "refreshed" };
@@ -53678,7 +53954,7 @@ var BoardReconcileModal = class extends import_obsidian10.Modal {
     if (p.adoptionCandidateIds.length) {
       const box = this.contentEl.createDiv({ cls: "los-atlas-reconcile-candidates" });
       box.createEl("p", {
-        text: "Select any matching staged object(s) to adopt into managed ownership (unselected objects stay authored):"
+        text: "Select any matching staged object(s) to adopt into managed ownership (unselected objects remain untouched and unowned):"
       });
       for (const candidateId of p.adoptionCandidateIds) {
         const row2 = box.createEl("label", { cls: "los-checkbox-row" });
@@ -53695,7 +53971,7 @@ var BoardReconcileModal = class extends import_obsidian10.Modal {
     }
     if (p.ambiguousIds.length) {
       this.contentEl.createEl("p", {
-        text: `Ambiguous ownership \u2014 automatic adoption refused: ${p.ambiguousIds.join(", ")}. These objects match intended generated IDs, but their provenance cannot be established from the available evidence; they stay authored until you resolve them.`
+        text: `Ambiguous ownership \u2014 automatic adoption refused: ${p.ambiguousIds.join(", ")}. These objects match intended generated IDs, but their provenance cannot be established from the available evidence; they remain untouched and unowned. Remove or replace them with ordinary non-reserved Canvas cards before the next managed refresh.`
       });
     }
     const actions = this.contentEl.createDiv({ cls: "los-actions" });
@@ -61581,7 +61857,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:c5c8c58bd9934fda918b42afbeff91964ac3183953420addfbb5e63c621c1b51" : "unavailable";
+  return true ? "sha256:267709eed06441fa5a8ed295fcadadef57dad02933a620d878bb4ef116ef32ce" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
@@ -66409,202 +66685,6 @@ var UnitNoteModal = class extends import_obsidian26.Modal {
     this.contentEl.empty();
   }
 };
-
-// src/projection/strict-json.ts
-var SENSITIVE_PLUGIN_STATE_KEYS = /* @__PURE__ */ new Set([
-  "apikey",
-  "token",
-  "accesstoken",
-  "refreshtoken",
-  "authtoken",
-  "bearertoken",
-  "apitoken",
-  "secret",
-  "clientsecret",
-  "apisecret",
-  "password",
-  "passphrase",
-  "credential",
-  "credentials",
-  "authorization",
-  "privatekey",
-  "cookie"
-]);
-var MAX_JSON_DEPTH = 100;
-function isPlainJsonRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function validateEnvelopeJsonTree(value, forbiddenNormalizedKeys) {
-  const pending = [value];
-  while (pending.length) {
-    const cur = pending.pop();
-    if (isPlainJsonRecord(cur)) {
-      for (const [k, v] of Object.entries(cur)) {
-        if (k === "envelope_json") {
-          if (typeof v !== "string") throw new Error("malformed JSON");
-          let inner;
-          try {
-            inner = strictParseJson(v, {
-              forbiddenNormalizedKeys,
-              validateEnvelopeJson: true
-            });
-          } catch {
-            throw new Error("malformed JSON");
-          }
-          if (!isPlainJsonRecord(inner)) throw new Error("malformed JSON");
-        } else {
-          pending.push(v);
-        }
-      }
-    } else if (Array.isArray(cur)) {
-      pending.push(...cur);
-    }
-  }
-}
-function strictParseJson(text4, options = {}) {
-  const forbiddenNormalizedKeys = options.forbiddenNormalizedKeys === void 0 ? SENSITIVE_PLUGIN_STATE_KEYS : options.forbiddenNormalizedKeys;
-  const validateEnvelope = options.validateEnvelopeJson ?? true;
-  let i = 0;
-  const fail = () => {
-    throw new Error("malformed JSON");
-  };
-  const ws = () => {
-    while (i < text4.length && " 	\n\r".includes(text4[i])) i += 1;
-  };
-  function expect(lit) {
-    if (text4.slice(i, i + lit.length) !== lit) fail();
-    i += lit.length;
-  }
-  function parseString() {
-    if (text4[i] !== '"') fail();
-    i += 1;
-    let out = "";
-    while (i < text4.length) {
-      const c = text4[i];
-      if (c === '"') {
-        i += 1;
-        return out;
-      }
-      if (c === "\\") {
-        const e = text4[i + 1];
-        if (e === "u") {
-          const hex2 = text4.slice(i + 2, i + 6);
-          if (!/^[0-9a-fA-F]{4}$/.test(hex2)) fail();
-          out += String.fromCharCode(parseInt(hex2, 16));
-          i += 6;
-        } else if (e !== void 0 && '"\\/bfnrt'.includes(e)) {
-          out += { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "	" }[e];
-          i += 2;
-        } else {
-          fail();
-        }
-      } else if (c < " ") {
-        fail();
-      } else {
-        out += c;
-        i += 1;
-      }
-    }
-    return fail();
-  }
-  function parseNumber() {
-    const m = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text4.slice(i));
-    if (!m) return fail();
-    i += m[0].length;
-    const n = Number(m[0]);
-    if (!Number.isFinite(n)) fail();
-    return n;
-  }
-  function parseObject(depth) {
-    i += 1;
-    const obj = {};
-    ws();
-    if (text4[i] === "}") {
-      i += 1;
-      return obj;
-    }
-    for (; ; ) {
-      ws();
-      const key = parseString();
-      if (Object.prototype.hasOwnProperty.call(obj, key)) fail();
-      if (forbiddenNormalizedKeys) {
-        const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
-        if (forbiddenNormalizedKeys.has(normalized)) {
-          throw new Error("plugin state carries a credential-bearing field");
-        }
-      }
-      ws();
-      if (text4[i] !== ":") fail();
-      i += 1;
-      Object.defineProperty(obj, key, {
-        value: parseValue(depth + 1),
-        enumerable: true,
-        writable: true,
-        configurable: true
-      });
-      ws();
-      if (text4[i] === ",") {
-        i += 1;
-        continue;
-      }
-      if (text4[i] === "}") {
-        i += 1;
-        return obj;
-      }
-      fail();
-    }
-  }
-  function parseArray(depth) {
-    i += 1;
-    const arr = [];
-    ws();
-    if (text4[i] === "]") {
-      i += 1;
-      return arr;
-    }
-    for (; ; ) {
-      arr.push(parseValue(depth + 1));
-      ws();
-      if (text4[i] === ",") {
-        i += 1;
-        continue;
-      }
-      if (text4[i] === "]") {
-        i += 1;
-        return arr;
-      }
-      fail();
-    }
-  }
-  function parseValue(depth) {
-    if (depth > MAX_JSON_DEPTH) fail();
-    ws();
-    const c = text4[i];
-    if (c === "{") return parseObject(depth);
-    if (c === "[") return parseArray(depth);
-    if (c === '"') return parseString();
-    if (c === "t") {
-      expect("true");
-      return true;
-    }
-    if (c === "f") {
-      expect("false");
-      return false;
-    }
-    if (c === "n") {
-      expect("null");
-      return null;
-    }
-    return parseNumber();
-  }
-  const value = parseValue(0);
-  ws();
-  if (i !== text4.length) fail();
-  if (validateEnvelope) {
-    validateEnvelopeJsonTree(value, forbiddenNormalizedKeys);
-  }
-  return value;
-}
 
 // src/application/plugin-state-restore.ts
 var PREFERENCE_KEYS = [

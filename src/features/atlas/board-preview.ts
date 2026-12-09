@@ -94,7 +94,7 @@ export class BoardReconcileModal extends Modal {
     if (p.adoptionCandidateIds.length) {
       const box = this.contentEl.createDiv({ cls: 'los-atlas-reconcile-candidates' });
       box.createEl('p', {
-        text: 'Select any matching staged object(s) to adopt into managed ownership (unselected objects stay authored):',
+        text: 'Select any matching staged object(s) to adopt into managed ownership (unselected objects remain untouched and unowned):',
       });
       for (const candidateId of p.adoptionCandidateIds) {
         const row = box.createEl('label', { cls: 'los-checkbox-row' });
@@ -113,7 +113,7 @@ export class BoardReconcileModal extends Modal {
     if (p.ambiguousIds.length) {
       this.contentEl.createEl('p', {
         text: `Ambiguous ownership — automatic adoption refused: ${p.ambiguousIds.join(', ')}. `
-          + 'These objects match intended generated IDs, but their provenance cannot be established from the available evidence; they stay authored until you resolve them.',
+          + 'These objects match intended generated IDs, but their provenance cannot be established from the available evidence; they remain untouched and unowned. Remove or replace them with ordinary non-reserved Canvas cards before the next managed refresh.',
       });
     }
     const actions = this.contentEl.createDiv({ cls: 'los-actions' });

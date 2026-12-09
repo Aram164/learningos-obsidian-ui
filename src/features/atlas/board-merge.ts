@@ -4,6 +4,8 @@
  * so every merge rule, z-order rule, and recovery refusal is testable without Obsidian.
  */
 
+import { strictParseJson } from '../../projection/strict-json';
+
 export type CanvasObject = Record<string, unknown> & { id?: unknown };
 export interface CanvasData {
   nodes?: CanvasObject[];
@@ -297,7 +299,10 @@ export function mergeBoards(
   }
   for (const id of [...workingNodeIds, ...workingEdgeIds]) {
     if (isReserved(id) && !previous.has(id)) {
-      return { ok: false, reason: `Board contains an unknown reserved object: ${id}.` };
+      return {
+        ok: false,
+        reason: `Board contains an unowned reserved object: ${id}. Unowned reserved objects remain untouched; remove or replace it with an ordinary non-reserved Canvas card before a managed refresh.`,
+      };
     }
   }
   for (const node of [...workingNodes, ...templateNodes]) {
@@ -614,7 +619,10 @@ export function mergeBoards(
 
 export function parseBoard(text: string): CanvasData | null {
   try {
-    const value = JSON.parse(text) as CanvasData;
+    const value = strictParseJson(text, {
+      forbiddenNormalizedKeys: null,
+      validateEnvelopeJson: false,
+    }) as CanvasData;
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     const objects = (items: unknown): boolean => Array.isArray(items)
       && items.every((item) => item && typeof item === 'object' && !Array.isArray(item));
@@ -688,11 +696,15 @@ const OBJECT_EVIDENCE_KEYS = new Set([
   'afterSha256',
 ]);
 
-function validGeometryMap(raw: unknown): raw is Record<string, NodeGeometry> {
+function validGeometryMap(
+  raw: unknown,
+  allowedIds: ReadonlySet<string>,
+): raw is Record<string, NodeGeometry> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
   return Object.entries(raw as Record<string, unknown>).every(([id, geom]) =>
     typeof id === 'string'
     && isReserved(id)
+    && allowedIds.has(id)
     && Boolean(geom)
     && typeof geom === 'object'
     && !Array.isArray(geom)
@@ -716,7 +728,8 @@ function validPendingRefresh(raw: unknown): raw is PendingBoardRefresh {
   if (typeof p.target_template_sha256 !== 'string' || !HEX64_RE.test(p.target_template_sha256)) return false;
   if (!validManagedIds(p.after_managed_ids)) return false;
   const afterManagedSet = new Set(p.after_managed_ids);
-  if (p.after_template_geometry !== undefined && !validGeometryMap(p.after_template_geometry)) return false;
+  if (p.after_template_geometry !== undefined
+        && !validGeometryMap(p.after_template_geometry, afterManagedSet)) return false;
   if (p.after_geometry_uncertain_ids !== undefined) {
     if (!validManagedIds(p.after_geometry_uncertain_ids)) return false;
     const uncertainSet = new Set(p.after_geometry_uncertain_ids);
@@ -736,6 +749,10 @@ function validPendingRefresh(raw: unknown): raw is PendingBoardRefresh {
       if (seenEvidenceIds.has(row.id)) return false;
       seenEvidenceIds.add(row.id);
       if (row.kind !== 'node' && row.kind !== 'edge') return false;
+      // Reserved generated edges use the `los-rel-` prefix; every other reserved
+      // object is a node. Evidence whose kind contradicts the identity namespace
+      // cannot establish authorized ownership.
+      if ((row.kind === 'edge') !== row.id.startsWith('los-rel-')) return false;
       if (row.beforeSha256 !== null && (typeof row.beforeSha256 !== 'string' || !HEX64_RE.test(row.beforeSha256))) return false;
       if (typeof row.afterSha256 !== 'string' || !HEX64_RE.test(row.afterSha256)) return false;
     }
@@ -745,14 +762,18 @@ function validPendingRefresh(raw: unknown): raw is PendingBoardRefresh {
 
 export function parseSidecar(text: string): BoardSidecar | null {
   try {
-    const value = JSON.parse(text) as Record<string, unknown>;
+    const value = strictParseJson(text, {
+      forbiddenNormalizedKeys: null,
+      validateEnvelopeJson: false,
+    }) as Record<string, unknown>;
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     if (!Object.keys(value).every((k) => SIDECAR_KEYS.has(k))) return null;
     if (value.schema_version !== 1) return null;
     if (typeof value.template_sha256 !== 'string' || !HEX64_RE.test(value.template_sha256)) return null;
     if (!validManagedIds(value.managed_ids)) return null;
     const managedSet = new Set(value.managed_ids);
-    if (value.template_geometry !== undefined && !validGeometryMap(value.template_geometry)) return null;
+    if (value.template_geometry !== undefined
+        && !validGeometryMap(value.template_geometry, managedSet)) return null;
     if (value.geometry_uncertain_ids !== undefined) {
       if (!validManagedIds(value.geometry_uncertain_ids)) return null;
       const uncertainSet = new Set(value.geometry_uncertain_ids);
