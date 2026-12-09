@@ -902,6 +902,12 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
             && (f.path === '*' || f.path === artifact.path));
           if (at >= 0) {
             const fault = faults.splice(at, 1)[0];
+            if (fault.kind === 'mutate-after') {
+              // A cooperative writer lands right after the durability await; the
+              // controller must re-observe rather than trust its earlier read.
+              fault.afterWrite?.(files, artifact.path);
+              continue;
+            }
             const err = new Error('durability revalidation failed');
             err.published = fault.kind !== 'throw-before';
             throw err;
@@ -943,6 +949,7 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
           throw err;
         }
         files.set(p, nextText);
+        fault?.afterWrite?.(files, p, nextText);
         return true;
       },
       openLeaf: async () => {},
@@ -1867,6 +1874,258 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
         const res = await controller.openBoard(entry, null);
         assert.equal(res.action, 'opened');
         assert.equal(opens(), 1);
+      }
+
+      // RF2-P1..P11: terminal observation and transition across interruption
+      // boundaries. Every witness drives the production BoardController through
+      // the shared terminal helper; faults fire at real persistence boundaries.
+      {
+        const mkRecoveryState = async (id, boundary) => {
+          const { port, controller, entry } = await mkPending(id,
+            (p, e, { afterText }) => p.files.set(e.working_path, afterText));
+          if (boundary === 'before-sidecar') {
+            port.faults.push({ path: statePathOf(entry), op: 'sidecar', kind: 'throw-before' });
+            await assert.rejects(() => controller.openBoard(entry, null), /disk full/);
+          } else {
+            // Skip the prepared-journal publication; refuse the terminal finalization.
+            port.faults.push({ path: settlementJournalPath(entry), op: 'journal', kind: 'refuse', skip: 1 });
+            const crashed = await controller.openBoard(entry, null);
+            assert.equal(crashed.ok, false);
+            assert.equal(crashed.reasonCode, 'active-settlement-journal');
+          }
+          const restarted = new Controller(port);
+          const insp = await restarted.inspectBoardRecovery(entry);
+          assert.equal(insp.kind, 'needs-recovery');
+          assert.equal(insp.action,
+            boundary === 'before-sidecar' ? 'complete-prepared' : 'finalize-verified');
+          return { port, controller: restarted, entry };
+        };
+        const addLateNote = (port, entry) => {
+          const board = parseBoard(port.files.get(entry.working_path));
+          board.nodes.push(card('user-late-note', 1234, 0));
+          port.files.set(entry.working_path, serializeBoard(board));
+          return port.files.get(entry.working_path);
+        };
+        const thirdSidecar = (port, entry, nibble) => JSON.stringify({
+          ...sidecarOf(port, entry), template_sha256: nibble.repeat(64),
+        }) + '\n';
+
+        // RF2-P1: a Canvas edit landing while durability is established is
+        // detected by re-observation; the terminal CAS never runs.
+        {
+          const { port, entry, controller } = await mkRecoveryState('module-rf2-p1', 'after-sidecar');
+          const before = port.files.get(entry.working_path);
+          port.faults.push({
+            path: statePathOf(entry), op: 'durability', kind: 'mutate-after',
+            afterWrite: () => addLateNote(port, entry),
+          });
+          const res = await controller.openBoard(entry, null);
+          assert.equal(res.ok, false);
+          assert.equal(res.reasonCode, 'active-settlement-journal');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'prepared');
+          assert.notEqual(port.files.get(entry.working_path), before, 'late edit preserved');
+          // Later recovery discovers the diverged Canvas, restores the pending
+          // ownership record and marks the settlement reverted; the divergence is
+          // disclosed as reconcilable instead of opening a stale board.
+          const later = await controller.openBoard(entry, null);
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'reverted');
+          assert.ok(sidecarOf(port, entry).pending_refresh, 'pending ownership restored for reconciliation');
+          assert.equal(later.ok, false);
+          assert.equal(later.reasonCode, 'diverged-pending-refresh');
+          assert.equal(later.reconcilable, true);
+        }
+
+        // RF2-P2: a Canvas edit landing during terminal publication is ordinary
+        // post-settlement editing: the journal finalizes and the edit survives.
+        {
+          const { port, entry, controller } = await mkRecoveryState('module-rf2-p2', 'after-sidecar');
+          let edited = null;
+          port.faults.push({
+            path: settlementJournalPath(entry), op: 'journal',
+            afterWrite: () => { edited = addLateNote(port, entry); },
+          });
+          const res = await controller.openBoard(entry, null);
+          assert.equal(res.action, 'opened');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'verified');
+          assert.equal(port.files.get(entry.working_path), edited, 'late edit preserved');
+          assert.equal(sidecarOf(port, entry).pending_refresh, undefined);
+        }
+
+        // RF2-P3: ownership changing while durability is established is refused
+        // and the unexpected third state is never overwritten.
+        {
+          const { port, entry, controller } = await mkRecoveryState('module-rf2-p3', 'after-sidecar');
+          const third = thirdSidecar(port, entry, 'd');
+          port.faults.push({
+            path: statePathOf(entry), op: 'durability', kind: 'mutate-after',
+            afterWrite: () => port.files.set(statePathOf(entry), third),
+          });
+          const res = await controller.openBoard(entry, null);
+          assert.equal(res.ok, false);
+          assert.equal(res.reasonCode, 'active-settlement-journal');
+          assert.equal(port.files.get(statePathOf(entry)), third, 'third ownership state preserved');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'prepared');
+        }
+
+        // RF2-P4: ownership changing right after the journal CAS publishes is
+        // reported as uncertainty (journal terminal), never as success.
+        {
+          const { port, entry, controller } = await mkRecoveryState('module-rf2-p4', 'after-sidecar');
+          const third = thirdSidecar(port, entry, 'e');
+          port.faults.push({
+            path: settlementJournalPath(entry), op: 'journal',
+            afterWrite: () => port.files.set(statePathOf(entry), third),
+          });
+          const res = await controller.openBoard(entry, null);
+          assert.equal(res.ok, false);
+          assert.equal(res.reasonCode, 'active-settlement-journal');
+          assert.match(res.reason, /ownership changed/i);
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'verified');
+          assert.equal(port.files.get(statePathOf(entry)), third, 'third ownership state preserved');
+        }
+
+        // RF2-P5: a rollback publication that reports uncertain durability is
+        // recoverable: the journal stays prepared and a restart completes it.
+        {
+          const { port, entry } = await mkPending('module-rf2-p5',
+            (p, e, { afterText }) => p.files.set(e.working_path, afterText));
+          port.faults.push({
+            path: statePathOf(entry), op: 'sidecar',
+            afterWrite: (files) => files.set(entry.working_path, files.get(entry.working_path) + ' '),
+          });
+          port.faults.push({ path: statePathOf(entry), op: 'sidecar', kind: 'refuse' });
+          const controller = new Controller(port);
+          const first = await controller.openBoard(entry, null);
+          assert.equal(first.ok, false);
+          assert.equal(first.reasonCode, 'active-settlement-journal');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'prepared');
+          assert.equal(sidecarOf(port, entry).pending_refresh, undefined,
+            'settled ownership waits for rollback');
+          assert.ok(sidecarOf(port, entry).managed_ids.includes('los-concept-c'), 'after-state ownership is published');
+
+          port.faults.push({ path: statePathOf(entry), op: 'sidecar', kind: 'uncertain-durability' });
+          const restarted = new Controller(port);
+          const second = await restarted.openBoard(entry, null);
+          assert.equal(second.ok, false);
+          assert.equal(second.reasonCode, 'recovery-durability-unavailable');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'prepared');
+          // The restore publication is present; the next recovery marks reverted
+          // and discloses the diverged Canvas as reconcilable.
+          const third = await restarted.openBoard(entry, null);
+          assert.equal(third.ok, false);
+          assert.equal(third.reasonCode, 'diverged-pending-refresh');
+          assert.equal(third.reconcilable, true);
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'reverted');
+        }
+
+        // RF2-P6: restart across an uncertain terminal publication point.
+        {
+          const { port, entry, controller } = await mkRecoveryState('module-rf2-p6', 'after-sidecar');
+          port.faults.push({ path: settlementJournalPath(entry), op: 'journal', kind: 'uncertain-durability' });
+          port.faults.push({ path: settlementJournalPath(entry), op: 'durability', kind: 'throw-before' });
+          const res = await controller.openBoard(entry, null);
+          assert.equal(res.ok, false);
+          assert.equal(res.reasonCode, 'recovery-durability-unavailable');
+          // A completed journal whose artifacts cannot be re-durable-ized is not
+          // reported clean: opening refuses until durability is re-established.
+          port.faults.push({ path: '*', op: 'durability', kind: 'throw-before' });
+          const blocked = await new Controller(port).openBoard(entry, null);
+          assert.equal(blocked.ok, false);
+          assert.equal(blocked.reasonCode, 'recovery-durability-unavailable');
+          const restarted = new Controller(port);
+          const insp = await restarted.inspectBoardRecovery(entry);
+          assert.equal(insp.kind, 'completed-journal');
+          assert.equal(insp.phase, 'verified');
+          assert.equal((await restarted.openBoard(entry, null)).action, 'opened');
+        }
+
+        // RF2-P7: ordinary editing after completed settlement never has to
+        // retain the historical working digest.
+        {
+          const { port, entry, controller } = await mkRecoveryState('module-rf2-p7', 'after-sidecar');
+          assert.equal((await controller.openBoard(entry, null)).action, 'opened');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'verified');
+          addLateNote(port, entry);
+          const insp = await controller.inspectBoardRecovery(entry);
+          assert.equal(insp.kind, 'completed-journal');
+          assert.equal((await controller.openBoard(entry, null)).action, 'opened');
+          assert.equal((await controller.previewRefresh(entry)).ok, true);
+        }
+
+        // RF2-P8: inspection and previews stay strictly read-only with an active journal.
+        {
+          const { port, entry, controller } = await mkRecoveryState('module-rf2-p8', 'before-sidecar');
+          const frozen = snapshot(port);
+          assert.equal((await controller.inspectBoardRecovery(entry)).action, 'complete-prepared');
+          const preview = await controller.previewRefresh(entry);
+          assert.equal(preview.ok, false);
+          assert.equal(preview.reasonCode, 'active-settlement-journal');
+          assert.equal((await controller.previewReconciliation(entry)).ok, false);
+          assert.equal(snapshot(port), frozen);
+        }
+
+        // RF2-P9: a real terminal publication followed by a sync failure is made
+        // durable in place, without publishing the journal twice.
+        {
+          const { port, entry, controller } = await mkRecoveryState('module-rf2-p9', 'after-sidecar');
+          let journalWrites = 0;
+          const realJournal = port.replaceRecoveryJournal;
+          port.replaceRecoveryJournal = async (p, e, n) => {
+            journalWrites += 1;
+            return realJournal(p, e, n);
+          };
+          port.faults.push({ path: settlementJournalPath(entry), op: 'journal', kind: 'uncertain-durability' });
+          const res = await controller.openBoard(entry, null);
+          assert.equal(res.action, 'opened');
+          assert.equal(journalWrites, 1, 'no second journal publication after uncertain durability');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'verified');
+        }
+
+        // RF2-P10: evidence changing between inspection and durability refuses the
+        // terminal transition and preserves the altered bytes untouched.
+        {
+          const { port, entry, controller } = await mkRecoveryState('module-rf2-p10', 'after-sidecar');
+          const journal = JSON.parse(port.files.get(settlementJournalPath(entry)));
+          const tampered = '{"schema_version":1,"kind":"atlas-settlement-evidence","tampered":true}\n';
+          port.faults.push({
+            path: journal.evidence_path, op: 'durability', kind: 'mutate-after',
+            afterWrite: () => port.files.set(journal.evidence_path, tampered),
+          });
+          const res = await controller.openBoard(entry, null);
+          assert.equal(res.ok, false);
+          assert.equal(res.reasonCode, 'active-settlement-journal');
+          assert.equal(port.files.get(journal.evidence_path), tampered, 'immutable evidence not overwritten');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'prepared');
+        }
+
+        // RF2-P11: historical terminal journal + newer pending refresh stays a
+        // legitimate combination and the new refresh settles normally.
+        {
+          const { port, entry, controller } = await mkRecoveryState('module-rf2-p11', 'after-sidecar');
+          assert.equal((await controller.openBoard(entry, null)).action, 'opened');
+          const settledWorking = port.files.get(entry.working_path);
+          const sc = sidecarOf(port, entry);
+          const edited = parseBoard(settledWorking);
+          edited.nodes.push(card('user-post-note', 1500, 0));
+          const editedText = serializeBoard(edited);
+          port.files.set(statePathOf(entry), JSON.stringify({
+            ...sc,
+            pending_refresh: {
+              before_working_sha256: sha(settledWorking),
+              after_working_sha256: sha(editedText),
+              target_template_sha256: entry.sha256,
+              after_managed_ids: sc.managed_ids,
+              after_template_geometry: sc.template_geometry,
+            },
+          }) + '\n');
+          port.files.set(entry.working_path, editedText);
+          const insp = await controller.inspectBoardRecovery(entry);
+          assert.equal(insp.kind, 'completed-journal');
+          assert.equal((await controller.openBoard(entry, null)).action, 'opened');
+          assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'verified');
+          assert.equal(sidecarOf(port, entry).pending_refresh, undefined);
+          assert.ok(node(parseBoard(port.files.get(entry.working_path)), 'user-post-note'));
+        }
       }
     }
   })().catch((err) => { console.error(err); process.exit(1); });
