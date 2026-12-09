@@ -138,7 +138,10 @@ export class AtlasBoardVault implements BoardVaultPort {
 
   async read(path: string): Promise<string | null> {
     if (hiddenVaultPath(path)) {
-      if (isRecoveryArtifactPath(path)) {
+      // Authoritative recovery reads (journal, immutable evidence and the
+      // ownership sidecar) go through the symlink-refusing regular-file
+      // boundary, not the adapter's index-based reader.
+      if (isRecoveryArtifactPath(path) || isOwnershipSidecarPath(path)) {
         const basePath = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.();
         if (typeof basePath === 'string' && basePath.trim()) {
           return await readExistingRegularVaultFile(basePath, path);

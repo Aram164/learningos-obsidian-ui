@@ -44360,6 +44360,22 @@ function buildReconciliationPlanFromValidated(args) {
     isNodeId: (id) => workingNodeById.has(id)
   });
 }
+function sidecarMatchesCompletedOrStagedBase(currentSidecarText, restingSha, restingText) {
+  if (sha256Hex(currentSidecarText) === restingSha) return true;
+  const restingSidecar = parseSidecar(restingText);
+  const currentSidecar = parseSidecar(currentSidecarText);
+  if (!restingSidecar || !currentSidecar || restingSidecar.pending_refresh || !currentSidecar.pending_refresh) {
+    return false;
+  }
+  const strippedCurrent = sidecarFor(
+    currentSidecar.template_sha256,
+    currentSidecar.managed_ids,
+    currentSidecar.template_geometry,
+    void 0,
+    currentSidecar.geometry_uncertain_ids
+  );
+  return canonicalJson2(strippedCurrent) === canonicalJson2(restingSidecar);
+}
 var BoardController = class {
   constructor(port) {
     this.port = port;
@@ -44418,24 +44434,8 @@ var BoardController = class {
       };
     }
     const sidecarSha = sha256Hex(sidecarText);
-    const matchesCompletedOrStagedBase = (restingSha, restingText) => {
-      if (sidecarSha === restingSha) return true;
-      const restingSidecar = parseSidecar(restingText);
-      const currentSidecar = parseSidecar(sidecarText);
-      if (!restingSidecar || !currentSidecar || restingSidecar.pending_refresh || !currentSidecar.pending_refresh) {
-        return false;
-      }
-      const strippedCurrent = sidecarFor(
-        currentSidecar.template_sha256,
-        currentSidecar.managed_ids,
-        currentSidecar.template_geometry,
-        void 0,
-        currentSidecar.geometry_uncertain_ids
-      );
-      return canonicalJson2(strippedCurrent) === canonicalJson2(restingSidecar);
-    };
     if (journal.phase === "verified") {
-      if (!matchesCompletedOrStagedBase(journal.settled_sidecar_sha256, evidence2.settled_sidecar_text)) {
+      if (!sidecarMatchesCompletedOrStagedBase(sidecarText, journal.settled_sidecar_sha256, evidence2.settled_sidecar_text)) {
         return {
           kind: "refused",
           reason: "Board ownership no longer matches the verified settlement journal.",
@@ -44445,7 +44445,7 @@ var BoardController = class {
       return { kind: "completed-journal", phase: "verified", journal, journalText };
     }
     if (journal.phase === "reverted") {
-      if (!matchesCompletedOrStagedBase(journal.expected_sidecar_sha256, evidence2.expected_sidecar_text)) {
+      if (!sidecarMatchesCompletedOrStagedBase(sidecarText, journal.expected_sidecar_sha256, evidence2.expected_sidecar_text)) {
         return {
           kind: "refused",
           reason: "Board ownership no longer matches the reverted settlement journal.",
@@ -44480,13 +44480,25 @@ var BoardController = class {
       reasonCode: "active-settlement-journal"
     };
   }
-  async tryTransitionJournal(journalPath, expectedText, journal, phase) {
+  /**
+   * Journal CAS outcome. Only `published: true` (or bytes that cannot be read
+   * back) is post-publication uncertainty; a plain refusal is a safe
+   * pre-publication abort and a thrown non-publication error is a plain failure.
+   */
+  async transitionJournalOutcome(journalPath, expectedText, journal, phase) {
     const nextText = JSON.stringify({ ...journal, phase }) + "\n";
     try {
-      return await this.port.replaceRecoveryJournal(journalPath, expectedText, nextText);
-    } catch {
-      return false;
+      const replaced = await this.port.replaceRecoveryJournal(journalPath, expectedText, nextText);
+      if (!replaced) return { kind: "refused" };
+    } catch (error) {
+      if (error.published === true) {
+        return { kind: "uncertain", nextText };
+      }
+      return { kind: "failed" };
     }
+    const persisted = await this.port.read(journalPath).catch(() => null);
+    if (persisted !== nextText) return { kind: "uncertain", nextText };
+    return { kind: "published", nextText };
   }
   durabilityUnavailable(reason) {
     return { ok: false, reason, reasonCode: "recovery-durability-unavailable" };
@@ -44513,155 +44525,355 @@ var BoardController = class {
       throw error;
     }
   }
+  terminalDriftFailure(cause, targetPhase) {
+    if (cause === "journal") {
+      return {
+        ok: false,
+        reason: "Active settlement journal changed before its terminal transition; state remains active for recovery.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    if (cause === "evidence") {
+      return {
+        ok: false,
+        reason: "Settlement evidence changed before the terminal transition; refusing to finalize from unverified evidence.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    if (cause === "ownership") {
+      return {
+        ok: false,
+        reason: "Board ownership changed before the terminal transition; refusing to overwrite an unexpected ownership state.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    return {
+      ok: false,
+      reason: targetPhase === "verified" ? "Working board changed before the settlement journal could be finalized; the journal remains prepared for recovery." : "Working board no longer matches the diverged state recorded for this settlement; the journal remains prepared for recovery.",
+      reasonCode: "active-settlement-journal"
+    };
+  }
   /**
-   * Revalidate the ownership sidecar and immutable evidence at the existing
-   * durable boundary before a terminal recovery transition claims success
-   * (A01b consumer integration).
+   * Central terminal observation and transition (A02a, residual A01b).
+   *
+   * Re-verifies journal identity, immutable evidence, the exact ownership bytes
+   * and the required working digest, establishes durability, re-observes after
+   * every durability await, then publishes the terminal journal phase and
+   * re-observes the persisted result.
+   *
+   * `verified` requires the working board to still match
+   * `expected_working_sha256` and the settled ownership text; `reverted`
+   * requires a diverged working board and the expected ownership text, with an
+   * optional conditional ownership restore first (`rollback-sidecar`).
    */
-  async revalidateRecoveryArtifactsNow(entry, journal, sidecarText) {
-    const evidenceText = await this.port.read(journal.evidence_path);
-    if (evidenceText === null) return false;
+  async finalizeTerminalTransition(args) {
+    const journalPath = settlementJournalPath(args.entry);
+    const statePath = sidecarPath(args.entry);
+    const refuse = (cause) => ({
+      ok: false,
+      kind: "refused",
+      cause,
+      failure: this.terminalDriftFailure(cause, args.targetPhase)
+    });
+    const evidenceText = await this.port.read(args.journal.evidence_path).catch(() => null);
+    if (evidenceText === null) return refuse("evidence");
+    const evidence2 = parseSettlementEvidence(evidenceText, args.journal);
+    if (!evidence2) return refuse("evidence");
+    const expectedSidecarText = args.targetPhase === "verified" ? evidence2.settled_sidecar_text : evidence2.expected_sidecar_text;
+    if (await this.port.read(journalPath).catch(() => null) !== args.journalText) {
+      return refuse("journal");
+    }
+    if (args.restoreOwnership) {
+      const restored = await this.replaceOwnershipDurably(
+        statePath,
+        args.restoreOwnership.fromText,
+        args.restoreOwnership.toText
+      );
+      if (!restored.ok) {
+        return { ok: false, kind: "uncertain", cause: "ownership", failure: restored.failure };
+      }
+      if (!restored.replaced) return refuse("ownership");
+    }
+    const observe = async () => ({
+      sidecarText: await this.port.read(statePath).catch(() => null),
+      workingText: await this.port.read(args.entry.working_path).catch(() => null),
+      evidenceText: await this.port.read(args.journal.evidence_path).catch(() => null),
+      journalText: await this.port.read(journalPath).catch(() => null)
+    });
+    const drift = (seen) => {
+      if (seen.journalText !== args.journalText) return "journal";
+      if (seen.evidenceText !== evidenceText) return "evidence";
+      if (seen.sidecarText !== expectedSidecarText) return "ownership";
+      if (seen.workingText === null) return "working";
+      const workingSha = sha256Hex(seen.workingText);
+      if (args.targetPhase === "verified" ? workingSha !== args.journal.expected_working_sha256 : workingSha === args.journal.expected_working_sha256) {
+        return "working";
+      }
+      return null;
+    };
+    const initial = drift(await observe());
+    if (initial) return refuse(initial);
     try {
       await this.port.ensureRecoveryArtifactsDurable([
+        { path: statePath, expectedText: expectedSidecarText },
+        { path: args.journal.evidence_path, expectedText: evidenceText }
+      ]);
+    } catch {
+      return {
+        ok: false,
+        kind: "failed",
+        cause: "durability",
+        failure: this.durabilityUnavailable(
+          "Board ownership and settlement evidence could not be durably revalidated; the settlement journal remains prepared."
+        )
+      };
+    }
+    const late = drift(await observe());
+    if (late) return refuse(late);
+    const outcome = await this.transitionJournalOutcome(
+      journalPath,
+      args.journalText,
+      args.journal,
+      args.targetPhase
+    );
+    if (outcome.kind === "refused") return refuse("journal");
+    if (outcome.kind === "failed") {
+      return {
+        ok: false,
+        kind: "failed",
+        cause: "journal",
+        failure: {
+          ok: false,
+          reason: "Active settlement journal could not be written; state remains active for recovery.",
+          reasonCode: "active-settlement-journal"
+        }
+      };
+    }
+    if (outcome.kind === "uncertain") {
+      return await this.settleUncertainTerminalPublication(
+        journalPath,
+        statePath,
+        outcome.nextText,
+        args.journal,
+        expectedSidecarText,
+        evidenceText
+      );
+    }
+    const post = await observe();
+    if (post.journalText !== outcome.nextText) {
+      return {
+        ok: false,
+        kind: "uncertain",
+        cause: "journal",
+        failure: this.durabilityUnavailable(
+          "The settlement journal was advanced, but its persisted state could not be verified. Inspect recovery state before continuing."
+        )
+      };
+    }
+    if (post.evidenceText !== evidenceText) {
+      return {
+        ok: false,
+        kind: "uncertain",
+        cause: "evidence",
+        failure: {
+          ok: false,
+          reason: "Settlement evidence changed after the journal was finalized; inspect the immutable evidence before continuing.",
+          reasonCode: "active-settlement-journal"
+        }
+      };
+    }
+    if (post.sidecarText !== expectedSidecarText) {
+      return {
+        ok: false,
+        kind: "uncertain",
+        cause: "ownership",
+        failure: {
+          ok: false,
+          reason: "Board ownership changed while the settlement journal was being finalized; the journal is terminal and the ownership record must be inspected.",
+          reasonCode: "active-settlement-journal"
+        }
+      };
+    }
+    return { ok: true };
+  }
+  /**
+   * Post-publication uncertainty: the journal bytes may already be the terminal
+   * text but their durability was not confirmed. Re-establish durability for the
+   * exact journal/ownership/evidence bytes; never claim success on a third state.
+   */
+  async settleUncertainTerminalPublication(journalPath, statePath, nextText, journal, expectedSidecarText, evidenceText) {
+    const persisted = await this.port.read(journalPath).catch(() => null);
+    if (persisted !== nextText) {
+      return {
+        ok: false,
+        kind: "uncertain",
+        cause: "journal",
+        failure: this.durabilityUnavailable(
+          "The settlement journal may have advanced, but its persisted bytes could not be verified. Inspect recovery state before continuing."
+        )
+      };
+    }
+    try {
+      await this.port.ensureRecoveryArtifactsDurable([
+        { path: journalPath, expectedText: nextText },
+        { path: statePath, expectedText: expectedSidecarText },
+        { path: journal.evidence_path, expectedText: evidenceText }
+      ]);
+    } catch {
+      return {
+        ok: false,
+        kind: "uncertain",
+        cause: "journal",
+        failure: this.durabilityUnavailable(
+          "The settlement journal was published, but its durability could not be confirmed. Inspect the board and recovery state before continuing."
+        )
+      };
+    }
+    const sidecarAfter = await this.port.read(statePath).catch(() => null);
+    if (sidecarAfter !== expectedSidecarText) {
+      return {
+        ok: false,
+        kind: "uncertain",
+        cause: "ownership",
+        failure: {
+          ok: false,
+          reason: "Board ownership changed while the settlement journal was finalized; inspect the board and ownership record.",
+          reasonCode: "active-settlement-journal"
+        }
+      };
+    }
+    return { ok: true };
+  }
+  /**
+   * A completed journal is only reported clean after its exact terminal bytes,
+   * the immutable evidence and the resting ownership record are re-read and made
+   * durable, so an uncertain terminal publication cannot silently pass.
+   */
+  async revalidateCompletedJournalNow(entry, journal, journalText) {
+    const sidecarText = await this.port.read(sidecarPath(entry)).catch(() => null);
+    const evidenceText = await this.port.read(journal.evidence_path).catch(() => null);
+    if (sidecarText === null || evidenceText === null) {
+      return {
+        ok: false,
+        reason: "Completed settlement artifacts are missing; inspect recovery state before continuing.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    const evidence2 = parseSettlementEvidence(evidenceText, journal);
+    const restingText = journal.phase === "verified" ? evidence2?.settled_sidecar_text : evidence2?.expected_sidecar_text;
+    const restingSha = journal.phase === "verified" ? journal.settled_sidecar_sha256 : journal.expected_sidecar_sha256;
+    if (!evidence2 || restingText === void 0 || !sidecarMatchesCompletedOrStagedBase(sidecarText, restingSha, restingText)) {
+      return {
+        ok: false,
+        reason: "Board ownership no longer matches the completed settlement journal.",
+        reasonCode: "active-settlement-journal"
+      };
+    }
+    try {
+      await this.port.ensureRecoveryArtifactsDurable([
+        { path: settlementJournalPath(entry), expectedText: journalText },
         { path: sidecarPath(entry), expectedText: sidecarText },
         { path: journal.evidence_path, expectedText: evidenceText }
       ]);
-      return true;
     } catch {
-      return false;
+      return this.durabilityUnavailable(
+        "Completed settlement artifacts could not be durably revalidated; inspect recovery state before continuing."
+      );
     }
+    return { ok: true };
   }
   async recoverBoardSettlementNow(entry) {
     const inspection = await this.inspectBoardRecoveryNow(entry);
-    if (inspection.kind === "none" || inspection.kind === "completed-journal") {
+    if (inspection.kind === "none") return { ok: true, recovered: false };
+    if (inspection.kind === "completed-journal") {
+      const durable = await this.revalidateCompletedJournalNow(
+        entry,
+        inspection.journal,
+        inspection.journalText
+      );
+      if (!durable.ok) return durable;
       return { ok: true, recovered: false };
     }
     if (inspection.kind === "refused") {
       return { ok: false, reason: inspection.reason, reasonCode: inspection.reasonCode };
     }
     const { journal, journalText, evidence: evidence2, action } = inspection;
-    const journalPath = settlementJournalPath(entry);
     const statePath = sidecarPath(entry);
     if (action === "finalize-verified") {
-      const [verifiedWorking, verifiedSidecar] = await Promise.all([
-        this.port.read(entry.working_path),
-        this.port.read(statePath)
-      ]);
-      if (verifiedWorking === null || sha256Hex(verifiedWorking) !== journal.expected_working_sha256 || verifiedSidecar !== evidence2.settled_sidecar_text || !await this.revalidateRecoveryArtifactsNow(entry, journal, verifiedSidecar)) {
-        return {
-          ok: false,
-          reason: "Settled board state could not be durably revalidated; recovery remains active.",
-          reasonCode: "recovery-durability-unavailable"
-        };
-      }
-      const done = await this.tryTransitionJournal(journalPath, journalText, journal, "verified");
-      if (!done) {
-        return {
-          ok: false,
-          reason: "Active settlement journal could not be finalized; state remains active for recovery.",
-          reasonCode: "active-settlement-journal"
-        };
-      }
+      const finalized2 = await this.finalizeTerminalTransition({
+        entry,
+        journal,
+        journalText,
+        targetPhase: "verified"
+      });
+      if (!finalized2.ok) return finalized2.failure;
       return { ok: true, recovered: true };
     }
     if (action === "mark-reverted") {
-      const [postSidecar2, postWorking2] = await Promise.all([
-        this.port.read(statePath),
-        this.port.read(entry.working_path)
-      ]);
-      if (postSidecar2 !== evidence2.expected_sidecar_text || postWorking2 === null || sha256Hex(postWorking2) === journal.expected_working_sha256 || !await this.revalidateRecoveryArtifactsNow(entry, journal, postSidecar2)) {
-        return {
-          ok: false,
-          reason: "Board state changed during settlement journal recovery.",
-          reasonCode: "active-settlement-journal"
-        };
-      }
-      const reverted = await this.tryTransitionJournal(journalPath, journalText, journal, "reverted");
-      if (!reverted) {
-        return {
-          ok: false,
-          reason: "Active settlement journal could not be transitioned to reverted.",
-          reasonCode: "active-settlement-journal"
-        };
-      }
+      const reverted = await this.finalizeTerminalTransition({
+        entry,
+        journal,
+        journalText,
+        targetPhase: "reverted"
+      });
+      if (!reverted.ok) return reverted.failure;
       return { ok: true, recovered: true };
     }
     if (action === "rollback-sidecar") {
-      const rolledBack = await this.replaceOwnershipDurably(
-        statePath,
-        evidence2.settled_sidecar_text,
-        evidence2.expected_sidecar_text
-      );
-      if (!rolledBack.ok) return rolledBack.failure;
-      const postRollback2 = await this.port.read(statePath).catch(() => null);
-      if (!rolledBack.replaced || postRollback2 !== evidence2.expected_sidecar_text) {
-        return {
-          ok: false,
-          reason: "Could not roll back settled ownership after working-board change; settlement journal remains active.",
-          reasonCode: "active-settlement-journal"
-        };
-      }
-      const rollbackWorking = await this.port.read(entry.working_path);
-      if (rollbackWorking === null || !await this.revalidateRecoveryArtifactsNow(entry, journal, postRollback2)) {
-        return {
-          ok: false,
-          reason: "Rolled-back ownership could not be durably revalidated; settlement journal remains active.",
-          reasonCode: "recovery-durability-unavailable"
-        };
-      }
-      const marked = await this.tryTransitionJournal(journalPath, journalText, journal, "reverted");
-      if (!marked) {
-        return {
-          ok: false,
-          reason: "Ownership rolled back, but settlement journal remains active for completion.",
-          reasonCode: "active-settlement-journal"
-        };
-      }
+      const reverted = await this.finalizeTerminalTransition({
+        entry,
+        journal,
+        journalText,
+        targetPhase: "reverted",
+        restoreOwnership: {
+          fromText: evidence2.settled_sidecar_text,
+          toText: evidence2.expected_sidecar_text
+        }
+      });
+      if (!reverted.ok) return reverted.failure;
       return { ok: true, recovered: true };
     }
-    const updated = await this.replaceOwnershipDurably(
+    const settled = await this.replaceOwnershipDurably(
       statePath,
       evidence2.expected_sidecar_text,
       evidence2.settled_sidecar_text
     );
-    if (!updated.ok) return updated.failure;
-    if (!updated.replaced) {
+    if (!settled.ok) return settled.failure;
+    if (!settled.replaced) {
       return {
         ok: false,
         reason: "Could not complete prepared settlement against board ownership; settlement journal remains active.",
         reasonCode: "active-settlement-journal"
       };
     }
-    const [postWorking, postSidecar] = await Promise.all([
-      this.port.read(entry.working_path),
-      this.port.read(statePath)
-    ]);
-    if (postWorking !== null && sha256Hex(postWorking) === journal.expected_working_sha256 && postSidecar === evidence2.settled_sidecar_text && await this.revalidateRecoveryArtifactsNow(entry, journal, postSidecar)) {
-      const verified = await this.tryTransitionJournal(journalPath, journalText, journal, "verified");
-      if (!verified) {
+    const finalized = await this.finalizeTerminalTransition({
+      entry,
+      journal,
+      journalText,
+      targetPhase: "verified"
+    });
+    if (finalized.ok) return { ok: true, recovered: true };
+    if (finalized.kind === "refused" && (finalized.cause === "working" || finalized.cause === "ownership")) {
+      const reverted = await this.finalizeTerminalTransition({
+        entry,
+        journal,
+        journalText,
+        targetPhase: "reverted",
+        restoreOwnership: {
+          fromText: evidence2.settled_sidecar_text,
+          toText: evidence2.expected_sidecar_text
+        }
+      });
+      if (reverted.ok) {
         return {
           ok: false,
-          reason: "Ownership settled, but settlement journal finalization remains pending.",
+          reason: "Board changed during prepared settlement recovery. Inspect the board before opening.",
           reasonCode: "active-settlement-journal"
         };
       }
-      return { ok: true, recovered: true };
+      return reverted.failure;
     }
-    const rollback = await this.replaceOwnershipDurably(
-      statePath,
-      evidence2.settled_sidecar_text,
-      evidence2.expected_sidecar_text
-    );
-    if (!rollback.ok) return rollback.failure;
-    const postRollback = await this.port.read(statePath).catch(() => null);
-    if (rollback.replaced && postRollback === evidence2.expected_sidecar_text) {
-      await this.tryTransitionJournal(journalPath, journalText, journal, "reverted");
-    }
-    return {
-      ok: false,
-      reason: "Board changed during prepared settlement recovery. Inspect the board before opening.",
-      reasonCode: "active-settlement-journal"
-    };
+    return finalized.failure;
   }
   openBoard(entry, templateText) {
     return this.enqueue(() => this.openBoardNow(entry, templateText));
@@ -44859,7 +45071,17 @@ var BoardController = class {
     if (recheck === null || sha256Hex(recheck) !== args.expectedWorkingSha256) {
       const recheckSidecar = await this.port.read(statePath).catch(() => null);
       if (recheckSidecar === args.expectedSidecarText) {
-        await this.tryTransitionJournal(journalPath, intent.preparedJournalText, intent.preparedJournal, "reverted");
+        const aborted = await this.transitionJournalOutcome(
+          journalPath,
+          intent.preparedJournalText,
+          intent.preparedJournal,
+          "reverted"
+        );
+        if (aborted.kind === "uncertain") {
+          return this.durabilityUnavailable(
+            "Settlement abort journal may have advanced; inspect recovery state before continuing."
+          );
+        }
       }
       return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
     }
@@ -44874,57 +45096,41 @@ var BoardController = class {
     if (!settled.replaced) {
       const postRefusalSidecar = await this.port.read(statePath).catch(() => null);
       if (postRefusalSidecar === args.expectedSidecarText) {
-        await this.tryTransitionJournal(journalPath, intent.preparedJournalText, intent.preparedJournal, "reverted");
+        const aborted = await this.transitionJournalOutcome(
+          journalPath,
+          intent.preparedJournalText,
+          intent.preparedJournal,
+          "reverted"
+        );
+        if (aborted.kind === "uncertain") {
+          return this.durabilityUnavailable(
+            "Settlement abort journal may have advanced; inspect recovery state before continuing."
+          );
+        }
       }
       return { ok: false, reason: "Diverged board ownership could not be settled. Try again." };
     }
     const post = await this.port.read(args.entry.working_path);
     if (post === null || sha256Hex(post) !== args.expectedWorkingSha256) {
-      const rolledBack = await this.replaceOwnershipDurably(
-        statePath,
-        args.settledSidecarText,
-        args.expectedSidecarText
-      );
-      if (!rolledBack.ok) return rolledBack.failure;
-      const postRollbackSidecar = await this.port.read(statePath).catch(() => null);
-      if (rolledBack.replaced && postRollbackSidecar === args.expectedSidecarText) {
-        await this.tryTransitionJournal(journalPath, intent.preparedJournalText, intent.preparedJournal, "reverted");
+      const reverted = await this.finalizeTerminalTransition({
+        entry: args.entry,
+        journal: intent.preparedJournal,
+        journalText: intent.preparedJournalText,
+        targetPhase: "reverted",
+        restoreOwnership: { fromText: args.settledSidecarText, toText: args.expectedSidecarText }
+      });
+      if (reverted.ok) {
         return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
       }
-      return {
-        ok: false,
-        reason: "Board changed during reconciliation and ownership rollback failed; settlement journal remains active.",
-        reasonCode: "active-settlement-journal"
-      };
+      return reverted.failure;
     }
-    const postSidecar = await this.port.read(statePath);
-    if (postSidecar !== args.settledSidecarText) {
-      return {
-        ok: false,
-        reason: "Ownership record failed post-settlement verification; settlement journal remains active.",
-        reasonCode: "active-settlement-journal"
-      };
-    }
-    if (!await this.revalidateRecoveryArtifactsNow(args.entry, intent.preparedJournal, postSidecar)) {
-      return {
-        ok: false,
-        reason: "Settled ownership could not be durably revalidated; settlement journal remains active.",
-        reasonCode: "recovery-durability-unavailable"
-      };
-    }
-    const finalized = await this.tryTransitionJournal(
-      journalPath,
-      intent.preparedJournalText,
-      intent.preparedJournal,
-      "verified"
-    );
-    if (!finalized) {
-      return {
-        ok: false,
-        reason: "Ownership settled, but settlement journal finalization was interrupted. Recovery will finalize cleanly.",
-        reasonCode: "active-settlement-journal"
-      };
-    }
+    const finalized = await this.finalizeTerminalTransition({
+      entry: args.entry,
+      journal: intent.preparedJournal,
+      journalText: intent.preparedJournalText,
+      targetPhase: "verified"
+    });
+    if (!finalized.ok) return finalized.failure;
     return { ok: true };
   }
   /** Preview a third-digest reconciliation strictly read-only without writing anything (A04 / J05). */
@@ -46840,7 +47046,7 @@ var AtlasBoardVault = class {
   }
   async read(path) {
     if (hiddenVaultPath(path)) {
-      if (isRecoveryArtifactPath(path)) {
+      if (isRecoveryArtifactPath(path) || isOwnershipSidecarPath(path)) {
         const basePath = this.app.vault.adapter.getBasePath?.();
         if (typeof basePath === "string" && basePath.trim()) {
           return await readExistingRegularVaultFile(basePath, path);
@@ -61375,7 +61581,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:c1af904ecf3a06289938a61185dc44605c7192cb94f18c718cc846b1e2b59e11" : "unavailable";
+  return true ? "sha256:c5c8c58bd9934fda918b42afbeff91964ac3183953420addfbb5e63c621c1b51" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
