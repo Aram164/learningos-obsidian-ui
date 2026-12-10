@@ -86,9 +86,14 @@ function recordingSettingsWriter(app, onText) {
  * failure therefore has to drop the process-wide coordinator registry — the
  * documented recovery path, not a test-only bypass.
  */
-function simulateApplicationRestart() {
+async function simulateApplicationRestart() {
   const registry = globalThis.__learningosUiSettingsCoordinators;
   if (!registry) throw new Error('the settings coordinator registry is unavailable');
+  // A dead process cannot keep executing background unload `rename(2)` operations:
+  // drain any queued in-flight saves before dropping the process-wide registry.
+  await Promise.all(
+    [...registry.values()].map((coordinator) => Promise.resolve(coordinator?.tail).catch(() => undefined)),
+  );
   registry.clear();
 }
 
@@ -1556,7 +1561,7 @@ module.exports = async function run() {
         h.files.get(h.statePath) === diskBefore);
 
       // Only a new process re-reads the file: archival then resumes and completes.
-      simulateApplicationRestart();
+      await simulateApplicationRestart();
       const resumed = await h.start();
       check('R02 a restarted process holds no uncertainty and can finish the archival',
         resumed.recoveryWriteUncertainty() === null && resumed.recoveryBlocked === true);
@@ -1725,7 +1730,7 @@ module.exports = async function run() {
         plugin.onunload();
         // Every rejection here is a post-publication failure; the next case is
         // a new process as far as the file is concerned.
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
       }
     }
 
@@ -1897,7 +1902,7 @@ module.exports = async function run() {
           g03Err !== null && pluginG03.recoveryBlocked === true && pluginG03.settings.gatewayRecovery !== null
           && pluginG03.recoveryWriteUncertainty()?.kind === 'durability-unconfirmed');
         pluginG03.onunload();
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
       } finally {
         fs.rmSync(realVaultRoot, { recursive: true, force: true });
       }
@@ -1925,6 +1930,7 @@ module.exports = async function run() {
       dirSyncAfterDataRenames = Infinity,
       failRenameAt = Infinity,
       tamperOnDataRead = Infinity,
+      failDataReadAt = Infinity,
       onDataReadAt = Infinity,
       tamper = null,
       onDataRead = null,
@@ -1950,6 +1956,9 @@ module.exports = async function run() {
       fsPromises.open = async (...args) => {
         if (armed && isData(args[0])) {
           dataReads += 1;
+          if (dataReads === failDataReadAt) {
+            throw Object.assign(new Error('EIO: i/o error, open'), { code: 'EIO' });
+          }
           const target = String(args[0]);
           if (dataReads === tamperOnDataRead && tamper) {
             fs.writeFileSync(target, tamper(fs.readFileSync(target, 'utf8')), 'utf8');
@@ -2102,7 +2111,7 @@ module.exports = async function run() {
         // An EIO on one fsync is transient; the restarted process sees a
         // healthy filesystem holding the bytes the crash left behind.
         faults.dispose();
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
         const restarted = await vault.boot();
         check('G02-P6 a new process clears the latch by re-reading the file, not by starting a plugin',
           restarted.recoveryWriteUncertainty() === null
@@ -2117,7 +2126,7 @@ module.exports = async function run() {
         restarted.onunload();
       } finally {
         faults.dispose();
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
         vault.dispose();
       }
     }
@@ -2142,7 +2151,7 @@ module.exports = async function run() {
           && plugin.recoveryBlocked === true);
         plugin.onunload();
         faults.dispose();
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
         const restarted = await vault.boot();
         check('G02-P2 a new process reads the published clearance without duplicating the archive',
           restarted.recoveryWriteUncertainty() === null
@@ -2152,7 +2161,7 @@ module.exports = async function run() {
         restarted.onunload();
       } finally {
         faults.dispose();
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
         vault.dispose();
       }
     }
@@ -2185,7 +2194,7 @@ module.exports = async function run() {
           && plugin.archivedRecovery().length === 0);
         plugin.onunload();
         faults.dispose();
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
         const restarted = await vault.boot();
         check('G02-P3 the restarted process sees the same blocked evidence and holds no archive claim',
           restarted.gatewayRecoveryState().kind === 'restore-blocked'
@@ -2198,7 +2207,7 @@ module.exports = async function run() {
         restarted.onunload();
       } finally {
         faults.dispose();
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
         vault.dispose();
       }
     }
@@ -2229,7 +2238,7 @@ module.exports = async function run() {
           && plugin.settings.gatewayRecovery?.restore_blocked === 'stale');
         plugin.onunload();
         faults.dispose();
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
         const restarted = await vault.boot();
         check('G02-P3 the restarted process resumes from the bytes on disk, not from memory',
           restarted.gatewayRecoveryState().kind === 'restore-blocked'
@@ -2241,7 +2250,150 @@ module.exports = async function run() {
         restarted.onunload();
       } finally {
         faults.dispose();
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
+        vault.dispose();
+      }
+    }
+
+    // G02-P3c (F7.4): Phase 1 succeeds and is durable; Phase 2 physically
+    // publishes clearance via real rename(2), then Phase-2 semantic verification
+    // fails against a tampered persisted document (`different-persisted-document`)
+    // that dropped the archive row while leaving `gatewayRecovery: null`.
+    {
+      const vault = realVault(blockedSettings(prepared));
+      const faults = installFaults({
+        tamperOnDataRead: 5, // reads 1..3 = Phase 1; read 4 = Phase-2 replace verifyRead; read 5 = Phase-2 semantic check
+        tamper: (text) => {
+          const doc = JSON.parse(text);
+          doc.gatewayRecovery = null;
+          doc.gatewayRecoveryArchive = [];
+          return JSON.stringify(doc, null, 2);
+        },
+      });
+      try {
+        const plugin = await vault.boot();
+        faults.arm();
+        let error = null;
+        await plugin.archiveStaleRecovery().catch((e) => { error = e; });
+        const forensicDigest = vault.digest();
+        const uncertainty = plugin.recoveryWriteUncertainty();
+        check('G02-P3c Phase 1 published archive and Phase 2 physically published clearance before failing verification',
+          faults.published.length === 2
+          && faults.published[0]?.gatewayRecovery?.restore_blocked === 'stale'
+          && faults.published[0]?.gatewayRecoveryArchive?.length === 1
+          && faults.published[1]?.gatewayRecovery === null
+          && faults.published[1]?.gatewayRecoveryArchive?.length === 1);
+        check('G02-P3c Phase-2 semantic mismatch does not advance verifiedRecovery to clearance and latches uncertainty',
+          error !== null
+          && error.published === true
+          && error.outcome === 'different-persisted-document'
+          && uncertainty?.kind === 'semantic-verification-failed'
+          && plugin.settingsCoordinator?.verifiedRecovery?.gatewayRecovery?.restore_blocked === 'stale'
+          && plugin.settingsCoordinator?.verifiedRecovery?.gatewayRecoveryArchive?.length === 1
+          && plugin.gatewayRecoveryState().kind === 'restore-blocked'
+          && plugin.settings.gatewayRecovery?.restore_blocked === 'stale'
+          && plugin.recovery.unresolved === true
+          && plugin.recoveryBlocked === true);
+
+        let writeBlocked = null;
+        await plugin.mutate(() => plugin.gateway.captureText('blocked during Phase-2 uncertainty'))
+          .catch((e) => { writeBlocked = e; });
+        plugin.setInboxDraft('', 'autosave during Phase-2 semantic uncertainty');
+        await new Promise((resolve) => setTimeout(resolve, 320));
+        plugin.onunload();
+        faults.dispose();
+        check('G02-P3c autosave, canonical writes, and unload cannot overwrite forensic bytes after Phase-2 semantic failure',
+          writeBlocked?.gatewayCode === 'RECOVERY_REQUIRED'
+          && vault.digest() === forensicDigest);
+
+        // Same-process replacement plugin instance inherits uncertainty even though
+        // the tampered disk bytes have `gatewayRecovery: null, gatewayRecoveryArchive: []`.
+        const replacement = await vault.boot();
+        await replacement.app.workspace._ready();
+        await replacement.nav.openDiagnostics();
+        const diagView = replacement.app.workspace.getLeavesOfType(VIEW.diagnostics)[0].view;
+        let replacementWriteErr = null;
+        await replacement.mutate(() => replacement.gateway.captureText('blocked in replacement'))
+          .catch((e) => { replacementWriteErr = e; });
+        const replacementSave = await replacement.persistSettingsWithOutcome('best-effort');
+        replacement.onunload();
+        check('G02-P3c replacement instance inherits Phase-2 uncertainty, blocks writes, and Diagnostics omits clear copy',
+          replacement.recoveryStartupFault() === null
+          && replacement.recoveryWriteUncertainty()?.kind === 'semantic-verification-failed'
+          && replacement.recovery.unresolved === true
+          && replacement.recoveryBlocked === true
+          && replacementWriteErr?.gatewayCode === 'RECOVERY_REQUIRED'
+          && replacementSave === 'refused-uncertain'
+          && diagView.contentEl.getAttribute('data-los-recovery-write-uncertain') === 'semantic-verification-failed'
+          && !diagView.contentEl.allText().includes('No unresolved Gateway write.')
+          && vault.digest() === forensicDigest);
+
+        // Full process restart strictly validates actual persisted bytes on disk:
+        // corrupting the archive beside a null slot fails closed on startup.
+        vault.writeDocument({ ...vault.document(), gatewayRecoveryArchive: [{ bogus: true }] });
+        const corruptDigest = vault.digest();
+        await simulateApplicationRestart();
+        const restarted = await vault.boot();
+        let restartedWriteErr = null;
+        await restarted.mutate(() => restarted.gateway.captureText('blocked on corrupt restart'))
+          .catch((e) => { restartedWriteErr = e; });
+        restarted.onunload();
+        check('G02-P3c restart strictly validates persisted forensic state and fails closed on corrupt archive',
+          restarted.recoveryWriteUncertainty() === null
+          && restarted.recoveryStartupFault()?.kind === 'archive-corrupt'
+          && restarted.gatewayRecoveryState().kind === 'archive-corrupt'
+          && restarted.recoveryBlocked === true
+          && restartedWriteErr?.gatewayCode === 'RECOVERY_REQUIRED'
+          && vault.digest() === corruptDigest);
+      } finally {
+        faults.dispose();
+        await simulateApplicationRestart();
+        vault.dispose();
+      }
+    }
+
+    // G02-P3d (F7.4): Phase 1 succeeds and is durable; Phase 2 physically
+    // publishes valid clearance, then post-publication readback throws EIO
+    // (`unreadable-or-unverified`): must not report optimistic clear state or
+    // advance verifiedRecovery, and a clean restart validates actual persisted bytes.
+    {
+      const vault = realVault(blockedSettings(prepared));
+      const faults = installFaults({ failDataReadAt: 5 });
+      try {
+        const plugin = await vault.boot();
+        faults.arm();
+        let error = null;
+        await plugin.archiveStaleRecovery().catch((e) => { error = e; });
+        const publishedDigest = vault.digest();
+        check('G02-P3d Phase-2 unreadable verification keeps status blocked without advancing verifiedRecovery',
+          faults.published.length === 2
+          && faults.published[1]?.gatewayRecovery === null
+          && error !== null
+          && error.published === true
+          && error.outcome === 'unreadable-or-unverified'
+          && plugin.recoveryWriteUncertainty()?.kind === 'semantic-verification-failed'
+          && plugin.settingsCoordinator?.verifiedRecovery?.gatewayRecovery?.restore_blocked === 'stale'
+          && plugin.settings.gatewayRecovery === null
+          && plugin.gatewayRecoveryState().kind === 'restore-blocked'
+          && plugin.recovery.unresolved === true
+          && plugin.recoveryBlocked === true);
+        plugin.onunload();
+        faults.dispose();
+        check('G02-P3d unload under unreadable Phase-2 uncertainty leaves published bytes untouched',
+          vault.digest() === publishedDigest);
+
+        await simulateApplicationRestart();
+        const restarted = await vault.boot();
+        check('G02-P3d clean restart strictly re-verifies persisted Phase-2 clearance and archive integrity',
+          restarted.recoveryStartupFault() === null
+          && restarted.recoveryWriteUncertainty() === null
+          && restarted.gatewayRecoveryState().kind === 'clear'
+          && restarted.archivedRecovery().length === 1
+          && restarted.recoveryBlocked === false);
+        restarted.onunload();
+      } finally {
+        faults.dispose();
+        await simulateApplicationRestart();
         vault.dispose();
       }
     }
@@ -2292,7 +2444,7 @@ module.exports = async function run() {
           && vault.document().uiDrafts.inbox.text === 'typed after the clear');
         plugin.onunload();
       } finally {
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
         vault.dispose();
       }
     }
@@ -2317,7 +2469,7 @@ module.exports = async function run() {
         plugin.onunload();
       } finally {
         faults.dispose();
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
         vault.dispose();
       }
     }
@@ -2348,7 +2500,7 @@ module.exports = async function run() {
         plugin.onunload();
       } finally {
         faults.dispose();
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
         vault.dispose();
       }
     }
@@ -2390,7 +2542,7 @@ module.exports = async function run() {
           fs.readdirSync(path.dirname(vault.dataPath)).join('|') === 'data.json');
         plugin.onunload();
       } finally {
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
         vault.dispose();
       }
     }
@@ -2423,7 +2575,7 @@ module.exports = async function run() {
           && plugin.recoveryBlocked === true);
         plugin.onunload();
         faults.dispose();
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
         const restarted = await vault.boot();
         check('G02-P11 a new process treats the unverified intent as an unresolved prepare',
           restarted.recoveryWriteUncertainty() === null
@@ -2441,7 +2593,7 @@ module.exports = async function run() {
         clean.onunload();
       } finally {
         faults.dispose();
-        simulateApplicationRestart();
+        await simulateApplicationRestart();
         vault.dispose();
       }
     }
@@ -2467,7 +2619,7 @@ module.exports = async function run() {
         && plugin.gatewayRecoveryState().kind === 'restore-blocked'
         && plugin.recoveryBlocked === true);
       plugin.onunload();
-      simulateApplicationRestart();
+      await simulateApplicationRestart();
     }
   }
 
@@ -2525,7 +2677,7 @@ module.exports = async function run() {
       if (prior) await prior.tail.catch(() => undefined);
       // Each startup witness is a new process: a fault latched by the previous
       // boot must not survive into this one.
-      simulateApplicationRestart();
+      await simulateApplicationRestart();
       if (rawText !== null) fs.writeFileSync(dataPath, rawText, 'utf8');
       const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test', dir });
       plugin.writeSettingsAtomically = null;
@@ -2645,7 +2797,7 @@ module.exports = async function run() {
     {
       const vault = await startupBoot(startupDocument([archiveRow]));
       vault.plugin.onunload();
-      simulateApplicationRestart();
+      await simulateApplicationRestart();
       const restarted = await startupBoot(vault.read());
       check('G01-S9 valid durable revalidation permits restart',
         restarted.plugin.recoveryStartupFault() === null
@@ -2682,7 +2834,7 @@ module.exports = async function run() {
     {
       const vault = await startupBoot(startupDocument([archiveRow]));
       vault.plugin.onunload();
-      simulateApplicationRestart();
+      await simulateApplicationRestart();
       const fsPromises = require('node:fs/promises');
       const originalOpen = fsPromises.open;
       fsPromises.open = async (...args) => {

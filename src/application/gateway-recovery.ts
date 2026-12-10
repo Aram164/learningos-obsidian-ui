@@ -626,19 +626,32 @@ export interface RecoveryWriteUncertainty {
   readonly mode: SettingsSaveMode;
 }
 
+export type RecoverySemanticFailureOutcome =
+  | 'unreadable-or-unverified'
+  | 'different-persisted-document';
+
 /**
  * A post-publication failure: the intended bytes may already be the file.
  *
- * The `published` marker is the same one `UncertainDurabilityError` uses, so
- * every caller can apply one rule: a pre-publication failure may roll back; a
- * published one may only block and preserve.
+ * The `published` marker is the same one `UncertainDurabilityError` uses.
+ * `outcome` distinguishes a proven different valid JSON document on disk
+ * (`different-persisted-document`, where restoring prior in-memory slot/drafts
+ * avoids losing draft ownership while the uncertainty latch blocks execution)
+ * from unreadability or callback/parse exceptions (`unreadable-or-unverified`,
+ * where the intended bytes were likely published by `rename(2)` and rolling
+ * back could report optimistic clear state or resurrect a settled draft).
  */
 export class RecoveryPersistenceUncertainError extends Error {
   readonly published = true;
+  readonly outcome: RecoverySemanticFailureOutcome;
 
-  constructor(message: string) {
+  constructor(
+    message: string,
+    outcome: RecoverySemanticFailureOutcome = 'unreadable-or-unverified',
+  ) {
     super(message);
     this.name = 'RecoveryPersistenceUncertainError';
+    this.outcome = outcome;
   }
 }
 
@@ -651,16 +664,17 @@ export function isPublishedUncertainty(error: unknown): boolean {
 /**
  * Whether a failed recovery save may restore the previous in-memory state.
  *
- * Pre-publication failures leave the previous file; a host that proved the
- * persisted bytes are a *different* document (a semantic-verification failure)
- * also never published this transition's intent.  A durability-only failure is
- * the one case where the intended bytes are probably the file, so pretending
- * they were never written would be the split-brain this whole path exists to
- * prevent.
+ * Pre-publication failures leave the previous file untouched; a host that
+ * successfully read and strict-parsed `data.json` and proved it holds a
+ * *different* document (`different-persisted-document`) also never published
+ * this transition's intent. Unreadable/unparseable post-publication outcomes
+ * and durability-only failures keep the intended state, because those bytes
+ * are likely the file; the coordinator latch blocks execution either way.
  */
 function mayRollBack(error: unknown): boolean {
   if (!isPublishedUncertainty(error)) return true;
-  return error instanceof RecoveryPersistenceUncertainError;
+  return error instanceof RecoveryPersistenceUncertainError
+    && error.outcome === 'different-persisted-document';
 }
 
 /**
@@ -951,7 +965,7 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
   }
 
   get unresolved(): boolean {
-    return this.status.kind !== 'clear';
+    return this.status.kind !== 'clear' || this.writeUncertainty() !== null;
   }
 
   get state(): GatewayRecoveryState {

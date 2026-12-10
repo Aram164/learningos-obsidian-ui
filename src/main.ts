@@ -49,6 +49,7 @@ import {
   type ArchivedRecoveryEntryV1,
   type GatewayRecoveryState,
   type RecoveryPersistenceVerifier,
+  type RecoverySemanticFailureOutcome,
   type RecoveryWriteUncertainty,
   type RecoveryWriteUncertaintyKind,
   type SettingsSaveMode,
@@ -406,7 +407,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
       if (mode === 'required-recovery') {
         const mismatch = await this.verifyPublishedRecoveryAuthority(relative, text, verify);
         if (mismatch !== null) {
-          const error = new RecoveryPersistenceUncertainError(mismatch);
+          const error = new RecoveryPersistenceUncertainError(mismatch.message, mismatch.outcome);
           this.latchRecoveryWriteUncertainty(coordinator, 'semantic-verification-failed', mode, error);
           throw error;
         }
@@ -456,36 +457,61 @@ export class LearningOSUI extends Plugin implements AppSurface {
     relative: string,
     intendedText: string,
     verify: RecoveryPersistenceVerifier | null,
-  ): Promise<string | null> {
+  ): Promise<{ readonly message: string; readonly outcome: RecoverySemanticFailureOutcome } | null> {
     let persisted: string | null;
     try {
       persisted = await this.readPersistedSettingsText(relative);
     } catch (error: unknown) {
-      return `the published settings file could not be read back: ${errorMessage(error)}`;
+      return {
+        message: `the published settings file could not be read back: ${errorMessage(error)}`,
+        outcome: 'unreadable-or-unverified',
+      };
     }
-    if (persisted === null) return 'the published settings file is absent after publication';
+    if (persisted === null) {
+      return {
+        message: 'the published settings file is absent after publication',
+        outcome: 'unreadable-or-unverified',
+      };
+    }
+    let parsed: unknown;
     try {
-      strictParseJson(persisted);
+      parsed = strictParseJson(persisted);
     } catch (error: unknown) {
-      return `the persisted settings file is not strict JSON: ${errorMessage(error)}`;
+      return {
+        message: `the persisted settings file is not strict JSON: ${errorMessage(error)}`,
+        outcome: 'unreadable-or-unverified',
+      };
     }
     if (verify) {
       let verified = false;
       try {
         verified = await verify();
       } catch (error: unknown) {
-        return `the persisted recovery authority check failed: ${errorMessage(error)}`;
+        return {
+          message: `the persisted recovery authority check failed: ${errorMessage(error)}`,
+          outcome: 'unreadable-or-unverified',
+        };
       }
-      if (!verified) return 'the persisted bytes do not authorize this recovery transition';
+      if (!verified) {
+        return {
+          message: 'the persisted bytes do not authorize this recovery transition',
+          outcome: 'different-persisted-document',
+        };
+      }
     }
     try {
-      const parsed = strictParseJson(persisted);
       const intended = JSON.parse(intendedText) as unknown;
       if (canonicalJsonValue(parsed) !== canonicalJsonValue(intended)) {
-        return 'the persisted settings bytes do not match the intended settings document';
+        return {
+          message: 'the persisted settings bytes do not match the intended settings document',
+          outcome: 'different-persisted-document',
+        };
       }
     } catch (error: unknown) {
-      return `the persisted settings document could not be compared: ${errorMessage(error)}`;
+      return {
+        message: `the persisted settings document could not be compared: ${errorMessage(error)}`,
+        outcome: 'unreadable-or-unverified',
+      };
     }
     return null;
   }
@@ -1274,45 +1300,46 @@ export class LearningOSUI extends Plugin implements AppSurface {
       ): Promise<boolean> => {
         // Fail closed (G01 / G02): strict RFC 8259 parsing + pre-normalization
         // raw archive checks + derived metadata + active-slot phase check.
+        // Let I/O and strict-JSON exceptions surface to `verifyPublishedRecoveryAuthority`
+        // so unreadability/parse failure (`unreadable-or-unverified`) stays distinct
+        // from a readable valid JSON document that disagrees (`different-persisted-document`).
         const dir = this.manifest?.dir;
-        if (!dir) return false;
+        if (!dir) throw new Error('Obsidian did not provide the plugin settings directory.');
         const dataPath = `${dir}/data.json`;
-        try {
-          const raw = await readPersistedSettingsText(dataPath);
-          if (raw === null) return false;
-          const parsed = strictParseJson(raw);
-          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
-          const parsedObj = parsed as { gatewayRecoveryArchive?: unknown; gatewayRecovery?: unknown };
-          const rawValidation = validateRawGatewayRecoveryArchive(parsedObj.gatewayRecoveryArchive);
-          if (!rawValidation.ok) return false;
-          const matches = rawValidation.entries.filter(
-            (row) => row.archive_id === entry.archive_id || row.evidence_sha256 === entry.evidence_sha256,
-          );
-          if (matches.length !== 1) return false;
-          const row = matches[0]!;
-          if (row.schema_version !== 1
-            || row.archive_id !== entry.archive_id
-            || row.classification !== 'stale'
-            || row.status !== 'abandoned-not-replayed'
-            || row.capability !== entry.capability
-            || row.request_id !== entry.request_id
-            || row.idempotency_key !== entry.idempotency_key
-            || row.created_at !== entry.created_at
-            || row.evidence_sha256 !== entry.evidence_sha256) {
-            return false;
-          }
-          if ((await evidenceSha256(row.evidence)) !== entry.evidence_sha256) {
-            return false;
-          }
-          if (phase === 'archived') {
-            const blocked = parseRestoreBlockedRecord(parsedObj.gatewayRecovery);
-            if (!blocked || blocked.restore_blocked !== 'stale') return false;
-            return (await evidenceSha256(blocked.evidence)) === entry.evidence_sha256;
-          }
-          return parsedObj.gatewayRecovery === null;
-        } catch {
+        const raw = await readPersistedSettingsText(dataPath);
+        if (raw === null) throw new Error('Published settings file is absent during archive verification.');
+        const parsed = strictParseJson(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('Persisted settings file is not a JSON object.');
+        }
+        const parsedObj = parsed as { gatewayRecoveryArchive?: unknown; gatewayRecovery?: unknown };
+        const rawValidation = validateRawGatewayRecoveryArchive(parsedObj.gatewayRecoveryArchive);
+        if (!rawValidation.ok) return false;
+        const matches = rawValidation.entries.filter(
+          (row) => row.archive_id === entry.archive_id || row.evidence_sha256 === entry.evidence_sha256,
+        );
+        if (matches.length !== 1) return false;
+        const row = matches[0]!;
+        if (row.schema_version !== 1
+          || row.archive_id !== entry.archive_id
+          || row.classification !== 'stale'
+          || row.status !== 'abandoned-not-replayed'
+          || row.capability !== entry.capability
+          || row.request_id !== entry.request_id
+          || row.idempotency_key !== entry.idempotency_key
+          || row.created_at !== entry.created_at
+          || row.evidence_sha256 !== entry.evidence_sha256) {
           return false;
         }
+        if ((await evidenceSha256(row.evidence)) !== entry.evidence_sha256) {
+          return false;
+        }
+        if (phase === 'archived') {
+          const blocked = parseRestoreBlockedRecord(parsedObj.gatewayRecovery);
+          if (!blocked || blocked.restore_blocked !== 'stale') return false;
+          return (await evidenceSha256(blocked.evidence)) === entry.evidence_sha256;
+        }
+        return parsedObj.gatewayRecovery === null;
       };
 
       await this.recovery.archiveStaleIntent(evidence, confirmedReason, verifyArchivedOnDisk);

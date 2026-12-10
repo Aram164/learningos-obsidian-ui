@@ -61259,9 +61259,11 @@ async function evidenceSha256(evidence2) {
 }
 var RecoveryPersistenceUncertainError = class extends Error {
   published = true;
-  constructor(message2) {
+  outcome;
+  constructor(message2, outcome = "unreadable-or-unverified") {
     super(message2);
     this.name = "RecoveryPersistenceUncertainError";
+    this.outcome = outcome;
   }
 };
 function isPublishedUncertainty(error) {
@@ -61269,7 +61271,7 @@ function isPublishedUncertainty(error) {
 }
 function mayRollBack(error) {
   if (!isPublishedUncertainty(error)) return true;
-  return error instanceof RecoveryPersistenceUncertainError;
+  return error instanceof RecoveryPersistenceUncertainError && error.outcome === "different-persisted-document";
 }
 var StartupIntegrityError = class extends Error {
   constructor(startupFault) {
@@ -61452,7 +61454,7 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     return this.latestDraftDiagnostic;
   }
   get unresolved() {
-    return this.status.kind !== "clear";
+    return this.status.kind !== "clear" || this.writeUncertainty() !== null;
   }
   get state() {
     return this.status;
@@ -62166,7 +62168,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:ac69637bb756b9df2f645d646d50bafef7151c52cb4b68d5ae5a3806cf4c383e" : "unavailable";
+  return true ? "sha256:88785bd100e225cb5aebfd2e259bc106a0e9b4be4647e60ca26720ad4ae94cdf" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
@@ -64667,7 +64669,9 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       ]);
     }
     if (state.kind === "clear") {
-      panel.createEl("p", { text: "No unresolved Gateway write." });
+      if (!uncertainty && !startupFault) {
+        panel.createEl("p", { text: "No unresolved Gateway write." });
+      }
     } else {
       const rows2 = gatewayRecoverySummary(state) ?? [];
       factList(panel, rows2);
@@ -69106,7 +69110,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       if (mode === "required-recovery") {
         const mismatch = await this.verifyPublishedRecoveryAuthority(relative4, text4, verify);
         if (mismatch !== null) {
-          const error = new RecoveryPersistenceUncertainError(mismatch);
+          const error = new RecoveryPersistenceUncertainError(mismatch.message, mismatch.outcome);
           this.latchRecoveryWriteUncertainty(coordinator, "semantic-verification-failed", mode, error);
           throw error;
         }
@@ -69148,31 +69152,56 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     try {
       persisted = await this.readPersistedSettingsText(relative4);
     } catch (error) {
-      return `the published settings file could not be read back: ${errorMessage4(error)}`;
+      return {
+        message: `the published settings file could not be read back: ${errorMessage4(error)}`,
+        outcome: "unreadable-or-unverified"
+      };
     }
-    if (persisted === null) return "the published settings file is absent after publication";
+    if (persisted === null) {
+      return {
+        message: "the published settings file is absent after publication",
+        outcome: "unreadable-or-unverified"
+      };
+    }
+    let parsed;
     try {
-      strictParseJson(persisted);
+      parsed = strictParseJson(persisted);
     } catch (error) {
-      return `the persisted settings file is not strict JSON: ${errorMessage4(error)}`;
+      return {
+        message: `the persisted settings file is not strict JSON: ${errorMessage4(error)}`,
+        outcome: "unreadable-or-unverified"
+      };
     }
     if (verify) {
       let verified = false;
       try {
         verified = await verify();
       } catch (error) {
-        return `the persisted recovery authority check failed: ${errorMessage4(error)}`;
+        return {
+          message: `the persisted recovery authority check failed: ${errorMessage4(error)}`,
+          outcome: "unreadable-or-unverified"
+        };
       }
-      if (!verified) return "the persisted bytes do not authorize this recovery transition";
+      if (!verified) {
+        return {
+          message: "the persisted bytes do not authorize this recovery transition",
+          outcome: "different-persisted-document"
+        };
+      }
     }
     try {
-      const parsed = strictParseJson(persisted);
       const intended = JSON.parse(intendedText);
       if (canonicalJsonValue(parsed) !== canonicalJsonValue(intended)) {
-        return "the persisted settings bytes do not match the intended settings document";
+        return {
+          message: "the persisted settings bytes do not match the intended settings document",
+          outcome: "different-persisted-document"
+        };
       }
     } catch (error) {
-      return `the persisted settings document could not be compared: ${errorMessage4(error)}`;
+      return {
+        message: `the persisted settings document could not be compared: ${errorMessage4(error)}`,
+        outcome: "unreadable-or-unverified"
+      };
     }
     return null;
   }
@@ -69841,36 +69870,34 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       const readPersistedSettingsText = (dataPath) => this.readPersistedSettingsText(dataPath);
       const verifyArchivedOnDisk = async (entry, phase) => {
         const dir = this.manifest?.dir;
-        if (!dir) return false;
+        if (!dir) throw new Error("Obsidian did not provide the plugin settings directory.");
         const dataPath = `${dir}/data.json`;
-        try {
-          const raw = await readPersistedSettingsText(dataPath);
-          if (raw === null) return false;
-          const parsed = strictParseJson(raw);
-          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
-          const parsedObj = parsed;
-          const rawValidation = validateRawGatewayRecoveryArchive(parsedObj.gatewayRecoveryArchive);
-          if (!rawValidation.ok) return false;
-          const matches3 = rawValidation.entries.filter(
-            (row3) => row3.archive_id === entry.archive_id || row3.evidence_sha256 === entry.evidence_sha256
-          );
-          if (matches3.length !== 1) return false;
-          const row2 = matches3[0];
-          if (row2.schema_version !== 1 || row2.archive_id !== entry.archive_id || row2.classification !== "stale" || row2.status !== "abandoned-not-replayed" || row2.capability !== entry.capability || row2.request_id !== entry.request_id || row2.idempotency_key !== entry.idempotency_key || row2.created_at !== entry.created_at || row2.evidence_sha256 !== entry.evidence_sha256) {
-            return false;
-          }
-          if (await evidenceSha256(row2.evidence) !== entry.evidence_sha256) {
-            return false;
-          }
-          if (phase === "archived") {
-            const blocked = parseRestoreBlockedRecord(parsedObj.gatewayRecovery);
-            if (!blocked || blocked.restore_blocked !== "stale") return false;
-            return await evidenceSha256(blocked.evidence) === entry.evidence_sha256;
-          }
-          return parsedObj.gatewayRecovery === null;
-        } catch {
+        const raw = await readPersistedSettingsText(dataPath);
+        if (raw === null) throw new Error("Published settings file is absent during archive verification.");
+        const parsed = strictParseJson(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("Persisted settings file is not a JSON object.");
+        }
+        const parsedObj = parsed;
+        const rawValidation = validateRawGatewayRecoveryArchive(parsedObj.gatewayRecoveryArchive);
+        if (!rawValidation.ok) return false;
+        const matches3 = rawValidation.entries.filter(
+          (row3) => row3.archive_id === entry.archive_id || row3.evidence_sha256 === entry.evidence_sha256
+        );
+        if (matches3.length !== 1) return false;
+        const row2 = matches3[0];
+        if (row2.schema_version !== 1 || row2.archive_id !== entry.archive_id || row2.classification !== "stale" || row2.status !== "abandoned-not-replayed" || row2.capability !== entry.capability || row2.request_id !== entry.request_id || row2.idempotency_key !== entry.idempotency_key || row2.created_at !== entry.created_at || row2.evidence_sha256 !== entry.evidence_sha256) {
           return false;
         }
+        if (await evidenceSha256(row2.evidence) !== entry.evidence_sha256) {
+          return false;
+        }
+        if (phase === "archived") {
+          const blocked = parseRestoreBlockedRecord(parsedObj.gatewayRecovery);
+          if (!blocked || blocked.restore_blocked !== "stale") return false;
+          return await evidenceSha256(blocked.evidence) === entry.evidence_sha256;
+        }
+        return parsedObj.gatewayRecovery === null;
       };
       await this.recovery.archiveStaleIntent(evidence2, confirmedReason, verifyArchivedOnDisk);
     }).catch((error) => {

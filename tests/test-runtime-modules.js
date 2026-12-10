@@ -5337,6 +5337,91 @@ function routerPlugin(settings = {}) {
     assert.ok(dup.report.blocked.some((line) => line.includes('gatewayRecoveryArchive')));
   });
 
+  await test('F7.4 RecoveryPersistenceUncertainError outcomes keep draft ownership and block optimistic clearance', async () => {
+    const { RecoveryPersistenceUncertainError } = load('src/application/gateway-recovery.ts');
+    const subject = {
+      schema_version: 2, capability: 'capture.create', channel: 'ui',
+      expected_snapshot: 'sha256:' + '7'.repeat(64), expected_revisions: {}, payload: { text: 'owned-draft-body' },
+    };
+    const envelope = {
+      ...subject, request_id: 'req-f74-1', idempotency_key: 'idem-f74-1',
+      approval: { kind: 'direct-user-gesture', subject_sha256: await gatewaySubjectSha256(subject) },
+    };
+    const confirmedRecord = {
+      schema_version: 2,
+      phase: 'confirmed',
+      created_at: '2026-12-10T01:00:00.000Z',
+      envelope_json: JSON.stringify(envelope),
+      confirmation: {
+        schema_version: 2,
+        ok: true,
+        capability: 'capture.create',
+        request_id: 'req-f74-1',
+        idempotency_key: 'idem-f74-1',
+        replayed: false,
+        transaction_id: 'tx-f74-1',
+        receipt_path: 'operations/transactions/transaction-20261210-010000-001.yaml',
+        snapshot_after: 'sha256:' + '8'.repeat(64),
+        result: {},
+        error: null,
+      },
+      last_error: null,
+      draft_owner: null,
+    };
+
+    // 1. `different-persisted-document` restores confirmed record and owned draft while keeping unresolved=true.
+    {
+      let latched = null;
+      const settings = {
+        gatewayRecovery: structuredClone(confirmedRecord),
+        gatewayRecoveryArchive: [],
+        uiDrafts: { ...emptyUiDrafts(), inbox: { title: '', text: 'owned-draft-body' } },
+      };
+      const store = new SettingsGatewayRecoveryStore(
+        settings,
+        async (mode) => {
+          const err = new RecoveryPersistenceUncertainError('persisted document differs', 'different-persisted-document');
+          latched = { kind: 'semantic-verification-failed', message: err.message, at: '2026-12-10T01:01:00.000Z', mode };
+          throw err;
+        },
+        undefined,
+        () => latched,
+      );
+      await store.load();
+      await assert.rejects(() => store.settleConfirmed(), /persisted document differs/);
+      assert.equal(settings.uiDrafts.inbox.text, 'owned-draft-body', 'draft ownership preserved when disk holds different document');
+      assert.notEqual(settings.gatewayRecovery, null, 'confirmed record restored in memory');
+      assert.equal(store.state.kind, 'record');
+      assert.equal(store.unresolved, true);
+    }
+
+    // 2. `unreadable-or-unverified` does not resurrect settled draft or report clear authority; unresolved stays true.
+    {
+      let latched = null;
+      const settings = {
+        gatewayRecovery: structuredClone(confirmedRecord),
+        gatewayRecoveryArchive: [],
+        uiDrafts: { ...emptyUiDrafts(), inbox: { title: '', text: 'owned-draft-body' } },
+      };
+      const store = new SettingsGatewayRecoveryStore(
+        settings,
+        async (mode) => {
+          const err = new RecoveryPersistenceUncertainError('EIO reading published settings', 'unreadable-or-unverified');
+          latched = { kind: 'semantic-verification-failed', message: err.message, at: '2026-12-10T01:02:00.000Z', mode };
+          throw err;
+        },
+        undefined,
+        () => latched,
+      );
+      await store.load();
+      await assert.rejects(() => store.settleConfirmed(), /EIO reading published settings/);
+      assert.equal(settings.gatewayRecovery, null, 'likely-published slot kept without split-brain');
+      assert.equal(settings.uiDrafts.inbox.text, '', 'confirmed draft not resurrected after physical publication');
+      assert.equal(store.state.kind, 'record', 'status never optimistically exposes clear');
+      assert.equal(store.unresolved, true, 'latched uncertainty keeps store unresolved');
+    }
+  });
+
   if (failures) {
     console.error(`\n${failures} module test failure(s)`);
     process.exit(1);

@@ -932,7 +932,9 @@ export class DiagnosticsView extends ItemView {
       ]);
     }
     if (state.kind === 'clear') {
-      panel.createEl('p', { text: 'No unresolved Gateway write.' });
+      if (!uncertainty && !startupFault) {
+        panel.createEl('p', { text: 'No unresolved Gateway write.' });
+      }
     } else {
       const rows = gatewayRecoverySummary(state) ?? [];
       factList(panel, rows);
