@@ -120,7 +120,12 @@ class Leaf {
 }
 
 export class Plugin extends Component {
-  constructor(app, manifest) { super(); this.app = app; this.manifest = manifest; }
+  constructor(app, manifest) {
+    super();
+    this.app = app;
+    this.manifest = manifest;
+    this.writeSettingsAtomically = (relative, text) => this.app.vault.adapter.write(relative, text);
+  }
   registerView(type, factory) { this.app.workspace.factories.set(type, factory); }
   addRibbonIcon() { return document.createElement('div'); }
   // Host chrome is absent here, so the status bar item stays detached like the ribbon icon.
@@ -139,8 +144,15 @@ export function makeApp(navEl, mainEl, manifestText) {
       on: () => ({}),
       getName: () => 'preview',
       adapter: {
-        exists: async () => true,
-        read: async (path) => { if (path.endsWith('manifest.json')) return manifestText; throw new Error(`Preview has no ${path}`); },
+        exists: async (path) => path.endsWith('manifest.json')
+          || (path.endsWith('/data.json') && app.savedSettings !== null),
+        read: async (path) => {
+          if (path.endsWith('manifest.json')) return manifestText;
+          if (path.endsWith('/data.json') && app.savedSettings !== null) {
+            return JSON.stringify(app.savedSettings);
+          }
+          throw Object.assign(new Error(`Preview has no ${path}`), { code: 'ENOENT' });
+        },
         // Settings stay in this page's memory. Anything else is refused.
         write: async (path, text) => {
           if (!path.endsWith('/data.json')) throw new Error('The preview cannot write.');
