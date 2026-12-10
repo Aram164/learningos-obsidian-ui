@@ -62,6 +62,7 @@ type DiagnosticsPlugin = Pick<
   | 'generate'
   | 'manifest'
   | 'readBuildInfo'
+  | 'recoveryWriteUncertainty'
   | 'recheckRestoredEvidence'
   | 'resolvePython'
   | 'retryRecoveredWrite'
@@ -866,6 +867,10 @@ export class DiagnosticsView extends ItemView {
       'data-los-gateway-recovery-clear',
       this.plugin.gatewayRecoveryState().kind === 'clear' ? 'yes' : 'no',
     );
+    root.setAttr(
+      'data-los-recovery-write-uncertain',
+      this.plugin.recoveryWriteUncertainty()?.kind ?? 'no',
+    );
   }
 
   /**
@@ -886,6 +891,25 @@ export class DiagnosticsView extends ItemView {
       'Gateway recovery',
       'One unresolved canonical write, if there is one.',
     );
+    const uncertainty = this.plugin.recoveryWriteUncertainty();
+    if (uncertainty) {
+      /* A third state, and the one a learner is most likely to meet after a
+         crash: the file was replaced, but the bytes it now holds could not be
+         proven to authorize the transition that wrote them. Saying "clear"
+         here would be a claim nobody can make; saying "unresolved write" would
+         point at Core, which has nothing to answer. */
+      const warning = panel.createDiv({ cls: 'los-recovery-uncertainty' });
+      warning.setAttr('data-los-recovery-write-uncertainty', uncertainty.kind);
+      warning.createEl('p', {
+        text: 'LearningOS published the settings file but could not verify the recovery authority it wrote. Canonical writes and settings saves are blocked, and the file is preserved exactly as published. Restart Obsidian to re-verify it from disk.',
+      });
+      factList(warning, [
+        ['Failure', uncertainty.kind],
+        ['Observed at', uncertainty.at],
+        ['Save mode', uncertainty.mode],
+        ['Detail', uncertainty.message],
+      ]);
+    }
     if (state.kind === 'clear') {
       panel.createEl('p', { text: 'No unresolved Gateway write.' });
     } else {

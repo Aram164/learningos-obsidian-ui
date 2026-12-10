@@ -32,7 +32,11 @@ import type { ApplicationRouter } from './router';
 import type { ComposerDraft, UnitNoteDraft } from '../application/draft-store';
 import type { AbilityDraft } from '../application/ability-drafts';
 import type { AbilityHorizon } from '../application/ability-horizon';
-import type { ArchivedRecoveryEntryV1, GatewayRecoveryState } from '../application/gateway-recovery';
+import type {
+  ArchivedRecoveryEntryV1,
+  GatewayRecoveryState,
+  RecoveryWriteUncertainty,
+} from '../application/gateway-recovery';
 import type { PracticeSessionStore } from '../application/practice-state';
 import type { ProjectionRecord } from '../contracts/manifest';
 import type { MaterialEntry } from '../infrastructure/material-tree';
@@ -100,6 +104,8 @@ export interface AppSurface {
   persistSettings(): Promise<void>;
   notify(message: string): void;
   gatewayRecoveryState(): GatewayRecoveryState;
+  /** A settings publication this process could not verify, if it holds one. */
+  recoveryWriteUncertainty(): RecoveryWriteUncertainty | null;
   archivedRecovery(): readonly ArchivedRecoveryEntryV1[];
   retryRecoveredWrite(): Promise<void>;
   recheckRestoredEvidence(): Promise<void>;

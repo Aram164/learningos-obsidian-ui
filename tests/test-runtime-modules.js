@@ -4782,7 +4782,12 @@ function routerPlugin(settings = {}) {
         gatewayRecovery: makeRestoreBlockedRecord('stale', structuredClone(record)),
         gatewayRecoveryArchive: [], uiDrafts: emptyUiDrafts(),
       };
-      return { settings, store: new SettingsGatewayRecoveryStore(settings, async () => {}) };
+      return {
+        settings,
+        store: new SettingsGatewayRecoveryStore(settings, async (_mode, verify) => {
+          if (verify) await verify();
+        }),
+      };
     };
     {
       const { settings, store } = makeStore();
@@ -4804,6 +4809,39 @@ function routerPlugin(settings = {}) {
       assert.equal(settings.gatewayRecoveryArchive.length, 1);
       assert.equal(settings.gatewayRecoveryArchive[0].archive_id, entry.archive_id);
       assert.equal(store.unresolved, false);
+    }
+    {
+      // A host that publishes without consulting the verifier cannot make the
+      // store claim an archive row: the turn is refused and rolled back.
+      const settings = {
+        gatewayRecovery: makeRestoreBlockedRecord('stale', structuredClone(record)),
+        gatewayRecoveryArchive: [], uiDrafts: emptyUiDrafts(),
+      };
+      const store = new SettingsGatewayRecoveryStore(settings, async () => {});
+      await store.load();
+      await assert.rejects(
+        () => store.archiveStaleIntent(store.status.evidence, 'stale', async () => true),
+        /did not consult recovery verification/,
+      );
+      assert.notEqual(settings.gatewayRecovery, null, 'unverified publication keeps the active block');
+      assert.equal(settings.gatewayRecoveryArchive.length, 0, 'no archive claim without verification');
+      assert.equal(store.unresolved, true);
+
+      // The same turn with a verifier that says no is refused identically.
+      const second = {
+        gatewayRecovery: makeRestoreBlockedRecord('stale', structuredClone(record)),
+        gatewayRecoveryArchive: [], uiDrafts: emptyUiDrafts(),
+      };
+      const disagreeing = new SettingsGatewayRecoveryStore(second, async (_mode, verify) => {
+        if (verify) await verify();
+      });
+      await disagreeing.load();
+      await assert.rejects(
+        () => disagreeing.archiveStaleIntent(disagreeing.status.evidence, 'stale', async () => false),
+        /could not be verified on disk/,
+      );
+      assert.notEqual(second.gatewayRecovery, null);
+      assert.equal(second.gatewayRecoveryArchive.length, 0);
     }
   });
 
@@ -5111,7 +5149,11 @@ function routerPlugin(settings = {}) {
         gatewayRecoveryArchive: structuredClone(initialArchive),
         uiDrafts: emptyUiDrafts(),
       };
-      const store = new SettingsGatewayRecoveryStore(settings, async (mode) => { modes.push(mode); });
+      const store = new SettingsGatewayRecoveryStore(settings, async (mode, verify) => {
+        modes.push(mode);
+        // Production runs verification inside the save turn; the stub mirrors it.
+        if (verify) await verify();
+      });
       return { settings, store, modes };
     };
 

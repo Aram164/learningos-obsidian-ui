@@ -30,17 +30,24 @@ import {
   createExclusiveFile,
   ensureSafeVaultPath,
   replaceFileAtomically,
+  resolveExistingSafeVaultPath,
 } from './infrastructure/exclusive-file';
 import { strictParseJson } from './projection/strict-json';
 import {
   canArchiveStaleRecovery,
   evidenceSha256,
+  isPublishedUncertainty,
   parseRestoreBlockedRecord,
+  RecoveryPersistenceUncertainError,
+  RecoveryWriteAuthorityError,
   SettingsGatewayRecoveryStore,
   projectionSettlement,
   validateRawGatewayRecoveryArchive,
   type ArchivedRecoveryEntryV1,
   type GatewayRecoveryState,
+  type RecoveryPersistenceVerifier,
+  type RecoveryWriteUncertainty,
+  type RecoveryWriteUncertaintyKind,
   type SettingsSaveMode,
 } from './application/gateway-recovery';
 import type { AppSurface, LearningOSSettings } from './app/surface';
@@ -84,7 +91,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export type SettingsSaveOutcome = 'persisted' | 'skipped-inactive';
+export type SettingsSaveOutcome = 'persisted' | 'skipped-inactive' | 'refused-uncertain';
 
 interface VerifiedRecoverySnapshot {
   version: number;
@@ -97,6 +104,13 @@ interface SettingsSaveCoordinator {
   tail: Promise<void>;
   recoveryVersion: number;
   verifiedRecovery: VerifiedRecoverySnapshot | null;
+  /**
+   * Set once a required-recovery save published bytes whose authority could not
+   * be confirmed.  It is deliberately process-wide and sticky: a replacement
+   * plugin instance inherits it, and only a fresh process (a real app restart)
+   * clears it by reading the file from disk again.
+   */
+  uncertainty: RecoveryWriteUncertainty | null;
 }
 
 interface LearningOSProcessState {
@@ -122,6 +136,9 @@ function settingsCoordinator(vaultRoot: string): SettingsSaveCoordinator {
     if (!('verifiedRecovery' in existing)) {
       (existing as { verifiedRecovery: VerifiedRecoverySnapshot | null }).verifiedRecovery = null;
     }
+    if (!('uncertainty' in existing)) {
+      (existing as { uncertainty: RecoveryWriteUncertainty | null }).uncertainty = null;
+    }
     return existing;
   }
   const created: SettingsSaveCoordinator = {
@@ -129,6 +146,7 @@ function settingsCoordinator(vaultRoot: string): SettingsSaveCoordinator {
     tail: Promise.resolve(),
     recoveryVersion: 0,
     verifiedRecovery: null,
+    uncertainty: null,
   };
   settingsCoordinators.set(vaultRoot, created);
   return created;
@@ -140,6 +158,20 @@ function cloneJsonValue<T>(value: T): T {
 
 function cloneSettings(settings: LearningOSSettings): LearningOSSettings {
   return cloneJsonValue(settings);
+}
+
+/**
+ * Key-order independent rendering used to compare a persisted document with the
+ * one this instance published.  Object key order is not meaning; a settings
+ * writer that reformats JSON has not changed what it stored.
+ */
+function canonicalJsonValue(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) return `[${value.map(canonicalJsonValue).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record).sort()
+    .map((key) => `${JSON.stringify(key)}:${canonicalJsonValue(record[key])}`)
+    .join(',')}}`;
 }
 
 /**
@@ -224,6 +256,9 @@ export class LearningOSUI extends Plugin implements AppSurface {
   }
 
   private syncVerifiedRecoveryFromDiskSnapshot(coordinator: SettingsSaveCoordinator): void {
+    // While a publication is unverified, the file is not authority: adopting it
+    // would let the replacement instance 'clear' uncertainty by starting.
+    if (coordinator.uncertainty) return;
     coordinator.recoveryVersion += 1;
     coordinator.verifiedRecovery = {
       version: coordinator.recoveryVersion,
@@ -259,9 +294,29 @@ export class LearningOSUI extends Plugin implements AppSurface {
     await this.app.vault.adapter.write(relative, text);
   }
 
+  /**
+   * One settings save, serialized on the process-wide queue.
+   *
+   * A required-recovery save is not finished when the write returns.  The
+   * published bytes must still prove that they carry the recovery authority the
+   * transition claimed — the archive row with its evidence digest, or the
+   * cleared slot with its archive intact.  That proof runs *inside* this queue
+   * turn, before `verifiedRecovery` advances and before the recovery store may
+   * authorize the transition.  Otherwise a later autosave would write a
+   * clearance (or an archive row) that was never verified on disk.
+   *
+   * Publication failures are split in two: a failure before `rename(2)` leaves
+   * the previous file untouched and may be rolled back; a failure after it —
+   * including an unverifiable publication — latches process-wide uncertainty,
+   * after which no writer touches `data.json` until an app restart re-reads it.
+   */
   private enqueueSettingsSaveWithOutcome(
     value: LearningOSSettings,
-    { mode = 'best-effort', requireOwner = true }: { mode?: SettingsSaveMode; requireOwner?: boolean } = {},
+    { mode = 'best-effort', requireOwner = true, verify = null }: {
+      mode?: SettingsSaveMode;
+      requireOwner?: boolean;
+      verify?: RecoveryPersistenceVerifier | null;
+    } = {},
   ): Promise<SettingsSaveOutcome> {
     const coordinator = this.settingsCoordinator;
     if (!coordinator) {
@@ -273,8 +328,12 @@ export class LearningOSUI extends Plugin implements AppSurface {
     if (mode === 'required-recovery' && !this.isLifecycleActive()) {
       return Promise.reject(new Error('Plugin lifecycle is inactive; required recovery settings save refused.'));
     }
+    if (coordinator.uncertainty) return this.refuseUncertainSave(coordinator, mode);
     const generation = this.lifecycleGeneration;
     const save = async (): Promise<SettingsSaveOutcome> => {
+      // A queued save can be overtaken by a publication that failed while it
+      // waited; it must not write over the bytes nobody could verify.
+      if (coordinator.uncertainty) return this.refuseUncertainSave(coordinator, mode);
       if (mode === 'required-recovery') {
         if (!this.isLifecycleActive() || coordinator.generation !== generation) {
           throw new Error('Plugin lifecycle became inactive before required recovery settings save could execute.');
@@ -296,8 +355,21 @@ export class LearningOSUI extends Plugin implements AppSurface {
           };
       const text = JSON.stringify(toSerialize, null, 2);
       const relative = `${directory}/data.json`;
-      await this.writePluginSettingsBytes(relative, text, mode, toSerialize);
+      try {
+        await this.writePluginSettingsBytes(relative, text, mode, toSerialize);
+      } catch (error: unknown) {
+        if (mode === 'required-recovery' && isPublishedUncertainty(error)) {
+          this.latchRecoveryWriteUncertainty(coordinator, 'durability-unconfirmed', mode, error);
+        }
+        throw error;
+      }
       if (mode === 'required-recovery') {
+        const mismatch = await this.verifyPublishedRecoveryAuthority(relative, text, verify);
+        if (mismatch !== null) {
+          const error = new RecoveryPersistenceUncertainError(mismatch);
+          this.latchRecoveryWriteUncertainty(coordinator, 'semantic-verification-failed', mode, error);
+          throw error;
+        }
         coordinator.recoveryVersion += 1;
         coordinator.verifiedRecovery = {
           version: coordinator.recoveryVersion,
@@ -312,6 +384,81 @@ export class LearningOSUI extends Plugin implements AppSurface {
     return run;
   }
 
+  /** Best-effort saves may be declined while uncertain; required ones must fail loudly. */
+  private refuseUncertainSave(
+    coordinator: SettingsSaveCoordinator,
+    mode: SettingsSaveMode,
+  ): Promise<SettingsSaveOutcome> {
+    const uncertainty = coordinator.uncertainty!;
+    if (mode === 'required-recovery') {
+      return Promise.reject(new RecoveryWriteAuthorityError(uncertainty));
+    }
+    return Promise.resolve('refused-uncertain');
+  }
+
+  /**
+   * Prove the published file carries both the intended document and the
+   * transition's recovery authority.  Returns the failure text, or `null` when
+   * the publication is verified.  Never enqueues: it is called inside a turn.
+   */
+  private async verifyPublishedRecoveryAuthority(
+    relative: string,
+    intendedText: string,
+    verify: RecoveryPersistenceVerifier | null,
+  ): Promise<string | null> {
+    let persisted: string | null;
+    try {
+      persisted = await this.readPersistedSettingsText(relative);
+    } catch (error: unknown) {
+      return `the published settings file could not be read back: ${errorMessage(error)}`;
+    }
+    if (persisted === null) return 'the published settings file is absent after publication';
+    try {
+      strictParseJson(persisted);
+    } catch (error: unknown) {
+      return `the persisted settings file is not strict JSON: ${errorMessage(error)}`;
+    }
+    if (verify) {
+      let verified = false;
+      try {
+        verified = await verify();
+      } catch (error: unknown) {
+        return `the persisted recovery authority check failed: ${errorMessage(error)}`;
+      }
+      if (!verified) return 'the persisted bytes do not authorize this recovery transition';
+    }
+    try {
+      const parsed = strictParseJson(persisted);
+      const intended = JSON.parse(intendedText) as unknown;
+      if (canonicalJsonValue(parsed) !== canonicalJsonValue(intended)) {
+        return 'the persisted settings bytes do not match the intended settings document';
+      }
+    } catch (error: unknown) {
+      return `the persisted settings document could not be compared: ${errorMessage(error)}`;
+    }
+    return null;
+  }
+
+  /** First cause wins: the latched diagnosis is the one Diagnostics must show. */
+  private latchRecoveryWriteUncertainty(
+    coordinator: SettingsSaveCoordinator,
+    kind: RecoveryWriteUncertaintyKind,
+    mode: SettingsSaveMode,
+    error: unknown,
+  ): void {
+    if (coordinator.uncertainty) return;
+    coordinator.uncertainty = {
+      kind,
+      message: errorMessage(error),
+      at: new Date().toISOString(),
+      mode,
+    };
+    if (this.settingsCoordinator !== coordinator) return;
+    this.recoveryBlocked = true;
+    this.notify('LearningOS published plugin settings but could not verify the recovery authority it wrote. Canonical writes and settings saves are blocked, and the file is preserved as-is; restart Obsidian to re-verify it from disk.');
+    this.redrawApplicationViews();
+  }
+
   /** Test/port hook for exclusive plugin-state creation; production uses desktop fs O_EXCL. */
   createExclusivePluginState: ((vaultRelativePath: string, text: string) => Promise<void>) | null = null;
   /** Test/port hook for atomic `data.json` replacement; production uses desktop fs `replaceFileAtomically`. */
@@ -319,6 +466,9 @@ export class LearningOSUI extends Plugin implements AppSurface {
 
   /** Atomic create-if-absent publication for restored plugin state (R04). */
   async publishRestoredPluginState(settings: LearningOSSettings): Promise<void> {
+    if (this.settingsCoordinator?.uncertainty) {
+      throw new Error('Refusing plugin-state restore while a prior settings publication is unverified; the current file is preserved.');
+    }
     const { dir } = this.manifest ?? {};
     if (!dir) throw new Error('Obsidian did not provide the plugin settings directory.');
     const relative = `${dir}/data.json`;
@@ -335,7 +485,10 @@ export class LearningOSUI extends Plugin implements AppSurface {
     await createExclusiveFile(target, text);
   }
 
-  persistSettingsWithOutcome(mode: SettingsSaveMode = 'best-effort'): Promise<SettingsSaveOutcome> {
+  persistSettingsWithOutcome(
+    mode: SettingsSaveMode = 'best-effort',
+    verify: RecoveryPersistenceVerifier | null = null,
+  ): Promise<SettingsSaveOutcome> {
     if (!this.isLifecycleActive()) {
       if (mode === 'required-recovery') {
         return Promise.reject(new Error('Plugin lifecycle is inactive; required recovery settings save refused.'));
@@ -344,11 +497,54 @@ export class LearningOSUI extends Plugin implements AppSurface {
     }
     // The settings object is deliberately read when this queued task starts,
     // so two rapid saves serialize the newest state instead of old snapshots.
-    return this.enqueueSettingsSaveWithOutcome(this.settings, { mode });
+    return this.enqueueSettingsSaveWithOutcome(this.settings, { mode, verify });
   }
 
-  async persistSettings(mode: SettingsSaveMode = 'best-effort'): Promise<void> {
-    await this.persistSettingsWithOutcome(mode);
+  async persistSettings(
+    mode: SettingsSaveMode = 'best-effort',
+    verify: RecoveryPersistenceVerifier | null = null,
+  ): Promise<void> {
+    await this.persistSettingsWithOutcome(mode, verify);
+  }
+
+  /**
+   * Read the settings file back through the same boundary the write used.
+   *
+   * A host-supplied atomic writer (`writeSettingsAtomically`) is tested through
+   * the adapter; the desktop path reads the real file with `O_NOFOLLOW` and
+   * refuses symlinked or non-regular targets, exactly like the archive check.
+   */
+  private async readPersistedSettingsText(relative: string): Promise<string | null> {
+    if (!this.writeSettingsAtomically) {
+      const base = this.desktopVaultBasePath();
+      if (base) {
+        // Read-only containment: verification must not create directories or
+        // fsync parents.  A read that mutates the filesystem turns a transient
+        // EIO into a false 'authority missing' verdict.
+        const target = resolveExistingSafeVaultPath(base, relative);
+        if (target === null) return null;
+        const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
+        const handle = await open(target, flags);
+        try {
+          const openedStat = await handle.stat();
+          if (!openedStat.isFile()) throw new Error('Settings target is not a regular file.');
+          return await handle.readFile('utf8');
+        } finally {
+          await handle.close();
+        }
+      }
+    }
+    const adapter = this.app.vault.adapter;
+    try {
+      // Read directly rather than testing `exists` first: `exists` is an
+      // app-facing seam that degrades surfaces may stub out, while the bytes
+      // that matter are whatever `read` returns right now.
+      return await adapter.read(relative);
+    } catch (error: unknown) {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+      throw error;
+    }
   }
 
   private async restoreStagedPluginState(): Promise<void> {
@@ -462,7 +658,9 @@ export class LearningOSUI extends Plugin implements AppSurface {
     this.drafts = new DraftStore(this.settings, () => this.persistSettings('best-effort'));
     this.recovery = new SettingsGatewayRecoveryStore(
       this.settings,
-      (mode = 'required-recovery') => this.persistSettings(mode),
+      (mode = 'required-recovery', verify) => this.persistSettings(mode, verify),
+      undefined,
+      () => this.settingsCoordinator?.uncertainty ?? null,
     );
     this.store = new ManifestStore(this.app, () => this.isLifecycleActive());
     this.runtime = new LosRuntime(this.app, () => this.settings.pythonPath);
@@ -479,6 +677,13 @@ export class LearningOSUI extends Plugin implements AppSurface {
     if (!this.isLifecycleActive()) return;
     const recoveryState = await this.recovery.load();
     if (!this.isLifecycleActive()) return;
+    if (coordinator.uncertainty) {
+      // A replacement instance must not clear a publication the process could
+      // not verify.  The file stays untouched; only a new Obsidian process
+      // re-reads it and decides what the bytes actually say.
+      this.refreshRecoveryBlocked();
+      this.notify('LearningOS is holding an unverified settings publication from an earlier plugin instance. Canonical writes stay blocked until Obsidian restarts and re-reads the file.');
+    }
     this.shelvingChoices = new ShelvingChoiceStore();
     this.practiceState = new PracticeSessionStore({
       store: this.store,
@@ -572,7 +777,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
       } catch (error: unknown) {
         // A failed projection must not reject plugin startup: Diagnostics is
         // the recovery surface, so it has to remain registered and reachable.
-        this.recoveryBlocked = this.recovery.unresolved;
+        this.refreshRecoveryBlocked();
         this.notify(errorMessage(error));
       }
       return;
@@ -585,7 +790,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
         await this.finishConfirmedWrite(confirmation);
       });
     } catch (error: unknown) {
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       if (!this.recovery.unresolved) {
         this.practiceState?.noteGatewaySettlement({
           kind: 'settled-without-confirmation',
@@ -740,7 +945,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
   private async settleInterruptedPrepare(allowManualRetry = true): Promise<void> {
     try {
       const settled = await this.aiActions.settleInterruptedPrepare(allowManualRetry);
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       if (settled.kind === 'prepared') {
         await this.reloadStore();
         if (!this.recovery.unresolved) {
@@ -760,7 +965,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
         this.notify(GATEWAY_RECOVERY_BLOCKED);
       }
     } catch (error: unknown) {
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       if (!this.recovery.unresolved) {
         this.practiceState?.noteGatewaySettlement({
           kind: 'settled-without-confirmation',
@@ -775,6 +980,27 @@ export class LearningOSUI extends Plugin implements AppSurface {
   /** Metadata about an unresolved write, for Diagnostics. Never payload text. */
   gatewayRecoveryState(): GatewayRecoveryState {
     return this.recovery.state;
+  }
+
+  /**
+   * The publication Diagnostics has to report, if the process is holding one.
+   *
+   * A recovery transition can leave bytes on disk that this process could not
+   * verify.  That is not an unresolved write and not a clean state either: it
+   * is a fact about the file, and the screen has to say so truthfully.
+   */
+  recoveryWriteUncertainty(): RecoveryWriteUncertainty | null {
+    return this.settingsCoordinator?.uncertainty ?? null;
+  }
+
+  /**
+   * Canonical writes stay blocked while either a transition or a publication
+   * is unresolved; the second half is what a stale instance would otherwise
+   * miss when a queued save fails after it already computed its flag.
+   */
+  private refreshRecoveryBlocked(): void {
+    this.recoveryBlocked = this.recovery?.unresolved === true
+      || this.settingsCoordinator?.uncertainty != null;
   }
 
   /** Archived stale intents that were reviewed and removed from active recovery. */
@@ -860,33 +1086,9 @@ export class LearningOSUI extends Plugin implements AppSurface {
         throw new Error('The active recovery state changed during Core re-verification.');
       }
 
-      const readPersistedSettingsText = async (dataPath: string): Promise<string | null> => {
-        if (!this.writeSettingsAtomically) {
-          const base = this.desktopVaultBasePath();
-          if (base) {
-            const target = await ensureSafeVaultPath(base, dataPath);
-            const stat = fs.lstatSync(target, { throwIfNoEntry: false });
-            if (!stat) return null;
-            if (stat.isSymbolicLink() || !stat.isFile()) {
-              throw new Error('Refusing archive verification against symlinked or non-regular settings file.');
-            }
-            const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
-            const handle = await open(target, flags);
-            try {
-              const openedStat = await handle.stat();
-              if (!openedStat.isFile()) {
-                throw new Error('Settings target is not a regular file.');
-              }
-              return await handle.readFile('utf8');
-            } finally {
-              await handle.close();
-            }
-          }
-        }
-        const adapter = this.app.vault.adapter;
-        if (!await adapter.exists(dataPath)) return null;
-        return adapter.read(dataPath);
-      };
+      const readPersistedSettingsText = (dataPath: string): Promise<string | null> => (
+        this.readPersistedSettingsText(dataPath)
+      );
 
       const verifyArchivedOnDisk = async (
         entry: ArchivedRecoveryEntryV1,
@@ -921,7 +1123,9 @@ export class LearningOSUI extends Plugin implements AppSurface {
             || row.evidence_sha256 !== entry.evidence_sha256) {
             return false;
           }
-          if ((await evidenceSha256(row.evidence)) !== entry.evidence_sha256) return false;
+          if ((await evidenceSha256(row.evidence)) !== entry.evidence_sha256) {
+            return false;
+          }
           if (phase === 'archived') {
             const blocked = parseRestoreBlockedRecord(parsedObj.gatewayRecovery);
             if (!blocked || blocked.restore_blocked !== 'stale') return false;
@@ -935,11 +1139,11 @@ export class LearningOSUI extends Plugin implements AppSurface {
 
       await this.recovery.archiveStaleIntent(evidence, confirmedReason, verifyArchivedOnDisk);
     }).catch((error: unknown) => {
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
       throw error;
     });
-    this.recoveryBlocked = this.recovery.unresolved;
+    this.refreshRecoveryBlocked();
     this.redrawApplicationViews();
     new Notice(
       this.recovery.unresolved
@@ -1019,11 +1223,11 @@ export class LearningOSUI extends Plugin implements AppSurface {
         const confirmation = await this.gateway.settle(outcome);
         await this.finishConfirmedWrite(confirmation);
       });
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       if (!this.recovery.unresolved) this.redrawApplicationViews();
       new Notice('The recovered Gateway write is settled.');
     } catch (error: unknown) {
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
       if (!this.recovery.unresolved) {
         this.practiceState?.noteGatewaySettlement({
@@ -1120,7 +1324,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
           );
         }
       });
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
       new Notice(
         this.recovery.unresolved
@@ -1128,7 +1332,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
           : 'Core confirmed the prior write and LearningOS settled recovery.',
       );
     } catch (error: unknown) {
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
       new Notice(errorMessage(error));
     }
@@ -1346,7 +1550,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
       new Notice('Recovered the prior write; newer canonical changes are also present.');
     }
     await this.recovery.settleConfirmed(owner);
-    this.recoveryBlocked = this.recovery.unresolved;
+    this.refreshRecoveryBlocked();
     if (
       owner.envelope.capability === 'unit.map.import'
       && !this.recovery.unresolved
@@ -1401,6 +1605,9 @@ export class LearningOSUI extends Plugin implements AppSurface {
     { reload = true, healStaleProjection = true }:
       { reload?: boolean; healStaleProjection?: boolean } = {},
   ): Promise<T> {
+    // Uncertainty blocks here as well as at the store, so a replacement
+    // instance that never recomputed its flag still refuses to start work.
+    if (this.settingsCoordinator?.uncertainty) this.recoveryBlocked = true;
     if (this.recoveryBlocked) {
       this.notify(GATEWAY_RECOVERY_BLOCKED);
       throw new GatewayError(

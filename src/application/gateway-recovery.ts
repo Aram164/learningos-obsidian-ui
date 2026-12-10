@@ -590,6 +590,80 @@ export async function evidenceSha256(evidence: unknown): Promise<string> {
 
 export type SettingsSaveMode = 'best-effort' | 'required-recovery';
 
+/**
+ * A required-recovery save must prove the *semantics* of the bytes it just
+ * published, not merely that a write completed.  The settings host supplies
+ * this check; it runs inside the same serialized save turn, after physical
+ * publication, and never enqueues a save of its own.
+ */
+export type RecoveryPersistenceVerifier = () => Promise<boolean>;
+
+/**
+ * Why the durability of recovery authority could not be established.
+ *
+ * `durability-unconfirmed` means the file was published (rename committed) but
+ * the directory entry was not confirmed durable.  `semantic-verification-failed`
+ * means the persisted bytes do not carry the authority the transition claimed.
+ * Both are post-publication states: the previous file is gone, so ordinary
+ * failure-atomic rollback would fabricate a state that is on neither side.
+ */
+export type RecoveryWriteUncertaintyKind =
+  | 'durability-unconfirmed'
+  | 'semantic-verification-failed';
+
+/** The process-wide latch that blocks every `data.json` writer after uncertainty. */
+export interface RecoveryWriteUncertainty {
+  readonly kind: RecoveryWriteUncertaintyKind;
+  readonly message: string;
+  readonly at: string;
+  readonly mode: SettingsSaveMode;
+}
+
+/**
+ * A post-publication failure: the intended bytes may already be the file.
+ *
+ * The `published` marker is the same one `UncertainDurabilityError` uses, so
+ * every caller can apply one rule: a pre-publication failure may roll back; a
+ * published one may only block and preserve.
+ */
+export class RecoveryPersistenceUncertainError extends Error {
+  readonly published = true;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'RecoveryPersistenceUncertainError';
+  }
+}
+
+/** True for any failure raised after the rename committed. */
+export function isPublishedUncertainty(error: unknown): boolean {
+  return typeof error === 'object' && error !== null
+    && (error as { published?: unknown }).published === true;
+}
+
+/**
+ * Whether a failed recovery save may restore the previous in-memory state.
+ *
+ * Pre-publication failures leave the previous file; a host that proved the
+ * persisted bytes are a *different* document (a semantic-verification failure)
+ * also never published this transition's intent.  A durability-only failure is
+ * the one case where the intended bytes are probably the file, so pretending
+ * they were never written would be the split-brain this whole path exists to
+ * prevent.
+ */
+function mayRollBack(error: unknown): boolean {
+  if (!isPublishedUncertainty(error)) return true;
+  return error instanceof RecoveryPersistenceUncertainError;
+}
+
+export class RecoveryWriteAuthorityError extends Error {
+  constructor(readonly uncertainty: RecoveryWriteUncertainty) {
+    super(`Recovery persistence is uncertain (${uncertainty.kind}): ${uncertainty.message} `
+      + 'Canonical writes are blocked until an application restart re-verifies the persisted state.');
+    this.name = 'RecoveryWriteAuthorityError';
+  }
+}
+
 export type RawArchiveValidationResult =
   | { readonly ok: true; readonly entries: ArchivedRecoveryEntryV1[] }
   | { readonly ok: false; readonly reason: string };
@@ -701,10 +775,59 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
 
   constructor(
     private readonly settings: GatewayRecoverySettingsHost,
-    private readonly persist: (mode?: SettingsSaveMode) => Promise<void>,
+    private readonly persist: (
+      mode?: SettingsSaveMode,
+      verify?: RecoveryPersistenceVerifier,
+    ) => Promise<void>,
     private readonly onDraftDiagnostic?: (diagnostic: DraftOwnershipDiagnostic) => void,
+    /**
+     * The coordinator's uncertainty latch.  Read on every mutating entry so a
+     * store instance that outlived a failed publication cannot write over the
+     * bytes it could not verify, even if the host forgot to reload.
+     */
+    private readonly writeUncertainty: () => RecoveryWriteUncertainty | null = () => null,
   ) {
     super(true);
+  }
+
+  /**
+   * A verifier the host must consult *inside* its save turn.
+   *
+   * The coordinator runs `verify` after publication and before it releases the
+   * queue, so the bytes this store authorizes are the bytes it wrote.  A host
+   * that publishes and returns without consulting the verifier would let the
+   * store claim an archive row nobody checked, so such a turn is refused
+   * (and rolled back) exactly like a failed verification.
+   */
+  private turnVerification(verify: RecoveryPersistenceVerifier): {
+    run: RecoveryPersistenceVerifier;
+    assertAuthorized: (phase: 'archived' | 'cleared') => void;
+  } {
+    let consulted = false;
+    let accepted: boolean | null = null;
+    return {
+      run: async () => {
+        consulted = true;
+        accepted = await verify();
+        return accepted;
+      },
+      assertAuthorized: (phase) => {
+        if (!consulted) {
+          throw new Error('The save path did not consult recovery verification; active write block preserved.');
+        }
+        if (accepted !== true) {
+          throw new Error(phase === 'archived'
+            ? 'Archive evidence could not be verified on disk; active write block preserved.'
+            : 'Cleared recovery slot could not be verified on disk; active write block preserved.');
+        }
+      },
+    };
+  }
+
+  /** Refuse every mutating transition while a publication is unverified. */
+  private assertWriteAuthority(): void {
+    const uncertainty = this.writeUncertainty();
+    if (uncertainty) throw new RecoveryWriteAuthorityError(uncertainty);
   }
 
   get recentDraftDiagnostic(): DraftOwnershipDiagnostic | null {
@@ -986,6 +1109,7 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
       phase: 'archived' | 'cleared',
     ) => Promise<boolean>,
   ): Promise<ArchivedRecoveryEntryV1> {
+    this.assertWriteAuthority();
     const active = this.status;
     if (active.kind !== 'restore-blocked'
       || active.classification !== 'stale'
@@ -1075,9 +1199,18 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     if (!existing) {
       this.settings.gatewayRecoveryArchive = [...rawEntries, archiveEntry];
       try {
-        await this.persist('required-recovery');
+        // The archive authority check runs *inside* the serialized save, after
+        // publication and before the coordinator may call the bytes verified.
+        const turn = this.turnVerification(() => verifyArchived(archiveEntry, 'archived'));
+        await this.persist('required-recovery', turn.run);
+        turn.assertAuthorized('archived');
       } catch (error: unknown) {
-        if (this.saveVersion === versionPhase1) {
+        // A pre-publication failure, or a publication the host proved is not
+        // this document, may restore the previous array: nothing durable
+        // claims the row.  A durability-only failure keeps it, because those
+        // bytes are probably the file; the coordinator latch blocks every
+        // writer either way.
+        if (this.saveVersion === versionPhase1 && mayRollBack(error)) {
           restorePreviousArchive();
         }
         throw error;
@@ -1085,16 +1218,16 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
       if (this.saveVersion !== versionPhase1 || this.status !== active) {
         throw new Error('The Gateway recovery state changed while persisting archive evidence.');
       }
-    }
-    const verifiedPhase1 = await verifyArchived(archiveEntry, 'archived');
-    if (this.saveVersion !== versionPhase1 || this.status !== active) {
-      throw new Error('The Gateway recovery state changed during archive verification.');
-    }
-    if (!verifiedPhase1) {
-      if (!existing && this.saveVersion === versionPhase1) {
-        restorePreviousArchive();
+    } else {
+      // Resuming an interrupted archival writes nothing in this phase, so its
+      // authority has to be re-proven by reading the row already on disk.
+      const alreadyArchived = await verifyArchived(archiveEntry, 'archived');
+      if (this.saveVersion !== versionPhase1 || this.status !== active) {
+        throw new Error('The Gateway recovery state changed during archive verification.');
       }
-      throw new Error('Archive evidence could not be verified on disk; active write block preserved.');
+      if (!alreadyArchived) {
+        throw new Error('Archive evidence could not be verified on disk; active write block preserved.');
+      }
     }
 
     const previousSlot = this.settings.gatewayRecovery;
@@ -1105,9 +1238,13 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     this.current = null;
     // Keep `this.status` blocked until disk persistence AND cleared-slot verification both succeed (G02).
     try {
-      await this.persist('required-recovery');
+      // `verifyArchived(..., 'cleared')` is the cleared-slot authority check;
+      // it runs inside the same serialized save that published the clearance.
+      const turn = this.turnVerification(() => verifyArchived(archiveEntry, 'cleared'));
+      await this.persist('required-recovery', turn.run);
+      turn.assertAuthorized('cleared');
     } catch (error: unknown) {
-      if (this.saveVersion === versionPhase2) {
+      if (this.saveVersion === versionPhase2 && mayRollBack(error)) {
         this.settings.gatewayRecovery = previousSlot;
         this.current = previousCurrent;
         this.status = previousStatus;
@@ -1116,16 +1253,6 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     }
     if (this.saveVersion !== versionPhase2 || this.status !== previousStatus) {
       throw new Error('The Gateway recovery state changed while clearing the stale slot.');
-    }
-    const verifiedPhase2 = await verifyArchived(archiveEntry, 'cleared');
-    if (this.saveVersion !== versionPhase2 || this.status !== previousStatus) {
-      throw new Error('The Gateway recovery state changed during cleared-slot verification.');
-    }
-    if (!verifiedPhase2) {
-      this.settings.gatewayRecovery = previousSlot;
-      this.current = previousCurrent;
-      this.status = previousStatus;
-      throw new Error('Cleared recovery slot could not be verified on disk; active write block preserved.');
     }
     this.status = { kind: 'clear' };
     return archiveEntry;
@@ -1150,6 +1277,7 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     const previousSlot = this.settings.gatewayRecovery;
     const previousCurrent = this.current;
     const previousStatus = this.status;
+    this.assertWriteAuthority();
     const version = ++this.saveVersion;
     this.settings.gatewayRecovery = slot;
     this.current = entry;
@@ -1160,7 +1288,11 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     try {
       await this.persist('required-recovery');
     } catch (error: unknown) {
-      if (this.saveVersion === version) {
+      // A durability-only failure keeps the intended slot in memory: those
+      // bytes are probably the file.  A failure the host proved is a different
+      // document restores the previous slot, and the coordinator latch blocks
+      // every writer until a restart re-reads the file.
+      if (this.saveVersion === version && mayRollBack(error)) {
         this.settings.gatewayRecovery = previousSlot;
         this.current = previousCurrent;
         this.status = previousStatus;
@@ -1191,6 +1323,7 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     if (!entry || entry.record.phase !== 'confirmed') {
       throw new Error('Only a confirmed Gateway request can be settled.');
     }
+    this.assertWriteAuthority();
     const previousSlot = this.settings.gatewayRecovery;
     const previousCurrent = this.current;
     const previousStatus = this.status;
@@ -1215,6 +1348,10 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     try {
       await this.persist('required-recovery');
     } catch (error: unknown) {
+      // A durability-only published settlement keeps both halves as intended:
+      // those bytes are probably the file, and restoring the draft would
+      // resurrect text for a write that landed.
+      if (!mayRollBack(error)) throw error;
       if (this.saveVersion !== version) throw error;
       this.settings.gatewayRecovery = previousSlot;
       this.current = previousCurrent;

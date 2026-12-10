@@ -61082,6 +61082,27 @@ async function evidenceSha256(evidence2) {
   const hex2 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
   return `sha256:${hex2}`;
 }
+var RecoveryPersistenceUncertainError = class extends Error {
+  published = true;
+  constructor(message2) {
+    super(message2);
+    this.name = "RecoveryPersistenceUncertainError";
+  }
+};
+function isPublishedUncertainty(error) {
+  return typeof error === "object" && error !== null && error.published === true;
+}
+function mayRollBack(error) {
+  if (!isPublishedUncertainty(error)) return true;
+  return error instanceof RecoveryPersistenceUncertainError;
+}
+var RecoveryWriteAuthorityError = class extends Error {
+  constructor(uncertainty) {
+    super(`Recovery persistence is uncertain (${uncertainty.kind}): ${uncertainty.message} Canonical writes are blocked until an application restart re-verifies the persisted state.`);
+    this.uncertainty = uncertainty;
+    this.name = "RecoveryWriteAuthorityError";
+  }
+};
 var ARCHIVED_ENTRY_KEYS = /* @__PURE__ */ new Set([
   "schema_version",
   "archive_id",
@@ -61151,16 +61172,50 @@ function canArchiveStaleRecovery(state) {
   return state.validatedEntry !== null && state.validatedEntry.record.confirmation === null;
 }
 var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
-  constructor(settings, persist, onDraftDiagnostic) {
+  constructor(settings, persist, onDraftDiagnostic, writeUncertainty = () => null) {
     super(true);
     this.settings = settings;
     this.persist = persist;
     this.onDraftDiagnostic = onDraftDiagnostic;
+    this.writeUncertainty = writeUncertainty;
   }
   status = { kind: "clear" };
   saveVersion = 0;
   lastDraftDiagnostic;
   latestDraftDiagnostic = null;
+  /**
+   * A verifier the host must consult *inside* its save turn.
+   *
+   * The coordinator runs `verify` after publication and before it releases the
+   * queue, so the bytes this store authorizes are the bytes it wrote.  A host
+   * that publishes and returns without consulting the verifier would let the
+   * store claim an archive row nobody checked, so such a turn is refused
+   * (and rolled back) exactly like a failed verification.
+   */
+  turnVerification(verify) {
+    let consulted = false;
+    let accepted = null;
+    return {
+      run: async () => {
+        consulted = true;
+        accepted = await verify();
+        return accepted;
+      },
+      assertAuthorized: (phase) => {
+        if (!consulted) {
+          throw new Error("The save path did not consult recovery verification; active write block preserved.");
+        }
+        if (accepted !== true) {
+          throw new Error(phase === "archived" ? "Archive evidence could not be verified on disk; active write block preserved." : "Cleared recovery slot could not be verified on disk; active write block preserved.");
+        }
+      }
+    };
+  }
+  /** Refuse every mutating transition while a publication is unverified. */
+  assertWriteAuthority() {
+    const uncertainty = this.writeUncertainty();
+    if (uncertainty) throw new RecoveryWriteAuthorityError(uncertainty);
+  }
   get recentDraftDiagnostic() {
     return this.latestDraftDiagnostic;
   }
@@ -61381,6 +61436,7 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
    * 3) Persist cleared active slot, verify disk clearance + archive, and ONLY then mark status clear.
    */
   async archiveStaleIntent(expectedEvidence, reason, verifyArchived) {
+    this.assertWriteAuthority();
     const active = this.status;
     if (active.kind !== "restore-blocked" || active.classification !== "stale" || active.evidence !== expectedEvidence || !active.validatedPrepare && (!active.validatedEntry || active.validatedEntry.record.confirmation !== null)) {
       throw new Error("Only a verified stale unconfirmed intent can be archived.");
@@ -61442,9 +61498,11 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     if (!existing) {
       this.settings.gatewayRecoveryArchive = [...rawEntries, archiveEntry];
       try {
-        await this.persist("required-recovery");
+        const turn = this.turnVerification(() => verifyArchived(archiveEntry, "archived"));
+        await this.persist("required-recovery", turn.run);
+        turn.assertAuthorized("archived");
       } catch (error) {
-        if (this.saveVersion === versionPhase1) {
+        if (this.saveVersion === versionPhase1 && mayRollBack(error)) {
           restorePreviousArchive();
         }
         throw error;
@@ -61452,16 +61510,14 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
       if (this.saveVersion !== versionPhase1 || this.status !== active) {
         throw new Error("The Gateway recovery state changed while persisting archive evidence.");
       }
-    }
-    const verifiedPhase1 = await verifyArchived(archiveEntry, "archived");
-    if (this.saveVersion !== versionPhase1 || this.status !== active) {
-      throw new Error("The Gateway recovery state changed during archive verification.");
-    }
-    if (!verifiedPhase1) {
-      if (!existing && this.saveVersion === versionPhase1) {
-        restorePreviousArchive();
+    } else {
+      const alreadyArchived = await verifyArchived(archiveEntry, "archived");
+      if (this.saveVersion !== versionPhase1 || this.status !== active) {
+        throw new Error("The Gateway recovery state changed during archive verification.");
       }
-      throw new Error("Archive evidence could not be verified on disk; active write block preserved.");
+      if (!alreadyArchived) {
+        throw new Error("Archive evidence could not be verified on disk; active write block preserved.");
+      }
     }
     const previousSlot = this.settings.gatewayRecovery;
     const previousCurrent = this.current;
@@ -61470,9 +61526,11 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     this.settings.gatewayRecovery = null;
     this.current = null;
     try {
-      await this.persist("required-recovery");
+      const turn = this.turnVerification(() => verifyArchived(archiveEntry, "cleared"));
+      await this.persist("required-recovery", turn.run);
+      turn.assertAuthorized("cleared");
     } catch (error) {
-      if (this.saveVersion === versionPhase2) {
+      if (this.saveVersion === versionPhase2 && mayRollBack(error)) {
         this.settings.gatewayRecovery = previousSlot;
         this.current = previousCurrent;
         this.status = previousStatus;
@@ -61481,16 +61539,6 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     }
     if (this.saveVersion !== versionPhase2 || this.status !== previousStatus) {
       throw new Error("The Gateway recovery state changed while clearing the stale slot.");
-    }
-    const verifiedPhase2 = await verifyArchived(archiveEntry, "cleared");
-    if (this.saveVersion !== versionPhase2 || this.status !== previousStatus) {
-      throw new Error("The Gateway recovery state changed during cleared-slot verification.");
-    }
-    if (!verifiedPhase2) {
-      this.settings.gatewayRecovery = previousSlot;
-      this.current = previousCurrent;
-      this.status = previousStatus;
-      throw new Error("Cleared recovery slot could not be verified on disk; active write block preserved.");
     }
     this.status = { kind: "clear" };
     return archiveEntry;
@@ -61505,6 +61553,7 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     const previousSlot = this.settings.gatewayRecovery;
     const previousCurrent = this.current;
     const previousStatus = this.status;
+    this.assertWriteAuthority();
     const version = ++this.saveVersion;
     this.settings.gatewayRecovery = slot;
     this.current = entry;
@@ -61514,7 +61563,7 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     try {
       await this.persist("required-recovery");
     } catch (error) {
-      if (this.saveVersion === version) {
+      if (this.saveVersion === version && mayRollBack(error)) {
         this.settings.gatewayRecovery = previousSlot;
         this.current = previousCurrent;
         this.status = previousStatus;
@@ -61544,6 +61593,7 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     if (!entry || entry.record.phase !== "confirmed") {
       throw new Error("Only a confirmed Gateway request can be settled.");
     }
+    this.assertWriteAuthority();
     const previousSlot = this.settings.gatewayRecovery;
     const previousCurrent = this.current;
     const previousStatus = this.status;
@@ -61566,6 +61616,7 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     try {
       await this.persist("required-recovery");
     } catch (error) {
+      if (!mayRollBack(error)) throw error;
       if (this.saveVersion !== version) throw error;
       this.settings.gatewayRecovery = previousSlot;
       this.current = previousCurrent;
@@ -61857,7 +61908,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:267709eed06441fa5a8ed295fcadadef57dad02933a620d878bb4ef116ef32ce" : "unavailable";
+  return true ? "sha256:ac0042e06afec58543f25a731cc1db129a0aeb6245b7b1fab5a1732236b66af9" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
@@ -64303,6 +64354,10 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       "data-los-gateway-recovery-clear",
       this.plugin.gatewayRecoveryState().kind === "clear" ? "yes" : "no"
     );
+    root.setAttr(
+      "data-los-recovery-write-uncertain",
+      this.plugin.recoveryWriteUncertainty()?.kind ?? "no"
+    );
   }
   /**
    * The one place an unresolved write is visible and actionable.
@@ -64322,6 +64377,20 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       "Gateway recovery",
       "One unresolved canonical write, if there is one."
     );
+    const uncertainty = this.plugin.recoveryWriteUncertainty();
+    if (uncertainty) {
+      const warning = panel.createDiv({ cls: "los-recovery-uncertainty" });
+      warning.setAttr("data-los-recovery-write-uncertainty", uncertainty.kind);
+      warning.createEl("p", {
+        text: "LearningOS published the settings file but could not verify the recovery authority it wrote. Canonical writes and settings saves are blocked, and the file is preserved exactly as published. Restart Obsidian to re-verify it from disk."
+      });
+      factList(warning, [
+        ["Failure", uncertainty.kind],
+        ["Observed at", uncertainty.at],
+        ["Save mode", uncertainty.mode],
+        ["Detail", uncertainty.message]
+      ]);
+    }
     if (state.kind === "clear") {
       panel.createEl("p", { text: "No unresolved Gateway write." });
     } else {
@@ -68572,13 +68641,17 @@ function settingsCoordinator(vaultRoot) {
     if (!("verifiedRecovery" in existing)) {
       existing.verifiedRecovery = null;
     }
+    if (!("uncertainty" in existing)) {
+      existing.uncertainty = null;
+    }
     return existing;
   }
   const created = {
     generation: 0,
     tail: Promise.resolve(),
     recoveryVersion: 0,
-    verifiedRecovery: null
+    verifiedRecovery: null,
+    uncertainty: null
   };
   settingsCoordinators.set(vaultRoot, created);
   return created;
@@ -68588,6 +68661,12 @@ function cloneJsonValue(value) {
 }
 function cloneSettings(settings) {
   return cloneJsonValue(settings);
+}
+function canonicalJsonValue(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(canonicalJsonValue).join(",")}]`;
+  const record7 = value;
+  return `{${Object.keys(record7).sort().map((key) => `${JSON.stringify(key)}:${canonicalJsonValue(record7[key])}`).join(",")}}`;
 }
 function restoreBlockedNotice(classification) {
   switch (classification) {
@@ -68641,6 +68720,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     }
   }
   syncVerifiedRecoveryFromDiskSnapshot(coordinator) {
+    if (coordinator.uncertainty) return;
     coordinator.recoveryVersion += 1;
     coordinator.verifiedRecovery = {
       version: coordinator.recoveryVersion,
@@ -68667,7 +68747,23 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     }
     await this.app.vault.adapter.write(relative4, text4);
   }
-  enqueueSettingsSaveWithOutcome(value, { mode = "best-effort", requireOwner = true } = {}) {
+  /**
+   * One settings save, serialized on the process-wide queue.
+   *
+   * A required-recovery save is not finished when the write returns.  The
+   * published bytes must still prove that they carry the recovery authority the
+   * transition claimed — the archive row with its evidence digest, or the
+   * cleared slot with its archive intact.  That proof runs *inside* this queue
+   * turn, before `verifiedRecovery` advances and before the recovery store may
+   * authorize the transition.  Otherwise a later autosave would write a
+   * clearance (or an archive row) that was never verified on disk.
+   *
+   * Publication failures are split in two: a failure before `rename(2)` leaves
+   * the previous file untouched and may be rolled back; a failure after it —
+   * including an unverifiable publication — latches process-wide uncertainty,
+   * after which no writer touches `data.json` until an app restart re-reads it.
+   */
+  enqueueSettingsSaveWithOutcome(value, { mode = "best-effort", requireOwner = true, verify = null } = {}) {
     const coordinator = this.settingsCoordinator;
     if (!coordinator) {
       if (mode === "required-recovery") {
@@ -68678,8 +68774,10 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     if (mode === "required-recovery" && !this.isLifecycleActive()) {
       return Promise.reject(new Error("Plugin lifecycle is inactive; required recovery settings save refused."));
     }
+    if (coordinator.uncertainty) return this.refuseUncertainSave(coordinator, mode);
     const generation = this.lifecycleGeneration;
     const save = async () => {
+      if (coordinator.uncertainty) return this.refuseUncertainSave(coordinator, mode);
       if (mode === "required-recovery") {
         if (!this.isLifecycleActive() || coordinator.generation !== generation) {
           throw new Error("Plugin lifecycle became inactive before required recovery settings save could execute.");
@@ -68699,8 +68797,21 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       };
       const text4 = JSON.stringify(toSerialize, null, 2);
       const relative4 = `${directory}/data.json`;
-      await this.writePluginSettingsBytes(relative4, text4, mode, toSerialize);
+      try {
+        await this.writePluginSettingsBytes(relative4, text4, mode, toSerialize);
+      } catch (error) {
+        if (mode === "required-recovery" && isPublishedUncertainty(error)) {
+          this.latchRecoveryWriteUncertainty(coordinator, "durability-unconfirmed", mode, error);
+        }
+        throw error;
+      }
       if (mode === "required-recovery") {
+        const mismatch = await this.verifyPublishedRecoveryAuthority(relative4, text4, verify);
+        if (mismatch !== null) {
+          const error = new RecoveryPersistenceUncertainError(mismatch);
+          this.latchRecoveryWriteUncertainty(coordinator, "semantic-verification-failed", mode, error);
+          throw error;
+        }
         coordinator.recoveryVersion += 1;
         coordinator.verifiedRecovery = {
           version: coordinator.recoveryVersion,
@@ -68714,10 +68825,73 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     coordinator.tail = run.then(() => void 0, () => void 0);
     return run;
   }
+  /** Best-effort saves may be declined while uncertain; required ones must fail loudly. */
+  refuseUncertainSave(coordinator, mode) {
+    const uncertainty = coordinator.uncertainty;
+    if (mode === "required-recovery") {
+      return Promise.reject(new RecoveryWriteAuthorityError(uncertainty));
+    }
+    return Promise.resolve("refused-uncertain");
+  }
+  /**
+   * Prove the published file carries both the intended document and the
+   * transition's recovery authority.  Returns the failure text, or `null` when
+   * the publication is verified.  Never enqueues: it is called inside a turn.
+   */
+  async verifyPublishedRecoveryAuthority(relative4, intendedText, verify) {
+    let persisted;
+    try {
+      persisted = await this.readPersistedSettingsText(relative4);
+    } catch (error) {
+      return `the published settings file could not be read back: ${errorMessage4(error)}`;
+    }
+    if (persisted === null) return "the published settings file is absent after publication";
+    try {
+      strictParseJson(persisted);
+    } catch (error) {
+      return `the persisted settings file is not strict JSON: ${errorMessage4(error)}`;
+    }
+    if (verify) {
+      let verified = false;
+      try {
+        verified = await verify();
+      } catch (error) {
+        return `the persisted recovery authority check failed: ${errorMessage4(error)}`;
+      }
+      if (!verified) return "the persisted bytes do not authorize this recovery transition";
+    }
+    try {
+      const parsed = strictParseJson(persisted);
+      const intended = JSON.parse(intendedText);
+      if (canonicalJsonValue(parsed) !== canonicalJsonValue(intended)) {
+        return "the persisted settings bytes do not match the intended settings document";
+      }
+    } catch (error) {
+      return `the persisted settings document could not be compared: ${errorMessage4(error)}`;
+    }
+    return null;
+  }
+  /** First cause wins: the latched diagnosis is the one Diagnostics must show. */
+  latchRecoveryWriteUncertainty(coordinator, kind, mode, error) {
+    if (coordinator.uncertainty) return;
+    coordinator.uncertainty = {
+      kind,
+      message: errorMessage4(error),
+      at: (/* @__PURE__ */ new Date()).toISOString(),
+      mode
+    };
+    if (this.settingsCoordinator !== coordinator) return;
+    this.recoveryBlocked = true;
+    this.notify("LearningOS published plugin settings but could not verify the recovery authority it wrote. Canonical writes and settings saves are blocked, and the file is preserved as-is; restart Obsidian to re-verify it from disk.");
+    this.redrawApplicationViews();
+  }
   /** Test/port hook for exclusive plugin-state creation; production uses desktop fs O_EXCL. */
   createExclusivePluginState = null;
   /** Atomic create-if-absent publication for restored plugin state (R04). */
   async publishRestoredPluginState(settings) {
+    if (this.settingsCoordinator?.uncertainty) {
+      throw new Error("Refusing plugin-state restore while a prior settings publication is unverified; the current file is preserved.");
+    }
     const { dir } = this.manifest ?? {};
     if (!dir) throw new Error("Obsidian did not provide the plugin settings directory.");
     const relative4 = `${dir}/data.json`;
@@ -68733,17 +68907,50 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     const target = await ensureSafeVaultPath(base, relative4);
     await createExclusiveFile(target, text4);
   }
-  persistSettingsWithOutcome(mode = "best-effort") {
+  persistSettingsWithOutcome(mode = "best-effort", verify = null) {
     if (!this.isLifecycleActive()) {
       if (mode === "required-recovery") {
         return Promise.reject(new Error("Plugin lifecycle is inactive; required recovery settings save refused."));
       }
       return Promise.resolve("skipped-inactive");
     }
-    return this.enqueueSettingsSaveWithOutcome(this.settings, { mode });
+    return this.enqueueSettingsSaveWithOutcome(this.settings, { mode, verify });
   }
-  async persistSettings(mode = "best-effort") {
-    await this.persistSettingsWithOutcome(mode);
+  async persistSettings(mode = "best-effort", verify = null) {
+    await this.persistSettingsWithOutcome(mode, verify);
+  }
+  /**
+   * Read the settings file back through the same boundary the write used.
+   *
+   * A host-supplied atomic writer (`writeSettingsAtomically`) is tested through
+   * the adapter; the desktop path reads the real file with `O_NOFOLLOW` and
+   * refuses symlinked or non-regular targets, exactly like the archive check.
+   */
+  async readPersistedSettingsText(relative4) {
+    if (!this.writeSettingsAtomically) {
+      const base = this.desktopVaultBasePath();
+      if (base) {
+        const target = resolveExistingSafeVaultPath(base, relative4);
+        if (target === null) return null;
+        const flags = fs7.constants.O_RDONLY | (fs7.constants.O_NOFOLLOW ?? 0);
+        const handle = await (0, import_promises4.open)(target, flags);
+        try {
+          const openedStat = await handle.stat();
+          if (!openedStat.isFile()) throw new Error("Settings target is not a regular file.");
+          return await handle.readFile("utf8");
+        } finally {
+          await handle.close();
+        }
+      }
+    }
+    const adapter = this.app.vault.adapter;
+    try {
+      return await adapter.read(relative4);
+    } catch (error) {
+      const code = error?.code;
+      if (code === "ENOENT" || code === "ENOTDIR") return null;
+      throw error;
+    }
   }
   async restoreStagedPluginState() {
     const { dir } = this.manifest ?? {};
@@ -68841,7 +69048,9 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     this.drafts = new DraftStore(this.settings, () => this.persistSettings("best-effort"));
     this.recovery = new SettingsGatewayRecoveryStore(
       this.settings,
-      (mode = "required-recovery") => this.persistSettings(mode)
+      (mode = "required-recovery", verify) => this.persistSettings(mode, verify),
+      void 0,
+      () => this.settingsCoordinator?.uncertainty ?? null
     );
     this.store = new ManifestStore(this.app, () => this.isLifecycleActive());
     this.runtime = new LosRuntime(this.app, () => this.settings.pythonPath);
@@ -68858,6 +69067,10 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     if (!this.isLifecycleActive()) return;
     const recoveryState = await this.recovery.load();
     if (!this.isLifecycleActive()) return;
+    if (coordinator.uncertainty) {
+      this.refreshRecoveryBlocked();
+      this.notify("LearningOS is holding an unverified settings publication from an earlier plugin instance. Canonical writes stay blocked until Obsidian restarts and re-reads the file.");
+    }
     this.shelvingChoices = new ShelvingChoiceStore();
     this.practiceState = new PracticeSessionStore({
       store: this.store,
@@ -68938,7 +69151,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
         );
         await this.finishConfirmedWrite(confirmation);
       } catch (error) {
-        this.recoveryBlocked = this.recovery.unresolved;
+        this.refreshRecoveryBlocked();
         this.notify(errorMessage4(error));
       }
       return;
@@ -68951,7 +69164,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
         await this.finishConfirmedWrite(confirmation);
       });
     } catch (error) {
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       if (!this.recovery.unresolved) {
         this.practiceState?.noteGatewaySettlement({
           kind: "settled-without-confirmation",
@@ -69079,7 +69292,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
   async settleInterruptedPrepare(allowManualRetry = true) {
     try {
       const settled = await this.aiActions.settleInterruptedPrepare(allowManualRetry);
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       if (settled.kind === "prepared") {
         await this.reloadStore();
         if (!this.recovery.unresolved) {
@@ -69099,7 +69312,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
         this.notify(GATEWAY_RECOVERY_BLOCKED);
       }
     } catch (error) {
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       if (!this.recovery.unresolved) {
         this.practiceState?.noteGatewaySettlement({
           kind: "settled-without-confirmation",
@@ -69113,6 +69326,24 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
   /** Metadata about an unresolved write, for Diagnostics. Never payload text. */
   gatewayRecoveryState() {
     return this.recovery.state;
+  }
+  /**
+   * The publication Diagnostics has to report, if the process is holding one.
+   *
+   * A recovery transition can leave bytes on disk that this process could not
+   * verify.  That is not an unresolved write and not a clean state either: it
+   * is a fact about the file, and the screen has to say so truthfully.
+   */
+  recoveryWriteUncertainty() {
+    return this.settingsCoordinator?.uncertainty ?? null;
+  }
+  /**
+   * Canonical writes stay blocked while either a transition or a publication
+   * is unresolved; the second half is what a stale instance would otherwise
+   * miss when a queued save fails after it already computed its flag.
+   */
+  refreshRecoveryBlocked() {
+    this.recoveryBlocked = this.recovery?.unresolved === true || this.settingsCoordinator?.uncertainty != null;
   }
   /** Archived stale intents that were reviewed and removed from active recovery. */
   archivedRecovery() {
@@ -69194,33 +69425,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       if (this.recovery.state !== current || !canArchiveStaleRecovery(this.recovery.state)) {
         throw new Error("The active recovery state changed during Core re-verification.");
       }
-      const readPersistedSettingsText = async (dataPath) => {
-        if (!this.writeSettingsAtomically) {
-          const base = this.desktopVaultBasePath();
-          if (base) {
-            const target = await ensureSafeVaultPath(base, dataPath);
-            const stat = fs7.lstatSync(target, { throwIfNoEntry: false });
-            if (!stat) return null;
-            if (stat.isSymbolicLink() || !stat.isFile()) {
-              throw new Error("Refusing archive verification against symlinked or non-regular settings file.");
-            }
-            const flags = fs7.constants.O_RDONLY | (fs7.constants.O_NOFOLLOW ?? 0);
-            const handle = await (0, import_promises4.open)(target, flags);
-            try {
-              const openedStat = await handle.stat();
-              if (!openedStat.isFile()) {
-                throw new Error("Settings target is not a regular file.");
-              }
-              return await handle.readFile("utf8");
-            } finally {
-              await handle.close();
-            }
-          }
-        }
-        const adapter = this.app.vault.adapter;
-        if (!await adapter.exists(dataPath)) return null;
-        return adapter.read(dataPath);
-      };
+      const readPersistedSettingsText = (dataPath) => this.readPersistedSettingsText(dataPath);
       const verifyArchivedOnDisk = async (entry, phase) => {
         const dir = this.manifest?.dir;
         if (!dir) return false;
@@ -69241,7 +69446,9 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
           if (row2.schema_version !== 1 || row2.archive_id !== entry.archive_id || row2.classification !== "stale" || row2.status !== "abandoned-not-replayed" || row2.capability !== entry.capability || row2.request_id !== entry.request_id || row2.idempotency_key !== entry.idempotency_key || row2.created_at !== entry.created_at || row2.evidence_sha256 !== entry.evidence_sha256) {
             return false;
           }
-          if (await evidenceSha256(row2.evidence) !== entry.evidence_sha256) return false;
+          if (await evidenceSha256(row2.evidence) !== entry.evidence_sha256) {
+            return false;
+          }
           if (phase === "archived") {
             const blocked = parseRestoreBlockedRecord(parsedObj.gatewayRecovery);
             if (!blocked || blocked.restore_blocked !== "stale") return false;
@@ -69254,11 +69461,11 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       };
       await this.recovery.archiveStaleIntent(evidence2, confirmedReason, verifyArchivedOnDisk);
     }).catch((error) => {
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
       throw error;
     });
-    this.recoveryBlocked = this.recovery.unresolved;
+    this.refreshRecoveryBlocked();
     this.redrawApplicationViews();
     new import_obsidian28.Notice(
       this.recovery.unresolved ? "Recovery state updated; open Diagnostics \u2192 Gateway recovery for details." : "Stale unresolved request archived as non-executable evidence; canonical writes are unblocked."
@@ -69336,11 +69543,11 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
         const confirmation = await this.gateway.settle(outcome);
         await this.finishConfirmedWrite(confirmation);
       });
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       if (!this.recovery.unresolved) this.redrawApplicationViews();
       new import_obsidian28.Notice("The recovered Gateway write is settled.");
     } catch (error) {
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
       if (!this.recovery.unresolved) {
         this.practiceState?.noteGatewaySettlement({
@@ -69431,13 +69638,13 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
           );
         }
       });
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
       new import_obsidian28.Notice(
         this.recovery.unresolved ? "Core evidence was updated; open Diagnostics \u2192 Gateway recovery for next steps." : "Core confirmed the prior write and LearningOS settled recovery."
       );
     } catch (error) {
-      this.recoveryBlocked = this.recovery.unresolved;
+      this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
       new import_obsidian28.Notice(errorMessage4(error));
     }
@@ -69634,7 +69841,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       new import_obsidian28.Notice("Recovered the prior write; newer canonical changes are also present.");
     }
     await this.recovery.settleConfirmed(owner);
-    this.recoveryBlocked = this.recovery.unresolved;
+    this.refreshRecoveryBlocked();
     if (owner.envelope.capability === "unit.map.import" && !this.recovery.unresolved && !this.recoveryBlocked) {
       const file = owner.envelope.payload.file;
       if (typeof file === "string" && file) {
@@ -69674,6 +69881,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
    * `--expected-snapshot` the other had already invalidated.
    */
   async mutate(action, { reload = true, healStaleProjection = true } = {}) {
+    if (this.settingsCoordinator?.uncertainty) this.recoveryBlocked = true;
     if (this.recoveryBlocked) {
       this.notify(GATEWAY_RECOVERY_BLOCKED);
       throw new GatewayError(

@@ -342,6 +342,14 @@ function makeApp(vaultRoot) {
     ].map((c) => ({ ...c, name: path.basename(c.path) }));
   }
 
+  /* The plugin's settings file is the one writable path in the fixture, and
+     production reads it back to prove a recovery publication.  Each app starts
+     from the fixture's own settings (none), so a write from an earlier test
+     cannot leak into this one; tests that need a prior state seed `_data`. */
+  const settingsPath = `.obsidian/plugins/learningos-ui/data.json`;
+  fs.rmSync(path.join(vaultRoot, settingsPath), { force: true });
+  fs.rmSync(path.join(vaultRoot, `${settingsPath}.tmp`), { force: true });
+
   const leaves = [];
   const workspaceListeners = new Map();
   const vaultListeners = new Map();
@@ -358,6 +366,13 @@ function makeApp(vaultRoot) {
         write: async (p, data) => {
           const expected = `${app._plugin?.manifest?.dir || '.obsidian/plugins/learningos-ui'}/data.json`;
           if (p !== expected) throw new Error(`test vault is read-only: ${p}`);
+          /* Production `saveData` replaces the plugin's real settings file, and
+             the plugin reads that file back after a recovery publication to
+             prove what it wrote. A port that only updated `_data` would make
+             the read-back observe the previous file. */
+          const target = path.join(vaultRoot, p);
+          fs.mkdirSync(path.dirname(target), { recursive: true });
+          fs.writeFileSync(target, data, 'utf8');
           if (app._plugin) app._plugin._data = JSON.parse(data);
         },
       },
