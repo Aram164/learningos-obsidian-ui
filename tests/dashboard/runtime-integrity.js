@@ -150,10 +150,21 @@ module.exports = async function run() {
   }
   for (const boundary of ['settings', 'manifest']) {
     const app = makeApp(FIXTURE);
+    /* Startup reads the settings file directly now, so the settings boundary
+       is that read — hold it, not `loadData`. */
+    const root = app.vault.adapter.getBasePath();
+    const prior = globalThis.__learningosUiSettingsCoordinators?.get(root);
+    if (prior) await prior.tail.catch(() => undefined);
+    const pluginDir = '.obsidian/plugins/learningos-ui';
+    const settingsPath = path.join(root, pluginDir, 'data.json');
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+    fs.writeFileSync(settingsPath, '{"uiDesign":"__base_views__"}', 'utf8');
     const plugin = new LearningOSUI(app); app._plugin = plugin;
     let release = null;
     if (boundary === 'settings') {
-      plugin.loadData = () => new Promise(resolve => { release = resolve; });
+      const read = app.vault.adapter.read;
+      app.vault.adapter.read = name => name === `${pluginDir}/data.json`
+        ? new Promise(resolve => { release = resolve; }) : read(name);
     } else {
       const read = app.vault.adapter.read;
       app.vault.adapter.read = name => name === 'generated/manifest.json'
@@ -163,7 +174,9 @@ module.exports = async function run() {
     for (let n = 0; n < 100 && !release; n += 1) await tick();
     if (!release) throw new Error(`startup never reached ${boundary} boundary`);
     plugin.onunload();
-    release(boundary === 'settings' ? {} : fs.readFileSync(path.join(FIXTURE, 'generated/manifest.json'), 'utf8'));
+    release(boundary === 'settings'
+      ? '{"uiDesign":"__base_views__"}'
+      : fs.readFileSync(path.join(FIXTURE, 'generated/manifest.json'), 'utf8'));
     await starting;
     check(`unload during ${boundary} read prevents late view registration`,
       !plugin.isLifecycleActive() && Object.keys(plugin.views).length === 0);

@@ -32,6 +32,7 @@ const {
   answerProjectionObservation,
   gatewayRefusal,
   FIXTURE_SNAPSHOT,
+  HEALTH_REPORT_FIXTURE,
 } = require('./support');
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -2469,4 +2470,265 @@ module.exports = async function run() {
       simulateApplicationRestart();
     }
   }
+
+    // ---------------------------------------------------------------------
+    // G01 — strict startup and archive integrity (P6)
+    //
+    // Startup reads the bytes, not `loadData`: a file that is not strict JSON,
+    // or an archive row that cannot re-derive its own identity, must block
+    // every writer instead of starting from a silently normalized clear state.
+    // ---------------------------------------------------------------------
+    heading('G01 strict startup and archive integrity (P6)');
+
+    const archiveEnvelope = JSON.parse(envelopeJson);
+    const archiveDigest = 'sha256:' + require('node:crypto').createHash('sha256')
+      .update(JSON.stringify(prepared)).digest('hex');
+    const archiveRow = {
+      schema_version: 1,
+      archive_id: `archive-${archiveDigest.slice('sha256:'.length, 'sha256:'.length + 16)}`,
+      archived_at: '2026-12-10T00:00:00.000Z',
+      classification: 'stale',
+      status: 'abandoned-not-replayed',
+      capability: archiveEnvelope.capability,
+      request_id: archiveEnvelope.request_id,
+      idempotency_key: archiveEnvelope.idempotency_key,
+      created_at: prepared.created_at,
+      reason: 'Reviewed stale.',
+      evidence_sha256: archiveDigest,
+      evidence: clone(prepared),
+    };
+    const startupDocument = (archive) => JSON.stringify({
+      uiDesign: '__base_views__',
+      uiDrafts: { inbox: { title: '', text: '' }, garden: { title: '', text: '' } },
+      gatewayRecovery: null,
+      gatewayRecoveryArchive: archive,
+    }, null, 2);
+    const liveEnvelopes = [];
+    const confirmRunLos = (plugin) => (args, callback, stdin) => {
+      if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: plugin.store.snapshotId }), '');
+      if (args[0] === 'health-report') return callback(null, JSON.stringify(HEALTH_REPORT_FIXTURE), '');
+      if (answerProjectionObservation(plugin, args, callback)) return;
+      if (!stdin) return callback(null, JSON.stringify({ ok: true }), '');
+      const envelope = JSON.parse(stdin);
+      liveEnvelopes.push(envelope);
+      return callback(null, JSON.stringify(gatewayConfirmation(envelope)), '');
+    };
+    const startupBoot = async (rawText) => {
+      const app = makeApp(FIXTURE);
+      const root = app.vault.adapter.getBasePath();
+      const dir = '.obsidian/plugins/learningos-ui';
+      fs.mkdirSync(path.join(root, dir), { recursive: true });
+      const dataPath = path.join(root, dir, 'data.json');
+      // A previous app in this process may still have a save queued; let it
+      // land before writing this startup's bytes, or it overwrites them.
+      const prior = globalThis.__learningosUiSettingsCoordinators?.get(root);
+      if (prior) await prior.tail.catch(() => undefined);
+      // Each startup witness is a new process: a fault latched by the previous
+      // boot must not survive into this one.
+      simulateApplicationRestart();
+      if (rawText !== null) fs.writeFileSync(dataPath, rawText, 'utf8');
+      const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test', dir });
+      plugin.writeSettingsAtomically = null;
+      plugin.runLos = confirmRunLos(plugin);
+      app._plugin = plugin;
+      await plugin.onload();
+      return {
+        app,
+        plugin,
+        dataPath,
+        read: () => fs.readFileSync(dataPath, 'utf8'),
+        digest: () => require('node:crypto').createHash('sha256').update(fs.readFileSync(dataPath)).digest('hex'),
+      };
+    };
+
+    // G01-S1 / G01-S11: a fully verified archive beside a null slot starts
+    // legitimately, stays non-executable history, and never reaches a consumer.
+    {
+      const vault = await startupBoot(startupDocument([archiveRow]));
+      check('G01-S1 a valid archive and null active slot start legitimately', 
+        vault.plugin.gatewayRecoveryState().kind === 'clear'
+        && vault.plugin.archivedRecovery().length === 1
+        && vault.plugin.archivedRecovery()[0].archive_id === archiveRow.archive_id
+        && vault.plugin.recoveryStartupFault() === null
+        && vault.plugin.recoveryBlocked === false);
+      check('G01-S11 archived evidence cannot enter executable recovery consumers',
+        vault.plugin.recovery.replayable() === null
+        && vault.plugin.recovery.state.kind === 'clear');
+      liveEnvelopes.length = 0;
+      await vault.plugin.mutate(() => vault.plugin.gateway.captureText('a new thought after archival'));
+      check('G01-S11 a later write is new, never a replay of archived evidence',
+        liveEnvelopes.length === 1
+        && liveEnvelopes[0].request_id !== archiveRow.request_id);
+      vault.plugin.onunload();
+    }
+
+    // G01-S2 / G01-S8 / G01-S10: a malformed archive blocks, reports, and
+    // leaves the file byte-identical through autosave and unload.
+    {
+      const vault = await startupBoot(startupDocument([{ bogus: true }]));
+      check('G01-S2 a malformed archive beside a null slot blocks startup',
+        vault.plugin.gatewayRecoveryState().kind === 'archive-corrupt'
+        && vault.plugin.recoveryStartupFault()?.kind === 'archive-corrupt'
+        && vault.plugin.recoveryBlocked === true
+        && vault.plugin.recoveryStartupFault().message.includes('malformed archive entry'));
+      let refused = null;
+      await vault.plugin.mutate(() => vault.plugin.gateway.captureText('must not start'))
+        .catch((error) => { refused = error; });
+      check('G01-S2 canonical writes refuse while the archive is corrupt',
+        refused?.gatewayCode === 'RECOVERY_REQUIRED');
+      await vault.app.workspace._ready();
+      await vault.plugin.nav.openDiagnostics();
+      const diagnostics = vault.app.workspace.getLeavesOfType(VIEW.diagnostics)[0].view;
+      check('G01-S10 Diagnostics reports the startup fault truthfully',
+        diagnostics.contentEl.getAttribute('data-los-recovery-startup-fault') === 'archive-corrupt'
+        && diagnostics.contentEl.allText().includes('could not verify the plugin settings'));
+      const before = vault.digest();
+      const outcome = await vault.plugin.persistSettingsWithOutcome('best-effort');
+      check('G01-S8 an autosave under a startup fault is refused', outcome === 'refused-integrity');
+      vault.plugin.onunload();
+      check('G01-S8 unload cannot overwrite corrupt bytes', vault.digest() === before);
+    }
+
+    // G01-S3 / G01-S4: the file itself must be strict JSON. Duplicate keys and
+    // non-finite numbers are invisible to a lenient parse and corrupt under it.
+    for (const { label, raw } of [
+      {
+        label: 'G01-S3 duplicate raw JSON keys block startup',
+        raw: '{"uiDesign":"__base_views__","gatewayRecovery":null,"gatewayRecoveryArchive":[],'
+          + '"uiDrafts":{"inbox":{"title":"","text":""},"inbox":{"title":"","text":"dup"}}}',
+      },
+      {
+        label: 'G01-S4 non-finite raw JSON numbers block startup',
+        raw: '{"uiDesign":"__base_views__","gatewayRecovery":null,"gatewayRecoveryArchive":[],"someNumber":NaN}',
+      },
+    ]) {
+      const vault = await startupBoot(raw);
+      const before = vault.digest();
+      check(label,
+        vault.plugin.recoveryStartupFault()?.kind === 'malformed-settings'
+        && vault.plugin.recoveryBlocked === true);
+      await vault.plugin.persistSettingsWithOutcome('best-effort');
+      vault.plugin.onunload();
+      check(`${label.split(' ')[0]} the corrupt bytes survive autosave and unload unchanged`,
+        vault.digest() === before);
+    }
+
+    // G01-S5 / G01-S6 / G01-S7: every archive row re-derives its digest,
+    // archive identity and request identity; duplicates refuse.
+    for (const { label, archive, reason } of [
+      {
+        label: 'G01-S5 a corrupt archive digest blocks startup',
+        archive: [{ ...archiveRow, evidence_sha256: `sha256:${'0'.repeat(64)}` }],
+        reason: /digest of its evidence/,
+      },
+      {
+        label: 'G01-S6 an archive request identity mismatch blocks startup',
+        archive: [{ ...archiveRow, request_id: 'req-spoofed' }],
+        reason: /request identity/,
+      },
+      {
+        label: 'G01-S7 a duplicate archive identity blocks startup',
+        archive: [archiveRow, { ...archiveRow }],
+        reason: /duplicate archive_id/,
+      },
+    ]) {
+      const vault = await startupBoot(startupDocument(archive));
+      check(label,
+        vault.plugin.recoveryStartupFault()?.kind === 'archive-corrupt'
+        && reason.test(vault.plugin.recoveryStartupFault().message)
+        && vault.plugin.recoveryBlocked === true);
+      vault.plugin.onunload();
+    }
+
+    // G01-S9: a valid file is re-read and re-synced on restart; the fault does
+    // not exist because nothing failed.
+    {
+      const vault = await startupBoot(startupDocument([archiveRow]));
+      vault.plugin.onunload();
+      simulateApplicationRestart();
+      const restarted = await startupBoot(vault.read());
+      check('G01-S9 valid durable revalidation permits restart',
+        restarted.plugin.recoveryStartupFault() === null
+        && restarted.plugin.gatewayRecoveryState().kind === 'clear'
+        && restarted.plugin.archivedRecovery().length === 1
+        && restarted.plugin.recoveryBlocked === false);
+      restarted.plugin.onunload();
+    }
+
+    // Non-desktop fallback: recovery/archive state is never written with the
+    // weaker adapter path, even when only the archive carries authority.
+    {
+      const app = makeApp(FIXTURE);
+      app.vault.adapter.getBasePath = () => '';
+      const plugin = new LearningOSUI(app, {
+        id: 'learningos-ui', version: 'test', dir: '.obsidian/plugins/learningos-ui',
+      });
+      plugin.writeSettingsAtomically = null;
+      plugin._data = { uiDesign: '__base_views__', gatewayRecoveryArchive: [] };
+      app._plugin = plugin;
+      await plugin.onload();
+      plugin.settingsCoordinator.verifiedRecovery = {
+        version: 1, gatewayRecovery: null, gatewayRecoveryArchive: [{ schema_version: 1 }],
+      };
+      let error = null;
+      await plugin.persistSettings('best-effort').catch((e) => { error = e; });
+      check('a non-desktop port refuses to write archive authority non-atomically',
+        error !== null && /non-atomically/.test(error.message));
+      plugin.onunload();
+    }
+
+    // G01-S9 (negative): readability is not durability. A restart that cannot
+    // re-sync the file and its directory must block instead of trusting bytes.
+    {
+      const vault = await startupBoot(startupDocument([archiveRow]));
+      vault.plugin.onunload();
+      simulateApplicationRestart();
+      const fsPromises = require('node:fs/promises');
+      const originalOpen = fsPromises.open;
+      fsPromises.open = async (...args) => {
+        const handle = await originalOpen(...args);
+        const target = String(args[0]);
+        const stat = await handle.stat();
+        if (stat.isDirectory() && target.endsWith('/.obsidian/plugins/learningos-ui')) {
+          return new Proxy(handle, {
+            get(object, property) {
+              if (property === 'sync') {
+                return async () => {
+                  throw Object.assign(new Error('EIO: i/o error, fsync'), { code: 'EIO' });
+                };
+              }
+              const value = Reflect.get(object, property);
+              return typeof value === 'function' ? value.bind(object) : value;
+            },
+          });
+        }
+        return handle;
+      };
+      try {
+        const undurable = await startupBoot(vault.read());
+        check('G01-S9 a restart that cannot re-sync the settings bytes blocks',
+          undurable.plugin.recoveryStartupFault()?.kind === 'durability-unconfirmed'
+          && undurable.plugin.recoveryBlocked === true);
+        undurable.plugin.onunload();
+      } finally {
+        fsPromises.open = originalOpen;
+      }
+    }
+
+    // G01-S12: legacy/migration documents without recovery fields stay valid.
+    {
+      const vault = await startupBoot('{"uiDesign":"__base_views__","pinHome":false}');
+      check('G01-S12 a legacy document without recovery fields starts clear',
+        vault.plugin.recoveryStartupFault() === null
+        && vault.plugin.gatewayRecoveryState().kind === 'clear'
+        && vault.plugin.archivedRecovery().length === 0
+        && vault.plugin.recoveryBlocked === false);
+      vault.plugin.onunload();
+      const absent = await startupBoot(null);
+      check('G01-S12 an absent file remains a valid first install',
+        absent.plugin.recoveryStartupFault() === null
+        && absent.plugin.gatewayRecoveryState().kind === 'clear');
+      absent.plugin.onunload();
+    }
+
 };

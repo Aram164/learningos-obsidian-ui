@@ -63,6 +63,7 @@ type DiagnosticsPlugin = Pick<
   | 'manifest'
   | 'readBuildInfo'
   | 'recoveryWriteUncertainty'
+  | 'recoveryStartupFault'
   | 'recheckRestoredEvidence'
   | 'resolvePython'
   | 'retryRecoveredWrite'
@@ -871,6 +872,10 @@ export class DiagnosticsView extends ItemView {
       'data-los-recovery-write-uncertain',
       this.plugin.recoveryWriteUncertainty()?.kind ?? 'no',
     );
+    root.setAttr(
+      'data-los-recovery-startup-fault',
+      this.plugin.recoveryStartupFault()?.kind ?? 'no',
+    );
   }
 
   /**
@@ -891,6 +896,22 @@ export class DiagnosticsView extends ItemView {
       'Gateway recovery',
       'One unresolved canonical write, if there is one.',
     );
+    const startupFault = this.plugin.recoveryStartupFault();
+    if (startupFault) {
+      /* The file this process would write over is the only evidence that
+         anything is wrong. Saying "no unresolved Gateway write" while the
+         settings themselves failed verification would be a false all-clear. */
+      const warning = panel.createDiv({ cls: 'los-recovery-uncertainty' });
+      warning.setAttr('data-los-recovery-startup-fault', startupFault.kind);
+      warning.createEl('p', {
+        text: 'LearningOS could not verify the plugin settings it read at startup. Canonical writes and settings saves are blocked, and the file is preserved exactly as found. Repair or restore the file, then restart Obsidian.',
+      });
+      factList(warning, [
+        ['Failure', startupFault.kind],
+        ['Observed at', startupFault.at],
+        ['Detail', startupFault.message],
+      ]);
+    }
     const uncertainty = this.plugin.recoveryWriteUncertainty();
     if (uncertainty) {
       /* A third state, and the one a learner is most likely to meet after a
@@ -923,10 +944,12 @@ export class DiagnosticsView extends ItemView {
           unavailable: 'Core history was temporarily unavailable. Re-check Core evidence once Core is reachable.',
         };
         panel.createEl('p', { cls: 'los-micro', text: guidance[state.classification] ?? state.error });
-      } else if (state.kind === 'malformed') {
+      } else if (state.kind === 'malformed' || state.kind === 'archive-corrupt') {
         panel.createEl('p', {
           cls: 'los-micro',
-          text: 'This record failed structural or integrity verification. It remains non-executable and cannot be auto-cleared.',
+          text: state.kind === 'archive-corrupt'
+            ? 'The archived Gateway evidence failed integrity verification. It stays non-executable and blocks every write until the file is repaired.'
+            : 'This record failed structural or integrity verification. It remains non-executable and cannot be auto-cleared.',
         });
       }
       const actions = root.createDiv({ cls: 'los-actions' });

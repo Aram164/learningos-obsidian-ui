@@ -28,6 +28,7 @@ import { PracticeSessionStore } from './application/practice-state';
 import { ShelvingChoiceStore } from './features/shelving/selection';
 import {
   createExclusiveFile,
+  ensureExistingRegularFileDurable,
   ensureSafeVaultPath,
   replaceFileAtomically,
   resolveExistingSafeVaultPath,
@@ -41,7 +42,9 @@ import {
   RecoveryPersistenceUncertainError,
   RecoveryWriteAuthorityError,
   SettingsGatewayRecoveryStore,
+  StartupIntegrityError,
   projectionSettlement,
+  validatePersistedGatewayRecoveryArchive,
   validateRawGatewayRecoveryArchive,
   type ArchivedRecoveryEntryV1,
   type GatewayRecoveryState,
@@ -49,6 +52,8 @@ import {
   type RecoveryWriteUncertainty,
   type RecoveryWriteUncertaintyKind,
   type SettingsSaveMode,
+  type StartupIntegrityFault,
+  type StartupIntegrityKind,
 } from './application/gateway-recovery';
 import type { AppSurface, LearningOSSettings } from './app/surface';
 import {
@@ -87,11 +92,27 @@ import { SessionEndModal } from './settings';
 import type { ProjectionRecord } from './contracts/manifest';
 import { asString } from './projection/readers';
 
+/** One notice that names the fact without quoting any payload bytes. */
+function startupIntegrityNotice(fault: StartupIntegrityFault): string {
+  switch (fault.kind) {
+    case 'malformed-settings':
+      return 'LearningOS refused to load its settings because data.json is not strict JSON. Canonical writes and settings saves are blocked; the file is preserved exactly as found. Open Diagnostics → Gateway recovery, repair or restore the file, then restart Obsidian.';
+    case 'archive-corrupt':
+      return 'LearningOS found archived Gateway evidence that fails integrity verification. Canonical writes and settings saves are blocked and the file is preserved exactly as found. Open Diagnostics → Gateway recovery for the failing row.';
+    case 'durability-unconfirmed':
+      return 'LearningOS could not confirm that its settings file is durably stored. Canonical writes and settings saves are blocked; restart Obsidian after checking the disk.';
+  }
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export type SettingsSaveOutcome = 'persisted' | 'skipped-inactive' | 'refused-uncertain';
+export type SettingsSaveOutcome =
+  | 'persisted'
+  | 'skipped-inactive'
+  | 'refused-uncertain'
+  | 'refused-integrity';
 
 interface VerifiedRecoverySnapshot {
   version: number;
@@ -111,6 +132,12 @@ interface SettingsSaveCoordinator {
    * clears it by reading the file from disk again.
    */
   uncertainty: RecoveryWriteUncertainty | null;
+  /**
+   * Set once startup could not prove the persisted file is valid (G01a).
+   * Sticky like `uncertainty`: a replacement instance inherits it, and only a
+   * fresh process that finds strictly valid bytes may clear it.
+   */
+  startupFault: StartupIntegrityFault | null;
 }
 
 interface LearningOSProcessState {
@@ -139,6 +166,9 @@ function settingsCoordinator(vaultRoot: string): SettingsSaveCoordinator {
     if (!('uncertainty' in existing)) {
       (existing as { uncertainty: RecoveryWriteUncertainty | null }).uncertainty = null;
     }
+    if (!('startupFault' in existing)) {
+      (existing as { startupFault: StartupIntegrityFault | null }).startupFault = null;
+    }
     return existing;
   }
   const created: SettingsSaveCoordinator = {
@@ -147,6 +177,7 @@ function settingsCoordinator(vaultRoot: string): SettingsSaveCoordinator {
     recoveryVersion: 0,
     verifiedRecovery: null,
     uncertainty: null,
+    startupFault: null,
   };
   settingsCoordinators.set(vaultRoot, created);
   return created;
@@ -285,7 +316,8 @@ export class LearningOSUI extends Plugin implements AppSurface {
     }
     const hasRecoveryState = (payload.gatewayRecovery !== null && payload.gatewayRecovery !== undefined)
       || (Array.isArray(payload.gatewayRecoveryArchive) && payload.gatewayRecoveryArchive.length > 0)
-      || this.settingsCoordinator?.verifiedRecovery?.gatewayRecovery != null;
+      || this.settingsCoordinator?.verifiedRecovery?.gatewayRecovery != null
+      || (this.settingsCoordinator?.verifiedRecovery?.gatewayRecoveryArchive as unknown[] | undefined)?.length;
     if (mode === 'required-recovery' || hasRecoveryState) {
       throw new Error(
         'Atomic plugin settings persistence requires a desktop vault filesystem path; canonical recovery state was not written non-atomically.',
@@ -325,6 +357,9 @@ export class LearningOSUI extends Plugin implements AppSurface {
       }
       return Promise.resolve('skipped-inactive');
     }
+    if (coordinator.startupFault) {
+      return this.refuseStartupIntegritySave(coordinator.startupFault, mode);
+    }
     if (mode === 'required-recovery' && !this.isLifecycleActive()) {
       return Promise.reject(new Error('Plugin lifecycle is inactive; required recovery settings save refused.'));
     }
@@ -334,6 +369,11 @@ export class LearningOSUI extends Plugin implements AppSurface {
       // A queued save can be overtaken by a publication that failed while it
       // waited; it must not write over the bytes nobody could verify.
       if (coordinator.uncertainty) return this.refuseUncertainSave(coordinator, mode);
+      // A startup fault discovered while this save waited refuses it too: the
+      // file on disk is the only evidence, and a write would replace it.
+      if (coordinator.startupFault) {
+        return this.refuseStartupIntegritySave(coordinator.startupFault, mode);
+      }
       if (mode === 'required-recovery') {
         if (!this.isLifecycleActive() || coordinator.generation !== generation) {
           throw new Error('Plugin lifecycle became inactive before required recovery settings save could execute.');
@@ -394,6 +434,17 @@ export class LearningOSUI extends Plugin implements AppSurface {
       return Promise.reject(new RecoveryWriteAuthorityError(uncertainty));
     }
     return Promise.resolve('refused-uncertain');
+  }
+
+  /** Startup corruption refuses every writer; required ones must fail loudly. */
+  private refuseStartupIntegritySave(
+    fault: StartupIntegrityFault,
+    mode: SettingsSaveMode,
+  ): Promise<SettingsSaveOutcome> {
+    if (mode === 'required-recovery') {
+      return Promise.reject(new StartupIntegrityError(fault));
+    }
+    return Promise.resolve('refused-integrity');
   }
 
   /**
@@ -466,6 +517,9 @@ export class LearningOSUI extends Plugin implements AppSurface {
 
   /** Atomic create-if-absent publication for restored plugin state (R04). */
   async publishRestoredPluginState(settings: LearningOSSettings): Promise<void> {
+    if (this.settingsCoordinator?.startupFault) {
+      throw new StartupIntegrityError(this.settingsCoordinator.startupFault);
+    }
     if (this.settingsCoordinator?.uncertainty) {
       throw new Error('Refusing plugin-state restore while a prior settings publication is unverified; the current file is preserved.');
     }
@@ -505,6 +559,85 @@ export class LearningOSUI extends Plugin implements AppSurface {
     verify: RecoveryPersistenceVerifier | null = null,
   ): Promise<void> {
     await this.persistSettingsWithOutcome(mode, verify);
+  }
+
+  /**
+   * Read the persisted settings document strictly, before any normalization.
+   *
+   * `loadData()` runs a lenient `JSON.parse`: duplicate keys silently keep the
+   * last value, and a file it cannot parse becomes `null` — indistinguishable
+   * from a fresh install.  Recovery integrity starts from the bytes, so this
+   * reads them through the same O_NOFOLLOW boundary the write uses and refuses
+   * anything that is not strict JSON.
+   */
+  private async readStartupSettings(): Promise<
+    | { readonly kind: 'absent' }
+    | { readonly kind: 'invalid'; readonly message: string }
+    | { readonly kind: 'valid'; readonly text: string; readonly value: Record<string, unknown> }
+  > {
+    const { dir } = this.manifest ?? {};
+    if (!dir) return { kind: 'invalid', message: 'Obsidian did not provide the plugin settings directory.' };
+    let text: string | null;
+    try {
+      text = await this.readPersistedSettingsText(`${dir}/data.json`);
+    } catch (error: unknown) {
+      return { kind: 'invalid', message: `the settings file could not be read: ${errorMessage(error)}` };
+    }
+    if (text === null) return { kind: 'absent' };
+    let parsed: unknown;
+    try {
+      parsed = strictParseJson(text);
+    } catch (error: unknown) {
+      return { kind: 'invalid', message: `the settings file is not strict JSON (${errorMessage(error)})` };
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { kind: 'invalid', message: 'the settings file is not a JSON object.' };
+    }
+    return { kind: 'valid', text, value: parsed as Record<string, unknown> };
+  }
+
+  /**
+   * Re-establish that the bytes startup just accepted are durable.
+   *
+   * A restart is the documented way out of an unverified publication, so it
+   * has to prove the same facts the publication would have: the file still
+   * holds these bytes, its data and directory entries are synced, and a
+   * re-read agrees.  A non-desktop port has no durability boundary to offer;
+   * it is not asked to pretend it has one.
+   */
+  private async verifyStartupSettingsDurability(text: string): Promise<void> {
+    if (this.writeSettingsAtomically) return;
+    const base = this.desktopVaultBasePath();
+    const { dir } = this.manifest ?? {};
+    if (!base || !dir) return;
+    try {
+      const target = resolveExistingSafeVaultPath(base, `${dir}/data.json`);
+      if (target === null) {
+        this.flagStartupIntegrityFault(
+          'malformed-settings',
+          'the settings file disappeared during startup verification.',
+        );
+        return;
+      }
+      if (!await ensureExistingRegularFileDurable(target, text)) {
+        this.flagStartupIntegrityFault(
+          'malformed-settings',
+          'the settings file changed during startup verification.',
+        );
+      }
+    } catch (error: unknown) {
+      this.flagStartupIntegrityFault('durability-unconfirmed', errorMessage(error));
+    }
+  }
+
+  /** First cause wins; the fault is process-wide so a replacement inherits it. */
+  private flagStartupIntegrityFault(kind: StartupIntegrityKind, message: string): void {
+    const coordinator = this.settingsCoordinator;
+    if (!coordinator) return;
+    if (!coordinator.startupFault) {
+      coordinator.startupFault = { kind, message, at: new Date().toISOString() };
+    }
+    this.recoveryBlocked = true;
   }
 
   /**
@@ -636,12 +769,33 @@ export class LearningOSUI extends Plugin implements AppSurface {
     // and later overwriting a half-settled settings file.
     await coordinator.tail;
     if (!this.isLifecycleActive()) return;
-    const loadedSettings = await this.loadData<
-      Partial<LearningOSSettings> | null
-    >();
+    const startupRead = await this.readStartupSettings();
     if (!this.isLifecycleActive()) return;
-    const savedSettings = loadedSettings ?? {};
+    let loadedSettings: Partial<LearningOSSettings> | null = null;
+    if (startupRead.kind === 'valid') {
+      loadedSettings = startupRead.value as Partial<LearningOSSettings>;
+    } else if (startupRead.kind === 'absent') {
+      // First installs and ports have no file yet; the host loader is the only
+      // source then.  A file that exists is never read through it: lenient
+      // parsing is exactly what this startup path must not trust.
+      loadedSettings = await this.loadData<Partial<LearningOSSettings> | null>();
+      if (!this.isLifecycleActive()) return;
+    } else {
+      this.flagStartupIntegrityFault('malformed-settings', startupRead.message);
+    }
+    if (startupRead.kind === 'valid' && !coordinator.startupFault) {
+      await this.verifyStartupSettingsDurability(startupRead.text);
+      if (!this.isLifecycleActive()) return;
+    }
+    const savedSettings = (loadedSettings ?? {}) as Partial<LearningOSSettings>;
     const savedUiDesign = savedSettings.uiDesign;
+    const archiveValidation = await validatePersistedGatewayRecoveryArchive(
+      savedSettings.gatewayRecoveryArchive,
+    );
+    if (!this.isLifecycleActive()) return;
+    if (!archiveValidation.ok) {
+      this.flagStartupIntegrityFault('archive-corrupt', archiveValidation.reason);
+    }
 
     this.settings = {
       ...DEFAULT_SETTINGS,
@@ -650,11 +804,16 @@ export class LearningOSUI extends Plugin implements AppSurface {
         ? BASE_VIEWS_DESIGN_ID
         : normalizeInterfaceDesign(savedUiDesign),
       uiDrafts: normalizeUiDrafts(savedSettings.uiDrafts),
-      gatewayRecoveryArchive: savedSettings.gatewayRecoveryArchive === undefined
-        ? []
-        : (cloneJsonValue(savedSettings.gatewayRecoveryArchive) as unknown[]),
+      gatewayRecoveryArchive: archiveValidation.ok
+        ? (archiveValidation.entries.map((entry) => cloneJsonValue(entry)) as unknown[])
+        : (savedSettings.gatewayRecoveryArchive === undefined
+          ? []
+          : (cloneJsonValue(savedSettings.gatewayRecoveryArchive) as unknown[])),
     };
-    this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
+    // Only bytes that passed strict parsing and full archive verification may
+    // seed the snapshot a later autosave merges into.  Seeding earlier would
+    // let an unverified clearance/archive overwrite itself.
+    if (!coordinator.startupFault) this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
     this.drafts = new DraftStore(this.settings, () => this.persistSettings('best-effort'));
     this.recovery = new SettingsGatewayRecoveryStore(
       this.settings,
@@ -669,15 +828,22 @@ export class LearningOSUI extends Plugin implements AppSurface {
     this.gateway = new GatewayClient(this);
     this.aiActions = new AIActionClient(this);
     try {
-      if (!loadedSettings) await this.restoreStagedPluginState();
+      if (!loadedSettings && startupRead.kind !== 'invalid' && !coordinator.startupFault) {
+        await this.restoreStagedPluginState();
+      }
     } catch (error: unknown) {
       this.notify(`LearningOS plugin-state restore stopped: ${errorMessage(error)}`);
       throw error;
     }
     if (!this.isLifecycleActive()) return;
-    const recoveryState = await this.recovery.load();
+    const recoveryState = await this.recovery.load(archiveValidation);
     if (!this.isLifecycleActive()) return;
-    if (coordinator.uncertainty) {
+    if (coordinator.startupFault) {
+      // Startup could not prove the file it read is the file it may keep.
+      // Every writer is refused above; this state is for the person.
+      this.refreshRecoveryBlocked();
+      this.notify(startupIntegrityNotice(coordinator.startupFault));
+    } else if (coordinator.uncertainty) {
       // A replacement instance must not clear a publication the process could
       // not verify.  The file stays untouched; only a new Obsidian process
       // re-reads it and decides what the bytes actually say.
@@ -739,6 +905,12 @@ export class LearningOSUI extends Plugin implements AppSurface {
     if (state.kind === 'malformed') {
       this.recoveryBlocked = true;
       this.notify('LearningOS found an unreadable record of an unfinished write and will not send anything until it is reviewed. Open Diagnostics → Gateway recovery.');
+      return;
+    }
+    if (state.kind === 'archive-corrupt') {
+      // The startup fault already explained this in one notice; keep the
+      // block and let Diagnostics carry the detail.
+      this.recoveryBlocked = true;
       return;
     }
     if (state.kind === 'restore-blocked') {
@@ -993,6 +1165,11 @@ export class LearningOSUI extends Plugin implements AppSurface {
     return this.settingsCoordinator?.uncertainty ?? null;
   }
 
+  /** Whether startup could prove the persisted file valid, and why not. */
+  recoveryStartupFault(): StartupIntegrityFault | null {
+    return this.settingsCoordinator?.startupFault ?? null;
+  }
+
   /**
    * Canonical writes stay blocked while either a transition or a publication
    * is unresolved; the second half is what a stale instance would otherwise
@@ -1000,7 +1177,8 @@ export class LearningOSUI extends Plugin implements AppSurface {
    */
   private refreshRecoveryBlocked(): void {
     this.recoveryBlocked = this.recovery?.unresolved === true
-      || this.settingsCoordinator?.uncertainty != null;
+      || this.settingsCoordinator?.uncertainty != null
+      || this.settingsCoordinator?.startupFault != null;
   }
 
   /** Archived stale intents that were reviewed and removed from active recovery. */
@@ -1607,7 +1785,9 @@ export class LearningOSUI extends Plugin implements AppSurface {
   ): Promise<T> {
     // Uncertainty blocks here as well as at the store, so a replacement
     // instance that never recomputed its flag still refuses to start work.
-    if (this.settingsCoordinator?.uncertainty) this.recoveryBlocked = true;
+    if (this.settingsCoordinator?.uncertainty || this.settingsCoordinator?.startupFault) {
+      this.recoveryBlocked = true;
+    }
     if (this.recoveryBlocked) {
       this.notify(GATEWAY_RECOVERY_BLOCKED);
       throw new GatewayError(

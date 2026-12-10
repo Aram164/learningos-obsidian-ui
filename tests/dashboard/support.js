@@ -299,6 +299,14 @@ function heading(title) { group = title; console.log(`\n${title}`); }
 
 async function build(options = {}) {
   const app = makeApp(FIXTURE);
+  /* A previous app in this process may still have a save queued. Let it land,
+     then wipe the file: this app is a fresh process as far as startup
+     integrity is concerned, and must not read the previous test's record. */
+  const prior = globalThis.__learningosUiSettingsCoordinators?.get(app.vault.adapter.getBasePath());
+  if (prior) await prior.tail.catch(() => undefined);
+  const settingsPath = path.join(app.vault.adapter.getBasePath(), '.obsidian/plugins/learningos-ui/data.json');
+  fs.rmSync(settingsPath, { force: true });
+  fs.rmSync(`${settingsPath}.tmp`, { force: true });
   /* Let a test vary one projected field without forking the whole fixture:
    * the fixture stays the single description of a healthy repository, and the
    * test states exactly the one thing it is varying. */
@@ -319,6 +327,13 @@ async function build(options = {}) {
   const envelopes = [];
   calls.envelope = (capability) => envelopes.find((e) => e.capability === capability);
   calls.envelopes = envelopes;
+  /* Startup integrity reads the file, not `loadData`; a witness that needs a
+     particular file writes it here, between the app and the plugin. */
+  if (options.rawSettingsText !== undefined) {
+    const target = path.join(app.vault.adapter.getBasePath(), '.obsidian/plugins/learningos-ui/data.json');
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, options.rawSettingsText, 'utf8');
+  }
   const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test' });
   const rawSettings = options.settings || {};
   plugin._data = Object.prototype.hasOwnProperty.call(rawSettings, 'uiDesign')

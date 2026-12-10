@@ -42,6 +42,7 @@ const {
   makeRestoreBlockedRecord,
   validateGatewayRecoveryRecord,
   validateRawGatewayRecoveryArchive,
+  validatePersistedGatewayRecoveryArchive,
 } = load('src/application/gateway-recovery.ts');
 const { isProjectionConflict, GatewayError } = load('src/contracts/gateway-v1.ts');
 const { asHealthReport } = load('src/contracts/health-report.ts');
@@ -4630,19 +4631,32 @@ function routerPlugin(settings = {}) {
       createdAt: '2026-12-07T00:00:00.000Z',
       updatedAt: '2026-12-07T00:00:00.000Z',
     };
+    const archiveSubject = {
+      schema_version: 2, capability: 'capture.create', channel: 'ui',
+      expected_snapshot: 'sha256:' + '3'.repeat(64), expected_revisions: {}, payload: { text: 'r07' },
+    };
+    const archiveEnvelope = {
+      ...archiveSubject, request_id: 'req-r07-1', idempotency_key: 'idem-r07-1',
+      approval: { kind: 'direct-user-gesture', subject_sha256: await gatewaySubjectSha256(archiveSubject) },
+    };
+    const archiveRecord = {
+      schema_version: 2, phase: 'prepared', created_at: '2026-12-06T00:00:00.000Z',
+      envelope_json: JSON.stringify(archiveEnvelope), confirmation: null, last_error: null, draft_owner: null,
+    };
+    const archiveDigest = await evidenceSha256(archiveRecord);
     const validArchiveEntry = {
       schema_version: 1,
-      archive_id: 'archive-r07-1',
+      archive_id: `archive-${archiveDigest.slice('sha256:'.length, 'sha256:'.length + 16)}`,
       archived_at: '2026-12-07T00:05:00.000Z',
       classification: 'stale',
       status: 'abandoned-not-replayed',
       capability: 'capture.create',
       request_id: 'req-r07-1',
-      idempotency_key: null,
+      idempotency_key: 'idem-r07-1',
       created_at: '2026-12-06T00:00:00.000Z',
       reason: 'Reviewed as stale in Diagnostics.',
-      evidence_sha256: `sha256:${'a'.repeat(64)}`,
-      evidence: { status: 'stale' },
+      evidence_sha256: archiveDigest,
+      evidence: archiveRecord,
     };
     const res = await projectPluginStateForRestore({
       openHomeOnStartup: false,
@@ -4659,7 +4673,7 @@ function routerPlugin(settings = {}) {
       preferredAiProvider: 'missing-provider',
       atlasRecentConcepts: ['concept-1'],
       navigation: { tab: 'home' },
-      gatewayRecoveryArchive: [validArchiveEntry, { bogus: true }],
+      gatewayRecoveryArchive: [validArchiveEntry],
       unknownFutureField: { secretLike: false },
       gatewayRecovery: null,
       uiDrafts: {
@@ -4708,7 +4722,7 @@ function routerPlugin(settings = {}) {
     assert.deepEqual(res.settings.atlasRecentConcepts, []);
     assert.equal('unknownFutureField' in res.settings, false);
     assert.equal(res.settings.gatewayRecoveryArchive.length, 1);
-    assert.equal(res.settings.gatewayRecoveryArchive[0].archive_id, 'archive-r07-1');
+    assert.equal(res.settings.gatewayRecoveryArchive[0].archive_id, validArchiveEntry.archive_id);
     assert.deepEqual(res.settings.uiDrafts.inbox, { title: 'Inbox T', text: 'Inbox B' });
     assert.deepEqual(res.settings.uiDrafts.garden, { title: 'Garden T', text: 'Garden B' });
     assert.deepEqual(res.settings.uiDrafts.stages, { 'u1::s1': { text: 'Stage draft 1' } });
@@ -5177,21 +5191,35 @@ function routerPlugin(settings = {}) {
     assert.equal(validateRawGatewayRecoveryArchive([validRow, validRow]).ok, false);
     assert.equal(validateRawGatewayRecoveryArchive([{ ...validRow, extra: 1 }]).ok, false);
 
-    // 2. archiveStaleIntent rejects raw corrupted/duplicate archive BEFORE normalization
-    for (const badArchive of [
-      [{ bogus: true }],
-      [validRow, validRow],
-      [{ ...validRow, request_id: 'req-spoofed' }],
-      [{ ...validRow, capability: 'garden.create' }],
-      [{ ...validRow, evidence: { ...record, created_at: '1999-01-01T00:00:00.000Z' } }],
-    ]) {
-      const { settings, store } = mkStore(badArchive);
-      await store.load();
+    // 1b. The complete archive pass re-derives every row's identity (G01a).
+    assert.equal((await validatePersistedGatewayRecoveryArchive([validRow])).ok, true);
+    const corruptArchives = [
+      { archive: [{ bogus: true }], reason: /malformed archive entry/ },
+      { archive: [validRow, validRow], reason: /duplicate archive_id/ },
+      { archive: [{ ...validRow, request_id: 'req-spoofed' }], reason: /request identity/ },
+      { archive: [{ ...validRow, capability: 'garden.create' }], reason: /request identity/ },
+      {
+        archive: [{ ...validRow, evidence: { ...record, created_at: '1999-01-01T00:00:00.000Z' } }],
+        reason: /digest of its evidence/,
+      },
+    ];
+
+    // 2. A corrupt archive blocks clear state before archival is even reachable,
+    //    and archiveStaleIntent cannot run from an archive-corrupt store.
+    for (const { archive, reason } of corruptArchives) {
+      const validation = await validatePersistedGatewayRecoveryArchive(archive);
+      assert.equal(validation.ok, false);
+      assert.match(validation.reason, reason);
+      const { settings, store } = mkStore(archive);
+      const state = await store.load();
+      assert.equal(state.kind, 'archive-corrupt', 'corrupt archive must block clear state');
+      assert.match(state.error, /gatewayRecoveryArchive failed integrity verification/);
       await assert.rejects(
-        () => store.archiveStaleIntent(store.status.evidence, 'stale', async () => true),
-        /conflict|disagrees/,
+        () => store.archiveStaleIntent(settings.gatewayRecovery.evidence, 'stale', async () => true),
+        /Only a verified stale unconfirmed intent/,
       );
-      assert.notEqual(settings.gatewayRecovery, null, 'active write block must survive archive conflict');
+      assert.notEqual(settings.gatewayRecovery, null, 'active write block must survive archive corruption');
+      assert.equal(settings.gatewayRecoveryArchive.length, archive.length, 'raw archive bytes are preserved in memory');
       assert.equal(store.unresolved, true);
     }
 
@@ -5234,10 +5262,23 @@ function routerPlugin(settings = {}) {
     }
   });
 
-  await test('B03 restore projection retains unique archived Gateway evidence non-executable and deduplicates corruptions', async () => {
+  await test('G01-S10/B03a restore refuses corrupt archived evidence instead of reporting it restored', async () => {
+    const subject = {
+      schema_version: 2, capability: 'capture.create', channel: 'ui',
+      expected_snapshot: 'sha256:' + '4'.repeat(64), expected_revisions: {}, payload: { text: 'b03' },
+    };
+    const envelope = {
+      ...subject, request_id: 'req-b03-1', idempotency_key: 'idem-b03-1',
+      approval: { kind: 'direct-user-gesture', subject_sha256: await gatewaySubjectSha256(subject) },
+    };
+    const record = {
+      schema_version: 2, phase: 'prepared', created_at: '2026-12-07T01:59:00.000Z',
+      envelope_json: JSON.stringify(envelope), confirmation: null, last_error: null, draft_owner: null,
+    };
+    const digest = await evidenceSha256(record);
     const validRow = {
       schema_version: 1,
-      archive_id: 'archive-b03-1',
+      archive_id: `archive-${digest.slice('sha256:'.length, 'sha256:'.length + 16)}`,
       archived_at: '2026-12-07T02:00:00.000Z',
       classification: 'stale',
       status: 'abandoned-not-replayed',
@@ -5246,24 +5287,54 @@ function routerPlugin(settings = {}) {
       idempotency_key: 'idem-b03-1',
       created_at: '2026-12-07T01:59:00.000Z',
       reason: 'Reviewed stale.',
-      evidence_sha256: `sha256:${'b'.repeat(64)}`,
-      evidence: { schema_version: 2, phase: 'prepared' },
+      evidence_sha256: digest,
+      evidence: record,
     };
-    const res = await projectPluginStateForRestore({
-      gatewayRecovery: null,
-      gatewayRecoveryArchive: [validRow, validRow, { corrupt: true }],
-    }, {
+    const env = {
       executableExists: () => false,
       providerIds: new Set(['manual-bundle']),
       stageCriteria: () => null,
       verifyGateway: async () => 'current',
       verifyAiPrepare: async () => 'current',
-    });
-    assert.equal(res.report.gatewayAction, 'clear', 'archived evidence never becomes executable active recovery');
-    assert.equal(res.settings.gatewayRecovery, null);
-    assert.equal(res.settings.gatewayRecoveryArchive.length, 1);
-    assert.equal(res.settings.gatewayRecoveryArchive[0].archive_id, 'archive-b03-1');
-    assert.ok(res.report.normalized.some((line) => line.includes('gatewayRecoveryArchive')));
+    };
+
+    // A fully verified archive restores as non-executable history beside a clear slot.
+    const clean = await projectPluginStateForRestore({
+      gatewayRecovery: null,
+      gatewayRecoveryArchive: [validRow],
+    }, env);
+    assert.equal(clean.report.gatewayAction, 'clear', 'archived evidence never becomes executable active recovery');
+    assert.equal(clean.settings.gatewayRecovery, null);
+    assert.equal(clean.settings.gatewayRecoveryArchive.length, 1);
+    assert.equal(clean.settings.gatewayRecoveryArchive[0].archive_id, validRow.archive_id);
+    assert.ok(clean.report.restored.some((line) => line.includes('gatewayRecoveryArchive')));
+    assert.equal(clean.report.blocked.length, 0);
+
+    // Any row that cannot prove its identity blocks the restored vault instead of
+    // being dropped into a clean result.
+    for (const { row, reason } of [
+      { row: { ...validRow, evidence_sha256: `sha256:${'b'.repeat(64)}` }, reason: /digest of its evidence/ },
+      { row: { ...validRow, request_id: 'req-spoofed' }, reason: /request identity/ },
+    ]) {
+      const res = await projectPluginStateForRestore({
+        gatewayRecovery: null,
+        gatewayRecoveryArchive: [row],
+      }, env);
+      assert.equal(res.report.gatewayAction, 'blocked-evidence');
+      assert.equal(res.settings.gatewayRecoveryArchive.length, 0, 'corrupt rows are never carried');
+      assert.ok(res.report.blocked.some((line) => line.includes('gatewayRecoveryArchive') && reason.test(line)));
+      assert.equal(res.settings.gatewayRecovery?.restore_blocked, 'malformed',
+        'the restored vault starts blocked and non-executable');
+      assert.ok(!res.report.restored.some((line) => line.includes('gatewayRecoveryArchive')));
+    }
+
+    // Two archive ids claiming the same evidence digest are two histories for one slot.
+    const dup = await projectPluginStateForRestore({
+      gatewayRecovery: null,
+      gatewayRecoveryArchive: [validRow, { ...validRow, archive_id: 'archive-other' }],
+    }, env);
+    assert.equal(dup.settings.gatewayRecovery?.restore_blocked, 'malformed');
+    assert.ok(dup.report.blocked.some((line) => line.includes('gatewayRecoveryArchive')));
   });
 
   if (failures) {

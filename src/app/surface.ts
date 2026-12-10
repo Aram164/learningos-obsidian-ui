@@ -36,6 +36,7 @@ import type {
   ArchivedRecoveryEntryV1,
   GatewayRecoveryState,
   RecoveryWriteUncertainty,
+  StartupIntegrityFault,
 } from '../application/gateway-recovery';
 import type { PracticeSessionStore } from '../application/practice-state';
 import type { ProjectionRecord } from '../contracts/manifest';
@@ -106,6 +107,8 @@ export interface AppSurface {
   gatewayRecoveryState(): GatewayRecoveryState;
   /** A settings publication this process could not verify, if it holds one. */
   recoveryWriteUncertainty(): RecoveryWriteUncertainty | null;
+  /** A persisted file startup could not prove valid, if it found one. */
+  recoveryStartupFault(): StartupIntegrityFault | null;
   archivedRecovery(): readonly ArchivedRecoveryEntryV1[];
   retryRecoveredWrite(): Promise<void>;
   recheckRestoredEvidence(): Promise<void>;

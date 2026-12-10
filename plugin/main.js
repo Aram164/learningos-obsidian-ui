@@ -61096,6 +61096,13 @@ function mayRollBack(error) {
   if (!isPublishedUncertainty(error)) return true;
   return error instanceof RecoveryPersistenceUncertainError;
 }
+var StartupIntegrityError = class extends Error {
+  constructor(startupFault) {
+    super(`Plugin settings failed startup integrity verification (${startupFault.kind}): ${startupFault.message} No writes are permitted until the file is repaired and Obsidian restarts.`);
+    this.startupFault = startupFault;
+    this.name = "StartupIntegrityError";
+  }
+};
 var RecoveryWriteAuthorityError = class extends Error {
   constructor(uncertainty) {
     super(`Recovery persistence is uncertain (${uncertainty.kind}): ${uncertainty.message} Canonical writes are blocked until an application restart re-verifies the persisted state.`);
@@ -61137,6 +61144,9 @@ function parseArchivedRecoveryEntry(item) {
     evidence: obj.evidence
   };
 }
+function archiveIdForEvidenceDigest(digest) {
+  return `archive-${digest.slice("sha256:".length, "sha256:".length + 16)}`;
+}
 function validateRawGatewayRecoveryArchive(value) {
   if (value === void 0) return { ok: true, entries: [] };
   if (!Array.isArray(value)) {
@@ -61156,6 +61166,53 @@ function validateRawGatewayRecoveryArchive(value) {
     entries2.push(parsed);
   }
   return { ok: true, entries: entries2 };
+}
+async function validatePersistedGatewayRecoveryArchive(value) {
+  const structural = validateRawGatewayRecoveryArchive(value);
+  if (!structural.ok) return structural;
+  const seenDigests = /* @__PURE__ */ new Set();
+  const seenRequestIdentities = /* @__PURE__ */ new Set();
+  for (const row2 of structural.entries) {
+    const digest = await evidenceSha256(row2.evidence);
+    if (digest !== row2.evidence_sha256) {
+      return { ok: false, reason: `archive row ${row2.archive_id} disagrees with the digest of its evidence.` };
+    }
+    if (row2.archive_id !== archiveIdForEvidenceDigest(digest)) {
+      return { ok: false, reason: `archive row ${row2.archive_id} disagrees with the identity derived from its evidence.` };
+    }
+    if (seenDigests.has(digest)) {
+      return { ok: false, reason: `gatewayRecoveryArchive contains duplicate evidence digest: ${digest}.` };
+    }
+    seenDigests.add(digest);
+    const entry = await validateGatewayRecoveryRecord(row2.evidence);
+    if (entry.ok) {
+      if (entry.entry.record.confirmation !== null) {
+        return { ok: false, reason: `archive row ${row2.archive_id} carries a confirmation and is not archival evidence.` };
+      }
+      if (entry.entry.envelope.capability !== row2.capability || entry.entry.envelope.request_id !== row2.request_id || entry.entry.envelope.idempotency_key !== row2.idempotency_key || entry.entry.record.created_at !== row2.created_at) {
+        return { ok: false, reason: `archive row ${row2.archive_id} disagrees with the request identity in its evidence.` };
+      }
+      const requestIdentity2 = `${entry.entry.envelope.request_id}\0${entry.entry.envelope.idempotency_key}`;
+      if (seenRequestIdentities.has(requestIdentity2)) {
+        return { ok: false, reason: `gatewayRecoveryArchive contains duplicate request identity: ${entry.entry.envelope.request_id}.` };
+      }
+      seenRequestIdentities.add(requestIdentity2);
+      continue;
+    }
+    const prepare = validateAiPrepareRecord(row2.evidence);
+    if (!prepare.ok) {
+      return { ok: false, reason: `archive row ${row2.archive_id} evidence is neither a Gateway record nor an AI prepare intent.` };
+    }
+    if (row2.capability !== `ai-action-prepare (${prepare.record.action_id})` || row2.request_id !== prepare.record.request_id || row2.idempotency_key !== null || row2.created_at !== prepare.record.created_at) {
+      return { ok: false, reason: `archive row ${row2.archive_id} disagrees with the request identity in its evidence.` };
+    }
+    const requestIdentity = `${prepare.record.request_id}\0`;
+    if (seenRequestIdentities.has(requestIdentity)) {
+      return { ok: false, reason: `gatewayRecoveryArchive contains duplicate request identity: ${prepare.record.request_id}.` };
+    }
+    seenRequestIdentities.add(requestIdentity);
+  }
+  return { ok: true, entries: structural.entries };
 }
 function normalizeGatewayRecoveryArchive(value) {
   if (!Array.isArray(value)) return [];
@@ -61238,9 +61295,25 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
    * field and have nothing in flight. A *present but malformed* one does not:
    * the raw value stays exactly as written and the store goes blocked, so the
    * evidence survives for Diagnostics and no write process is launched.
+   *
+   * The archive is validated *first*, before a clear slot is ever authorized
+   * (G01a). A `null` active slot beside a corrupt archive is indistinguishable
+   * from an interrupted Phase-2 clearance, so clear state is a claim this
+   * method may only make once every archived row proves its own identity.
    */
-  async load() {
+  async load(archiveValidation) {
     const version = this.saveVersion;
+    const archive = archiveValidation ?? await validatePersistedGatewayRecoveryArchive(this.settings.gatewayRecoveryArchive);
+    if (version !== this.saveVersion) return this.status;
+    if (!archive.ok) {
+      this.current = null;
+      this.saveVersion += 1;
+      this.status = {
+        kind: "archive-corrupt",
+        error: `gatewayRecoveryArchive failed integrity verification: ${archive.reason}`
+      };
+      return this.status;
+    }
     const raw = this.settings.gatewayRecovery;
     if (raw === null || raw === void 0) {
       this.current = null;
@@ -61454,13 +61527,13 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     const requestId = active.validatedEntry ? active.validatedEntry.envelope.request_id : active.validatedPrepare.request_id;
     const idempotencyKey = active.validatedEntry ? active.validatedEntry.envelope.idempotency_key : null;
     const createdAt = active.validatedEntry ? active.validatedEntry.record.created_at : active.validatedPrepare.created_at;
-    const archiveId = `archive-${digest.slice("sha256:".length, "sha256:".length + 16)}`;
+    const archiveId = archiveIdForEvidenceDigest(digest);
     const previousArchive = structuredClone(this.settings.gatewayRecoveryArchive);
     const restorePreviousArchive = () => {
       if (previousArchive === void 0) delete this.settings.gatewayRecoveryArchive;
       else this.settings.gatewayRecoveryArchive = previousArchive;
     };
-    const rawArchiveValidation = validateRawGatewayRecoveryArchive(this.settings.gatewayRecoveryArchive);
+    const rawArchiveValidation = await validatePersistedGatewayRecoveryArchive(this.settings.gatewayRecoveryArchive);
     if (!rawArchiveValidation.ok) {
       throw new Error(`Archive integrity conflict (${rawArchiveValidation.reason}); active write block preserved.`);
     }
@@ -61544,12 +61617,15 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     return archiveEntry;
   }
   async writeSlot(slot, status, entry) {
-    if (this.status.kind === "malformed" || this.status.kind === "restore-blocked") {
+    if (this.status.kind === "malformed" || this.status.kind === "restore-blocked" || this.status.kind === "archive-corrupt") {
       throw new Error("An unresolved blocked Gateway recovery record cannot be overwritten; nothing was written.");
     }
     await this.persistSlotUnchecked(slot, status, entry);
   }
   async persistSlotUnchecked(slot, status, entry) {
+    if (this.status.kind === "archive-corrupt") {
+      throw new Error("The Gateway recovery archive is corrupt; recovery state was not overwritten.");
+    }
     const previousSlot = this.settings.gatewayRecovery;
     const previousCurrent = this.current;
     const previousStatus = this.status;
@@ -61775,6 +61851,13 @@ function gatewayRecoverySummary(state) {
       ["Validation error", state.error]
     ];
   }
+  if (state.kind === "archive-corrupt") {
+    return [
+      ["Capability", "archived history"],
+      ["Phase", "blocked (archive integrity)"],
+      ["Validation error", state.error]
+    ];
+  }
   if (state.kind === "restore-blocked") {
     const rows2 = [
       ["Classification", state.classification]
@@ -61908,7 +61991,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:ac0042e06afec58543f25a731cc1db129a0aeb6245b7b1fab5a1732236b66af9" : "unavailable";
+  return true ? "sha256:b6435061108f6acc5f75202370e67b4754b108a8ca4d0f1436380ef1e5893b12" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
@@ -64358,6 +64441,10 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       "data-los-recovery-write-uncertain",
       this.plugin.recoveryWriteUncertainty()?.kind ?? "no"
     );
+    root.setAttr(
+      "data-los-recovery-startup-fault",
+      this.plugin.recoveryStartupFault()?.kind ?? "no"
+    );
   }
   /**
    * The one place an unresolved write is visible and actionable.
@@ -64377,6 +64464,19 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
       "Gateway recovery",
       "One unresolved canonical write, if there is one."
     );
+    const startupFault = this.plugin.recoveryStartupFault();
+    if (startupFault) {
+      const warning = panel.createDiv({ cls: "los-recovery-uncertainty" });
+      warning.setAttr("data-los-recovery-startup-fault", startupFault.kind);
+      warning.createEl("p", {
+        text: "LearningOS could not verify the plugin settings it read at startup. Canonical writes and settings saves are blocked, and the file is preserved exactly as found. Repair or restore the file, then restart Obsidian."
+      });
+      factList(warning, [
+        ["Failure", startupFault.kind],
+        ["Observed at", startupFault.at],
+        ["Detail", startupFault.message]
+      ]);
+    }
     const uncertainty = this.plugin.recoveryWriteUncertainty();
     if (uncertainty) {
       const warning = panel.createDiv({ cls: "los-recovery-uncertainty" });
@@ -64404,10 +64504,10 @@ var DiagnosticsView = class extends import_obsidian21.ItemView {
           unavailable: "Core history was temporarily unavailable. Re-check Core evidence once Core is reachable."
         };
         panel.createEl("p", { cls: "los-micro", text: guidance[state.classification] ?? state.error });
-      } else if (state.kind === "malformed") {
+      } else if (state.kind === "malformed" || state.kind === "archive-corrupt") {
         panel.createEl("p", {
           cls: "los-micro",
-          text: "This record failed structural or integrity verification. It remains non-executable and cannot be auto-cleared."
+          text: state.kind === "archive-corrupt" ? "The archived Gateway evidence failed integrity verification. It stays non-executable and blocks every write until the file is repaired." : "This record failed structural or integrity verification. It remains non-executable and cannot be auto-cleared."
         });
       }
       const actions = root.createDiv({ cls: "los-actions" });
@@ -66955,27 +67055,22 @@ async function projectPluginStateForRestore(saved, env) {
   if ("navigation" in source) report.dropped.push("navigation (derived session state; starts from defaults)");
   settings.atlasRecentConcepts = [];
   const rawArchive = source.gatewayRecoveryArchive;
-  const normalizedArchive = normalizeGatewayRecoveryArchive(rawArchive);
-  const seenArchiveIds = /* @__PURE__ */ new Set();
-  const dedupedArchive = normalizedArchive.filter((entry) => {
-    if (seenArchiveIds.has(entry.archive_id)) return false;
-    seenArchiveIds.add(entry.archive_id);
-    return true;
-  });
-  settings.gatewayRecoveryArchive = dedupedArchive;
-  if (Array.isArray(rawArchive) && rawArchive.length > 0) {
-    if (dedupedArchive.length === rawArchive.length) {
-      report.restored.push("gatewayRecoveryArchive");
-    } else {
-      report.normalized.push("gatewayRecoveryArchive (dropped malformed or duplicate archive entry)");
-    }
-  } else if (rawArchive !== void 0 && !Array.isArray(rawArchive)) {
-    report.normalized.push("gatewayRecoveryArchive (not an array; reset to empty)");
+  const archiveValidation = await validatePersistedGatewayRecoveryArchive(rawArchive);
+  const archiveFailure = archiveValidation.ok ? null : archiveValidation.reason;
+  const archiveInvalid = archiveFailure !== null;
+  if (archiveValidation.ok) {
+    settings.gatewayRecoveryArchive = archiveValidation.entries;
+    if (archiveValidation.entries.length > 0) report.restored.push("gatewayRecoveryArchive");
+  } else {
+    settings.gatewayRecoveryArchive = [];
+    report.blocked.push(`gatewayRecoveryArchive (${archiveFailure})`);
   }
   const rawRecovery = source.gatewayRecovery ?? null;
   if (rawRecovery === null) {
-    settings.gatewayRecovery = null;
-    report.gatewayAction = "clear";
+    if (!archiveInvalid) {
+      settings.gatewayRecovery = null;
+      report.gatewayAction = "clear";
+    }
   } else {
     let recordToInspect = rawRecovery;
     let preservedBlocked = parseRestoreBlockedRecord(rawRecovery);
@@ -67059,6 +67154,14 @@ async function projectPluginStateForRestore(saved, env) {
         }
       }
     }
+  }
+  if (archiveFailure !== null) {
+    settings.gatewayRecovery = makeRestoreBlockedRecord(
+      "malformed",
+      rawArchive,
+      `gatewayRecoveryArchive failed integrity verification: ${archiveFailure}`
+    );
+    report.gatewayAction = "blocked-evidence";
   }
   const known = /* @__PURE__ */ new Set([...Object.keys(DEFAULT_SETTINGS), "uiDrafts", "navigation"]);
   for (const key of Object.keys(source)) {
@@ -68628,6 +68731,16 @@ var ManifestStore = class {
 };
 
 // src/main.ts
+function startupIntegrityNotice(fault) {
+  switch (fault.kind) {
+    case "malformed-settings":
+      return "LearningOS refused to load its settings because data.json is not strict JSON. Canonical writes and settings saves are blocked; the file is preserved exactly as found. Open Diagnostics \u2192 Gateway recovery, repair or restore the file, then restart Obsidian.";
+    case "archive-corrupt":
+      return "LearningOS found archived Gateway evidence that fails integrity verification. Canonical writes and settings saves are blocked and the file is preserved exactly as found. Open Diagnostics \u2192 Gateway recovery for the failing row.";
+    case "durability-unconfirmed":
+      return "LearningOS could not confirm that its settings file is durably stored. Canonical writes and settings saves are blocked; restart Obsidian after checking the disk.";
+  }
+}
 function errorMessage4(error) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -68644,6 +68757,9 @@ function settingsCoordinator(vaultRoot) {
     if (!("uncertainty" in existing)) {
       existing.uncertainty = null;
     }
+    if (!("startupFault" in existing)) {
+      existing.startupFault = null;
+    }
     return existing;
   }
   const created = {
@@ -68651,7 +68767,8 @@ function settingsCoordinator(vaultRoot) {
     tail: Promise.resolve(),
     recoveryVersion: 0,
     verifiedRecovery: null,
-    uncertainty: null
+    uncertainty: null,
+    startupFault: null
   };
   settingsCoordinators.set(vaultRoot, created);
   return created;
@@ -68739,7 +68856,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       await replaceFileAtomically(target, text4);
       return;
     }
-    const hasRecoveryState = payload.gatewayRecovery !== null && payload.gatewayRecovery !== void 0 || Array.isArray(payload.gatewayRecoveryArchive) && payload.gatewayRecoveryArchive.length > 0 || this.settingsCoordinator?.verifiedRecovery?.gatewayRecovery != null;
+    const hasRecoveryState = payload.gatewayRecovery !== null && payload.gatewayRecovery !== void 0 || Array.isArray(payload.gatewayRecoveryArchive) && payload.gatewayRecoveryArchive.length > 0 || this.settingsCoordinator?.verifiedRecovery?.gatewayRecovery != null || this.settingsCoordinator?.verifiedRecovery?.gatewayRecoveryArchive?.length;
     if (mode === "required-recovery" || hasRecoveryState) {
       throw new Error(
         "Atomic plugin settings persistence requires a desktop vault filesystem path; canonical recovery state was not written non-atomically."
@@ -68771,6 +68888,9 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       }
       return Promise.resolve("skipped-inactive");
     }
+    if (coordinator.startupFault) {
+      return this.refuseStartupIntegritySave(coordinator.startupFault, mode);
+    }
     if (mode === "required-recovery" && !this.isLifecycleActive()) {
       return Promise.reject(new Error("Plugin lifecycle is inactive; required recovery settings save refused."));
     }
@@ -68778,6 +68898,9 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     const generation = this.lifecycleGeneration;
     const save = async () => {
       if (coordinator.uncertainty) return this.refuseUncertainSave(coordinator, mode);
+      if (coordinator.startupFault) {
+        return this.refuseStartupIntegritySave(coordinator.startupFault, mode);
+      }
       if (mode === "required-recovery") {
         if (!this.isLifecycleActive() || coordinator.generation !== generation) {
           throw new Error("Plugin lifecycle became inactive before required recovery settings save could execute.");
@@ -68832,6 +68955,13 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       return Promise.reject(new RecoveryWriteAuthorityError(uncertainty));
     }
     return Promise.resolve("refused-uncertain");
+  }
+  /** Startup corruption refuses every writer; required ones must fail loudly. */
+  refuseStartupIntegritySave(fault, mode) {
+    if (mode === "required-recovery") {
+      return Promise.reject(new StartupIntegrityError(fault));
+    }
+    return Promise.resolve("refused-integrity");
   }
   /**
    * Prove the published file carries both the intended document and the
@@ -68889,6 +69019,9 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
   createExclusivePluginState = null;
   /** Atomic create-if-absent publication for restored plugin state (R04). */
   async publishRestoredPluginState(settings) {
+    if (this.settingsCoordinator?.startupFault) {
+      throw new StartupIntegrityError(this.settingsCoordinator.startupFault);
+    }
     if (this.settingsCoordinator?.uncertainty) {
       throw new Error("Refusing plugin-state restore while a prior settings publication is unverified; the current file is preserved.");
     }
@@ -68918,6 +69051,78 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
   }
   async persistSettings(mode = "best-effort", verify = null) {
     await this.persistSettingsWithOutcome(mode, verify);
+  }
+  /**
+   * Read the persisted settings document strictly, before any normalization.
+   *
+   * `loadData()` runs a lenient `JSON.parse`: duplicate keys silently keep the
+   * last value, and a file it cannot parse becomes `null` — indistinguishable
+   * from a fresh install.  Recovery integrity starts from the bytes, so this
+   * reads them through the same O_NOFOLLOW boundary the write uses and refuses
+   * anything that is not strict JSON.
+   */
+  async readStartupSettings() {
+    const { dir } = this.manifest ?? {};
+    if (!dir) return { kind: "invalid", message: "Obsidian did not provide the plugin settings directory." };
+    let text4;
+    try {
+      text4 = await this.readPersistedSettingsText(`${dir}/data.json`);
+    } catch (error) {
+      return { kind: "invalid", message: `the settings file could not be read: ${errorMessage4(error)}` };
+    }
+    if (text4 === null) return { kind: "absent" };
+    let parsed;
+    try {
+      parsed = strictParseJson(text4);
+    } catch (error) {
+      return { kind: "invalid", message: `the settings file is not strict JSON (${errorMessage4(error)})` };
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { kind: "invalid", message: "the settings file is not a JSON object." };
+    }
+    return { kind: "valid", text: text4, value: parsed };
+  }
+  /**
+   * Re-establish that the bytes startup just accepted are durable.
+   *
+   * A restart is the documented way out of an unverified publication, so it
+   * has to prove the same facts the publication would have: the file still
+   * holds these bytes, its data and directory entries are synced, and a
+   * re-read agrees.  A non-desktop port has no durability boundary to offer;
+   * it is not asked to pretend it has one.
+   */
+  async verifyStartupSettingsDurability(text4) {
+    if (this.writeSettingsAtomically) return;
+    const base = this.desktopVaultBasePath();
+    const { dir } = this.manifest ?? {};
+    if (!base || !dir) return;
+    try {
+      const target = resolveExistingSafeVaultPath(base, `${dir}/data.json`);
+      if (target === null) {
+        this.flagStartupIntegrityFault(
+          "malformed-settings",
+          "the settings file disappeared during startup verification."
+        );
+        return;
+      }
+      if (!await ensureExistingRegularFileDurable(target, text4)) {
+        this.flagStartupIntegrityFault(
+          "malformed-settings",
+          "the settings file changed during startup verification."
+        );
+      }
+    } catch (error) {
+      this.flagStartupIntegrityFault("durability-unconfirmed", errorMessage4(error));
+    }
+  }
+  /** First cause wins; the fault is process-wide so a replacement inherits it. */
+  flagStartupIntegrityFault(kind, message2) {
+    const coordinator = this.settingsCoordinator;
+    if (!coordinator) return;
+    if (!coordinator.startupFault) {
+      coordinator.startupFault = { kind, message: message2, at: (/* @__PURE__ */ new Date()).toISOString() };
+    }
+    this.recoveryBlocked = true;
   }
   /**
    * Read the settings file back through the same boundary the write used.
@@ -69033,18 +69238,38 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     this.lifecycleLive = true;
     await coordinator.tail;
     if (!this.isLifecycleActive()) return;
-    const loadedSettings = await this.loadData();
+    const startupRead = await this.readStartupSettings();
     if (!this.isLifecycleActive()) return;
+    let loadedSettings = null;
+    if (startupRead.kind === "valid") {
+      loadedSettings = startupRead.value;
+    } else if (startupRead.kind === "absent") {
+      loadedSettings = await this.loadData();
+      if (!this.isLifecycleActive()) return;
+    } else {
+      this.flagStartupIntegrityFault("malformed-settings", startupRead.message);
+    }
+    if (startupRead.kind === "valid" && !coordinator.startupFault) {
+      await this.verifyStartupSettingsDurability(startupRead.text);
+      if (!this.isLifecycleActive()) return;
+    }
     const savedSettings = loadedSettings ?? {};
     const savedUiDesign = savedSettings.uiDesign;
+    const archiveValidation = await validatePersistedGatewayRecoveryArchive(
+      savedSettings.gatewayRecoveryArchive
+    );
+    if (!this.isLifecycleActive()) return;
+    if (!archiveValidation.ok) {
+      this.flagStartupIntegrityFault("archive-corrupt", archiveValidation.reason);
+    }
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...savedSettings,
       uiDesign: savedUiDesign === BASE_VIEWS_DESIGN_ID ? BASE_VIEWS_DESIGN_ID : normalizeInterfaceDesign(savedUiDesign),
       uiDrafts: normalizeUiDrafts(savedSettings.uiDrafts),
-      gatewayRecoveryArchive: savedSettings.gatewayRecoveryArchive === void 0 ? [] : cloneJsonValue(savedSettings.gatewayRecoveryArchive)
+      gatewayRecoveryArchive: archiveValidation.ok ? archiveValidation.entries.map((entry) => cloneJsonValue(entry)) : savedSettings.gatewayRecoveryArchive === void 0 ? [] : cloneJsonValue(savedSettings.gatewayRecoveryArchive)
     };
-    this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
+    if (!coordinator.startupFault) this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
     this.drafts = new DraftStore(this.settings, () => this.persistSettings("best-effort"));
     this.recovery = new SettingsGatewayRecoveryStore(
       this.settings,
@@ -69059,15 +69284,20 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     this.gateway = new GatewayClient(this);
     this.aiActions = new AIActionClient(this);
     try {
-      if (!loadedSettings) await this.restoreStagedPluginState();
+      if (!loadedSettings && startupRead.kind !== "invalid" && !coordinator.startupFault) {
+        await this.restoreStagedPluginState();
+      }
     } catch (error) {
       this.notify(`LearningOS plugin-state restore stopped: ${errorMessage4(error)}`);
       throw error;
     }
     if (!this.isLifecycleActive()) return;
-    const recoveryState = await this.recovery.load();
+    const recoveryState = await this.recovery.load(archiveValidation);
     if (!this.isLifecycleActive()) return;
-    if (coordinator.uncertainty) {
+    if (coordinator.startupFault) {
+      this.refreshRecoveryBlocked();
+      this.notify(startupIntegrityNotice(coordinator.startupFault));
+    } else if (coordinator.uncertainty) {
       this.refreshRecoveryBlocked();
       this.notify("LearningOS is holding an unverified settings publication from an earlier plugin instance. Canonical writes stay blocked until Obsidian restarts and re-reads the file.");
     }
@@ -69122,6 +69352,10 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     if (state.kind === "malformed") {
       this.recoveryBlocked = true;
       this.notify("LearningOS found an unreadable record of an unfinished write and will not send anything until it is reviewed. Open Diagnostics \u2192 Gateway recovery.");
+      return;
+    }
+    if (state.kind === "archive-corrupt") {
+      this.recoveryBlocked = true;
       return;
     }
     if (state.kind === "restore-blocked") {
@@ -69337,13 +69571,17 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
   recoveryWriteUncertainty() {
     return this.settingsCoordinator?.uncertainty ?? null;
   }
+  /** Whether startup could prove the persisted file valid, and why not. */
+  recoveryStartupFault() {
+    return this.settingsCoordinator?.startupFault ?? null;
+  }
   /**
    * Canonical writes stay blocked while either a transition or a publication
    * is unresolved; the second half is what a stale instance would otherwise
    * miss when a queued save fails after it already computed its flag.
    */
   refreshRecoveryBlocked() {
-    this.recoveryBlocked = this.recovery?.unresolved === true || this.settingsCoordinator?.uncertainty != null;
+    this.recoveryBlocked = this.recovery?.unresolved === true || this.settingsCoordinator?.uncertainty != null || this.settingsCoordinator?.startupFault != null;
   }
   /** Archived stale intents that were reviewed and removed from active recovery. */
   archivedRecovery() {
@@ -69881,7 +70119,9 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
    * `--expected-snapshot` the other had already invalidated.
    */
   async mutate(action, { reload = true, healStaleProjection = true } = {}) {
-    if (this.settingsCoordinator?.uncertainty) this.recoveryBlocked = true;
+    if (this.settingsCoordinator?.uncertainty || this.settingsCoordinator?.startupFault) {
+      this.recoveryBlocked = true;
+    }
     if (this.recoveryBlocked) {
       this.notify(GATEWAY_RECOVERY_BLOCKED);
       throw new GatewayError(

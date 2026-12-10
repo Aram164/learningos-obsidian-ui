@@ -224,7 +224,14 @@ export type GatewayRecoveryState =
       readonly validatedEntry: GatewayRecoveryEntry | null;
       readonly validatedPrepare: GatewayRecoveryRecordV3 | null;
     }
-  | { readonly kind: 'malformed'; readonly error: string };
+  | { readonly kind: 'malformed'; readonly error: string }
+  /**
+   * The active slot may be clear, but the persisted `gatewayRecoveryArchive`
+   * failed integrity verification.  A clear slot beside a corrupt archive
+   * cannot be told apart from an interrupted or tampered archival clearance,
+   * so startup fails closed instead of authorizing clear state.
+   */
+  | { readonly kind: 'archive-corrupt'; readonly error: string };
 
 export type GatewayRecoveryValidation =
   | { readonly ok: true; readonly entry: GatewayRecoveryEntry }
@@ -656,6 +663,35 @@ function mayRollBack(error: unknown): boolean {
   return error instanceof RecoveryPersistenceUncertainError;
 }
 
+/**
+ * A startup fact that refuses every write while it stands (G01a).
+ *
+ * `malformed-settings` means `data.json` itself is not strict JSON;
+ * `archive-corrupt` means the archive failed full identity verification;
+ * `durability-unconfirmed` means the bytes could not be re-synced on restart.
+ * None of them is a recovery transition: nothing was published this session,
+ * and the file on disk is the only evidence.
+ */
+export type StartupIntegrityKind =
+  | 'malformed-settings'
+  | 'archive-corrupt'
+  | 'durability-unconfirmed';
+
+export interface StartupIntegrityFault {
+  readonly kind: StartupIntegrityKind;
+  readonly message: string;
+  readonly at: string;
+}
+
+/** Refused because startup could not prove the persisted state is valid. */
+export class StartupIntegrityError extends Error {
+  constructor(readonly startupFault: StartupIntegrityFault) {
+    super(`Plugin settings failed startup integrity verification (${startupFault.kind}): `
+      + `${startupFault.message} No writes are permitted until the file is repaired and Obsidian restarts.`);
+    this.name = 'StartupIntegrityError';
+  }
+}
+
 export class RecoveryWriteAuthorityError extends Error {
   constructor(readonly uncertainty: RecoveryWriteUncertainty) {
     super(`Recovery persistence is uncertain (${uncertainty.kind}): ${uncertainty.message} `
@@ -719,7 +755,16 @@ function parseArchivedRecoveryEntry(item: unknown): ArchivedRecoveryEntryV1 | nu
   };
 }
 
-/** Strict pre-normalization validation of `gatewayRecoveryArchive` (G01). */
+/** The archive row identity derived from its evidence digest. */
+export function archiveIdForEvidenceDigest(digest: string): string {
+  return `archive-${digest.slice('sha256:'.length, 'sha256:'.length + 16)}`;
+}
+
+/**
+ * Strict pre-normalization validation of `gatewayRecoveryArchive` (G01).
+ *
+ * Structural only: digests and request identity need the async pass below.
+ */
 export function validateRawGatewayRecoveryArchive(value: unknown): RawArchiveValidationResult {
   if (value === undefined) return { ok: true, entries: [] };
   if (!Array.isArray(value)) {
@@ -739,6 +784,77 @@ export function validateRawGatewayRecoveryArchive(value: unknown): RawArchiveVal
     entries.push(parsed);
   }
   return { ok: true, entries };
+}
+
+/**
+ * Complete persisted-archive verification shared by startup and restore
+ * (G01a, B03a).
+ *
+ * Structural validation cannot tell an intact archive from one whose evidence
+ * was rewritten while the digest field kept looking valid.  Every row must
+ * re-derive its own identity: the digest of its evidence, the archive id
+ * derived from that digest, and the request identity carried by the evidence.
+ * Duplicate evidence digests, archive ids and request identities all refuse:
+ * they mean two different histories claim the same slot.
+ */
+export async function validatePersistedGatewayRecoveryArchive(
+  value: unknown,
+): Promise<RawArchiveValidationResult> {
+  const structural = validateRawGatewayRecoveryArchive(value);
+  if (!structural.ok) return structural;
+  const seenDigests = new Set<string>();
+  const seenRequestIdentities = new Set<string>();
+  for (const row of structural.entries) {
+    const digest = await evidenceSha256(row.evidence);
+    if (digest !== row.evidence_sha256) {
+      return { ok: false, reason: `archive row ${row.archive_id} disagrees with the digest of its evidence.` };
+    }
+    if (row.archive_id !== archiveIdForEvidenceDigest(digest)) {
+      return { ok: false, reason: `archive row ${row.archive_id} disagrees with the identity derived from its evidence.` };
+    }
+    if (seenDigests.has(digest)) {
+      return { ok: false, reason: `gatewayRecoveryArchive contains duplicate evidence digest: ${digest}.` };
+    }
+    seenDigests.add(digest);
+
+    const entry = await validateGatewayRecoveryRecord(row.evidence);
+    if (entry.ok) {
+      // Archived stale evidence is history, never an executable or confirmed
+      // record; a confirmation would mean the write landed after all.
+      if (entry.entry.record.confirmation !== null) {
+        return { ok: false, reason: `archive row ${row.archive_id} carries a confirmation and is not archival evidence.` };
+      }
+      if (entry.entry.envelope.capability !== row.capability
+        || entry.entry.envelope.request_id !== row.request_id
+        || entry.entry.envelope.idempotency_key !== row.idempotency_key
+        || entry.entry.record.created_at !== row.created_at) {
+        return { ok: false, reason: `archive row ${row.archive_id} disagrees with the request identity in its evidence.` };
+      }
+      const requestIdentity = `${entry.entry.envelope.request_id}\u0000${entry.entry.envelope.idempotency_key}`;
+      if (seenRequestIdentities.has(requestIdentity)) {
+        return { ok: false, reason: `gatewayRecoveryArchive contains duplicate request identity: ${entry.entry.envelope.request_id}.` };
+      }
+      seenRequestIdentities.add(requestIdentity);
+      continue;
+    }
+
+    const prepare = validateAiPrepareRecord(row.evidence);
+    if (!prepare.ok) {
+      return { ok: false, reason: `archive row ${row.archive_id} evidence is neither a Gateway record nor an AI prepare intent.` };
+    }
+    if (row.capability !== `ai-action-prepare (${prepare.record.action_id})`
+      || row.request_id !== prepare.record.request_id
+      || row.idempotency_key !== null
+      || row.created_at !== prepare.record.created_at) {
+      return { ok: false, reason: `archive row ${row.archive_id} disagrees with the request identity in its evidence.` };
+    }
+    const requestIdentity = `${prepare.record.request_id}\u0000`;
+    if (seenRequestIdentities.has(requestIdentity)) {
+      return { ok: false, reason: `gatewayRecoveryArchive contains duplicate request identity: ${prepare.record.request_id}.` };
+    }
+    seenRequestIdentities.add(requestIdentity);
+  }
+  return { ok: true, entries: structural.entries };
 }
 
 /** Validate and return strictly typed non-executable archived entries. */
@@ -857,9 +973,26 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
    * field and have nothing in flight. A *present but malformed* one does not:
    * the raw value stays exactly as written and the store goes blocked, so the
    * evidence survives for Diagnostics and no write process is launched.
+   *
+   * The archive is validated *first*, before a clear slot is ever authorized
+   * (G01a). A `null` active slot beside a corrupt archive is indistinguishable
+   * from an interrupted Phase-2 clearance, so clear state is a claim this
+   * method may only make once every archived row proves its own identity.
    */
-  async load(): Promise<GatewayRecoveryState> {
+  async load(archiveValidation?: RawArchiveValidationResult): Promise<GatewayRecoveryState> {
     const version = this.saveVersion;
+    const archive = archiveValidation
+      ?? await validatePersistedGatewayRecoveryArchive(this.settings.gatewayRecoveryArchive);
+    if (version !== this.saveVersion) return this.status;
+    if (!archive.ok) {
+      this.current = null;
+      this.saveVersion += 1;
+      this.status = {
+        kind: 'archive-corrupt',
+        error: `gatewayRecoveryArchive failed integrity verification: ${archive.reason}`,
+      };
+      return this.status;
+    }
     const raw = this.settings.gatewayRecovery;
     if (raw === null || raw === undefined) {
       this.current = null;
@@ -1139,14 +1272,14 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     const createdAt = active.validatedEntry
       ? active.validatedEntry.record.created_at
       : active.validatedPrepare!.created_at;
-    const archiveId = `archive-${digest.slice('sha256:'.length, 'sha256:'.length + 16)}`;
+    const archiveId = archiveIdForEvidenceDigest(digest);
 
     const previousArchive = structuredClone(this.settings.gatewayRecoveryArchive);
     const restorePreviousArchive = (): void => {
       if (previousArchive === undefined) delete this.settings.gatewayRecoveryArchive;
       else this.settings.gatewayRecoveryArchive = previousArchive;
     };
-    const rawArchiveValidation = validateRawGatewayRecoveryArchive(this.settings.gatewayRecoveryArchive);
+    const rawArchiveValidation = await validatePersistedGatewayRecoveryArchive(this.settings.gatewayRecoveryArchive);
     if (!rawArchiveValidation.ok) {
       throw new Error(`Archive integrity conflict (${rawArchiveValidation.reason}); active write block preserved.`);
     }
@@ -1263,7 +1396,8 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     status: GatewayRecoveryState,
     entry: GatewayRecoveryEntry | null,
   ): Promise<void> {
-    if (this.status.kind === 'malformed' || this.status.kind === 'restore-blocked') {
+    if (this.status.kind === 'malformed' || this.status.kind === 'restore-blocked'
+      || this.status.kind === 'archive-corrupt') {
       throw new Error('An unresolved blocked Gateway recovery record cannot be overwritten; nothing was written.');
     }
     await this.persistSlotUnchecked(slot, status, entry);
@@ -1274,6 +1408,9 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
     status: GatewayRecoveryState,
     entry: GatewayRecoveryEntry | null,
   ): Promise<void> {
+    if (this.status.kind === 'archive-corrupt') {
+      throw new Error('The Gateway recovery archive is corrupt; recovery state was not overwritten.');
+    }
     const previousSlot = this.settings.gatewayRecovery;
     const previousCurrent = this.current;
     const previousStatus = this.status;
@@ -1561,6 +1698,13 @@ export function gatewayRecoverySummary(
     return [
       ['Capability', 'unreadable'],
       ['Phase', 'blocked'],
+      ['Validation error', state.error],
+    ];
+  }
+  if (state.kind === 'archive-corrupt') {
+    return [
+      ['Capability', 'archived history'],
+      ['Phase', 'blocked (archive integrity)'],
       ['Validation error', state.error],
     ];
   }

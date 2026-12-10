@@ -10,9 +10,10 @@ import {
 import { asAbilityDraft } from './ability-drafts';
 import { criterionKeys, emptyUiDrafts, normalizeUiDrafts, type LearningOSUiDrafts } from './draft-store';
 import {
-  clearDraftsOwnedBy, makeRestoreBlockedRecord, normalizeGatewayRecoveryArchive,
+  clearDraftsOwnedBy, makeRestoreBlockedRecord,
   parseRestoreBlockedRecord, sameReceiptIdentity,
   validateAiPrepareRecord, validateGatewayRecoveryRecord,
+  validatePersistedGatewayRecoveryArchive,
   type GatewayRecoveryEntry, type GatewayRecoveryRecordV3,
   type RestoreVerificationResult, type RestoreVerificationStatus,
 } from './gateway-recovery';
@@ -317,30 +318,30 @@ export async function projectPluginStateForRestore(
   if ('navigation' in source) report.dropped.push('navigation (derived session state; starts from defaults)');
   settings.atlasRecentConcepts = [];
 
-  // Durable non-executable recovery archive: preserve unique valid entries without promoting execution.
+  // Durable non-executable recovery archive: every row must prove its own
+  // identity before the restored vault may carry it (B03a). A malformed or
+  // corrupted archive is reported as blocked, never silently dropped into a
+  // "cleanly restored" result.
   const rawArchive = source.gatewayRecoveryArchive;
-  const normalizedArchive = normalizeGatewayRecoveryArchive(rawArchive);
-  const seenArchiveIds = new Set<string>();
-  const dedupedArchive = normalizedArchive.filter((entry) => {
-    if (seenArchiveIds.has(entry.archive_id)) return false;
-    seenArchiveIds.add(entry.archive_id);
-    return true;
-  });
-  settings.gatewayRecoveryArchive = dedupedArchive;
-  if (Array.isArray(rawArchive) && rawArchive.length > 0) {
-    if (dedupedArchive.length === rawArchive.length) {
-      report.restored.push('gatewayRecoveryArchive');
-    } else {
-      report.normalized.push('gatewayRecoveryArchive (dropped malformed or duplicate archive entry)');
-    }
-  } else if (rawArchive !== undefined && !Array.isArray(rawArchive)) {
-    report.normalized.push('gatewayRecoveryArchive (not an array; reset to empty)');
+  const archiveValidation = await validatePersistedGatewayRecoveryArchive(rawArchive);
+  const archiveFailure = archiveValidation.ok ? null : archiveValidation.reason;
+  const archiveInvalid = archiveFailure !== null;
+  if (archiveValidation.ok) {
+    settings.gatewayRecoveryArchive = archiveValidation.entries as unknown[];
+    if (archiveValidation.entries.length > 0) report.restored.push('gatewayRecoveryArchive');
+  } else {
+    settings.gatewayRecoveryArchive = [];
+    report.blocked.push(`gatewayRecoveryArchive (${archiveFailure})`);
   }
   // Class C: classify historical confirmation before deciding restore eligibility.
   const rawRecovery = source.gatewayRecovery ?? null;
   if (rawRecovery === null) {
-    settings.gatewayRecovery = null;
-    report.gatewayAction = 'clear';
+    // An invalid archive already produced a blocked, non-executable record;
+    // clearing here would report exactly the clean state the evidence denies.
+    if (!archiveInvalid) {
+      settings.gatewayRecovery = null;
+      report.gatewayAction = 'clear';
+    }
   } else {
     let recordToInspect: unknown = rawRecovery;
     let preservedBlocked = parseRestoreBlockedRecord(rawRecovery);
@@ -428,6 +429,18 @@ export async function projectPluginStateForRestore(
         }
       }
     }
+  }
+
+  // Archive corruption outranks whatever the active slot claimed: without a
+  // trustworthy archive, a clearance cannot be told apart from an interrupted
+  // one, so the restored vault starts blocked instead of clean.
+  if (archiveFailure !== null) {
+    settings.gatewayRecovery = makeRestoreBlockedRecord(
+      'malformed',
+      rawArchive,
+      `gatewayRecoveryArchive failed integrity verification: ${archiveFailure}`,
+    );
+    report.gatewayAction = 'blocked-evidence';
   }
 
   // Whole-file rule: unknown top-level keys are reported, not adopted.
