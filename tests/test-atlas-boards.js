@@ -2683,6 +2683,91 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
               'stale Step 5 abort observation must not publish reverted after ownership drift');
             assert.equal(port.files.get(statePathOf(entry)), thirdSc);
           }
+
+          // F7.3a: reconcileDivergedBoard cannot synthesize adoption authority without
+          // an explicitly reviewed proposal, and rejects sidecar drift after proposal
+          // review even when workingSha256 is unchanged; no-adoption compatibility works.
+          {
+            const { port, controller, entry } = await divergedBoard('module-f73-reconcile');
+            const preview = await controller.previewReconciliation(entry);
+            assert.equal(preview.ok, true);
+            assert.ok(preview.adoptionCandidateIds.includes('los-concept-c'));
+            const frozen = snapshot(port);
+            const unreviewedAdopt = await controller.reconcileDivergedBoard(
+              entry, preview.workingSha256, { approvedAdoptionIds: ['los-concept-c'] },
+            );
+            assert.equal(unreviewedAdopt.ok, false);
+            assert.match(unreviewedAdopt.reason, /explicitly reviewed proposal/);
+            assert.equal(snapshot(port), frozen, 'unreviewed adoption refuses with zero writes');
+
+            // With an external reviewed proposal, mutating the sidecar (keeping workingSha256
+            // identical) invalidates the proposal instead of synthesizing a new one:
+            const prep = controller.prepareReconciliationProposal(
+              preview, { approvedAdoptionIds: ['los-concept-c'] },
+            );
+            assert.equal(prep.ok, true);
+            const mutatedSc = sidecarOf(port, entry);
+            mutatedSc.template_sha256 = 'c'.repeat(64);
+            port.files.set(statePathOf(entry), JSON.stringify(mutatedSc) + '\n');
+            const driftedAdopt = await controller.reconcileDivergedBoard(
+              entry, preview.workingSha256, { approvedAdoptionIds: ['los-concept-c'] }, prep.proposal,
+            );
+            assert.equal(driftedAdopt.ok, false);
+            assert.match(driftedAdopt.reason, /Proposed reconciliation ownership changed/);
+
+            // Restore original sidecar: reviewed proposal now authorizes adoption cleanly.
+            port.files.set(statePathOf(entry), preview.sidecarText);
+            const validAdopt = await controller.reconcileDivergedBoard(
+              entry, preview.workingSha256, { approvedAdoptionIds: ['los-concept-c'] }, prep.proposal,
+            );
+            assert.equal(validAdopt.ok, true);
+            assert.ok(sidecarOf(port, entry).managed_ids.includes('los-concept-c'));
+          }
+
+          // F7.3b: Geometry maps and geometry uncertainty lists enforce node-only
+          // reserved identities (los-rel-* edge IDs refused even when in managed_ids).
+          {
+            const edgeId = 'los-rel-concept-b--builds-on--concept-a';
+            const nodeId = 'los-concept-a';
+            const baseSc = {
+              schema_version: 1,
+              template_sha256: 'a'.repeat(64),
+              managed_ids: [nodeId, edgeId],
+              template_geometry: { [nodeId]: { x: 0, y: 0, width: 320, height: 160 } },
+            };
+            assert.notEqual(parseSidecar(JSON.stringify(baseSc)), null, 'baseline node geometry valid');
+            assert.equal(parseSidecar(JSON.stringify({
+              ...baseSc,
+              template_geometry: {
+                [nodeId]: { x: 0, y: 0, width: 320, height: 160 },
+                [edgeId]: { x: 0, y: 0, width: 100, height: 100 },
+              },
+            })), null, 'edge id in template_geometry must be refused');
+            assert.equal(parseSidecar(JSON.stringify({
+              ...baseSc,
+              geometry_uncertain_ids: [edgeId],
+            })), null, 'edge id in geometry_uncertain_ids must be refused');
+            const pendingBase = {
+              before_working_sha256: '1'.repeat(64),
+              after_working_sha256: '2'.repeat(64),
+              target_template_sha256: '3'.repeat(64),
+              after_managed_ids: [nodeId, edgeId],
+            };
+            assert.equal(parseSidecar(JSON.stringify({
+              ...baseSc,
+              pending_refresh: {
+                ...pendingBase,
+                after_template_geometry: { [edgeId]: { x: 0, y: 0, width: 100, height: 100 } },
+              },
+            })), null, 'edge id in after_template_geometry must be refused');
+            assert.equal(parseSidecar(JSON.stringify({
+              ...baseSc,
+              pending_refresh: {
+                ...pendingBase,
+                after_geometry_uncertain_ids: [edgeId],
+              },
+            })), null, 'edge id in after_geometry_uncertain_ids must be refused');
+          }
         }
       }
     }

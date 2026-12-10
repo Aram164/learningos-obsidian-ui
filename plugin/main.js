@@ -43606,6 +43606,9 @@ function isReservedBoardId(id) {
 function isReserved(id) {
   return isReservedBoardId(id);
 }
+function isReservedNodeId(id) {
+  return isReserved(id) && !id.startsWith("los-rel-");
+}
 function isManagedGroupId(id) {
   return id.startsWith("los-group-") && id !== "los-group-empty";
 }
@@ -43681,7 +43684,7 @@ function detectLayoutConflicts(working, mergedCanvas, previousManagedIds, custom
 function extractTemplateGeometry(template) {
   const entries2 = [];
   for (const node of template.nodes ?? []) {
-    if (typeof node.id === "string" && isReserved(node.id) && validGeometry(node)) {
+    if (typeof node.id === "string" && isReservedNodeId(node.id) && validGeometry(node)) {
       entries2.push([node.id, toGeometry(node)]);
     }
   }
@@ -44069,10 +44072,13 @@ var OBJECT_EVIDENCE_KEYS = /* @__PURE__ */ new Set([
 ]);
 function validGeometryMap(raw, allowedIds) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
-  return Object.entries(raw).every(([id, geom]) => typeof id === "string" && isReserved(id) && allowedIds.has(id) && Boolean(geom) && typeof geom === "object" && !Array.isArray(geom) && validGeometry(geom) && Object.keys(geom).every((k) => k === "x" || k === "y" || k === "width" || k === "height"));
+  return Object.entries(raw).every(([id, geom]) => typeof id === "string" && isReservedNodeId(id) && allowedIds.has(id) && Boolean(geom) && typeof geom === "object" && !Array.isArray(geom) && validGeometry(geom) && Object.keys(geom).every((k) => k === "x" || k === "y" || k === "width" || k === "height"));
 }
 function validManagedIds(raw) {
   return Array.isArray(raw) && raw.every((id) => typeof id === "string" && isReserved(id)) && new Set(raw).size === raw.length;
+}
+function validNodeManagedIds(raw) {
+  return validManagedIds(raw) && raw.every(isReservedNodeId);
 }
 function validPendingRefresh(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
@@ -44085,7 +44091,7 @@ function validPendingRefresh(raw) {
   const afterManagedSet = new Set(p.after_managed_ids);
   if (p.after_template_geometry !== void 0 && !validGeometryMap(p.after_template_geometry, afterManagedSet)) return false;
   if (p.after_geometry_uncertain_ids !== void 0) {
-    if (!validManagedIds(p.after_geometry_uncertain_ids)) return false;
+    if (!validNodeManagedIds(p.after_geometry_uncertain_ids)) return false;
     const uncertainSet = new Set(p.after_geometry_uncertain_ids);
     if ([...uncertainSet].some((id) => !afterManagedSet.has(id))) return false;
     if (p.after_template_geometry !== void 0 && Object.keys(p.after_template_geometry).some((id) => uncertainSet.has(id))) {
@@ -44123,7 +44129,7 @@ function parseSidecar(text4) {
     const managedSet = new Set(value.managed_ids);
     if (value.template_geometry !== void 0 && !validGeometryMap(value.template_geometry, managedSet)) return null;
     if (value.geometry_uncertain_ids !== void 0) {
-      if (!validManagedIds(value.geometry_uncertain_ids)) return null;
+      if (!validNodeManagedIds(value.geometry_uncertain_ids)) return null;
       const uncertainSet = new Set(value.geometry_uncertain_ids);
       if ([...uncertainSet].some((id) => !managedSet.has(id))) return null;
       if (value.template_geometry !== void 0 && Object.keys(value.template_geometry).some((id) => uncertainSet.has(id))) {
@@ -45608,16 +45614,25 @@ var BoardController = class {
   applyReconciliation(preview, decision = { approvedAdoptionIds: [] }, expectedProposal) {
     return this.enqueue(() => this.applyReconciliationBody(preview, decision, expectedProposal));
   }
-  reconcileDivergedBoard(entry, reviewedWorkingSha256, decision = { approvedAdoptionIds: [] }) {
+  reconcileDivergedBoard(entry, reviewedWorkingSha256, decision = { approvedAdoptionIds: [] }, expectedProposal) {
     return this.enqueue(async () => {
+      if (decision.approvedAdoptionIds.length > 0 && expectedProposal === void 0) {
+        return {
+          ok: false,
+          reason: "Adopting reserved objects requires an explicitly reviewed proposal. Review the reconciliation again."
+        };
+      }
       const preview = await this.previewReconciliationBody(entry);
       if (!preview.ok) return preview;
       if (preview.workingSha256 !== reviewedWorkingSha256) {
         return { ok: false, reason: "Board changed since review. Review the current board again." };
       }
-      const proposal = this.prepareReconciliationProposal(preview, decision);
+      if (expectedProposal !== void 0) {
+        return this.applyReconciliationBody(preview, decision, expectedProposal);
+      }
+      const proposal = this.prepareReconciliationProposal(preview, { approvedAdoptionIds: [] });
       if (!proposal.ok) return proposal;
-      return this.applyReconciliationBody(preview, decision, proposal.proposal);
+      return this.applyReconciliationBody(preview, { approvedAdoptionIds: [] }, proposal.proposal);
     });
   }
   async applyReconciliationBody(preview, decision, expectedProposal) {
@@ -62151,7 +62166,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:51670dfa20b5b82a4043c9dc20f29e2cfd11610437ea1151aa2705b0e4560d29" : "unavailable";
+  return true ? "sha256:ac69637bb756b9df2f645d646d50bafef7151c52cb4b68d5ae5a3806cf4c383e" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;

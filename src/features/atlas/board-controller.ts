@@ -1904,16 +1904,26 @@ export class BoardController {
     entry: BoardCatalogEntry,
     reviewedWorkingSha256: string,
     decision: ReconciliationDecision = { approvedAdoptionIds: [] },
+    expectedProposal?: ReconciliationProposal,
   ): Promise<BoardResult> {
     return this.enqueue(async () => {
+      if (decision.approvedAdoptionIds.length > 0 && expectedProposal === undefined) {
+        return {
+          ok: false,
+          reason: 'Adopting reserved objects requires an explicitly reviewed proposal. Review the reconciliation again.',
+        };
+      }
       const preview = await this.previewReconciliationBody(entry);
       if (!preview.ok) return preview;
       if (preview.workingSha256 !== reviewedWorkingSha256) {
         return { ok: false, reason: 'Board changed since review. Review the current board again.' };
       }
-      const proposal = this.prepareReconciliationProposal(preview, decision);
+      if (expectedProposal !== undefined) {
+        return this.applyReconciliationBody(preview, decision, expectedProposal);
+      }
+      const proposal = this.prepareReconciliationProposal(preview, { approvedAdoptionIds: [] });
       if (!proposal.ok) return proposal;
-      return this.applyReconciliationBody(preview, decision, proposal.proposal);
+      return this.applyReconciliationBody(preview, { approvedAdoptionIds: [] }, proposal.proposal);
     });
   }
 

@@ -109,6 +109,10 @@ function isReserved(id: string): boolean {
   return isReservedBoardId(id);
 }
 
+function isReservedNodeId(id: string): boolean {
+  return isReserved(id) && !id.startsWith('los-rel-');
+}
+
 function isManagedGroupId(id: string): boolean {
   return id.startsWith('los-group-') && id !== 'los-group-empty';
 }
@@ -219,7 +223,7 @@ export function detectLayoutConflicts(
 export function extractTemplateGeometry(template: CanvasData): Record<string, NodeGeometry> {
   const entries: Array<[string, NodeGeometry]> = [];
   for (const node of template.nodes ?? []) {
-    if (typeof node.id === 'string' && isReserved(node.id) && validGeometry(node)) {
+    if (typeof node.id === 'string' && isReservedNodeId(node.id) && validGeometry(node)) {
       entries.push([node.id, toGeometry(node)]);
     }
   }
@@ -703,7 +707,7 @@ function validGeometryMap(
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
   return Object.entries(raw as Record<string, unknown>).every(([id, geom]) =>
     typeof id === 'string'
-    && isReserved(id)
+    && isReservedNodeId(id)
     && allowedIds.has(id)
     && Boolean(geom)
     && typeof geom === 'object'
@@ -719,6 +723,10 @@ function validManagedIds(raw: unknown): raw is string[] {
     && new Set(raw).size === raw.length;
 }
 
+function validNodeManagedIds(raw: unknown): raw is string[] {
+  return validManagedIds(raw) && raw.every(isReservedNodeId);
+}
+
 function validPendingRefresh(raw: unknown): raw is PendingBoardRefresh {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
   const p = raw as Record<string, unknown>;
@@ -731,7 +739,7 @@ function validPendingRefresh(raw: unknown): raw is PendingBoardRefresh {
   if (p.after_template_geometry !== undefined
         && !validGeometryMap(p.after_template_geometry, afterManagedSet)) return false;
   if (p.after_geometry_uncertain_ids !== undefined) {
-    if (!validManagedIds(p.after_geometry_uncertain_ids)) return false;
+    if (!validNodeManagedIds(p.after_geometry_uncertain_ids)) return false;
     const uncertainSet = new Set(p.after_geometry_uncertain_ids);
     if ([...uncertainSet].some((id) => !afterManagedSet.has(id))) return false;
     if (p.after_template_geometry !== undefined
@@ -775,7 +783,7 @@ export function parseSidecar(text: string): BoardSidecar | null {
     if (value.template_geometry !== undefined
         && !validGeometryMap(value.template_geometry, managedSet)) return null;
     if (value.geometry_uncertain_ids !== undefined) {
-      if (!validManagedIds(value.geometry_uncertain_ids)) return null;
+      if (!validNodeManagedIds(value.geometry_uncertain_ids)) return null;
       const uncertainSet = new Set(value.geometry_uncertain_ids);
       if ([...uncertainSet].some((id) => !managedSet.has(id))) return null;
       if (value.template_geometry !== undefined
