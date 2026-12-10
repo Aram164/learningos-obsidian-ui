@@ -44316,8 +44316,103 @@ var EVIDENCE_KEYS = /* @__PURE__ */ new Set([
   "settled_sidecar_text",
   "reviewed_reconciliation"
 ]);
+var REVIEWED_RECONCILIATION_KEYS = /* @__PURE__ */ new Set([
+  "established_ids",
+  "adoption_candidate_ids",
+  "approved_adoption_ids",
+  "ambiguous_ids",
+  "authored_ids",
+  "geometry_uncertain_ids",
+  "reviewed_identity_sha256"
+]);
 function isPlainRecord(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function uniqueStringList(value) {
+  return Array.isArray(value) && value.every((item) => typeof item === "string" && item.length > 0) && new Set(value).size === value.length;
+}
+function parseReviewedReconciliationRecord(raw) {
+  if (!isPlainRecord(raw)) return null;
+  const keys = Object.keys(raw);
+  if (keys.length !== REVIEWED_RECONCILIATION_KEYS.size || !keys.every((k) => REVIEWED_RECONCILIATION_KEYS.has(k))) {
+    return null;
+  }
+  if (typeof raw.reviewed_identity_sha256 !== "string" || !HEX64_RE2.test(raw.reviewed_identity_sha256)) {
+    return null;
+  }
+  if (!uniqueStringList(raw.established_ids) || !uniqueStringList(raw.adoption_candidate_ids) || !uniqueStringList(raw.approved_adoption_ids) || !uniqueStringList(raw.ambiguous_ids) || !uniqueStringList(raw.authored_ids) || !uniqueStringList(raw.geometry_uncertain_ids)) {
+    return null;
+  }
+  if (!raw.established_ids.every(isReservedBoardId) || !raw.adoption_candidate_ids.every(isReservedBoardId) || !raw.approved_adoption_ids.every(isReservedBoardId) || !raw.ambiguous_ids.every(isReservedBoardId) || !raw.geometry_uncertain_ids.every((id) => isReservedBoardId(id) && !id.startsWith("los-rel-"))) {
+    return null;
+  }
+  return raw;
+}
+function verifyPersistedSettlementSemantics(journal, expectedSidecar, settledSidecarText, reviewed) {
+  const pending = expectedSidecar.pending_refresh;
+  if (!pending) return false;
+  const settledSidecar = parseSidecar(settledSidecarText);
+  if (!settledSidecar || settledSidecar.pending_refresh !== void 0) return false;
+  if (journal.settlement_kind === "promote-after" || journal.settlement_kind === "rollback-before") {
+    if (reviewed !== void 0) return false;
+    const resolved = resolveSidecarState(expectedSidecar, journal.expected_working_sha256);
+    if (!resolved.ok) return false;
+    if (journal.settlement_kind === "promote-after" && resolved.state !== "promoted-after") return false;
+    if (journal.settlement_kind === "rollback-before" && resolved.state !== "rolled-back-before") return false;
+    return JSON.stringify(resolved.settledSidecar) + "\n" === settledSidecarText;
+  }
+  if (!reviewed) return false;
+  if (journal.expected_working_sha256 === pending.before_working_sha256 || journal.expected_working_sha256 === pending.after_working_sha256) {
+    return false;
+  }
+  const beforeSet = new Set(expectedSidecar.managed_ids);
+  const afterManagedSet = new Set(pending.after_managed_ids);
+  const estSet = new Set(reviewed.established_ids);
+  const orderedEstablished = expectedSidecar.managed_ids.filter((id) => estSet.has(id));
+  if (orderedEstablished.length !== reviewed.established_ids.length || canonicalJson2(orderedEstablished) !== canonicalJson2([...reviewed.established_ids])) {
+    return false;
+  }
+  const evidenceById = new Map((pending.object_evidence ?? []).map((row2) => [row2.id, row2]));
+  const candidateSet = new Set(reviewed.adoption_candidate_ids);
+  const ambiguousSet = new Set(reviewed.ambiguous_ids);
+  for (const id of reviewed.adoption_candidate_ids) {
+    if (beforeSet.has(id) || !afterManagedSet.has(id) || ambiguousSet.has(id)) return false;
+    const ev = evidenceById.get(id);
+    if (!ev || !ev.afterSha256) return false;
+  }
+  for (const id of reviewed.ambiguous_ids) {
+    if (beforeSet.has(id) || !afterManagedSet.has(id)) return false;
+  }
+  const orderedCandidates = pending.after_managed_ids.filter((id) => candidateSet.has(id));
+  const orderedAmbiguous = pending.after_managed_ids.filter((id) => ambiguousSet.has(id));
+  if (canonicalJson2(orderedCandidates) !== canonicalJson2([...reviewed.adoption_candidate_ids]) || canonicalJson2(orderedAmbiguous) !== canonicalJson2([...reviewed.ambiguous_ids])) {
+    return false;
+  }
+  for (const id of reviewed.authored_ids) {
+    if (beforeSet.has(id) || afterManagedSet.has(id)) return false;
+  }
+  const journalScopeEntry = {
+    kind: journal.board_kind,
+    id: journal.board_id,
+    template_path: `generated/atlas/templates/${journal.board_kind}/${journal.board_id}.canvas`,
+    working_path: journal.working_path,
+    sha256: pending.target_template_sha256
+  };
+  const rebuilt = finalizeReconciliationPlan({
+    entry: journalScopeEntry,
+    sidecar: expectedSidecar,
+    sidecarSha256: journal.expected_sidecar_sha256,
+    workingSha256: journal.expected_working_sha256,
+    establishedIds: reviewed.established_ids,
+    adoptionCandidateIds: reviewed.adoption_candidate_ids,
+    ambiguousIds: reviewed.ambiguous_ids,
+    authoredIds: reviewed.authored_ids,
+    baseUncertainNodeIds: reviewed.established_ids.filter((id) => !id.startsWith("los-rel-")),
+    approvedAdoptionIds: reviewed.approved_adoption_ids,
+    isNodeId: (id) => !id.startsWith("los-rel-") && evidenceById.get(id)?.kind === "node"
+  });
+  if (!rebuilt.ok) return false;
+  return rebuilt.plan.reviewedIdentitySha256 === reviewed.reviewed_identity_sha256 && canonicalJson2([...rebuilt.plan.approvedAdoptionIds]) === canonicalJson2([...reviewed.approved_adoption_ids]) && canonicalJson2([...rebuilt.plan.geometryUncertainIds]) === canonicalJson2([...reviewed.geometry_uncertain_ids]) && rebuilt.plan.settledSidecarText === settledSidecarText && rebuilt.plan.settledSidecarSha256 === journal.settled_sidecar_sha256;
 }
 function parseSettlementJournal(text4, entry) {
   try {
@@ -44358,9 +44453,16 @@ function parseSettlementEvidence(text4, journal) {
     if (raw.expected_working_sha256 !== journal.expected_working_sha256) return null;
     if (raw.expected_sidecar_sha256 !== journal.expected_sidecar_sha256) return null;
     if (raw.settled_sidecar_sha256 !== journal.settled_sidecar_sha256) return null;
-    if (typeof raw.expected_sidecar_text !== "string" || sha256Hex(raw.expected_sidecar_text) !== journal.expected_sidecar_sha256 || parseSidecar(raw.expected_sidecar_text) === null) return null;
+    if (typeof raw.expected_sidecar_text !== "string" || sha256Hex(raw.expected_sidecar_text) !== journal.expected_sidecar_sha256) return null;
+    const expectedSidecar = parseSidecar(raw.expected_sidecar_text);
+    if (expectedSidecar === null) return null;
     if (typeof raw.settled_sidecar_text !== "string" || sha256Hex(raw.settled_sidecar_text) !== journal.settled_sidecar_sha256 || parseSidecar(raw.settled_sidecar_text) === null) return null;
-    if (raw.reviewed_reconciliation !== void 0 && !isPlainRecord(raw.reviewed_reconciliation)) return null;
+    let reviewed;
+    if (raw.reviewed_reconciliation !== void 0) {
+      const parsedReviewed = parseReviewedReconciliationRecord(raw.reviewed_reconciliation);
+      if (!parsedReviewed) return null;
+      reviewed = parsedReviewed;
+    }
     const intentPayload = {
       board_kind: raw.board_kind,
       board_id: raw.board_id,
@@ -44377,6 +44479,9 @@ function parseSettlementEvidence(text4, journal) {
       intentPayload.reviewed_reconciliation = raw.reviewed_reconciliation;
     }
     if (sha256Hex(canonicalJson2(intentPayload)) !== journal.settlement_id) return null;
+    if (!verifyPersistedSettlementSemantics(journal, expectedSidecar, raw.settled_sidecar_text, reviewed)) {
+      return null;
+    }
     return raw;
   } catch {
     return null;
@@ -44709,6 +44814,25 @@ var BoardController = class {
       };
     }
     const workingSha = sha256Hex(workingText);
+    if (workingSha === journal.expected_working_sha256) {
+      const expectedSidecar = parseSidecar(evidence2.expected_sidecar_text);
+      const rederived = expectedSidecar === null ? null : rederiveSettledSidecarText({
+        entry,
+        sidecar: expectedSidecar,
+        sidecarText: evidence2.expected_sidecar_text,
+        workingText,
+        workingSha256: workingSha,
+        settlementKind: journal.settlement_kind,
+        reviewedReconciliation: evidence2.reviewed_reconciliation
+      });
+      if (rederived === null || rederived !== evidence2.settled_sidecar_text) {
+        return {
+          kind: "refused",
+          reason: "Active Atlas settlement journal claims an ownership transition that is not authorized by the board and pending refresh evidence.",
+          reasonCode: "active-settlement-journal"
+        };
+      }
+    }
     if (workingSha === journal.expected_working_sha256 && sidecarSha === journal.settled_sidecar_sha256) {
       return { kind: "needs-recovery", action: "finalize-verified", journal, journalText, evidence: evidence2 };
     }
@@ -44855,6 +44979,21 @@ var BoardController = class {
       const workingSha = sha256Hex(seen.workingText);
       if (args.targetPhase === "verified" ? workingSha !== args.journal.expected_working_sha256 : workingSha === args.journal.expected_working_sha256) {
         return "working";
+      }
+      if (args.targetPhase === "verified") {
+        const expectedSidecar = parseSidecar(evidence2.expected_sidecar_text);
+        const rederived = expectedSidecar === null ? null : rederiveSettledSidecarText({
+          entry: args.entry,
+          sidecar: expectedSidecar,
+          sidecarText: evidence2.expected_sidecar_text,
+          workingText: seen.workingText,
+          workingSha256: workingSha,
+          settlementKind: args.journal.settlement_kind,
+          reviewedReconciliation: evidence2.reviewed_reconciliation
+        });
+        if (rederived === null || rederived !== evidence2.settled_sidecar_text) {
+          return "evidence";
+        }
       }
       return null;
     };
@@ -61991,7 +62130,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:b6435061108f6acc5f75202370e67b4754b108a8ca4d0f1436380ef1e5893b12" : "unavailable";
+  return true ? "sha256:ec4787d9cbb7da1ef7e113662739dff3a4cd594c8ebf08fb3fba53924059838b" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;

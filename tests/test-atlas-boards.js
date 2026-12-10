@@ -2289,6 +2289,211 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
               [2222, 1111, 320, 160], `O10 working geometry preserved (refresh ${round})`);
           }
         }
+
+        // F7.1: Persisted settlement evidence authority rederivation — internally
+        // self-consistent hashes and intent digests cannot authorize an ownership
+        // transition contradicted by pending refresh or working Canvas state.
+        {
+          const canonicalJson = (v) => {
+            if (v === null || typeof v !== 'object') return JSON.stringify(v);
+            if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
+            const ks = Object.keys(v).sort();
+            return `{${ks.map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(',')}}`;
+          };
+          const writeSelfConsistentPrepared = (port, entry, settlementKind, expectedWorkingSha, expectedSidecarText, settledSidecarText, reviewedReconciliation) => {
+            const expectedSidecarSha = sha(expectedSidecarText);
+            const settledSidecarSha = sha(settledSidecarText);
+            const scPath = statePathOf(entry);
+            const intentPayload = {
+              board_kind: entry.kind,
+              board_id: entry.id,
+              working_path: entry.working_path,
+              sidecar_path: scPath,
+              settlement_kind: settlementKind,
+              expected_working_sha256: expectedWorkingSha,
+              expected_sidecar_sha256: expectedSidecarSha,
+              settled_sidecar_sha256: settledSidecarSha,
+              expected_sidecar_text: expectedSidecarText,
+              settled_sidecar_text: settledSidecarText,
+              ...(reviewedReconciliation !== undefined ? { reviewed_reconciliation: reviewedReconciliation } : {}),
+            };
+            const settlementId = sha(canonicalJson(intentPayload));
+            const evPath = `boards/atlas/.state/${entry.kind}/${entry.id}.evidence-${settlementId}.json`;
+            const evidenceRecord = {
+              schema_version: 1,
+              kind: 'atlas-settlement-evidence',
+              ...intentPayload,
+              settlement_id: settlementId,
+            };
+            const journalRecord = {
+              schema_version: 1,
+              kind: 'atlas-settlement-journal',
+              board_kind: entry.kind,
+              board_id: entry.id,
+              working_path: entry.working_path,
+              sidecar_path: scPath,
+              evidence_path: evPath,
+              settlement_id: settlementId,
+              settlement_kind: settlementKind,
+              phase: 'prepared',
+              expected_working_sha256: expectedWorkingSha,
+              expected_sidecar_sha256: expectedSidecarSha,
+              settled_sidecar_sha256: settledSidecarSha,
+            };
+            port.files.set(evPath, JSON.stringify(evidenceRecord) + '\n');
+            port.files.set(settlementJournalPath(entry), JSON.stringify(journalRecord) + '\n');
+            return { settlementId, evPath, journalRecord };
+          };
+
+          // F7.1a: Automatic promote-after with internally valid hashes but an
+          // unauthorized extra managed id (`los-concept-forged`) is refused before
+          // ownership publication.
+          {
+            const { port, entry } = await mkPending('module-f71-auto',
+              (p, e, { afterText }) => p.files.set(e.working_path, afterText));
+            port.faults.push({ path: statePathOf(entry), op: 'sidecar', kind: 'throw-before' });
+            await assert.rejects(() => new Controller(port).openBoard(entry, null), /disk full/);
+            const controller = new Controller(port);
+            const origSidecarText = port.files.get(statePathOf(entry));
+            const origJournal = JSON.parse(port.files.get(settlementJournalPath(entry)));
+            const origEv = JSON.parse(port.files.get(origJournal.evidence_path));
+            const forgedSettled = JSON.parse(origEv.settled_sidecar_text);
+            forgedSettled.managed_ids = [...forgedSettled.managed_ids, 'los-concept-forged'];
+            const forgedSettledText = JSON.stringify(forgedSettled) + '\n';
+            assert.notEqual(parseSidecar(forgedSettledText), null, 'forged settled sidecar remains structurally valid');
+            writeSelfConsistentPrepared(
+              port, entry, 'promote-after', origJournal.expected_working_sha256,
+              origSidecarText, forgedSettledText, undefined,
+            );
+            let sidecarReplaced = false;
+            const realReplace = port.replaceOwnershipSidecar;
+            port.replaceOwnershipSidecar = async (...a) => {
+              sidecarReplaced = true;
+              return realReplace(...a);
+            };
+            const insp = await controller.inspectBoardRecovery(entry);
+            assert.equal(insp.kind, 'refused');
+            assert.equal(insp.reasonCode, 'active-settlement-journal');
+            const opened = await controller.openBoard(entry, null);
+            assert.equal(opened.ok, false);
+            assert.equal(opened.reasonCode, 'active-settlement-journal');
+            assert.equal(sidecarReplaced, false, 'refusal occurs before any ownership publication');
+            assert.equal(port.files.get(statePathOf(entry)), origSidecarText);
+          }
+
+          // F7.1b: Reviewed-divergence with internally self-consistent hashes &
+          // reviewed_identity_sha256 claiming adoption of an altered/ambiguous
+          // reserved object on Canvas is refused by production recovery.
+          {
+            const { port, controller, entry } = await divergedBoard('module-f71-reviewed');
+            // Tamper `los-concept-c` on the working Canvas so it no longer matches
+            // `pending_refresh.object_evidence` (making it ambiguous, never adoptable).
+            const workingBoard = parseBoard(port.files.get(entry.working_path));
+            node(workingBoard, 'los-concept-c').text = '**Tampered unverified content**';
+            const tamperedWorkingText = serializeBoard(workingBoard);
+            port.files.set(entry.working_path, tamperedWorkingText);
+            const tamperedWorkingSha = sha(tamperedWorkingText);
+            const pendingText = port.files.get(statePathOf(entry));
+            const pendingSc = parseSidecar(pendingText);
+
+            // Real preview confirms `los-concept-c` is ambiguous, not an adoption candidate.
+            const realPreview = await controller.previewReconciliation(entry);
+            assert.equal(realPreview.ok, true);
+            assert.deepEqual(realPreview.adoptionCandidateIds, []);
+            assert.ok(realPreview.ambiguousIds.includes('los-concept-c'));
+
+            // Now forge a completely self-consistent prepared journal + evidence
+            // claiming `los-concept-c` was an approved adoption candidate, with
+            // matching reviewed_identity_sha256, settled_sidecar_sha256, and settlement_id.
+            const forgedTargetManaged = [...realPreview.establishedIds, 'los-concept-c'];
+            const forgedUncertain = [...new Set([
+              ...realPreview.establishedIds.filter((id) => !id.startsWith('los-rel-')),
+            ])].sort();
+            const forgedGeom = { 'los-concept-c': pendingSc.pending_refresh.after_template_geometry['los-concept-c'] };
+            const forgedSettledObj = {
+              schema_version: 1,
+              template_sha256: pendingSc.pending_refresh.target_template_sha256,
+              managed_ids: forgedTargetManaged,
+              template_geometry: forgedGeom,
+              geometry_uncertain_ids: forgedUncertain,
+            };
+            const forgedSettledText = JSON.stringify(forgedSettledObj) + '\n';
+            const forgedSettledSha = sha(forgedSettledText);
+            const forgedReviewedIdentity = sha(canonicalJson({
+              boardKind: entry.kind,
+              boardId: entry.id,
+              workingPath: entry.working_path,
+              sidecarPath: statePathOf(entry),
+              workingSha256: tamperedWorkingSha,
+              sidecarSha256: sha(pendingText),
+              establishedIds: realPreview.establishedIds,
+              adoptionCandidateIds: ['los-concept-c'],
+              approvedAdoptionIds: ['los-concept-c'],
+              ambiguousIds: realPreview.ambiguousIds.filter((id) => id !== 'los-concept-c'),
+              authoredIds: realPreview.authoredIds,
+              geometryUncertainIds: forgedUncertain,
+              targetManagedIds: forgedTargetManaged,
+              targetTemplateSha256: pendingSc.pending_refresh.target_template_sha256,
+              proposedSidecarSha256: forgedSettledSha,
+            }));
+            const forgedReviewed = {
+              established_ids: realPreview.establishedIds,
+              adoption_candidate_ids: ['los-concept-c'],
+              approved_adoption_ids: ['los-concept-c'],
+              ambiguous_ids: realPreview.ambiguousIds.filter((id) => id !== 'los-concept-c'),
+              authored_ids: realPreview.authoredIds,
+              geometry_uncertain_ids: forgedUncertain,
+              reviewed_identity_sha256: forgedReviewedIdentity,
+            };
+            writeSelfConsistentPrepared(
+              port, entry, 'reviewed-divergence', tamperedWorkingSha,
+              pendingText, forgedSettledText, forgedReviewed,
+            );
+
+            let sidecarWrites = 0;
+            const realReplace = port.replaceOwnershipSidecar;
+            port.replaceOwnershipSidecar = async (...a) => {
+              sidecarWrites += 1;
+              return realReplace(...a);
+            };
+            const insp = await controller.inspectBoardRecovery(entry);
+            assert.equal(insp.kind, 'refused', 'forged reviewed adoption against mismatched Canvas bytes must refuse');
+            assert.equal(insp.reasonCode, 'active-settlement-journal');
+            const opened = await controller.openBoard(entry, null);
+            assert.equal(opened.ok, false);
+            assert.equal(opened.reasonCode, 'active-settlement-journal');
+            assert.equal(sidecarWrites, 0, 'no ownership write attempted');
+            assert.equal(port.files.get(statePathOf(entry)), pendingText);
+          }
+
+          // F7.1c: Completed historical reviewed-divergence journal stays valid
+          // after ordinary post-settlement user Canvas edits without requiring
+          // current Canvas to match historical expected_working_sha256.
+          {
+            const { port, controller, entry } = await divergedBoard('module-f71-historical');
+            const preview = await controller.previewReconciliation(entry);
+            assert.equal(preview.ok, true);
+            const prep = controller.prepareReconciliationProposal(
+              preview, { approvedAdoptionIds: ['los-concept-c'] });
+            assert.equal(prep.ok, true);
+            const applied = await controller.applyReconciliation(
+              preview, { approvedAdoptionIds: ['los-concept-c'] }, prep.proposal);
+            assert.equal(applied.ok, true);
+            const histJournal = JSON.parse(port.files.get(settlementJournalPath(entry)));
+            assert.equal(histJournal.phase, 'verified');
+            const histEvBytes = port.files.get(histJournal.evidence_path);
+
+            const postBoard = parseBoard(port.files.get(entry.working_path));
+            postBoard.nodes.push(card('user-late-note', 1234, 0));
+            port.files.set(entry.working_path, serializeBoard(postBoard));
+            assert.notEqual(sha(port.files.get(entry.working_path)), histJournal.expected_working_sha256);
+            const insp = await controller.inspectBoardRecovery(entry);
+            assert.equal(insp.kind, 'completed-journal');
+            assert.equal(insp.phase, 'verified');
+            assert.equal((await controller.openBoard(entry, null)).action, 'opened');
+            assert.equal(port.files.get(histJournal.evidence_path), histEvBytes, 'immutable historical evidence preserved');
+          }
+        }
       }
     }
   })().catch((err) => { console.error(err); process.exit(1); });
