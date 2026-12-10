@@ -170,13 +170,17 @@ export class AtlasBoardVault implements BoardVaultPort {
     path: string,
     expectedText: string | null,
     nextText: string,
+    options?: { readonly beforeCommit?: () => Promise<boolean> },
   ): Promise<boolean> {
     if (!RECOVERY_JOURNAL_RE.test(path)) {
       throw new Error(`Refusing invalid Atlas recovery journal path: ${path}`);
     }
     const basePath = this.desktopBasePath();
     const target = await ensureSafeVaultPath(basePath, path, this.durabilityOptions);
-    return compareAndReplaceFileAtomically(target, expectedText, nextText, this.durabilityOptions);
+    return compareAndReplaceFileAtomically(target, expectedText, nextText, {
+      ...this.durabilityOptions,
+      ...(options?.beforeCommit !== undefined ? { beforeCommit: options.beforeCommit } : {}),
+    });
   }
 
   async replaceOwnershipSidecar(

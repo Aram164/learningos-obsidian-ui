@@ -57,7 +57,12 @@ export interface BoardVaultPort {
   /** Atomic read-modify-write; `fn` returns null to refuse without writing. */
   process(path: string, fn: (latest: string) => string | null): Promise<boolean>;
   createRecoveryEvidence(path: string, text: string): Promise<void>;
-  replaceRecoveryJournal(path: string, expectedText: string | null, nextText: string): Promise<boolean>;
+  replaceRecoveryJournal(
+    path: string,
+    expectedText: string | null,
+    nextText: string,
+    options?: { readonly beforeCommit?: () => Promise<boolean> },
+  ): Promise<boolean>;
   /**
    * Conditional durable ownership-sidecar replacement (A01a/A01b):
    * `expectedText === null` is exclusive create-if-absent; otherwise the
@@ -1066,6 +1071,7 @@ export class BoardController {
     expectedText: string | null,
     journal: BoardSettlementJournal,
     phase: SettlementPhase,
+    beforeCommit?: () => Promise<boolean>,
   ): Promise<
     | { kind: 'published'; nextText: string }
     | { kind: 'refused' }
@@ -1074,7 +1080,12 @@ export class BoardController {
   > {
     const nextText = JSON.stringify({ ...journal, phase }) + '\n';
     try {
-      const replaced = await this.port.replaceRecoveryJournal(journalPath, expectedText, nextText);
+      const replaced = await this.port.replaceRecoveryJournal(
+        journalPath,
+        expectedText,
+        nextText,
+        beforeCommit !== undefined ? { beforeCommit } : undefined,
+      );
       if (!replaced) return { kind: 'refused' };
     } catch (error: unknown) {
       if ((error as { published?: unknown }).published === true) {
@@ -1171,6 +1182,7 @@ export class BoardController {
     journalText: string;
     targetPhase: 'verified' | 'reverted';
     restoreOwnership?: { fromText: string; toText: string };
+    allowUnchangedWorkingForAbort?: boolean;
   }): Promise<
     | { ok: true }
     | { ok: false; kind: 'refused' | 'uncertain' | 'failed'; cause: TerminalDriftCause | 'durability'; failure: BoardFailure }
@@ -1222,9 +1234,9 @@ export class BoardController {
       if (seen.sidecarText !== expectedSidecarText) return 'ownership';
       if (seen.workingText === null) return 'working';
       const workingSha = sha256Hex(seen.workingText);
-      if (args.targetPhase === 'verified'
-        ? workingSha !== args.journal.expected_working_sha256
-        : workingSha === args.journal.expected_working_sha256) {
+      if (args.targetPhase === 'verified') {
+        if (workingSha !== args.journal.expected_working_sha256) return 'working';
+      } else if (!args.allowUnchangedWorkingForAbort && workingSha === args.journal.expected_working_sha256) {
         return 'working';
       }
       if (args.targetPhase === 'verified') {
@@ -1261,13 +1273,27 @@ export class BoardController {
       };
     }
 
-    // Durability awaits yield to cooperative writers: re-observe before the terminal CAS.
+    // Durability awaits yield to cooperative writers: re-observe before starting
+    // terminal publication, and evaluate `beforeCommit` immediately before the
+    // atomic `rename(2)` commit point inside `replaceRecoveryJournal`.
+    // Cooperative-writer commit boundary: any divergence observed before `rename(2)`
+    // aborts terminal publication leaving `'prepared'`; any edit landing after
+    // `rename(2)` commits is post-settlement user editing and is preserved.
     const late = drift(await observe());
     if (late) return refuse(late);
 
+    let preCommitDrift: TerminalDriftCause | null = null;
     const outcome = await this.transitionJournalOutcome(
-      journalPath, args.journalText, args.journal, args.targetPhase);
-    if (outcome.kind === 'refused') return refuse('journal');
+      journalPath,
+      args.journalText,
+      args.journal,
+      args.targetPhase,
+      async () => {
+        preCommitDrift = drift(await observe());
+        return preCommitDrift === null;
+      },
+    );
+    if (outcome.kind === 'refused') return refuse(preCommitDrift ?? 'journal');
     if (outcome.kind === 'failed') {
       return {
         ok: false, kind: 'failed', cause: 'journal',
@@ -1731,16 +1757,18 @@ export class BoardController {
     }
 
     // Step 4: Recheck working board digest before mutating ownership sidecar.
+    // Abort transitions reuse `finalizeTerminalTransition` so `'reverted'` can
+    // never be published from stale observations or without artifact durability.
     const recheck = await this.port.read(args.entry.working_path);
     if (recheck === null || sha256Hex(recheck) !== args.expectedWorkingSha256) {
-      const recheckSidecar = await this.port.read(statePath).catch(() => null);
-      if (recheckSidecar === args.expectedSidecarText) {
-        const aborted = await this.transitionJournalOutcome(
-          journalPath, intent.preparedJournalText, intent.preparedJournal, 'reverted');
-        if (aborted.kind === 'uncertain') {
-          return this.durabilityUnavailable(
-            'Settlement abort journal may have advanced; inspect recovery state before continuing.');
-        }
+      const reverted = await this.finalizeTerminalTransition({
+        entry: args.entry,
+        journal: intent.preparedJournal,
+        journalText: intent.preparedJournalText,
+        targetPhase: 'reverted',
+      });
+      if (!reverted.ok && reverted.kind === 'uncertain') {
+        return reverted.failure;
       }
       return { ok: false, reason: 'Board changed during reconciliation. Review it before opening.' };
     }
@@ -1752,14 +1780,15 @@ export class BoardController {
       return settled.failure;
     }
     if (!settled.replaced) {
-      const postRefusalSidecar = await this.port.read(statePath).catch(() => null);
-      if (postRefusalSidecar === args.expectedSidecarText) {
-        const aborted = await this.transitionJournalOutcome(
-          journalPath, intent.preparedJournalText, intent.preparedJournal, 'reverted');
-        if (aborted.kind === 'uncertain') {
-          return this.durabilityUnavailable(
-            'Settlement abort journal may have advanced; inspect recovery state before continuing.');
-        }
+      const reverted = await this.finalizeTerminalTransition({
+        entry: args.entry,
+        journal: intent.preparedJournal,
+        journalText: intent.preparedJournalText,
+        targetPhase: 'reverted',
+        allowUnchangedWorkingForAbort: true,
+      });
+      if (!reverted.ok && reverted.kind === 'uncertain') {
+        return reverted.failure;
       }
       return { ok: false, reason: 'Diverged board ownership could not be settled. Try again.' };
     }

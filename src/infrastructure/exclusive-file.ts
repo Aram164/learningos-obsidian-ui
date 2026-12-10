@@ -28,17 +28,38 @@ export class UncertainDurabilityError extends Error {
   }
 }
 
+class AbortedBeforeCommitError extends Error {
+  constructor() {
+    super('Atomic publication aborted by pre-commit predicate before filesystem commit.');
+    this.name = 'AbortedBeforeCommitError';
+  }
+}
+
 export interface ExclusiveFileOptions {
   readonly tempPath?: string;
   readonly existsMessage?: string;
   readonly syncDirectory?: (dirPath: string) => Promise<void>;
   readonly verifyRead?: (targetPath: string) => Promise<string>;
+  /**
+   * Cooperative-writer pre-commit predicate evaluated immediately before `link(2)`,
+   * after the temporary file has been written and `fsync`ed. Returning `false`
+   * aborts publication before any target directory entry is committed.
+   */
+  readonly beforeCommit?: () => Promise<boolean>;
 }
 
 export interface AtomicReplaceOptions {
   readonly tempPath?: string;
   readonly syncDirectory?: (dirPath: string) => Promise<void>;
   readonly verifyRead?: (targetPath: string) => Promise<string>;
+  /**
+   * Cooperative-writer pre-commit predicate evaluated immediately before `rename(2)`
+   * (or `link(2)` when `expectedText === null`), after the temporary file has been
+   * written and `fsync`ed and target CAS equality has been re-verified. `rename(2)` /
+   * `link(2)` is the supported cooperative-writer commit point; returning `false`
+   * aborts cleanly without mutating `target`.
+   */
+  readonly beforeCommit?: () => Promise<boolean>;
 }
 
 export interface EnsureSafeVaultPathOptions {
@@ -319,6 +340,10 @@ export async function createExclusiveFile(
       await handle.close();
     }
 
+    if (options.beforeCommit && !(await options.beforeCommit())) {
+      throw new AbortedBeforeCommitError();
+    }
+
     try {
       await link(temp, target);
     } catch (error: unknown) {
@@ -424,10 +449,13 @@ export async function compareAndReplaceFileAtomically(
       if (options.verifyRead !== undefined) {
         (createOpts as { verifyRead?: (targetPath: string) => Promise<string> }).verifyRead = options.verifyRead;
       }
+      if (options.beforeCommit !== undefined) {
+        (createOpts as { beforeCommit?: () => Promise<boolean> }).beforeCommit = options.beforeCommit;
+      }
       await createExclusiveFile(target, nextText, createOpts);
       return true;
     } catch (error: unknown) {
-      if (error instanceof ExclusiveFileExistsError) {
+      if (error instanceof ExclusiveFileExistsError || error instanceof AbortedBeforeCommitError) {
         return false;
       }
       throw error;
@@ -463,6 +491,9 @@ export async function compareAndReplaceFileAtomically(
 
     const latest = await readRegularFileNoFollow(target);
     if (latest !== expectedText) {
+      return false;
+    }
+    if (options.beforeCommit && !(await options.beforeCommit())) {
       return false;
     }
 

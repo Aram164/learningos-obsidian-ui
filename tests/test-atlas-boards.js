@@ -170,11 +170,14 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
       }
       files.set(p, text);
     },
-    replaceRecoveryJournal: async (p, expectedText, nextText) => {
+    replaceRecoveryJournal: async (p, expectedText, nextText, options) => {
       const current = files.get(p) ?? null;
       if (expectedText === null) {
         if (current !== null) return false;
       } else if (current !== expectedText) {
+        return false;
+      }
+      if (options?.beforeCommit && !(await options.beforeCommit())) {
         return false;
       }
       files.set(p, nextText);
@@ -639,6 +642,166 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
       }
     }
 
+    // F7.2 real-FS witnesses through AtlasBoardVault:
+    // (a) Real terminal journal rename(2) followed by directory fsync failure
+    //     leaves actual published terminal bytes on POSIX disk and requires
+    //     fresh-controller durability revalidation before reporting clean.
+    // (b) Cooperative Canvas edit DURING async journal publication BEFORE
+    //     rename(2) aborts terminal transition (leaves 'prepared'), whereas an
+    //     edit AFTER rename(2) commits is preserved as post-settlement editing.
+    {
+      const prepareRealInterruptedAfterSidecar = async (id) => {
+        const e = scope(id);
+        files.set(e.template_path, text);
+        const setupVault = new AtlasBoardVault(app);
+        const setupCtrl = new HostController(setupVault);
+        assert.equal((await setupCtrl.openBoard(e, text)).action, 'created');
+        const moved = parseBoard(files.get(e.working_path));
+        moved.nodes[0].x = 144;
+        files.set(e.working_path, serializeBoard(moved));
+        const prev = await setupCtrl.previewRefresh(e);
+        assert.equal(prev.ok, true);
+        // Interrupt at terminal journal CAS (Step 7) while sidecar is already settled:
+        let journalCall = 0;
+        const origReplaceJournal = setupVault.replaceRecoveryJournal.bind(setupVault);
+        setupVault.replaceRecoveryJournal = async (p, expectedText, nextText, opts) => {
+          journalCall += 1;
+          if (journalCall === 2) {
+            throw new Error('simulated crash before terminal journal rename');
+          }
+          return origReplaceJournal(p, expectedText, nextText, opts);
+        };
+        const crashed = await setupCtrl.refreshBoard(
+          e, prev.templateText, prev.workingText, prev.ownershipText,
+        );
+        assert.equal(crashed.ok, false);
+        assert.equal(crashed.reasonCode, 'active-settlement-journal');
+        const jDisk = diskTarget(hostJournal(e));
+        assert.equal(JSON.parse(fs.readFileSync(jDisk, 'utf8')).phase, 'prepared');
+        assert.equal(JSON.parse(fs.readFileSync(diskTarget(hostSidecar(e)), 'utf8')).pending_refresh, undefined);
+        return { entry: e, jDisk };
+      };
+
+      // F7.2-FS-1: Real terminal rename(2) + directory fsync failure + fresh controller durability revalidation
+      {
+        const { entry: fsEntry, jDisk } = await prepareRealInterruptedAfterSidecar('module-f72-real-fsync');
+        const stateLeafDir = fs.realpathSync(diskTarget('boards/atlas/.state/module'));
+        let failPostTerminalRenameSync = false;
+        const failingVault = new AtlasBoardVault(app, {
+          syncDirectory: async (dir) => {
+            if (dir === stateLeafDir && fs.existsSync(jDisk)) {
+              const onDisk = JSON.parse(fs.readFileSync(jDisk, 'utf8'));
+              if (onDisk.phase === 'verified') {
+                failPostTerminalRenameSync = true;
+                throw new Error('real-fs directory fsync EIO after terminal journal rename');
+              }
+            }
+          },
+        });
+        const firstRecovery = await new HostController(failingVault).openBoard(fsEntry, null);
+        assert.equal(failPostTerminalRenameSync, true, 'fault fired strictly after real rename(2) published verified journal');
+        assert.equal(firstRecovery.ok, false);
+        assert.equal(firstRecovery.reasonCode, 'recovery-durability-unavailable');
+        const persistedTerminalText = fs.readFileSync(jDisk, 'utf8');
+        const persistedTerminal = JSON.parse(persistedTerminalText);
+        assert.equal(persistedTerminal.phase, 'verified', 'actual terminal journal bytes are present on POSIX disk');
+
+        // Fresh controller while directory fsync still fails refuses to report clean:
+        const stillBrokenVault = new AtlasBoardVault(app, {
+          syncDirectory: async (dir) => {
+            if (dir === stateLeafDir) throw new Error('persistent directory fsync EIO');
+          },
+        });
+        const secondRecovery = await new HostController(stillBrokenVault).openBoard(fsEntry, null);
+        assert.equal(secondRecovery.ok, false);
+        assert.equal(secondRecovery.reasonCode, 'recovery-durability-unavailable');
+
+        // Fresh controller with healthy filesystem re-establishes file & ancestor durability:
+        const syncedDirs = [];
+        const healthyVault = new AtlasBoardVault(app, {
+          syncDirectory: async (dir) => { syncedDirs.push(dir); },
+        });
+        const healthyCtrl = new HostController(healthyVault);
+        const thirdRecovery = await healthyCtrl.openBoard(fsEntry, null);
+        assert.equal(thirdRecovery.ok, true);
+        assert.equal(thirdRecovery.action, 'opened');
+        assert.ok(syncedDirs.includes(stateLeafDir), 'fresh controller re-fsynced terminal journal directory');
+        assert.equal(fs.readFileSync(jDisk, 'utf8'), persistedTerminalText);
+      }
+
+      // F7.2-FS-2: Edit AFTER `late` pre-check DURING async journal publication BEFORE rename(2)
+      // vs edit AFTER rename(2) commit point.
+      {
+        const { entry: preEntry, jDisk: preJDisk } = await prepareRealInterruptedAfterSidecar('module-f72-pre-rename');
+        const atlasAncestorDir = fs.realpathSync(diskTarget('boards/atlas'));
+        let inTerminalJournalPublish = false;
+        let injectedPreRenameEdit = false;
+        const preVault = new AtlasBoardVault(app, {
+          syncDirectory: async (dir) => {
+            if (inTerminalJournalPublish && !injectedPreRenameEdit && dir === atlasAncestorDir) {
+              injectedPreRenameEdit = true;
+              // At this exact point, finalizeTerminalTransition's `late` pre-check has
+              // already passed, ensureSafeVaultPath is running inside replaceRecoveryJournal,
+              // and rename(temp, target) has NOT occurred yet!
+              assert.equal(JSON.parse(fs.readFileSync(preJDisk, 'utf8')).phase, 'prepared');
+              const edited = parseBoard(files.get(preEntry.working_path));
+              edited.nodes.push({ id: 'pre-rename-edit', type: 'text', text: 'late', x: 900, y: 900, width: 200, height: 100 });
+              files.set(preEntry.working_path, serializeBoard(edited));
+            }
+          },
+        });
+        const origPreReplace = preVault.replaceRecoveryJournal.bind(preVault);
+        preVault.replaceRecoveryJournal = async (p, expectedText, nextText, opts) => {
+          inTerminalJournalPublish = true;
+          try {
+            return await origPreReplace(p, expectedText, nextText, opts);
+          } finally {
+            inTerminalJournalPublish = false;
+          }
+        };
+        const preCtrl = new HostController(preVault);
+        const preRes = await preCtrl.openBoard(preEntry, null);
+        assert.equal(injectedPreRenameEdit, true);
+        assert.equal(preRes.ok, false, 'edit before rename(2) must prevent false verified publication');
+        assert.equal(preRes.reasonCode, 'active-settlement-journal');
+        assert.equal(JSON.parse(fs.readFileSync(preJDisk, 'utf8')).phase, 'prepared',
+          'terminal rename(2) aborted cleanly leaving journal prepared');
+        // Next recovery rolls ownership back to pending_refresh and marks reverted:
+        const rollbackRes = await new HostController(new AtlasBoardVault(app)).openBoard(preEntry, null);
+        assert.equal(rollbackRes.ok, false);
+        assert.equal(rollbackRes.reasonCode, 'diverged-pending-refresh');
+        assert.equal(rollbackRes.reconcilable, true);
+        assert.equal(JSON.parse(fs.readFileSync(preJDisk, 'utf8')).phase, 'reverted');
+        assert.ok(JSON.parse(fs.readFileSync(diskTarget(hostSidecar(preEntry)), 'utf8')).pending_refresh);
+
+        // Contrast: edit strictly AFTER rename(2) commits 'verified' on disk is preserved.
+        const { entry: postEntry, jDisk: postJDisk } = await prepareRealInterruptedAfterSidecar('module-f72-post-rename');
+        const stateLeafDir = fs.realpathSync(diskTarget('boards/atlas/.state/module'));
+        let injectedPostRenameEdit = false;
+        let postEditText = null;
+        const postVault = new AtlasBoardVault(app, {
+          syncDirectory: async (dir) => {
+            if (!injectedPostRenameEdit && dir === stateLeafDir && fs.existsSync(postJDisk)) {
+              const onDisk = JSON.parse(fs.readFileSync(postJDisk, 'utf8'));
+              if (onDisk.phase === 'verified') {
+                injectedPostRenameEdit = true;
+                const edited = parseBoard(files.get(postEntry.working_path));
+                edited.nodes.push({ id: 'post-rename-edit', type: 'text', text: 'post', x: 950, y: 950, width: 200, height: 100 });
+                postEditText = serializeBoard(edited);
+                files.set(postEntry.working_path, postEditText);
+              }
+            }
+          },
+        });
+        const postRes = await new HostController(postVault).openBoard(postEntry, null);
+        assert.equal(injectedPostRenameEdit, true);
+        assert.equal(postRes.ok, true);
+        assert.equal(postRes.action, 'opened');
+        assert.equal(JSON.parse(fs.readFileSync(postJDisk, 'utf8')).phase, 'verified');
+        assert.equal(files.get(postEntry.working_path), postEditText, 'post-commit edit preserved');
+      }
+    }
+
     // One line, which the Core procedure transcript (refresh-an-atlas-board.md) matches.
     console.log('Atlas boards OK: merge preservation, refusals, controller lane, portal gate, '
       + 'hidden ownership records through the vault adapter.');
@@ -936,12 +1099,14 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
         }
         files.set(p, text);
       },
-      replaceRecoveryJournal: async (p, expectedText, nextText) => {
+      replaceRecoveryJournal: async (p, expectedText, nextText, options) => {
         const fault = takeFault(p, 'journal');
         if (fault?.kind === 'throw') throw new Error('journal I/O failed');
         if (fault?.kind === 'refuse') return false;
+        fault?.beforeCommit?.(files, p, nextText);
         const current = files.get(p) ?? null;
         if (expectedText === null ? current !== null : current !== expectedText) return false;
+        if (options?.beforeCommit && !(await options.beforeCommit())) return false;
         if (fault?.kind === 'uncertain-durability') {
           files.set(p, nextText);
           const err = new Error('dirSync failed');
@@ -2070,9 +2235,9 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
           const { port, entry, controller } = await mkRecoveryState('module-rf2-p9', 'after-sidecar');
           let journalWrites = 0;
           const realJournal = port.replaceRecoveryJournal;
-          port.replaceRecoveryJournal = async (p, e, n) => {
+          port.replaceRecoveryJournal = async (p, e, n, opts) => {
             journalWrites += 1;
-            return realJournal(p, e, n);
+            return realJournal(p, e, n, opts);
           };
           port.faults.push({ path: settlementJournalPath(entry), op: 'journal', kind: 'uncertain-durability' });
           const res = await controller.openBoard(entry, null);
@@ -2492,6 +2657,31 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
             assert.equal(insp.phase, 'verified');
             assert.equal((await controller.openBoard(entry, null)).action, 'opened');
             assert.equal(port.files.get(histJournal.evidence_path), histEvBytes, 'immutable historical evidence preserved');
+          }
+
+          // F7.2-AbortBoundary: Step 4 and Step 5 aborts route through
+          // `finalizeTerminalTransition`, so a concurrent ownership mutation during
+          // abort durability/beforeCommit cannot mark `'reverted'` from stale
+          // observations (journal stays `'prepared'`, third ownership state intact).
+          {
+            const { port, controller, entry } = await mkPending('module-f72-step5',
+              (p, e, { afterText }) => p.files.set(e.working_path, afterText));
+            const thirdSc = JSON.stringify({
+              ...sidecarOf(port, entry),
+              template_sha256: 'e'.repeat(64),
+            }) + '\n';
+            port.faults.push({ path: statePathOf(entry), op: 'sidecar', kind: 'refuse' });
+            port.faults.push({
+              path: settlementJournalPath(entry),
+              op: 'journal',
+              skip: 1, // skip Step 3 'prepared', fire on Step 5 abort 'reverted' beforeCommit
+              beforeCommit: (f) => f.set(statePathOf(entry), thirdSc),
+            });
+            const res = await controller.openBoard(entry, null);
+            assert.equal(res.ok, false);
+            assert.equal(JSON.parse(port.files.get(settlementJournalPath(entry))).phase, 'prepared',
+              'stale Step 5 abort observation must not publish reverted after ownership drift');
+            assert.equal(port.files.get(statePathOf(entry)), thirdSc);
           }
         }
       }

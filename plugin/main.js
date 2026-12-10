@@ -44856,10 +44856,15 @@ var BoardController = class {
    * back) is post-publication uncertainty; a plain refusal is a safe
    * pre-publication abort and a thrown non-publication error is a plain failure.
    */
-  async transitionJournalOutcome(journalPath, expectedText, journal, phase) {
+  async transitionJournalOutcome(journalPath, expectedText, journal, phase, beforeCommit) {
     const nextText = JSON.stringify({ ...journal, phase }) + "\n";
     try {
-      const replaced = await this.port.replaceRecoveryJournal(journalPath, expectedText, nextText);
+      const replaced = await this.port.replaceRecoveryJournal(
+        journalPath,
+        expectedText,
+        nextText,
+        beforeCommit !== void 0 ? { beforeCommit } : void 0
+      );
       if (!replaced) return { kind: "refused" };
     } catch (error) {
       if (error.published === true) {
@@ -44977,7 +44982,9 @@ var BoardController = class {
       if (seen.sidecarText !== expectedSidecarText) return "ownership";
       if (seen.workingText === null) return "working";
       const workingSha = sha256Hex(seen.workingText);
-      if (args.targetPhase === "verified" ? workingSha !== args.journal.expected_working_sha256 : workingSha === args.journal.expected_working_sha256) {
+      if (args.targetPhase === "verified") {
+        if (workingSha !== args.journal.expected_working_sha256) return "working";
+      } else if (!args.allowUnchangedWorkingForAbort && workingSha === args.journal.expected_working_sha256) {
         return "working";
       }
       if (args.targetPhase === "verified") {
@@ -45016,13 +45023,18 @@ var BoardController = class {
     }
     const late = drift(await observe());
     if (late) return refuse(late);
+    let preCommitDrift = null;
     const outcome = await this.transitionJournalOutcome(
       journalPath,
       args.journalText,
       args.journal,
-      args.targetPhase
+      args.targetPhase,
+      async () => {
+        preCommitDrift = drift(await observe());
+        return preCommitDrift === null;
+      }
     );
-    if (outcome.kind === "refused") return refuse("journal");
+    if (outcome.kind === "refused") return refuse(preCommitDrift ?? "journal");
     if (outcome.kind === "failed") {
       return {
         ok: false,
@@ -45473,19 +45485,14 @@ var BoardController = class {
     }
     const recheck = await this.port.read(args.entry.working_path);
     if (recheck === null || sha256Hex(recheck) !== args.expectedWorkingSha256) {
-      const recheckSidecar = await this.port.read(statePath).catch(() => null);
-      if (recheckSidecar === args.expectedSidecarText) {
-        const aborted = await this.transitionJournalOutcome(
-          journalPath,
-          intent.preparedJournalText,
-          intent.preparedJournal,
-          "reverted"
-        );
-        if (aborted.kind === "uncertain") {
-          return this.durabilityUnavailable(
-            "Settlement abort journal may have advanced; inspect recovery state before continuing."
-          );
-        }
+      const reverted = await this.finalizeTerminalTransition({
+        entry: args.entry,
+        journal: intent.preparedJournal,
+        journalText: intent.preparedJournalText,
+        targetPhase: "reverted"
+      });
+      if (!reverted.ok && reverted.kind === "uncertain") {
+        return reverted.failure;
       }
       return { ok: false, reason: "Board changed during reconciliation. Review it before opening." };
     }
@@ -45498,19 +45505,15 @@ var BoardController = class {
       return settled.failure;
     }
     if (!settled.replaced) {
-      const postRefusalSidecar = await this.port.read(statePath).catch(() => null);
-      if (postRefusalSidecar === args.expectedSidecarText) {
-        const aborted = await this.transitionJournalOutcome(
-          journalPath,
-          intent.preparedJournalText,
-          intent.preparedJournal,
-          "reverted"
-        );
-        if (aborted.kind === "uncertain") {
-          return this.durabilityUnavailable(
-            "Settlement abort journal may have advanced; inspect recovery state before continuing."
-          );
-        }
+      const reverted = await this.finalizeTerminalTransition({
+        entry: args.entry,
+        journal: intent.preparedJournal,
+        journalText: intent.preparedJournalText,
+        targetPhase: "reverted",
+        allowUnchangedWorkingForAbort: true
+      });
+      if (!reverted.ok && reverted.kind === "uncertain") {
+        return reverted.failure;
       }
       return { ok: false, reason: "Diverged board ownership could not be settled. Try again." };
     }
@@ -47022,6 +47025,12 @@ var UncertainDurabilityError = class extends Error {
     this.causeError = causeError;
   }
 };
+var AbortedBeforeCommitError = class extends Error {
+  constructor() {
+    super("Atomic publication aborted by pre-commit predicate before filesystem commit.");
+    this.name = "AbortedBeforeCommitError";
+  }
+};
 function assertNonSymlinkDirectory(dirPath) {
   const dirStat = (0, import_node_fs.lstatSync)(dirPath);
   if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
@@ -47235,6 +47244,9 @@ async function createExclusiveFile(target, text4, options = {}) {
     } finally {
       await handle.close();
     }
+    if (options.beforeCommit && !await options.beforeCommit()) {
+      throw new AbortedBeforeCommitError();
+    }
     try {
       await (0, import_promises.link)(temp, target);
     } catch (error) {
@@ -47315,10 +47327,13 @@ async function compareAndReplaceFileAtomically(target, expectedText, nextText, o
       if (options.verifyRead !== void 0) {
         createOpts.verifyRead = options.verifyRead;
       }
+      if (options.beforeCommit !== void 0) {
+        createOpts.beforeCommit = options.beforeCommit;
+      }
       await createExclusiveFile(target, nextText, createOpts);
       return true;
     } catch (error) {
-      if (error instanceof ExclusiveFileExistsError) {
+      if (error instanceof ExclusiveFileExistsError || error instanceof AbortedBeforeCommitError) {
         return false;
       }
       throw error;
@@ -47351,6 +47366,9 @@ async function compareAndReplaceFileAtomically(target, expectedText, nextText, o
     }
     const latest = await readRegularFileNoFollow(target);
     if (latest !== expectedText) {
+      return false;
+    }
+    if (options.beforeCommit && !await options.beforeCommit()) {
       return false;
     }
     await (0, import_promises.rename)(temp, target);
@@ -47484,13 +47502,16 @@ var AtlasBoardVault = class {
       ...this.durabilityOptions
     });
   }
-  async replaceRecoveryJournal(path, expectedText, nextText) {
+  async replaceRecoveryJournal(path, expectedText, nextText, options) {
     if (!RECOVERY_JOURNAL_RE.test(path)) {
       throw new Error(`Refusing invalid Atlas recovery journal path: ${path}`);
     }
     const basePath = this.desktopBasePath();
     const target = await ensureSafeVaultPath(basePath, path, this.durabilityOptions);
-    return compareAndReplaceFileAtomically(target, expectedText, nextText, this.durabilityOptions);
+    return compareAndReplaceFileAtomically(target, expectedText, nextText, {
+      ...this.durabilityOptions,
+      ...options?.beforeCommit !== void 0 ? { beforeCommit: options.beforeCommit } : {}
+    });
   }
   async replaceOwnershipSidecar(path, expectedText, nextText) {
     if (!isOwnershipSidecarPath(path)) {
@@ -62130,7 +62151,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:ec4787d9cbb7da1ef7e113662739dff3a4cd594c8ebf08fb3fba53924059838b" : "unavailable";
+  return true ? "sha256:51670dfa20b5b82a4043c9dc20f29e2cfd11610437ea1151aa2705b0e4560d29" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
