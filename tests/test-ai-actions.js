@@ -26,9 +26,21 @@ function check(name, condition, detail = '') {
   console.log(`  FAIL ${name}${detail ? `\n       ${detail}` : ''}`);
 }
 
+async function freshApp() {
+  const app = makeApp(FIXTURE);
+  const base = app.vault.adapter.getBasePath();
+  const prior = globalThis.__learningosUiSettingsCoordinators?.get(base);
+  if (prior) await prior.tail.catch(() => undefined);
+  globalThis.__learningosUiSettingsCoordinators?.delete(base);
+  const settingsPath = path.join(base, '.obsidian/plugins/learningos-ui/data.json');
+  fs.rmSync(settingsPath, { force: true });
+  fs.rmSync(`${settingsPath}.tmp`, { force: true });
+  return app;
+}
+
 async function main() {
   console.log('\nLearningOS AI-action tests (synthetic fixture only)');
-  const app = makeApp(FIXTURE);
+  const app = await freshApp();
   const calls = [];
   const envelopes = [];
   const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test' });
@@ -109,7 +121,7 @@ async function main() {
 
   plugin.onunload();
 
-  const completedApp = makeApp(FIXTURE);
+  const completedApp = await freshApp();
   const originalRead = completedApp.vault.adapter.read.bind(completedApp.vault.adapter);
   completedApp.vault.adapter.read = async (file) => {
     const raw = await originalRead(file);
@@ -166,7 +178,7 @@ const verifiedStatus = (requestId, snapshot = FIXTURE_SNAPSHOT) => JSON.stringif
 });
 
 async function loadedPlugin(runLos, data) {
-  const app = makeApp(FIXTURE);
+  const app = await freshApp();
   const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test' });
   if (data) plugin._data = data;
   plugin.runLos = runLos;
