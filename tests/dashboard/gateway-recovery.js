@@ -2883,4 +2883,356 @@ module.exports = async function run() {
       absent.plugin.onunload();
     }
 
+    // ---------------------------------------------------------------------
+    // F7.5 — restore publication uncertainty and startup ancestor durability
+    // ---------------------------------------------------------------------
+    heading('F7.5 restore publication uncertainty and startup ancestor durability');
+
+    // F7.5-R1: Exclusive restore publication (`link(2)`) succeeds, then post-link
+    // directory synchronization fails: published restored bytes survive autosave,
+    // unload, and replacement startup without clearing recovery authority or
+    // losing staged evidence, and a full restart re-verifies them cleanly.
+    {
+      const os = require('node:os');
+      const fsPromises = require('node:fs/promises');
+      const restoreRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'los-f75-restore-'));
+      const pluginDir = '.obsidian/plugins/learningos-ui';
+      const dataRel = `${pluginDir}/data.json`;
+      const dataPath = path.join(restoreRoot, dataRel);
+      const restoreStagingPath = path.join(restoreRoot, RESTORE_DIR);
+      fs.mkdirSync(path.join(restoreRoot, 'generated'), { recursive: true });
+      fs.copyFileSync(
+        path.join(FIXTURE, 'generated', 'manifest.json'),
+        path.join(restoreRoot, 'generated', 'manifest.json'),
+      );
+      fs.mkdirSync(path.join(restoreRoot, 'system', 'contracts'), { recursive: true });
+      fs.writeFileSync(
+        path.join(restoreRoot, 'system', 'contracts', 'data-contract.yaml'),
+        'contract_version: 70\n',
+        'utf8',
+      );
+
+      // Build a second distinct prepared request for active recovery so it does
+      // not collide with `archiveRow.request_id`.
+      const secondEnv = {
+        ...clone(archiveEnvelope),
+        request_id: `${archiveEnvelope.request_id}-restored-2`,
+        idempotency_key: `${archiveEnvelope.idempotency_key}-restored-2`,
+      };
+      const secondPrepared = {
+        ...clone(prepared),
+        created_at: '2026-12-10T01:15:00.000Z',
+        envelope_json: JSON.stringify(secondEnv),
+      };
+      const stagedDoc = {
+        uiDesign: '__base_views__',
+        uiDrafts: {
+          inbox: { title: 'Restored', text: 'staged draft worth preserving' },
+          garden: { title: '', text: '' },
+        },
+        gatewayRecovery: secondPrepared,
+        gatewayRecoveryArchive: [archiveRow],
+      };
+      const stagedSource = JSON.stringify(stagedDoc, null, 2);
+      const stagedManifest = fullBackupManifest(dataRel, stagedSource);
+      fs.mkdirSync(restoreStagingPath, { recursive: true });
+      fs.writeFileSync(path.join(restoreStagingPath, 'data.json'), stagedSource, 'utf8');
+      fs.writeFileSync(path.join(restoreStagingPath, 'manifest.json'), stagedManifest, 'utf8');
+
+      let liveExecutions = 0;
+      let replayOnlyQueries = 0;
+      const bootRealRestore = async () => {
+        const app = makeApp(FIXTURE);
+        app.vault.adapter.getBasePath = () => restoreRoot;
+        app.vault.adapter.exists = async (rel) => fs.existsSync(path.join(restoreRoot, rel));
+        app.vault.adapter.read = async (rel) => fs.readFileSync(path.join(restoreRoot, rel), 'utf8');
+        const plugin = new LearningOSUI(app, { id: 'learningos-ui', version: 'test', dir: pluginDir });
+        plugin.writeSettingsAtomically = null;
+        plugin.createExclusivePluginState = null;
+        plugin.loadData = async () => (
+          fs.existsSync(dataPath) ? JSON.parse(fs.readFileSync(dataPath, 'utf8')) : null
+        );
+        app._plugin = plugin;
+        plugin.runLos = (args, callback, stdin) => {
+          if (args[0] === 'bootstrap') {
+            return callback(null, JSON.stringify({ snapshot_id: plugin.store.snapshotId }), '');
+          }
+          if (args[0] === 'health-report') {
+            return callback(null, JSON.stringify(HEALTH_REPORT_FIXTURE), '');
+          }
+          if (answerProjectionObservation(plugin, args, callback)) return;
+          if (!stdin) return callback(null, JSON.stringify({ ok: true }), '');
+          const req = JSON.parse(stdin);
+          if (args.includes('--replay-only')) {
+            replayOnlyQueries += 1;
+            const miss = gatewayRefusal(req, 'UNCONFIRMED', 'guards stale');
+            miss.error.details = { receipt_absent: true, guards_current: false };
+            return callback(Object.assign(new Error('stale'), { code: 2 }), JSON.stringify(miss), '');
+          }
+          liveExecutions += 1;
+          return callback(null, JSON.stringify(gatewayConfirmation(req)), '');
+        };
+        return plugin;
+      };
+
+      const originalOpen = fsPromises.open;
+      let postLinkSyncFailed = false;
+      await simulateApplicationRestart();
+      fsPromises.open = async (...args) => {
+        const handle = await originalOpen(...args);
+        const target = String(args[0]);
+        const stat = await handle.stat();
+        // Fail directory sync strictly AFTER `link(temp, dataPath)` has published `data.json`!
+        if (
+          !postLinkSyncFailed
+          && stat.isDirectory()
+          && target.endsWith('/.obsidian/plugins/learningos-ui')
+          && fs.existsSync(dataPath)
+        ) {
+          postLinkSyncFailed = true;
+          return new Proxy(handle, {
+            get(object, property) {
+              if (property === 'sync') {
+                return async () => {
+                  throw Object.assign(new Error('EIO: post-link restore dir fsync failed'), { code: 'EIO' });
+                };
+              }
+              const value = Reflect.get(object, property);
+              return typeof value === 'function' ? value.bind(object) : value;
+            },
+          });
+        }
+        return handle;
+      };
+
+      try {
+        check('F7.5-R1 precondition: no active settings file exists before restore',
+          fs.existsSync(dataPath) === false);
+        const first = await bootRealRestore();
+        let startupErr = null;
+        await first.onload().catch((e) => { startupErr = e; });
+        fsPromises.open = originalOpen;
+
+        const restoredBytes = fs.readFileSync(dataPath, 'utf8');
+        const restoredParsed = JSON.parse(restoredBytes);
+        const restoredDigest = require('node:crypto').createHash('sha256').update(restoredBytes).digest('hex');
+
+        check('F7.5-R1 post-link fsync failure fails startup, publishes restored bytes, and latches uncertainty',
+          postLinkSyncFailed === true
+          && startupErr !== null
+          && startupErr.published === true
+          && restoredParsed.gatewayRecovery?.restore_blocked === 'stale'
+          && restoredParsed.gatewayRecoveryArchive?.length === 1
+          && restoredParsed.uiDrafts?.inbox?.text === 'staged draft worth preserving'
+          && first.recoveryWriteUncertainty()?.kind === 'durability-unconfirmed'
+          && first.recovery.unresolved === true
+          && first.recoveryBlocked === true
+          && liveExecutions === 0
+          && replayOnlyQueries === 1);
+
+        // Autosave and unload on the failed startup instance must not overwrite published bytes with defaults.
+        first.setInboxDraft('', 'autosave after failed restore sync');
+        await new Promise((resolve) => setTimeout(resolve, 320));
+        first.onunload();
+        const afterUnloadDigest = require('node:crypto').createHash('sha256')
+          .update(fs.readFileSync(dataPath)).digest('hex');
+        check('F7.5-R1 failed-restore autosave and unload preserve published restored bytes and staged evidence',
+          afterUnloadDigest === restoredDigest
+          && fs.readFileSync(path.join(restoreStagingPath, 'data.json'), 'utf8') === stagedSource
+          && fs.readFileSync(path.join(restoreStagingPath, 'manifest.json'), 'utf8') === stagedManifest);
+
+        // Same-process replacement plugin instance inherits uncertainty and blocks all execution.
+        const replacement = await bootRealRestore();
+        await replacement.onload();
+        let mutateErr = null;
+        await replacement.mutate(() => replacement.gateway.captureText('blocked mutate'))
+          .catch((e) => { mutateErr = e; });
+        let directErr = null;
+        await Promise.resolve()
+          .then(() => replacement.gateway.captureText('blocked direct capability'))
+          .catch((e) => { directErr = e; });
+        const roCheck = await replacement.gateway.verifyRestoredEnvelope({ record: clone(secondPrepared) });
+        const replacementSave = await replacement.persistSettingsWithOutcome('best-effort');
+        replacement.onunload();
+        const afterReplacementDigest = require('node:crypto').createHash('sha256')
+          .update(fs.readFileSync(dataPath)).digest('hex');
+        check('F7.5-R1 replacement instance inherits restore uncertainty, permits read-only replay check, and blocks writes',
+          replacement.recoveryWriteUncertainty()?.kind === 'durability-unconfirmed'
+          && replacement.recoveryBlocked === true
+          && mutateErr?.gatewayCode === 'RECOVERY_REQUIRED'
+          && directErr?.gatewayCode === 'RECOVERY_REQUIRED'
+          && roCheck.verdict === 'stale'
+          && liveExecutions === 0
+          && replacementSave === 'refused-uncertain'
+          && afterReplacementDigest === restoredDigest);
+
+        // Full process restart re-syncs ancestor chain + file and adopts restored recovery truthfully.
+        await simulateApplicationRestart();
+        const restarted = await bootRealRestore();
+        await restarted.onload();
+        check('F7.5-R1 clean process restart validates restored state and keeps stale block until archived',
+          restarted.recoveryStartupFault() === null
+          && restarted.recoveryWriteUncertainty() === null
+          && restarted.gatewayRecoveryState().kind === 'restore-blocked'
+          && restarted.archivedRecovery().length === 1
+          && restarted.recoveryBlocked === true
+          && liveExecutions === 0);
+        await restarted.archiveStaleRecovery();
+        const finalParsed = JSON.parse(fs.readFileSync(dataPath, 'utf8'));
+        check('F7.5-R1 restored stale request archives cleanly after restart revalidation',
+          finalParsed.gatewayRecovery === null
+          && finalParsed.gatewayRecoveryArchive.length === 2
+          && restarted.recoveryBlocked === false);
+        restarted.onunload();
+      } finally {
+        fsPromises.open = originalOpen;
+        await simulateApplicationRestart();
+        fs.rmSync(restoreRoot, { recursive: true, force: true });
+      }
+    }
+
+    // F7.5-S1: Startup durability verification synchronizes the full existing
+    // top-down ancestor directory chain (`realBase -> .obsidian -> plugins -> learningos-ui`),
+    // and an intermediate ancestor sync failure blocks automatic resume, manual retry,
+    // and direct Gateway writes while preserving permitted read-only `--replay-only` queries.
+    {
+      const os = require('node:os');
+      const fsPromises = require('node:fs/promises');
+      const ancRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'los-f75-ancestor-'));
+      const realAncRoot = fs.realpathSync(ancRoot);
+      const pluginDir = '.obsidian/plugins/learningos-ui';
+      const dataPath = path.join(realAncRoot, pluginDir, 'data.json');
+      fs.mkdirSync(path.dirname(dataPath), { recursive: true });
+      fs.mkdirSync(path.join(realAncRoot, 'generated'), { recursive: true });
+      fs.copyFileSync(
+        path.join(FIXTURE, 'generated', 'manifest.json'),
+        path.join(realAncRoot, 'generated', 'manifest.json'),
+      );
+      const preparedStartupDoc = JSON.stringify({
+        uiDesign: '__base_views__',
+        uiDrafts: { inbox: { title: 'Pending', text: 'a thought worth recovering' }, garden: { title: '', text: '' } },
+        gatewayRecovery: clone(prepared),
+        gatewayRecoveryArchive: [],
+      }, null, 2);
+
+      const originalOpen = fsPromises.open;
+      try {
+        // 1. Healthy startup synchronizes all 4 directory levels top-down (`realBase`, `.obsidian`, `plugins`, `learningos-ui`).
+        await simulateApplicationRestart();
+        fs.writeFileSync(dataPath, JSON.stringify({ uiDesign: '__base_views__' }, null, 2), 'utf8');
+        const syncedDirs = [];
+        fsPromises.open = async (...args) => {
+          const handle = await originalOpen(...args);
+          const target = String(args[0]);
+          const stat = await handle.stat();
+          if (stat.isDirectory() && target.startsWith(realAncRoot)) {
+            return new Proxy(handle, {
+              get(object, property) {
+                if (property === 'sync') {
+                  return async () => {
+                    syncedDirs.push(target);
+                    return object.sync();
+                  };
+                }
+                const value = Reflect.get(object, property);
+                return typeof value === 'function' ? value.bind(object) : value;
+              },
+            });
+          }
+          return handle;
+        };
+        const app1 = makeApp(FIXTURE);
+        app1.vault.adapter.getBasePath = () => realAncRoot;
+        const p1 = new LearningOSUI(app1, { id: 'learningos-ui', version: 'test', dir: pluginDir });
+        p1.writeSettingsAtomically = null;
+        p1.runLos = confirmRunLos(p1);
+        app1._plugin = p1;
+        await p1.onload();
+        fsPromises.open = originalOpen;
+        const expectedAncestors = [
+          realAncRoot,
+          path.join(realAncRoot, '.obsidian'),
+          path.join(realAncRoot, '.obsidian', 'plugins'),
+          path.join(realAncRoot, '.obsidian', 'plugins', 'learningos-ui'),
+        ];
+        check('F7.5-S1 startup durability synchronizes the complete top-down ancestor chain',
+          p1.recoveryStartupFault() === null
+          && expectedAncestors.every((dir, idx) => syncedDirs[idx] === dir));
+        p1.onunload();
+
+        // 2. Intermediate ancestor (`.obsidian/plugins`) sync failure with a `prepared` record on disk:
+        //    blocks automatic resume, manual retry, and direct Gateway dispatch, while allowing `--replay-only`.
+        await simulateApplicationRestart();
+        fs.writeFileSync(dataPath, preparedStartupDoc, 'utf8');
+        const beforeDigest = require('node:crypto').createHash('sha256')
+          .update(fs.readFileSync(dataPath)).digest('hex');
+        const intermediateAncestor = path.join(realAncRoot, '.obsidian', 'plugins');
+        let liveDispatches = 0;
+        let replayOnlyDispatches = 0;
+        fsPromises.open = async (...args) => {
+          const handle = await originalOpen(...args);
+          const target = String(args[0]);
+          const stat = await handle.stat();
+          if (stat.isDirectory() && target === intermediateAncestor) {
+            return new Proxy(handle, {
+              get(object, property) {
+                if (property === 'sync') {
+                  return async () => {
+                    throw Object.assign(new Error('EIO: intermediate ancestor fsync failed'), { code: 'EIO' });
+                  };
+                }
+                const value = Reflect.get(object, property);
+                return typeof value === 'function' ? value.bind(object) : value;
+              },
+            });
+          }
+          return handle;
+        };
+        const app2 = makeApp(FIXTURE);
+        app2.vault.adapter.getBasePath = () => realAncRoot;
+        const p2 = new LearningOSUI(app2, { id: 'learningos-ui', version: 'test', dir: pluginDir });
+        p2.writeSettingsAtomically = null;
+        p2.runLos = (args, callback, stdin) => {
+          if (args[0] === 'bootstrap') return callback(null, JSON.stringify({ snapshot_id: p2.store.snapshotId }), '');
+          if (args[0] === 'health-report') return callback(null, JSON.stringify(HEALTH_REPORT_FIXTURE), '');
+          if (!stdin) return callback(null, JSON.stringify({ ok: true }), '');
+          const req = JSON.parse(stdin);
+          if (args.includes('--replay-only')) {
+            replayOnlyDispatches += 1;
+            const miss = gatewayRefusal(req, 'UNCONFIRMED', 'guards current');
+            miss.error.details = { receipt_absent: true, guards_current: true };
+            return callback(Object.assign(new Error('miss'), { code: 2 }), JSON.stringify(miss), '');
+          }
+          liveDispatches += 1;
+          return callback(null, JSON.stringify(gatewayConfirmation(req)), '');
+        };
+        app2._plugin = p2;
+        await p2.onload();
+        fsPromises.open = originalOpen;
+
+        await p2.retryRecoveredWrite();
+        let directWriteErr = null;
+        await Promise.resolve()
+          .then(() => p2.gateway.captureText('direct write must refuse under startup fault'))
+          .catch((e) => { directWriteErr = e; });
+        const roResult = await p2.gateway.verifyRestoredEnvelope({ record: clone(prepared) });
+        p2.onunload();
+        const afterDigest = require('node:crypto').createHash('sha256')
+          .update(fs.readFileSync(dataPath)).digest('hex');
+
+        check('F7.5-S1 intermediate ancestor sync failure blocks automatic resume, manual retry, and direct Gateway writes while preserving read-only replay checks',
+          p2.recoveryStartupFault()?.kind === 'durability-unconfirmed'
+          && p2.recoveryBlocked === true
+          && liveDispatches === 0
+          && directWriteErr?.gatewayCode === 'RECOVERY_REQUIRED'
+          && roResult.verdict === 'current'
+          && replayOnlyDispatches === 1
+          && afterDigest === beforeDigest);
+      } finally {
+        fsPromises.open = originalOpen;
+        await simulateApplicationRestart();
+        fs.rmSync(ancRoot, { recursive: true, force: true });
+      }
+    }
+
 };

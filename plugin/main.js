@@ -62168,7 +62168,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:88785bd100e225cb5aebfd2e259bc106a0e9b4be4647e60ca26720ad4ae94cdf" : "unavailable";
+  return true ? "sha256:d53b777bbfeb8b7b972cb769e527a64191f77511200397357bfae3642bd29ada" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 22 : 0;
@@ -62387,7 +62387,7 @@ var GatewayClient = class {
   assertMutationAllowed() {
     this.assertLifecycleActive();
     this.assertFreshSnapshot();
-    if (!this.recovery.unresolved && !this.plugin.recoveryBlocked) return;
+    if (!this.recovery.unresolved && !this.plugin.recoveryBlocked && !this.plugin.recoveryStartupFault?.() && !this.plugin.recoveryWriteUncertainty?.()) return;
     throw new GatewayError(
       "LearningOS has an unresolved Gateway write and will not start another until it is settled. Open Diagnostics \u2192 Gateway recovery.",
       null,
@@ -69221,28 +69221,91 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
   }
   /** Test/port hook for exclusive plugin-state creation; production uses desktop fs O_EXCL. */
   createExclusivePluginState = null;
-  /** Atomic create-if-absent publication for restored plugin state (R04). */
+  /**
+   * Atomic create-if-absent publication for restored plugin state (R04 / F7.5).
+   *
+   * Serializes onto the existing `coordinator.tail` queue without replacing
+   * exclusive `O_CREAT|O_EXCL` + `link(2)` creation with an overwrite. If
+   * physical publication succeeds (`published === true`) and directory sync or
+   * post-publication verification fails, latches process-wide uncertainty and
+   * adopts the restored recovery state in memory without advancing
+   * `verifiedRecovery` so unload/autosave/replacement instances can never
+   * overwrite the restored bytes with `DEFAULT_SETTINGS`.
+   */
   async publishRestoredPluginState(settings) {
-    if (this.settingsCoordinator?.startupFault) {
-      throw new StartupIntegrityError(this.settingsCoordinator.startupFault);
+    const coordinator = this.settingsCoordinator;
+    if (coordinator?.startupFault) {
+      throw new StartupIntegrityError(coordinator.startupFault);
     }
-    if (this.settingsCoordinator?.uncertainty) {
-      throw new Error("Refusing plugin-state restore while a prior settings publication is unverified; the current file is preserved.");
+    if (coordinator?.uncertainty) {
+      throw new RecoveryWriteAuthorityError(coordinator.uncertainty);
+    }
+    if (coordinator && !this.isLifecycleActive()) {
+      throw new Error("Plugin lifecycle is inactive; plugin-state restore publication refused.");
     }
     const { dir } = this.manifest ?? {};
     if (!dir) throw new Error("Obsidian did not provide the plugin settings directory.");
     const relative4 = `${dir}/data.json`;
-    const text4 = JSON.stringify(settings, null, 2);
-    if (this.createExclusivePluginState) {
-      await this.createExclusivePluginState(relative4, text4);
+    const toPublish = cloneSettings(settings);
+    const text4 = JSON.stringify(toPublish, null, 2);
+    const generation = this.lifecycleGeneration;
+    const publishTurn = async () => {
+      if (coordinator?.startupFault) {
+        throw new StartupIntegrityError(coordinator.startupFault);
+      }
+      if (coordinator?.uncertainty) {
+        throw new RecoveryWriteAuthorityError(coordinator.uncertainty);
+      }
+      if (coordinator && (!this.isLifecycleActive() || coordinator.generation !== generation)) {
+        throw new Error("Plugin lifecycle became inactive before plugin-state restore could publish.");
+      }
+      try {
+        if (this.createExclusivePluginState) {
+          await this.createExclusivePluginState(relative4, text4);
+        } else {
+          const base = this.desktopVaultBasePath();
+          if (!base) {
+            throw new Error("Plugin-state restore requires a local filesystem for atomic creation; refusing non-atomic publication.");
+          }
+          const target = await ensureSafeVaultPath(base, relative4);
+          await createExclusiveFile(target, text4);
+        }
+      } catch (error) {
+        if (coordinator && isPublishedUncertainty(error)) {
+          if (this.settings) Object.assign(this.settings, cloneSettings(toPublish));
+          this.latchRecoveryWriteUncertainty(coordinator, "durability-unconfirmed", "required-recovery", error);
+        }
+        throw error;
+      }
+      if (coordinator) {
+        const mismatch = await this.verifyPublishedRecoveryAuthority(
+          relative4,
+          text4,
+          async () => (await validatePersistedGatewayRecoveryArchive(toPublish.gatewayRecoveryArchive)).ok
+        );
+        if (mismatch !== null) {
+          if (this.settings && mismatch.outcome !== "different-persisted-document") {
+            Object.assign(this.settings, cloneSettings(toPublish));
+          }
+          const error = new RecoveryPersistenceUncertainError(mismatch.message, mismatch.outcome);
+          this.latchRecoveryWriteUncertainty(coordinator, "semantic-verification-failed", "required-recovery", error);
+          throw error;
+        }
+      }
+      if (this.settings) {
+        Object.assign(this.settings, cloneSettings(toPublish));
+      }
+      if (coordinator) {
+        this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
+      }
+    };
+    if (!coordinator) {
+      await publishTurn();
       return;
     }
-    const base = this.desktopVaultBasePath();
-    if (!base) {
-      throw new Error("Plugin-state restore requires a local filesystem for atomic creation; refusing non-atomic publication.");
-    }
-    const target = await ensureSafeVaultPath(base, relative4);
-    await createExclusiveFile(target, text4);
+    const run = coordinator.tail.then(publishTurn, publishTurn);
+    coordinator.tail = run.then(() => void 0, () => void 0);
+    await run;
   }
   persistSettingsWithOutcome(mode = "best-effort", verify = null) {
     if (!this.isLifecycleActive()) {
@@ -69296,12 +69359,13 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
    * it is not asked to pretend it has one.
    */
   async verifyStartupSettingsDurability(text4) {
-    if (this.writeSettingsAtomically) return;
+    if (this.writeSettingsAtomically || this.createExclusivePluginState) return;
     const base = this.desktopVaultBasePath();
     const { dir } = this.manifest ?? {};
     if (!base || !dir) return;
+    const relative4 = `${dir}/data.json`;
     try {
-      const target = resolveExistingSafeVaultPath(base, `${dir}/data.json`);
+      const target = resolveExistingSafeVaultPath(base, relative4);
       if (target === null) {
         this.flagStartupIntegrityFault(
           "malformed-settings",
@@ -69309,6 +69373,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
         );
         return;
       }
+      await ensureSafeVaultPath(base, relative4);
       if (!await ensureExistingRegularFileDurable(target, text4)) {
         this.flagStartupIntegrityFault(
           "malformed-settings",
@@ -69336,7 +69401,7 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
    * refuses symlinked or non-regular targets, exactly like the archive check.
    */
   async readPersistedSettingsText(relative4) {
-    if (!this.writeSettingsAtomically) {
+    if (!this.writeSettingsAtomically && !this.createExclusivePluginState) {
       const base = this.desktopVaultBasePath();
       if (base) {
         const target = resolveExistingSafeVaultPath(base, relative4);
@@ -69425,10 +69490,6 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
     if (await adapter.exists(`${dir}/data.json`)) throw new Error("Plugin state appeared during restore.");
     await this.publishRestoredPluginState(result.settings);
     if (!this.isLifecycleActive()) return;
-    Object.assign(this.settings, result.settings);
-    if (this.settingsCoordinator) {
-      this.syncVerifiedRecoveryFromDiskSnapshot(this.settingsCoordinator);
-    }
     const { gatewayAction, restored, normalized, reset, dropped, blocked } = result.report;
     this.notify(`LearningOS restored plugin state. Gateway recovery: ${gatewayAction}. ` + [restored, normalized, reset, dropped, blocked].map((rows2, index) => rows2.length ? `${["Restored", "Normalized", "Reset", "Dropped", "Blocked"][index]}: ${rows2.join(", ")}.` : "").filter(Boolean).join(" "));
   }
@@ -69473,7 +69534,9 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
       uiDrafts: normalizeUiDrafts(savedSettings.uiDrafts),
       gatewayRecoveryArchive: archiveValidation.ok ? archiveValidation.entries.map((entry) => cloneJsonValue(entry)) : savedSettings.gatewayRecoveryArchive === void 0 ? [] : cloneJsonValue(savedSettings.gatewayRecoveryArchive)
     };
-    if (!coordinator.startupFault) this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
+    if (loadedSettings && !coordinator.startupFault) {
+      this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
+    }
     this.drafts = new DraftStore(this.settings, () => this.persistSettings("best-effort"));
     this.recovery = new SettingsGatewayRecoveryStore(
       this.settings,
@@ -69492,11 +69555,18 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
         await this.restoreStagedPluginState();
       }
     } catch (error) {
+      if (coordinator.uncertainty) {
+        await this.recovery.load().catch(() => void 0);
+        this.refreshRecoveryBlocked();
+      }
       this.notify(`LearningOS plugin-state restore stopped: ${errorMessage4(error)}`);
       throw error;
     }
     if (!this.isLifecycleActive()) return;
-    const recoveryState = await this.recovery.load(archiveValidation);
+    if (!loadedSettings && !coordinator.startupFault && !coordinator.uncertainty) {
+      this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
+    }
+    const recoveryState = await this.recovery.load(loadedSettings ? archiveValidation : void 0);
     if (!this.isLifecycleActive()) return;
     if (coordinator.startupFault) {
       this.refreshRecoveryBlocked();
@@ -69552,6 +69622,10 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
    * loaded could not reconcile its own receipt.
    */
   async resumeInterruptedWrite(state) {
+    if (this.settingsCoordinator?.startupFault || this.settingsCoordinator?.uncertainty) {
+      this.recoveryBlocked = true;
+      return;
+    }
     if (state.kind === "clear") return;
     if (state.kind === "malformed") {
       this.recoveryBlocked = true;
@@ -69917,11 +69991,26 @@ var LearningOSUI = class extends import_obsidian28.Plugin {
    * screen offers no discard.
    */
   async retryRecoveredWrite() {
+    if (this.settingsCoordinator?.startupFault) {
+      this.recoveryBlocked = true;
+      new import_obsidian28.Notice(startupIntegrityNotice(this.settingsCoordinator.startupFault));
+      return;
+    }
+    if (this.settingsCoordinator?.uncertainty) {
+      this.recoveryBlocked = true;
+      new import_obsidian28.Notice("LearningOS cannot replay or settle recovery while a prior plugin settings publication is unverified. Restart Obsidian to re-verify settings from disk.");
+      return;
+    }
     if (!this.recovery.unresolved) {
       new import_obsidian28.Notice("There is no unresolved Gateway write.");
       return;
     }
     const state = this.recovery.state;
+    if (state.kind === "archive-corrupt") {
+      this.recoveryBlocked = true;
+      new import_obsidian28.Notice(state.error);
+      return;
+    }
     if (state.kind === "malformed") {
       new import_obsidian28.Notice("The stored record is unreadable, so LearningOS cannot replay it. It is kept exactly as written.");
       return;

@@ -541,28 +541,93 @@ export class LearningOSUI extends Plugin implements AppSurface {
   /** Test/port hook for atomic `data.json` replacement; production uses desktop fs `replaceFileAtomically`. */
   declare writeSettingsAtomically?: ((vaultRelativePath: string, text: string) => Promise<void>) | null;
 
-  /** Atomic create-if-absent publication for restored plugin state (R04). */
+  /**
+   * Atomic create-if-absent publication for restored plugin state (R04 / F7.5).
+   *
+   * Serializes onto the existing `coordinator.tail` queue without replacing
+   * exclusive `O_CREAT|O_EXCL` + `link(2)` creation with an overwrite. If
+   * physical publication succeeds (`published === true`) and directory sync or
+   * post-publication verification fails, latches process-wide uncertainty and
+   * adopts the restored recovery state in memory without advancing
+   * `verifiedRecovery` so unload/autosave/replacement instances can never
+   * overwrite the restored bytes with `DEFAULT_SETTINGS`.
+   */
   async publishRestoredPluginState(settings: LearningOSSettings): Promise<void> {
-    if (this.settingsCoordinator?.startupFault) {
-      throw new StartupIntegrityError(this.settingsCoordinator.startupFault);
+    const coordinator = this.settingsCoordinator;
+    if (coordinator?.startupFault) {
+      throw new StartupIntegrityError(coordinator.startupFault);
     }
-    if (this.settingsCoordinator?.uncertainty) {
-      throw new Error('Refusing plugin-state restore while a prior settings publication is unverified; the current file is preserved.');
+    if (coordinator?.uncertainty) {
+      throw new RecoveryWriteAuthorityError(coordinator.uncertainty);
+    }
+    if (coordinator && !this.isLifecycleActive()) {
+      throw new Error('Plugin lifecycle is inactive; plugin-state restore publication refused.');
     }
     const { dir } = this.manifest ?? {};
     if (!dir) throw new Error('Obsidian did not provide the plugin settings directory.');
     const relative = `${dir}/data.json`;
-    const text = JSON.stringify(settings, null, 2);
-    if (this.createExclusivePluginState) {
-      await this.createExclusivePluginState(relative, text);
+    const toPublish = cloneSettings(settings);
+    const text = JSON.stringify(toPublish, null, 2);
+    const generation = this.lifecycleGeneration;
+
+    const publishTurn = async (): Promise<void> => {
+      if (coordinator?.startupFault) {
+        throw new StartupIntegrityError(coordinator.startupFault);
+      }
+      if (coordinator?.uncertainty) {
+        throw new RecoveryWriteAuthorityError(coordinator.uncertainty);
+      }
+      if (coordinator && (!this.isLifecycleActive() || coordinator.generation !== generation)) {
+        throw new Error('Plugin lifecycle became inactive before plugin-state restore could publish.');
+      }
+      try {
+        if (this.createExclusivePluginState) {
+          await this.createExclusivePluginState(relative, text);
+        } else {
+          const base = this.desktopVaultBasePath();
+          if (!base) {
+            throw new Error('Plugin-state restore requires a local filesystem for atomic creation; refusing non-atomic publication.');
+          }
+          const target = await ensureSafeVaultPath(base, relative);
+          await createExclusiveFile(target, text);
+        }
+      } catch (error: unknown) {
+        if (coordinator && isPublishedUncertainty(error)) {
+          if (this.settings) Object.assign(this.settings, cloneSettings(toPublish));
+          this.latchRecoveryWriteUncertainty(coordinator, 'durability-unconfirmed', 'required-recovery', error);
+        }
+        throw error;
+      }
+      if (coordinator) {
+        const mismatch = await this.verifyPublishedRecoveryAuthority(
+          relative,
+          text,
+          async () => (await validatePersistedGatewayRecoveryArchive(toPublish.gatewayRecoveryArchive)).ok,
+        );
+        if (mismatch !== null) {
+          if (this.settings && mismatch.outcome !== 'different-persisted-document') {
+            Object.assign(this.settings, cloneSettings(toPublish));
+          }
+          const error = new RecoveryPersistenceUncertainError(mismatch.message, mismatch.outcome);
+          this.latchRecoveryWriteUncertainty(coordinator, 'semantic-verification-failed', 'required-recovery', error);
+          throw error;
+        }
+      }
+      if (this.settings) {
+        Object.assign(this.settings, cloneSettings(toPublish));
+      }
+      if (coordinator) {
+        this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
+      }
+    };
+
+    if (!coordinator) {
+      await publishTurn();
       return;
     }
-    const base = this.desktopVaultBasePath();
-    if (!base) {
-      throw new Error('Plugin-state restore requires a local filesystem for atomic creation; refusing non-atomic publication.');
-    }
-    const target = await ensureSafeVaultPath(base, relative);
-    await createExclusiveFile(target, text);
+    const run = coordinator.tail.then(publishTurn, publishTurn);
+    coordinator.tail = run.then(() => undefined, () => undefined);
+    await run;
   }
 
   persistSettingsWithOutcome(
@@ -632,12 +697,13 @@ export class LearningOSUI extends Plugin implements AppSurface {
    * it is not asked to pretend it has one.
    */
   private async verifyStartupSettingsDurability(text: string): Promise<void> {
-    if (this.writeSettingsAtomically) return;
+    if (this.writeSettingsAtomically || this.createExclusivePluginState) return;
     const base = this.desktopVaultBasePath();
     const { dir } = this.manifest ?? {};
     if (!base || !dir) return;
+    const relative = `${dir}/data.json`;
     try {
-      const target = resolveExistingSafeVaultPath(base, `${dir}/data.json`);
+      const target = resolveExistingSafeVaultPath(base, relative);
       if (target === null) {
         this.flagStartupIntegrityFault(
           'malformed-settings',
@@ -645,6 +711,11 @@ export class LearningOSUI extends Plugin implements AppSurface {
         );
         return;
       }
+      // `resolveExistingSafeVaultPath` already proved every segment exists and
+      // is non-symlink; `ensureSafeVaultPath` therefore creates nothing and
+      // synchronizes the top-down ancestor directory chain (F01a) before
+      // `ensureExistingRegularFileDurable` syncs the file and immediate parent.
+      await ensureSafeVaultPath(base, relative);
       if (!await ensureExistingRegularFileDurable(target, text)) {
         this.flagStartupIntegrityFault(
           'malformed-settings',
@@ -674,7 +745,7 @@ export class LearningOSUI extends Plugin implements AppSurface {
    * refuses symlinked or non-regular targets, exactly like the archive check.
    */
   private async readPersistedSettingsText(relative: string): Promise<string | null> {
-    if (!this.writeSettingsAtomically) {
+    if (!this.writeSettingsAtomically && !this.createExclusivePluginState) {
       const base = this.desktopVaultBasePath();
       if (base) {
         // Read-only containment: verification must not create directories or
@@ -772,10 +843,6 @@ export class LearningOSUI extends Plugin implements AppSurface {
     if (await adapter.exists(`${dir}/data.json`)) throw new Error('Plugin state appeared during restore.');
     await this.publishRestoredPluginState(result.settings);
     if (!this.isLifecycleActive()) return;
-    Object.assign(this.settings, result.settings);
-    if (this.settingsCoordinator) {
-      this.syncVerifiedRecoveryFromDiskSnapshot(this.settingsCoordinator);
-    }
     const { gatewayAction, restored, normalized, reset, dropped, blocked } = result.report;
     this.notify(`LearningOS restored plugin state. Gateway recovery: ${gatewayAction}. `
       + [restored, normalized, reset, dropped, blocked].map((rows, index) =>
@@ -837,9 +904,12 @@ export class LearningOSUI extends Plugin implements AppSurface {
           : (cloneJsonValue(savedSettings.gatewayRecoveryArchive) as unknown[])),
     };
     // Only bytes that passed strict parsing and full archive verification may
-    // seed the snapshot a later autosave merges into.  Seeding earlier would
-    // let an unverified clearance/archive overwrite itself.
-    if (!coordinator.startupFault) this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
+    // seed the snapshot a later autosave merges into.  When no file exists yet,
+    // wait until staged restore (if any) finishes so a failed restore never
+    // leaves a clear `verifiedRecovery` snapshot able to clobber restored bytes.
+    if (loadedSettings && !coordinator.startupFault) {
+      this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
+    }
     this.drafts = new DraftStore(this.settings, () => this.persistSettings('best-effort'));
     this.recovery = new SettingsGatewayRecoveryStore(
       this.settings,
@@ -858,11 +928,18 @@ export class LearningOSUI extends Plugin implements AppSurface {
         await this.restoreStagedPluginState();
       }
     } catch (error: unknown) {
+      if (coordinator.uncertainty) {
+        await this.recovery.load().catch(() => undefined);
+        this.refreshRecoveryBlocked();
+      }
       this.notify(`LearningOS plugin-state restore stopped: ${errorMessage(error)}`);
       throw error;
     }
     if (!this.isLifecycleActive()) return;
-    const recoveryState = await this.recovery.load(archiveValidation);
+    if (!loadedSettings && !coordinator.startupFault && !coordinator.uncertainty) {
+      this.syncVerifiedRecoveryFromDiskSnapshot(coordinator);
+    }
+    const recoveryState = await this.recovery.load(loadedSettings ? archiveValidation : undefined);
     if (!this.isLifecycleActive()) return;
     if (coordinator.startupFault) {
       // Startup could not prove the file it read is the file it may keep.
@@ -927,6 +1004,10 @@ export class LearningOSUI extends Plugin implements AppSurface {
    * loaded could not reconcile its own receipt.
    */
   private async resumeInterruptedWrite(state: GatewayRecoveryState): Promise<void> {
+    if (this.settingsCoordinator?.startupFault || this.settingsCoordinator?.uncertainty) {
+      this.recoveryBlocked = true;
+      return;
+    }
     if (state.kind === 'clear') return;
     if (state.kind === 'malformed') {
       this.recoveryBlocked = true;
@@ -1362,11 +1443,26 @@ export class LearningOSUI extends Plugin implements AppSurface {
    * screen offers no discard.
    */
   async retryRecoveredWrite(): Promise<void> {
+    if (this.settingsCoordinator?.startupFault) {
+      this.recoveryBlocked = true;
+      new Notice(startupIntegrityNotice(this.settingsCoordinator.startupFault));
+      return;
+    }
+    if (this.settingsCoordinator?.uncertainty) {
+      this.recoveryBlocked = true;
+      new Notice('LearningOS cannot replay or settle recovery while a prior plugin settings publication is unverified. Restart Obsidian to re-verify settings from disk.');
+      return;
+    }
     if (!this.recovery.unresolved) {
       new Notice('There is no unresolved Gateway write.');
       return;
     }
     const state = this.recovery.state;
+    if (state.kind === 'archive-corrupt') {
+      this.recoveryBlocked = true;
+      new Notice(state.error);
+      return;
+    }
     if (state.kind === 'malformed') {
       new Notice('The stored record is unreadable, so LearningOS cannot replay it. It is kept exactly as written.');
       return;

@@ -92,6 +92,10 @@ interface GatewayHost {
   notify?(message: string): void;
   /** True when startup or settlement left recovery blocked until Diagnostics acts. */
   readonly recoveryBlocked?: boolean;
+  /** Non-null when startup settings/archive verification failed closed. */
+  recoveryStartupFault?(): unknown;
+  /** Non-null when a settings publication left unverified recovery bytes on disk. */
+  recoveryWriteUncertainty?(): unknown;
   /** False once this plugin instance has yielded ownership during unload. */
   isLifecycleActive?(): boolean;
   /** Optional root directory for durable structural-edit intent staging (tests). */
@@ -275,7 +279,12 @@ export class GatewayClient {
   assertMutationAllowed(): void {
     this.assertLifecycleActive();
     this.assertFreshSnapshot();
-    if (!this.recovery.unresolved && !this.plugin.recoveryBlocked) return;
+    if (
+      !this.recovery.unresolved
+      && !this.plugin.recoveryBlocked
+      && !this.plugin.recoveryStartupFault?.()
+      && !this.plugin.recoveryWriteUncertainty?.()
+    ) return;
     throw new GatewayError(
       'LearningOS has an unresolved Gateway write and will not start another until it is settled. Open Diagnostics → Gateway recovery.',
       null,
