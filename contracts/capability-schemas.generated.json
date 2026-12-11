@@ -1688,6 +1688,74 @@
         ]
       }
     },
+    "research.capture": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "capabilities/research.capture.schema.json",
+      "title": "payload for capability research.capture",
+      "description": "Derived from the los CLI parser for this capability's named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "draft": {
+          "type": "string",
+          "minLength": 1,
+          "description": "path to a JSON draft carrying one research observation item or an items[] batch"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{7,95}$",
+          "description": "optional caller retry key for exact idempotent request replay without duplicate occurrences"
+        },
+        "record_json": {
+          "type": "string",
+          "minLength": 1,
+          "description": "inline JSON observation draft or '-' to read draft JSON from stdin"
+        },
+        "session": {
+          "type": "string",
+          "description": "calling session identifier (stamped by broker in --profile research; optional local operator CLI session)"
+        }
+      },
+      "oneOf": [
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "draft"
+                ]
+              },
+              {
+                "required": [
+                  "record_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "draft"
+          ]
+        },
+        {
+          "required": [
+            "record_json"
+          ]
+        }
+      ]
+    },
+    "research.recover": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "capabilities/research.recover.schema.json",
+      "title": "payload for capability research.recover",
+      "description": "Derived from the los CLI parser for this capability's named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {}
+    },
     "review.apply": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "capabilities/review.apply.schema.json",
@@ -8828,6 +8896,343 @@
           "choices": null,
           "transport_only": false,
           "envelope_owned": true
+        }
+      }
+    },
+    "research-capture": {
+      "operation": "research.capture",
+      "handler": "learning_os.adapters.cli.invoke:research.capture",
+      "operation_kind": null,
+      "required": [],
+      "mutually_exclusive": [
+        {
+          "required": false,
+          "dests": [
+            "draft",
+            "record_json"
+          ]
+        }
+      ],
+      "properties": {
+        "draft": {
+          "flags": [
+            "--draft"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "record_json": {
+          "flags": [
+            "--record-json"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "idempotency_key": {
+          "flags": [
+            "--idempotency-key"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "session": {
+          "flags": [
+            "--session"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        }
+      }
+    },
+    "research-inspect": {
+      "operation": "research.inspect",
+      "handler": "learning_os.adapters.cli.invoke:research.inspect",
+      "operation_kind": null,
+      "required": [
+        "observation"
+      ],
+      "mutually_exclusive": [],
+      "properties": {
+        "observation": {
+          "flags": [],
+          "position": 0,
+          "action": "store",
+          "nargs": null,
+          "required": true,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "verify_primary": {
+          "flags": [
+            "--verify-primary"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        }
+      }
+    },
+    "research-recover": {
+      "operation": "research.recover",
+      "handler": "learning_os.adapters.cli.invoke:research.recover",
+      "operation_kind": null,
+      "required": [],
+      "mutually_exclusive": [],
+      "properties": {
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        }
+      }
+    },
+    "research-search": {
+      "operation": "research.search",
+      "handler": "learning_os.adapters.cli.invoke:research.search",
+      "operation_kind": null,
+      "required": [],
+      "mutually_exclusive": [],
+      "properties": {
+        "query": {
+          "flags": [],
+          "position": 0,
+          "action": "store",
+          "nargs": "?",
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "source": {
+          "flags": [
+            "--source"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "concept": {
+          "flags": [
+            "--concept"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "workspace": {
+          "flags": [
+            "--workspace"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "material_sha256": {
+          "flags": [
+            "--material-sha256"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "evidence_type": {
+          "flags": [
+            "--evidence-type"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "text-quote",
+            "numerical-observation",
+            "table-observation"
+          ],
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "lifecycle": {
+          "flags": [
+            "--lifecycle"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "active",
+            "consolidation-candidate",
+            "superseded",
+            "archived",
+            "rejected"
+          ],
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "freshness": {
+          "flags": [
+            "--freshness"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "current",
+            "stale",
+            "missing",
+            "uninventoried",
+            "unknown"
+          ],
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "review_status": {
+          "flags": [
+            "--review-status"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "unreviewed",
+            "reviewed-private"
+          ],
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "include_archived": {
+          "flags": [
+            "--include-archived"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "limit": {
+          "flags": [
+            "--limit"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "offset": {
+          "flags": [
+            "--offset"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "expected_observations": {
+          "flags": [
+            "--expected-observations"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
         }
       }
     },
