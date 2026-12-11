@@ -44,6 +44,7 @@ const STATUS_COMPARISON_ALLOWLIST = new Map([
   ['src/features/unit/stage.ts', { max: 6, reason: 'Stage transition dispatch, display labels, and complete badge.' }],
   ['src/features/unit/shell.ts', { max: 2, reason: 'Stage rail complete/skipped marker rendering.' }],
   ['src/features/module/detail.ts', { max: 3, reason: 'Paused unit disclosure grouping and unit badge.' }],
+  ['src/features/claims/claim-panel.ts', { max: 1, reason: 'Display the cited statement only for the published current claim reference.' }],
   ['src/manifest-store.ts', { max: 3, reason: 'Archived module store exclusion and currentSemester() selector.' }],
   ['src/views/program-view.ts', { max: 1, reason: 'Renders current-semester badge in Classics program view.' }],
   ['src/views/shelving-view.ts', { max: 1, reason: 'Collects study maps awaiting shelving.' }],
