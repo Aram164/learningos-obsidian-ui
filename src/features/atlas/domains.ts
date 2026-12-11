@@ -159,6 +159,7 @@ function renderNoteInspector(
   renderPracticeReview(panel, host.plugin, note);
   renderClaimReview(panel, {
     store: host.plugin.store,
+    openNote: (cited) => { void host.plugin.nav.openRecord(cited); },
     inspectClaimPassage: (claim, anchor) => host.inspectClaimPassage(claim, anchor),
     recordClaimReview: (claim, verdict, options) => host.recordClaimReview(claim, verdict, options),
   }, note);

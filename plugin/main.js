@@ -40376,6 +40376,10 @@ function projectedString(record7, ...keys) {
 function projectedLabel(record7, fallback = "Untitled") {
   return projectedString(record7, "title", "label", "name", "id") || fallback;
 }
+function projectedRecords(record7, key) {
+  const value = record7?.[key];
+  return Array.isArray(value) ? value.filter(isRecord) : [];
+}
 function stageProgress(stages) {
   let done = 0;
   for (const stage of stages) {
@@ -43253,9 +43257,10 @@ function renderReview(parent, host, claim) {
 }
 function renderClaimReview(parent, host, note) {
   const claims = readClaims(note);
-  if (!claims.length) return;
+  const references = projectedRecords(note, "claim_refs");
+  if (!claims.length && !references.length) return;
   const section4 = parent.createDiv({ cls: "los-claims" });
-  section4.createEl("h4", { text: `Claims \xB7 ${claims.length}` });
+  if (claims.length) section4.createEl("h4", { text: `Claims \xB7 ${claims.length}` });
   for (const claim of claims) {
     const card = section4.createDiv({ cls: "los-claim", attr: { "data-claim-id": claim.claimId } });
     card.createDiv({ cls: "los-claim-step", text: "Primary evidence" });
@@ -43275,6 +43280,29 @@ function renderClaimReview(parent, host, note) {
       card.createDiv({ cls: "los-claim-warning", text: warning, attr: { role: "note" } });
     }
     renderReview(card, host, claim);
+  }
+  if (references.length) section4.createEl("h4", { text: "Claim references" });
+  for (const reference of references) {
+    const noteId = asString(reference.note_id);
+    const claimId = asString(reference.claim_id);
+    const relation = asString(reference.relation);
+    if (!noteId || !claimId || !relation) continue;
+    const citedNote = host.store.get(noteId);
+    const row2 = section4.createDiv({ cls: "los-claim" });
+    row2.createDiv({ cls: "los-claim-step", text: relation });
+    if (reference.status === "current") {
+      const cited = projectedRecords(citedNote, "claims").find((claim) => claim.claim_id === claimId);
+      row2.createDiv({ text: asString(cited?.statement) ?? claimId });
+    } else {
+      const status = reference.status === "changed" ? "Cited claim has changed" : "Cited claim is unavailable";
+      row2.createDiv({ cls: "los-claim-warning", text: `${status} \xB7 ${claimId}` });
+    }
+    if (citedNote?.type === "note") {
+      const actions = row2.createDiv({ cls: "los-actions" });
+      button(actions, `Open ${asLabel(citedNote)}`, () => host.openNote(citedNote), "quiet");
+    } else {
+      row2.createDiv({ cls: "los-micro", text: noteId });
+    }
   }
 }
 
@@ -43451,6 +43479,9 @@ function renderNoteInspector(parent, host, index, note, outsideFilter, redraw) {
   renderPracticeReview(panel, host.plugin, note);
   renderClaimReview(panel, {
     store: host.plugin.store,
+    openNote: (cited) => {
+      void host.plugin.nav.openRecord(cited);
+    },
     inspectClaimPassage: (claim, anchor) => host.inspectClaimPassage(claim, anchor),
     recordClaimReview: (claim, verdict, options) => host.recordClaimReview(claim, verdict, options)
   }, note);
@@ -66589,7 +66620,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:fabd359b9dc64742f1dd7feaee3f80eeb3841e71541e35f6d54769f6d3b2dddd" : "unavailable";
+  return true ? "sha256:7b96f73101142f3684d17f593ba68bc94abe9ed57d2d0bb81f3a4a707989e81e" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;

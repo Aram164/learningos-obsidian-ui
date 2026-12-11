@@ -10,13 +10,15 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { createSourceModuleLoader } = require('./source-module-loader');
+const { El, stub } = require('./harness');
 
 const root = path.dirname(__dirname);
 const load = createSourceModuleLoader(root, {
-  obsidian: { Modal: class Modal { constructor(app) { this.app = app; } } },
+  obsidian: { ...stub, Modal: class Modal { constructor(app) { this.app = app; } } },
 });
 const view = load('src/features/claims/evidence-view.ts');
 const { readPassage } = load('src/features/claims/passage-modal.ts');
+const { renderClaimReview } = load('src/features/claims/claim-panel.ts');
 const { UI_GESTURE_CAPABILITIES } = load('src/contracts/gateway-v2.ts');
 
 const MATERIAL = 'a'.repeat(64);
@@ -160,6 +162,27 @@ assert.match(without.layoutNote, /physical p\. 11 · Table 5/);
 assert.throws(() => readPassage({ spans: [{ file_sha256: `sha256:${'0'.repeat(64)}`, excerpt: 'x' }] }, anchor),
   /material changed/);
 assert.throws(() => readPassage({ spans: [] }, anchor), /no passage/);
+
+/* A synthesis that only cites claims still surfaces disagreements and moved pins. */
+const citedNote = { ...note, title: 'MLE-STAR analysis' };
+const references = new El('div');
+let opened;
+renderClaimReview(references, {
+  store: { get: (id) => id === citedNote.id ? citedNote : null },
+  openNote: (record) => { opened = record; },
+}, {
+  id: 'note-synthesis', claims: [], claim_refs: [
+    { note_id: citedNote.id, claim_id: table5.claimId, relation: 'contradicts', status: 'current' },
+    { note_id: citedNote.id, claim_id: misread.claimId, relation: 'cites', status: 'changed' },
+    { note_id: 'note-removed', claim_id: 'claim-removed', relation: 'refines', status: 'missing' },
+  ],
+});
+assert.match(references.allText(), /Claim references.*contradicts.*0\.7343/s);
+assert.match(references.allText(), /Cited claim has changed.*claim-table5-misread/s);
+assert.match(references.allText(), /Cited claim is unavailable.*claim-removed/s);
+assert.doesNotMatch(references.allText(), /Table 5 reports 0.0591/);
+references.find('los-btn')[0].fire('click');
+assert.equal(opened, citedNote);
 
 /* The gesture is the app's alone. */
 assert.ok(UI_GESTURE_CAPABILITIES.includes('claim.review.record'));

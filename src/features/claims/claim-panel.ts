@@ -14,6 +14,7 @@
  */
 import { button, factList } from '../../components';
 import type { ProjectionRecord } from '../../contracts/manifest';
+import { asLabel, asString, projectedRecords } from '../../projection/readers';
 import {
   REVIEW_VERDICTS, claimWarnings, epistemicRows, readClaims, reviewGate,
   type ClaimAnchorView, type ClaimView, type ReviewVerdict,
@@ -21,6 +22,7 @@ import {
 
 export interface ClaimPanelHost {
   readonly store: { get(id: string): ProjectionRecord | null };
+  openNote(note: ProjectionRecord): void;
   inspectClaimPassage(claim: ClaimView, anchor: ClaimAnchorView): void;
   recordClaimReview(
     claim: ClaimView,
@@ -83,12 +85,13 @@ function renderReview(parent: HTMLElement, host: ClaimPanelHost, claim: ClaimVie
   refresh();
 }
 
-/** Render the note's claims; renders nothing for a note without claims. */
+/** Render the note's owned claims and its references to other notes' claims. */
 export function renderClaimReview(parent: HTMLElement, host: ClaimPanelHost, note: ProjectionRecord): void {
   const claims = readClaims(note);
-  if (!claims.length) return;
+  const references = projectedRecords(note, 'claim_refs');
+  if (!claims.length && !references.length) return;
   const section = parent.createDiv({ cls: 'los-claims' });
-  section.createEl('h4', { text: `Claims · ${claims.length}` });
+  if (claims.length) section.createEl('h4', { text: `Claims · ${claims.length}` });
   for (const claim of claims) {
     const card = section.createDiv({ cls: 'los-claim', attr: { 'data-claim-id': claim.claimId } });
     card.createDiv({ cls: 'los-claim-step', text: 'Primary evidence' });
@@ -108,5 +111,28 @@ export function renderClaimReview(parent: HTMLElement, host: ClaimPanelHost, not
       card.createDiv({ cls: 'los-claim-warning', text: warning, attr: { role: 'note' } });
     }
     renderReview(card, host, claim);
+  }
+  if (references.length) section.createEl('h4', { text: 'Claim references' });
+  for (const reference of references) {
+    const noteId = asString(reference.note_id);
+    const claimId = asString(reference.claim_id);
+    const relation = asString(reference.relation);
+    if (!noteId || !claimId || !relation) continue;
+    const citedNote = host.store.get(noteId);
+    const row = section.createDiv({ cls: 'los-claim' });
+    row.createDiv({ cls: 'los-claim-step', text: relation });
+    if (reference.status === 'current') {
+      const cited = projectedRecords(citedNote, 'claims').find((claim) => claim.claim_id === claimId);
+      row.createDiv({ text: asString(cited?.statement) ?? claimId });
+    } else {
+      const status = reference.status === 'changed' ? 'Cited claim has changed' : 'Cited claim is unavailable';
+      row.createDiv({ cls: 'los-claim-warning', text: `${status} · ${claimId}` });
+    }
+    if (citedNote?.type === 'note') {
+      const actions = row.createDiv({ cls: 'los-actions' });
+      button(actions, `Open ${asLabel(citedNote)}`, () => host.openNote(citedNote), 'quiet');
+    } else {
+      row.createDiv({ cls: 'los-micro', text: noteId });
+    }
   }
 }
