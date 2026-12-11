@@ -9339,6 +9339,99 @@
         }
       }
     },
+    "research-context": {
+      "operation": "research.context",
+      "handler": "learning_os.adapters.cli.invoke:research.context",
+      "operation_kind": null,
+      "required": [
+        "query"
+      ],
+      "mutually_exclusive": [],
+      "properties": {
+        "query": {
+          "flags": [],
+          "position": 0,
+          "action": "store",
+          "nargs": null,
+          "required": true,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "source": {
+          "flags": [
+            "--source"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "unit": {
+          "flags": [
+            "--unit"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "workspace": {
+          "flags": [
+            "--workspace"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "concept": {
+          "flags": [
+            "--concept"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "budget_chars": {
+          "flags": [
+            "--budget-chars"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        }
+      }
+    },
     "research-inspect": {
       "operation": "research.inspect",
       "handler": "learning_os.adapters.cli.invoke:research.inspect",
