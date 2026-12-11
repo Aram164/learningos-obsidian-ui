@@ -656,6 +656,24 @@ function routerPlugin(settings = {}) {
     assert.throws(() => assertManifest(staleClosure), /Unsupported manifest closure/);
   });
 
+  await test('a manifest from the last published pair (v22) is refused whole, never read partially', async () => {
+    const raw = JSON.parse(fs.readFileSync(FIXTURE_MANIFEST, 'utf8'));
+    const previous = {
+      ...raw,
+      _generated: {
+        ...raw._generated,
+        contract_version: 22,
+        schema_sha256: 'sha256:58fbc41b0f133965c40cd4abe38ab4db0ccf1c121864417cb6de0c57cf52b4d0',
+        closure_sha256: 'sha256:decc03ba1965d516a31b0ddb5973159a76cef403df698e97c64ff2e6f2f34c9c',
+      },
+    };
+    assert.throws(() => assertManifest(previous), /Unsupported manifest contract 22/);
+    const store = new ManifestStore(manifestApp(() => JSON.stringify(previous)));
+    assert.equal(await store.load(), false);
+    assert.equal(store.data, null);
+    assert.match(store.error, new RegExp(`requires contract ${CONTRACT}`));
+  });
+
   await test('ManifestStore rejects an Atlas edge without evidence', async () => {
     const store = new ManifestStore(manifestApp((text) => {
       const manifest = JSON.parse(text);

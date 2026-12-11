@@ -370,6 +370,15 @@ export class ManifestStore {
   deprecatedConceptIds(): readonly string[] {
     return [...this.indexes.deprecatedConceptIds];
   }
+  /**
+   * The hidden registry row of a deprecated concept. `get` returns null for
+   * these by design, but the Atlas has to name the replacement a retired
+   * endpoint points at, and that pointer lives only in the row.
+   */
+  deprecatedConceptRecord(id: string): ProjectionRecord | null {
+    const record = this.byId.get(id) ?? null;
+    return record && isDeprecatedConcept(record) ? record : null;
+  }
   of(type: string): ProjectionRecord[] {
     return [...(this.indexes.rowsByType.get(type) ?? [])];
   }

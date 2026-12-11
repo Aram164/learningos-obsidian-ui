@@ -708,6 +708,25 @@ const deprecatedGraph = buildAtlasGraph({
 });
 assert.deepEqual(deprecatedGraph.concepts.map((c) => c.id), ['concept-active']);
 assert.deepEqual(deprecatedGraph.deprecatedConceptIds, ['concept-filtered', 'concept-old']);
+
+/* LG-02: a deprecated row stays out of `record` (so every filter and count is
+ * unchanged) but is kept as `deprecatedRecord`, which is where the interface
+ * finds the registry's replacement pointer. */
+{
+  const retiredGraph = buildAtlasGraph(storeOf({
+    records: [
+      { id: 'concept-active', type: 'concept', title: 'Active', deprecated: false },
+      { id: 'concept-old', type: 'concept', title: 'Old', deprecated: true,
+        replaced_by: 'concept-active', domain_hints: ['history'] },
+    ],
+    relations: [relation('concept-active', 'contrasts-with', 'concept-old')],
+  }));
+  const old = retiredGraph.conceptById.get('concept-old');
+  assert.equal(old.record, null);
+  assert.equal(old.deprecatedRecord.replaced_by, 'concept-active');
+  assert.deepEqual(old.deprecatedRecord.domain_hints, ['history']);
+  assert.equal(retiredGraph.conceptById.get('concept-active').deprecatedRecord, null);
+}
 const depDiag = diagnosticOf(diagnostics(deprecatedGraph), 'deprecated-concepts');
 assert.deepEqual(depDiag.conceptIds, ['concept-filtered', 'concept-old']);
 assert.equal(depDiag.count, 2);

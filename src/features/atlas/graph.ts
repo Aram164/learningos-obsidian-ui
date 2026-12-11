@@ -95,9 +95,17 @@ export interface AtlasConcept {
   readonly aliases: readonly string[];
   /**
    * Null when a relation or module edge names a concept the projection does
-   * not carry. The concept still appears, under its identifier.
+   * not carry, and also for a concept the registry marks deprecated: a
+   * deprecated row is not a live concept and must not be browsed as one.
+   * The concept still appears, under its identifier.
    */
   readonly record: ProjectionRecord | null;
+  /**
+   * The registry row of a deprecated concept, kept only so the interface can
+   * name what replaced it. Never treated as a live record: `record` stays null
+   * for exactly these concepts, and every filter and count is unchanged.
+   */
+  readonly deprecatedRecord: ProjectionRecord | null;
 }
 
 /** One pinned PDF binding on a relation (Core evidence shape, ADR-024). */
@@ -188,6 +196,12 @@ export type AtlasGraphStore = Pick<
   'get' | 'of' | 'modules' | 'moduleConceptEdges' | 'relations'
 > & {
   readonly deprecatedConceptIds?: () => readonly string[];
+  /**
+   * `get` hides a deprecated concept on purpose (no view may browse one), so
+   * the Atlas needs one narrow read of the row it hides to name the
+   * replacement at a retired endpoint.
+   */
+  readonly deprecatedConceptRecord?: (id: string) => ProjectionRecord | null;
 };
 
 export function moduleConceptKey(moduleId: string, conceptId: string): string {
@@ -285,6 +299,9 @@ export function buildAtlasGraph(store: AtlasGraphStore): AtlasGraph {
     const raw = store.get(id);
     const isDeprecated = raw?.type === 'concept' && raw.deprecated === true;
     if (isDeprecated) deprecatedIds.add(id);
+    const deprecatedRecord = isDeprecated
+      ? raw ?? null
+      : deprecatedIds.has(id) ? store.deprecatedConceptRecord?.(id) ?? null : null;
     const record = raw && !isDeprecated ? raw : null;
     // A relation may name a concept the projection does not carry. The concept
     // is kept under its identifier rather than dropped, so the edge stays
@@ -300,6 +317,7 @@ export function buildAtlasGraph(store: AtlasGraphStore): AtlasGraph {
       sortKey: normalizedSortKey(label),
       aliases,
       record: record ?? null,
+      deprecatedRecord,
     };
     conceptById.set(id, concept);
     return concept;
@@ -463,7 +481,8 @@ export function buildAtlasGraph(store: AtlasGraphStore): AtlasGraph {
 
 export function conceptOf(graph: AtlasGraph, id: string): AtlasConcept {
   return graph.conceptById.get(id)
-    ?? { id, label: id, sortKey: normalizedSortKey(id), aliases: [], record: null };
+    ?? { id, label: id, sortKey: normalizedSortKey(id), aliases: [], record: null,
+      deprecatedRecord: null };
 }
 
 export function conceptLabel(graph: AtlasGraph, id: string): string {

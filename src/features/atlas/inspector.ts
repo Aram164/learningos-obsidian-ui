@@ -9,6 +9,7 @@ import type {
 import {
   asLabel as projectedLabel,
   asString as projectedString,
+  isRecord,
 } from '../../projection/readers';
 import { buildConceptContext } from './context';
 import {
@@ -19,6 +20,7 @@ import {
   provenanceOf,
   relationPhrase,
   strictPath,
+  type AtlasConcept,
   type AtlasEdge,
   type AtlasGraph,
   type AtlasNeighbourhood,
@@ -63,6 +65,94 @@ function aliasesOf(record: ProjectionRecord | null): readonly string[] {
       .map((value: unknown) => projectedString(value))
       .filter((value): value is string => Boolean(value))
     : [];
+}
+
+function stringsOf(value: unknown): readonly string[] {
+  return Array.isArray(value)
+    ? value.map((item: unknown) => projectedString(item))
+      .filter((item): item is string => Boolean(item))
+    : [];
+}
+
+/**
+ * The registry's short description evidence (LG-02). Each row is a pinned
+ * quote, so it is offered with the same shape as relation evidence: the words,
+ * the source and page they come from, and a way to open that source. Nothing
+ * is summarized into a second explanation.
+ */
+function renderDescriptionEvidence(
+  parent: HTMLElement, host: AtlasHost, record: ProjectionRecord,
+): void {
+  const bindings = Array.isArray(record.description_evidence)
+    ? record.description_evidence.filter(isRecord)
+    : [];
+  if (!bindings.length) return;
+  const list = parent.createDiv({ cls: 'los-atlas-definition-evidence' });
+  list.createDiv({ cls: 'los-micro', text: `Description evidence · ${bindings.length}` });
+  for (const binding of bindings) {
+    const item = list.createDiv({ cls: 'los-atlas-binding' });
+    const quote = projectedString(binding.quote);
+    if (quote) item.createDiv({ cls: 'los-atlas-binding-quote', text: `“${quote}”` });
+    const sourceId = projectedString(binding.source_id);
+    const page = typeof binding.page === 'number' ? `physical page ${binding.page}` : null;
+    const where = [sourceId, page].filter((part): part is string => Boolean(part)).join(' · ');
+    if (where) item.createDiv({ cls: 'los-micro', text: where });
+    if (sourceId && host.plugin.store.get(sourceId)?.type === 'source') {
+      button(item, 'Open source', () => host.plugin.nav.openSourceDetail(sourceId), 'quiet')
+        .addClass('los-atlas-evidence-source');
+    }
+  }
+}
+
+/**
+ * The registry's `replaced_by` pointer (LG-02). It is a name, not an action:
+ * this interface never retires or re-points a concept, it only says which row
+ * the registry names so a learner is not left reading a retired claim.
+ */
+function renderReplacement(
+  parent: HTMLElement, host: AtlasHost, record: ProjectionRecord, lead = 'Replacement',
+): void {
+  const replacementId = projectedString(record.replaced_by);
+  if (!replacementId) return;
+  const row = parent.createDiv({ cls: 'los-micro los-atlas-replacement' });
+  row.createSpan({ text: `${lead}: ` });
+  const target = host.plugin.store.get(replacementId);
+  if (target?.type === 'concept') {
+    button(row, projectedLabel(target), () => host.go({ concept: replacementId, module: null }), 'quiet')
+      .addClass('los-atlas-replacement-link');
+  } else {
+    row.createSpan({ text: `${replacementId} (not carried by this projection)` });
+  }
+}
+
+/**
+ * A deprecated concept has no live record (`record` stays null so every
+ * filter and count is unchanged), but its registry row is kept to say what it
+ * was and what replaced it.
+ */
+function renderDeprecatedConcept(
+  parent: HTMLElement, host: AtlasHost, concept: AtlasConcept,
+): void {
+  const record = concept.deprecatedRecord;
+  if (record === null) {
+    absence(parent, `The projection carries no concept record for ${concept.id}. It is shown under its identifier because relations name it; nothing is invented to stand in for the record.`);
+    return;
+  }
+  const description = projectedString(record.description);
+  parent.createDiv({
+    cls: 'los-atlas-deprecated-note',
+    text: description ?? `${concept.id} is marked deprecated in the concept registry.`,
+  });
+  parent.createDiv({
+    cls: 'los-micro',
+    text: `Deprecated: ${concept.id} is retired from live concept browsing. Relations that name it stay visible.`,
+  });
+  const hints = stringsOf(record.domain_hints);
+  if (hints.length) {
+    parent.createDiv({ cls: 'los-micro', text: `Domain hints: ${hints.join(' · ')}` });
+  }
+  renderReplacement(parent, host, record);
+  renderDescriptionEvidence(parent, host, record);
 }
 
 function section(parent: HTMLElement, title: string): HTMLElement {
@@ -616,6 +706,17 @@ function renderRelationInspector(
       host.go({ concept: conceptId });
     }, 'quiet');
     control.setAttribute('data-row-key', `concept:${conceptId}`);
+    const endpointConcept = graph.conceptById.get(conceptId);
+    const retired = endpointConcept?.deprecatedRecord;
+    if (retired) {
+      const replacement = projectedString(retired.replaced_by);
+      row.createDiv({
+        cls: 'los-micro los-atlas-endpoint-deprecated',
+        text: replacement
+          ? `${conceptId} is deprecated — the registry names ${conceptLabel(graph, replacement)} as its replacement`
+          : `${conceptId} is deprecated in the concept registry`,
+      });
+    }
   };
   endpoint('From', edge.from);
   fact('Type', `${relationPhrase(edge.type)} (${edge.type})`);
@@ -734,7 +835,7 @@ export function renderInspector(
 
   const definition = section(panel, 'Definition');
   if (concept.record === null) {
-    absence(definition, `The projection carries no concept record for ${concept.id}. It is shown under its identifier because relations name it; nothing is invented to stand in for the record.`);
+    renderDeprecatedConcept(definition, host, concept);
   } else {
     const description = projectedString(concept.record.description);
     const reference = description ? null
@@ -748,6 +849,12 @@ export function renderInspector(
     if (aliases.length) {
       definition.createDiv({ cls: 'los-micro', text: `Recorded aliases: ${aliases.join(' · ')}` });
     }
+    const hints = stringsOf(concept.record.domain_hints);
+    if (hints.length) {
+      definition.createDiv({ cls: 'los-micro', text: `Domain hints: ${hints.join(' · ')}` });
+    }
+    renderReplacement(definition, host, concept.record);
+    renderDescriptionEvidence(definition, host, concept.record);
     const actions = definition.createDiv({ cls: 'los-actions' });
     if (reference) {
       button(actions, `Read ${projectedLabel(reference)}`, () => host.plugin.nav.openRecord(reference), 'cta')

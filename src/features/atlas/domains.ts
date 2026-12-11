@@ -184,6 +184,19 @@ function renderNoteInspector(
     factList(body, [['Material', asText(analysis.material)], ['Observed range', isRecord(analysis.inspected_range)
       ? `${asText(analysis.inspected_range.start) ?? '?'}–${asText(analysis.inspected_range.end) ?? '?'}` : null],
     ['Analysis provenance', asText(analysis.resolution)], ['Analysis source', asText(analysis.source_id)]]);
+    const origin = analysis.reading_origin;
+    if (isRecord(origin)) {
+      // The origin a promotion recorded: which stored reading-card version
+      // the paraphrase was admitted from. The card lives in the reading store,
+      // not the vault, so it is named here rather than linked.
+      const digest = asText(origin.record_sha256);
+      const version = origin.version;
+      factList(body, [['Reading origin', [
+        asText(origin.card),
+        typeof version === 'number' ? `v${version}` : null,
+        digest ? `record ${digest.slice(0, 12)}…` : null,
+      ].filter((part): part is string => Boolean(part)).join(' · ')]]);
+    }
     const sourceId = asText(analysis.source_id);
     if (sourceId) {
       const source = index.sources.get(sourceId);

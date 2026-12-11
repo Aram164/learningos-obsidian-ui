@@ -244,4 +244,46 @@ module.exports = async function run() {
     check('the audited Atlas paths write nothing', audit.calls.envelopes.length === 0);
     audit.plugin.onunload();
   }
+
+  /* LG-02: the registry's descriptive projection reaches the inspector —
+   * a bounded description, its domain hints, pinned evidence quotes, and the
+   * replacement a deprecated row names — with no second knowledge graph. The
+   * patch is in memory; the checked-in fixture keeps its description-free
+   * Bayes concept so the ATL-06 fallback above still has a subject. */
+  {
+    const lg = await boot({ patchManifest(manifest) {
+      const bayes = manifest.records.find((row) => row.id === 'concept-bayes');
+      bayes.description = 'Measures how a prior belief moves once evidence arrives.';
+      bayes.domain_hints = ['probability', 'statistics'];
+      bayes.description_evidence = [{
+        source_id: 'source-fixture-book', material_relpath: 'materials/Books/fixture.pdf',
+        file_sha256: 'a'.repeat(64), page: 2,
+        quote: 'The posterior is proportional to the likelihood times the prior.',
+      }];
+      const retired = manifest.records.find((row) => row.id === 'concept-frequentist-inference');
+      retired.deprecated = true;
+      retired.replaced_by = 'concept-bayes';
+    } });
+    await lg.plugin.nav.openAtlas({ concept: 'concept-bayes' });
+    const inspector = () => lg.app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl
+      .find('los-atlas-inspector')[0];
+    await waitFor(() => Boolean(inspector()));
+    check('LG-02: the registry description is the definition and its domain hints are named',
+      inspector().allText().includes('Measures how a prior belief moves once evidence arrives.')
+      && inspector().allText().includes('Domain hints: probability · statistics'));
+    check('LG-02: description evidence is the pinned quote, with a way to open its source',
+      inspector().allText().includes('The posterior is proportional to the likelihood times the prior.')
+      && inspector().findText('los-btn', 'Open source'));
+    lg.app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl
+      .find('los-atlas-outline-row')
+      .find((row) => row.getAttribute('data-relation-id')
+        === 'concept-bayes--contrasts-with--concept-frequentist-inference')
+      .fire('click');
+    await waitFor(() => inspector().allText().includes('Selected connection'));
+    check('LG-02: a deprecated endpoint is named as retired, with the registry replacement',
+      inspector().allText().includes('concept-frequentist-inference is deprecated')
+      && inspector().allText().includes('Bayes theorem'));
+    check('LG-02: reading the projection writes nothing', lg.calls.envelopes.length === 0);
+    lg.plugin.onunload();
+  }
 };

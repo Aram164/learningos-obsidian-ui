@@ -333,4 +333,31 @@ module.exports = async function run() {
     choose(movedRoot, 'mathematics').allText().includes('6 notes')
     && choose(movedRoot, 'systems').allText().includes('0 notes'));
   moved.plugin.onunload();
+
+  heading('Notes & shelves: a promoted note names the reading card it came from');
+  const promoted = await boot({ patchManifest(manifest) {
+    // The P4B promotion shape, patched in memory: the checked-in fixture stays
+    // a plain domain fixture, and this witness owns its one reading_origin.
+    manifest.records.find((row) => row.id === 'note-fixture-probability').material_analysis = {
+      resolution: 'resolved', material: 'materials/Books/fixture.pdf',
+      recorded_source_digest: 'c'.repeat(64), live_source_digest: 'c'.repeat(64),
+      inspected_range: { start: 2, end: 3 }, frozen_input_sha256: 'd'.repeat(64),
+      frozen_input_bytes: 240, source_id: 'source-fixture-book',
+      reading_origin: {
+        card: 'card-cccccccccccccccc-p2-3', version: 1,
+        record_sha256: '3f27b5682dff120036687fd529fba317b314dcd4d0428be9588ad01b03787fbb',
+      },
+    };
+  } });
+  await promoted.plugin.nav.openAtlas({ lens: 'domains' });
+  const promotedRoot = browserDom(viewOf(promoted.app).contentEl);
+  selectNote(promotedRoot, 'note-fixture-probability').fire('click');
+  const provenance = browserDom(viewOf(promoted.app).contentEl).find('los-domain-note-provenance')[0];
+  toggle(provenance);
+  check('the promotion is advertised as the exact card version and stored record it came from',
+    provenance.allText().includes('card-cccccccccccccccc-p2-3 · v1 · record 3f27b5682dff…'));
+  check('the material analysis block keeps its observation facts beside the origin',
+    provenance.allText().includes('Observed range') && provenance.allText().includes('2–3'));
+  check('reading a promoted note writes nothing', promoted.calls.envelopes.length === 0);
+  promoted.plugin.onunload();
 };
