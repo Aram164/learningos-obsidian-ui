@@ -114,6 +114,13 @@ export const UI_GESTURE_CAPABILITIES: readonly string[] = [
    */
   'ability.candidate.append',
   'learner.ability-observation.append',
+  /*
+   * R2 (2026-12-11): Aram's scientific judgment on one canonical claim, sent
+   * only from the Atlas note panel, where the pinned evidence, the claim and
+   * its status are on screen above the verdict buttons. Core admits it over
+   * `ui` only and refuses the operator path, so no agent can relay a verdict.
+   */
+  'claim.review.record',
 ];
 
 const UI_GESTURE_SET: ReadonlySet<string> = new Set(UI_GESTURE_CAPABILITIES);

@@ -453,6 +453,17 @@ async function exerciseLivePorcelain(mirror, capabilitySites) {
       },
       { kind: 'conversation', id: 'candidate-parity' },
     ));
+    await probe('claim.review.record', () => gateway.recordClaimReview(
+      {
+        note_id: 'note-demo',
+        expected_note_revision: 0,
+        claim_id: 'claim-parity',
+        expected_claim_sha256: `sha256:${'a'.repeat(64)}`,
+        expected_evidence_digests: ['b'.repeat(64)],
+        support_verdict: 'supports',
+      },
+      { 'note-demo': 0 },
+    ));
 
     const aiActions = new AIActionClient({
       gateway,

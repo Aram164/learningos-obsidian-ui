@@ -1627,6 +1627,31 @@ export class GatewayClient {
   }
 
   /**
+   * One pinned PDF page range of a claim's evidence (R2-F03): the flattened
+   * excerpt and the layout-preserving page view from the same opened bytes.
+   * Core refuses with exit 3 if the file no longer hashes to `fileSha256`.
+   */
+  materialPassage(material: string, pages: string, fileSha256: string, options: { layout: boolean }) {
+    const args = ['material-span', '--material', material, '--pages', pages, '--extract',
+      '--file-sha256', fileSha256];
+    if (options.layout) args.push('--layout');
+    args.push('--json');
+    return this.call(args);
+  }
+
+  /**
+   * Aram's judgment on one claim, bound to the note revision, claim digest
+   * and evidence digests that were on screen (R2). Core refuses it if any of
+   * them moved, and admits it only as a gesture from this app.
+   */
+  recordClaimReview(
+    payload: Readonly<Record<string, unknown>>,
+    expectedRevisions: Readonly<Record<string, number>> = {},
+  ) {
+    return this.capability('claim.review.record', { ...payload }, { expectedRevisions });
+  }
+
+  /**
    * Record a claim Aram confirmed in Review. The payload's confirmation
    * pointer names `identity`, which is why the identity is minted first.
    */

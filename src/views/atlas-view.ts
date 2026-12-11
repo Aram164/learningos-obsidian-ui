@@ -44,6 +44,10 @@ import {
 import type { RelationActionState } from '../features/atlas/ports';
 import { BoardReconcileModal, BoardRefreshModal } from '../features/atlas/board-preview';
 import { openEvidenceBinding } from '../features/atlas/evidence';
+import {
+  claimReviewPayload, type ClaimAnchorView, type ClaimView, type ReviewVerdict,
+} from '../features/claims/evidence-view';
+import { EvidencePassageModal } from '../features/claims/passage-modal';
 
 /** The artifact every relation change is guarded against, as Core names it. */
 const RELATION_REGISTRY = 'registry-concept-relations';
@@ -270,6 +274,42 @@ export class AtlasView extends ItemView implements AtlasHost {
       openMaterialReferencePath: (path, destination) => this.plugin.openMaterialReferencePath(path, destination),
       notify: (message) => new Notice(message),
     }, relationId, ordinal);
+  }
+
+  inspectClaimPassage(claim: ClaimView, anchor: ClaimAnchorView): void {
+    const source = this.plugin.store.get(anchor.sourceId);
+    new EvidencePassageModal(this.app, {
+      port: this.plugin.gateway,
+      anchor,
+      statement: claim.statement,
+      sourceTitle: projectedLabel(source, anchor.sourceId),
+      openPdf: () => {
+        void this.plugin.openMaterialReferencePath(anchor.materialRelpath,
+          { page: anchor.pageStart, label: anchor.locatorLabel });
+      },
+    }).open();
+  }
+
+  /**
+   * Record Aram's judgment on one claim (R2). The payload carries the claim
+   * and evidence digests he saw and the guard carries the note revision, so a
+   * claim edited or re-pinned since the screen was drawn is refused.
+   */
+  async recordClaimReview(
+    claim: ClaimView,
+    verdict: ReviewVerdict,
+    options: { readonly rationale: string; readonly acknowledgeStale: boolean },
+  ): Promise<boolean> {
+    const epoch = this.asyncEpoch;
+    const owns = () => this.ownsContext(epoch);
+    const revision = this.plugin.store.artifactRevision(claim.noteId);
+    const payload = claimReviewPayload(claim, revision, verdict, options);
+    const applied = await this.write(
+      () => this.plugin.gateway.recordClaimReview({ ...payload }, this.plugin.store.artifactGuard(claim.noteId)),
+      owns,
+    );
+    if (applied && owns()) this.render();
+    return applied;
   }
 
   /** The exact stored row for one projected edge, via `atlas.context`. */

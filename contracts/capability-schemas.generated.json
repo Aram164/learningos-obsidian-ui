@@ -193,6 +193,83 @@
         ]
       }
     },
+    "claim.review.record": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "capabilities/claim.review.record.schema.json",
+      "title": "payload for capability claim.review.record",
+      "description": "Derived from the los CLI parser for this capability's named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claim_id",
+        "expected_claim_sha256",
+        "expected_evidence_digests",
+        "expected_note_revision",
+        "note_id",
+        "support_verdict"
+      ],
+      "properties": {
+        "acknowledge_stale_material": {
+          "type": "boolean",
+          "description": "review although the cited material is not current in the inventory (needs a rationale)"
+        },
+        "claim_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "the reviewed claim"
+        },
+        "expected_claim_sha256": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "description": "the claim_sha256 shown to the reviewer, as sha256:<hex>"
+        },
+        "expected_evidence_digests": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "description": "the claim's evidence digests (anchor and material SHA-256) shown to the reviewer; repeatable"
+        },
+        "expected_note_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "the note revision the reviewer saw"
+        },
+        "note_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "the note that owns the reviewed claim"
+        },
+        "note_semantic_review": {
+          "type": "string",
+          "enum": [
+            "user-reviewed"
+          ],
+          "description": "mark the note user-reviewed; allowed only when every claim then has an applicable human review"
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800,
+          "description": "the reviewer's reason, required when reviewing material that is not current"
+        },
+        "support_verdict": {
+          "type": "string",
+          "enum": [
+            "supports",
+            "partially-supports",
+            "contradicts",
+            "insufficient-evidence",
+            "contested"
+          ],
+          "description": "the reviewer's judgment of whether the cited evidence supports the claim"
+        }
+      }
+    },
     "collection.create": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "capabilities/collection.create.schema.json",
@@ -1428,6 +1505,14 @@
                           "type": "string",
                           "minLength": 1
                         }
+                      },
+                      "claims": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "object"
+                        },
+                        "description": "Canonical claims per the claims record in system/schema/note.schema.json, as note-analysis-prepare resolved them from claim drafts (anchors verified against live bytes, claim_sha256 derived, no judgments)."
                       }
                     }
                   },
@@ -1506,6 +1591,18 @@
                 "array",
                 "null"
               ]
+            },
+            "claims": {
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "claim_refs": {
+              "type": [
+                "array",
+                "null"
+              ]
             }
           },
           "additionalProperties": false,
@@ -1514,7 +1611,7 @@
             "path",
             "title"
           ],
-          "description": "Accepted note input fields, a subset of the stored note record: type/created/state/authorship/semantic_review are set by the handler (the stored shape is system/schema/note.schema.json)."
+          "description": "Accepted note input fields, a subset of the stored note record: type/created/state/authorship/semantic_review are set by the handler (the stored shape is system/schema/note.schema.json). claims are claim drafts ({claim_id, statement, conditions?, limitations?, evidence, supersedes_claim?}); claim_refs are {note_id, claim_id, relation}."
         }
       },
       "dependentRequired": {
@@ -4203,6 +4300,252 @@
         }
       }
     },
+    "claim-check": {
+      "operation": "claim.check",
+      "handler": "learning_os.adapters.cli.invoke:claim.check",
+      "operation_kind": null,
+      "required": [],
+      "mutually_exclusive": [
+        {
+          "required": false,
+          "dests": [
+            "note",
+            "draft",
+            "workspace"
+          ]
+        }
+      ],
+      "properties": {
+        "note": {
+          "flags": [
+            "--note"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "draft": {
+          "flags": [
+            "--draft"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "draft_sha256": {
+          "flags": [
+            "--draft-sha256"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "workspace": {
+          "flags": [
+            "--workspace"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        }
+      }
+    },
+    "claim-review-record": {
+      "operation": "claim.review.record",
+      "handler": "learning_os.adapters.cli.invoke:claim.review.record",
+      "operation_kind": null,
+      "required": [
+        "note_id",
+        "expected_note_revision",
+        "claim_id",
+        "expected_claim_sha256",
+        "expected_evidence_digests",
+        "support_verdict"
+      ],
+      "mutually_exclusive": [],
+      "properties": {
+        "note_id": {
+          "flags": [
+            "--note"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": true,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "expected_note_revision": {
+          "flags": [
+            "--expected-note-revision"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": true,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "claim_id": {
+          "flags": [
+            "--claim"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": true,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "expected_claim_sha256": {
+          "flags": [
+            "--expected-claim-sha256"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": true,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "expected_evidence_digests": {
+          "flags": [
+            "--expected-evidence-digest"
+          ],
+          "position": null,
+          "action": "append",
+          "nargs": null,
+          "required": true,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "support_verdict": {
+          "flags": [
+            "--verdict"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": true,
+          "choices": [
+            "supports",
+            "partially-supports",
+            "contradicts",
+            "insufficient-evidence",
+            "contested"
+          ],
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "note_semantic_review": {
+          "flags": [
+            "--note-semantic-review"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "user-reviewed"
+          ],
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "rationale": {
+          "flags": [
+            "--rationale"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "acknowledge_stale_material": {
+          "flags": [
+            "--acknowledge-stale-material"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "expected_snapshot": {
+          "flags": [
+            "--expected-snapshot"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
+        },
+        "expected_revision": {
+          "flags": [
+            "--expected-revision"
+          ],
+          "position": null,
+          "action": "append",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
+        },
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        }
+      }
+    },
     "collection-create": {
       "operation": "collection.create",
       "handler": "learning_os.adapters.cli.invoke:collection.create",
@@ -6486,6 +6829,18 @@
         "extract": {
           "flags": [
             "--extract"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "layout": {
+          "flags": [
+            "--layout"
           ],
           "position": null,
           "action": "store_true",

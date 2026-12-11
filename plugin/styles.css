@@ -1550,6 +1550,49 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* R2 claims: primary evidence first, interpretation second, review last. */
+.los-claims { display: grid; gap: var(--los-3); margin-block: var(--los-3); }
+.los-claim {
+  display: grid;
+  gap: var(--los-2);
+  padding: var(--los-2) var(--los-3);
+  border: 1px solid var(--los-line);
+  border-radius: var(--los-r-md);
+}
+.los-claim-step { color: var(--los-ink-faint); font-size: var(--font-ui-smaller); text-transform: uppercase; }
+.los-claim-evidence { display: grid; gap: var(--los-1); padding-left: var(--los-2); border-left: 2px solid var(--los-line-strong); }
+.los-claim-quote { margin: 0; font-style: italic; }
+.los-claim-freshness { font-size: var(--font-ui-smaller); color: var(--los-success-strong); }
+.los-claim-freshness:not(.is-current) { color: var(--los-warning-strong); }
+.los-claim-interpretation p { margin: 0; }
+.los-claim-warning {
+  padding: var(--los-1) var(--los-2);
+  border-radius: var(--los-r-sm);
+  background: var(--los-warning-wash);
+  color: var(--los-warning-strong);
+}
+.los-claim-review { display: grid; gap: var(--los-1); }
+.los-claim-rationale { width: 100%; }
+
+/* R2-F03 passage modal: the page as laid out, marks on the cited tokens. */
+.los-claim-passage-tabs { display: flex; gap: var(--los-1); margin-block: var(--los-2); }
+.los-claim-passage-tabs .is-active { background: var(--los-accent-wash); color: var(--los-accent-strong); }
+.los-claim-passage-layout,
+.los-claim-passage-text {
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--los-2);
+  border: 1px solid var(--los-line);
+  border-radius: var(--los-r-sm);
+  font-family: var(--font-monospace);
+}
+.los-claim-passage-layout { white-space: pre; }
+.los-claim-passage-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.los-claim-passage-layout mark,
+.los-claim-passage-text mark { background: var(--los-accent-wash); color: var(--los-ink); }
+.los-claim-passage-failure { color: var(--los-warning-strong); }
+.los-claim-passage-claim h4 { margin-block: var(--los-2) var(--los-1); }
 /* Progressive disclosure. Native details, so it works with the keyboard and
  * with no script at all. */
 .los-disclosure > summary { min-height: 36px; padding: var(--los-1) 0; color: var(--los-accent); cursor: pointer; font-size: 13px; }

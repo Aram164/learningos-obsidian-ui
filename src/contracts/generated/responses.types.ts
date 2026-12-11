@@ -625,6 +625,9 @@ export type UiResponses_MaterialSpanFileWire = {
   readonly extraction: string;
   readonly file_sha256: string;
   readonly format?: unknown;
+  readonly layout_extraction?: "pdftotext-layout" | "unavailable";
+  readonly layout_text?: string;
+  readonly layout_truncated?: boolean;
   readonly material_uri: string;
   readonly page_total?: unknown;
   readonly pages?: unknown;

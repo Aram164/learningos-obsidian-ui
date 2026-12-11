@@ -1,4 +1,5 @@
 import { renderPracticeReview } from './practice';
+import { renderClaimReview } from '../claims/claim-panel';
 import { button, empty, factList, filterTabs, pageHeader } from '../../components';
 import { withRenderFocus } from '../../accessibility/render-focus';
 import { enableButtonGroupKeyboardNavigation } from '../../accessibility/button-group';
@@ -156,6 +157,11 @@ function renderNoteInspector(
     redraw(noteId);
   }, 'tertiary');
   renderPracticeReview(panel, host.plugin, note);
+  renderClaimReview(panel, {
+    store: host.plugin.store,
+    inspectClaimPassage: (claim, anchor) => host.inspectClaimPassage(claim, anchor),
+    recordClaimReview: (claim, verdict, options) => host.recordClaimReview(claim, verdict, options),
+  }, note);
   const ids = asStrings(note.concepts);
   const concepts = panel.createDiv({ cls: 'los-domain-note-concepts' });
   concepts.createEl('h4', { text: `Linked concepts · ${ids.length}` });

@@ -237,6 +237,20 @@ export interface AtlasHost {
   relationAction: RelationActionState | null;
   /** Open one evidence binding of a relation at its physical page. */
   openEvidence(relationId: string, ordinal: number): void;
+  /** Open the pinned page a claim's evidence anchor cites, inside Obsidian (R2-F03). */
+  inspectClaimPassage(
+    claim: import('../claims/evidence-view').ClaimView,
+    anchor: import('../claims/evidence-view').ClaimAnchorView,
+  ): void;
+  /**
+   * Record Aram's judgment on one claim, bound to the revision and digests
+   * that were on screen (R2). Resolves false when Core refused it.
+   */
+  recordClaimReview(
+    claim: import('../claims/evidence-view').ClaimView,
+    verdict: import('../claims/evidence-view').ReviewVerdict,
+    options: { readonly rationale: string; readonly acknowledgeStale: boolean },
+  ): Promise<boolean>;
   /** Row key that opened the inspector; focus returns there on dismissal. */
   inspectorOrigin: string | null;
   /** Set by a row activation: the shell focuses the inspector heading once. */
