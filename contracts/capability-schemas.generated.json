@@ -1329,6 +1329,14 @@
             "binding": {
               "type": "object",
               "description": "Provenance binding per the material_analysis record in system/schema/note.schema.json (frozen_input_sha256/bytes are derived by note-analysis-prepare, never drafted)."
+            },
+            "concepts": {
+              "type": "array",
+              "description": "Concept ids or declared aliases naming what this analysis teaches; the handler stores the canonical ids, sorted and deduplicated, and refuses an unknown or ambiguous spelling.",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
             }
           },
           "additionalProperties": false,
@@ -1412,6 +1420,14 @@
                       "binding": {
                         "type": "object",
                         "description": "Provenance binding per the material_analysis record in system/schema/note.schema.json (frozen_input_sha256/bytes are derived by note-analysis-prepare, never drafted)."
+                      },
+                      "concepts": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
                       }
                     }
                   },
@@ -5864,6 +5880,30 @@
           "transport_only": false,
           "envelope_owned": false
         },
+        "version": {
+          "flags": [
+            "--version"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "file_sha256": {
+          "flags": [
+            "--file-sha256"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
         "session": {
           "flags": [
             "--session"
@@ -6238,6 +6278,18 @@
           "transport_only": false,
           "envelope_owned": false
         },
+        "expected_observations": {
+          "flags": [
+            "--expected-observations"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
         "unit": {
           "flags": [
             "--unit"
@@ -6253,6 +6305,30 @@
         "module": {
           "flags": [
             "--module"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "source": {
+          "flags": [
+            "--source"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "material": {
+          "flags": [
+            "--material"
           ],
           "position": null,
           "action": "store",

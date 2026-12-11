@@ -17,10 +17,10 @@
 import { MANIFEST_CLOSURE_SHA256 } from './generated/manifest.meta';
 export { MANIFEST_CLOSURE_SHA256 };
 
-export const MANIFEST_CONTRACT_VERSION = 22 as const;
+export const MANIFEST_CONTRACT_VERSION = 23 as const;
 import validateManifest from './generated/manifest.validator.cjs';
 
-export const MANIFEST_SCHEMA_SHA256 = 'sha256:58fbc41b0f133965c40cd4abe38ab4db0ccf1c121864417cb6de0c57cf52b4d0' as const;
+export const MANIFEST_SCHEMA_SHA256 = 'sha256:b982f3adcd50c28eeb7efcf7b5eb61e507b23375e111f63caa2f344209e7db60' as const;
 
 interface AjvErrorLike {
   readonly instancePath?: string;

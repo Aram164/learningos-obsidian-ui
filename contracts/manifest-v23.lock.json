@@ -1,12 +1,12 @@
 {
   "_comment": [
-    "Mirror of Core manifest v22: global and domain Atlas boards and bounded external neighbours (ADR-025)."
+    "Mirror of Core manifest v23: optional material_analysis.reading_origin on notes and the concept registry's description, domain_hints, description_evidence and replaced_by projection (research operability P4)."
   ],
-  "contract_version": 22,
+  "contract_version": 23,
   "mirrors": "../repository/system/contracts/manifest-contract.yaml",
-  "schema_path": "system/contracts/manifest-v22.schema.json",
-  "schema_sha256": "sha256:58fbc41b0f133965c40cd4abe38ab4db0ccf1c121864417cb6de0c57cf52b4d0",
-  "closure_sha256": "sha256:decc03ba1965d516a31b0ddb5973159a76cef403df698e97c64ff2e6f2f34c9c",
+  "schema_path": "system/contracts/manifest-v23.schema.json",
+  "schema_sha256": "sha256:b982f3adcd50c28eeb7efcf7b5eb61e507b23375e111f63caa2f344209e7db60",
+  "closure_sha256": "sha256:b21dbdf4c32b8d5d1f657e16ce1f51f66666d4cc342b6aa447b4d6f81a99a65d",
   "top_level_keys": [
     "_generated",
     "academic_deadlines",
