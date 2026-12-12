@@ -9422,6 +9422,22 @@
           "transport_only": false,
           "envelope_owned": false
         },
+        "mode": {
+          "flags": [
+            "--mode"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "lexical",
+            "semantic",
+            "hybrid"
+          ],
+          "transport_only": false,
+          "envelope_owned": false
+        },
         "budget_chars": {
           "flags": [
             "--budget-chars"
