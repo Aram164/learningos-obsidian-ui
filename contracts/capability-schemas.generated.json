@@ -6713,6 +6713,18 @@
           "transport_only": false,
           "envelope_owned": false
         },
+        "compact": {
+          "flags": [
+            "--compact"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
         "expected_observations": {
           "flags": [
             "--expected-observations"
@@ -6874,6 +6886,18 @@
           "transport_only": false,
           "envelope_owned": false
         },
+        "compact": {
+          "flags": [
+            "--compact"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
         "pages": {
           "flags": [
             "--pages"
@@ -7002,6 +7026,18 @@
         "omit_covered_text": {
           "flags": [
             "--omit-covered-text"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "compact": {
+          "flags": [
+            "--compact"
           ],
           "position": null,
           "action": "store_true",
