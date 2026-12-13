@@ -488,7 +488,10 @@ declare module 'node:fs' {
   }
 
   export interface Stats {
+    readonly dev?: number;
+    readonly ino?: number;
     readonly size: number;
+    readonly mtimeMs?: number;
     isDirectory(): boolean;
     isFile(): boolean;
     isSymbolicLink(): boolean;
@@ -540,6 +543,7 @@ declare module 'node:fs/promises' {
   export interface FileHandle {
     writeFile(data: string, encoding: 'utf8'): Promise<void>;
     readFile(encoding: 'utf8'): Promise<string>;
+    readFile(): Promise<Uint8Array>;
     stat(): Promise<Stats>;
     sync(): Promise<void>;
     close(): Promise<void>;
@@ -552,7 +556,10 @@ declare module 'node:fs/promises' {
   export function unlink(path: string): Promise<void>;
 
   export interface Stats {
+    readonly dev?: number;
+    readonly ino?: number;
     readonly size: number;
+    readonly mtimeMs?: number;
     isDirectory(): boolean;
     isFile(): boolean;
     isSymbolicLink(): boolean;

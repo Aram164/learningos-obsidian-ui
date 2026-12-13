@@ -41711,6 +41711,7 @@ var EVIDENCE_PROTOCOL_ACTION = "learningos-atlas-evidence";
 
 // src/features/materials/material-link-core.ts
 var MATERIAL_PROTOCOL_ACTION = "learningos-material";
+var MATERIALS_MANIFEST_PATH = `records/${["materials-manifest", "yaml"].join(".")}`;
 var MATERIAL_INVALID_LINK = "LearningOS: this link is not a valid material citation.";
 var MATERIAL_UNKNOWN_DIGEST = `LearningOS: this citation points to a file that is not in your materials record. If you added it recently, run ${["materials", "manifest", "sync"].join(".")}.`;
 var MATERIAL_CHANGED_BYTES = "LearningOS: the cited file has changed since it was cited; not opened.";
@@ -41763,14 +41764,23 @@ async function decideMaterialLink(params, manifestMap, ports) {
   }
   let seenExisting = false;
   let matchedRelpath = null;
+  let verifiedIdentity = null;
   for (const relpath of candidates) {
     if (!await ports.statFile(relpath)) continue;
     seenExisting = true;
+    const beforeIdentity = ports.fileIdentity ? await ports.fileIdentity(relpath) : null;
+    if (ports.fileIdentity && beforeIdentity === null) continue;
     const digest = await ports.hashFile(relpath);
-    if (digest === parsed.sha256) {
-      matchedRelpath = relpath;
-      break;
+    if (digest !== parsed.sha256) continue;
+    if (ports.fileIdentity) {
+      const afterHashIdentity = await ports.fileIdentity(relpath);
+      if (afterHashIdentity === null || afterHashIdentity !== beforeIdentity) {
+        continue;
+      }
+      verifiedIdentity = beforeIdentity;
     }
+    matchedRelpath = relpath;
+    break;
   }
   if (matchedRelpath === null) {
     if (!seenExisting) {
@@ -41785,8 +41795,29 @@ async function decideMaterialLink(params, manifestMap, ports) {
       message: `LearningOS: page ${parsed.page} is outside this PDF (it has ${totalPages} pages).`
     };
   }
+  if (ports.fileIdentity) {
+    const preOpenIdentity = await ports.fileIdentity(matchedRelpath);
+    if (preOpenIdentity === null) {
+      return { ok: false, message: `LearningOS: the cited file is missing: ${matchedRelpath}.` };
+    }
+    if (preOpenIdentity !== verifiedIdentity) {
+      return { ok: false, message: MATERIAL_CHANGED_BYTES };
+    }
+  }
   const destination = totalPages === null ? null : { page: parsed.page, label: `physical page ${parsed.page}` };
-  await ports.openMaterialPath(`materials/${matchedRelpath}`, destination);
+  if (ports.openVerifiedMaterialPath) {
+    const opened = await ports.openVerifiedMaterialPath(
+      `materials/${matchedRelpath}`,
+      destination,
+      parsed.sha256,
+      verifiedIdentity
+    );
+    if (!opened) {
+      return { ok: false, message: MATERIAL_CHANGED_BYTES };
+    }
+  } else {
+    await ports.openMaterialPath(`materials/${matchedRelpath}`, destination);
+  }
   return { ok: true, relpath: matchedRelpath, page: parsed.page };
 }
 
@@ -41797,7 +41828,7 @@ async function openMaterialCitation(ports, params) {
     manifestMap = await ports.loadManifestMap();
   } catch (_) {
     ports.notify(
-      "LearningOS: could not read the materials record (records/materials-manifest.yaml)."
+      `LearningOS: could not read the materials record (${MATERIALS_MANIFEST_PATH}).`
     );
     return false;
   }
@@ -41815,7 +41846,6 @@ var fs = __toESM(require("node:fs"));
 var fsPromises = __toESM(require("node:fs/promises"));
 var nodePath = __toESM(require("node:path"));
 var import_obsidian3 = require("obsidian");
-var MANIFEST_PATH = `records/${["materials-manifest", "yaml"].join(".")}`;
 function streamSha256(realPath) {
   return new Promise((resolve3, reject) => {
     const hash = (0, import_node_crypto.createHash)("sha256");
@@ -41831,16 +41861,31 @@ function streamSha256(realPath) {
     });
   });
 }
+function formatIdentity(realPath, st) {
+  return `${realPath}\0${st.dev ?? 0}:${st.ino ?? 0}:${st.size}:${st.mtimeMs ?? st.size}`;
+}
+async function readFileIdentity(realPath) {
+  let handle = null;
+  try {
+    handle = await fsPromises.open(realPath, fs.constants.O_RDONLY);
+    const st = await handle.stat();
+    return st.isFile() ? formatIdentity(realPath, st) : null;
+  } catch (_) {
+    return null;
+  } finally {
+    await handle?.close();
+  }
+}
 function createMaterialLinkPorts(host) {
   let cachedMtime = null;
   let cachedMap = null;
   async function loadManifestMap() {
     const adapter = host.app.vault.adapter;
-    const stat = typeof adapter.stat === "function" ? await adapter.stat(MANIFEST_PATH) : null;
+    const stat = typeof adapter.stat === "function" ? await adapter.stat(MATERIALS_MANIFEST_PATH) : null;
     if (stat && cachedMap && cachedMtime === stat.mtime) {
       return cachedMap;
     }
-    const raw = await adapter.read(MANIFEST_PATH);
+    const raw = await adapter.read(MATERIALS_MANIFEST_PATH);
     const nextMap = buildManifestMap((0, import_obsidian3.parseYaml)(raw));
     if (stat) {
       cachedMtime = stat.mtime;
@@ -41852,6 +41897,11 @@ function createMaterialLinkPorts(host) {
     loadManifestMap,
     statFile(relpath) {
       return host.resources.resolveContainedMaterialFile(relpath) !== null;
+    },
+    async fileIdentity(relpath) {
+      const realPath = host.resources.resolveContainedMaterialFile(relpath);
+      if (!realPath) return null;
+      return readFileIdentity(realPath);
     },
     async hashFile(relpath) {
       const realPath = host.resources.resolveContainedMaterialFile(relpath);
@@ -41889,6 +41939,26 @@ function createMaterialLinkPorts(host) {
     },
     openMaterialPath(path, destination) {
       return host.openMaterialPath(path, destination);
+    },
+    async openVerifiedMaterialPath(targetPath, destination, expectedSha256, expectedIdentity) {
+      const relpath = targetPath.startsWith("materials/") ? targetPath.slice("materials/".length) : "";
+      const realPath = relpath ? host.resources.resolveContainedMaterialFile(relpath) : null;
+      if (!realPath) return false;
+      const currentIdentity = await readFileIdentity(realPath);
+      if (currentIdentity === null || currentIdentity !== expectedIdentity) {
+        return false;
+      }
+      let actualSha;
+      try {
+        actualSha = await streamSha256(realPath);
+      } catch (_) {
+        return false;
+      }
+      if (actualSha !== expectedSha256) {
+        return false;
+      }
+      await host.openMaterialPath(targetPath, destination);
+      return true;
     },
     notify(message2) {
       host.notify(message2);
@@ -42344,23 +42414,23 @@ var PracticeSessionStore = class {
     form.draftBaselineSha256 = nextItem.content_sha256;
     form.draftBaselineStoredRowJson = nextStoredJson;
   }
-  setPractising(noteId, item, open4, sourceToken) {
+  setPractising(noteId, item, open5, sourceToken) {
     const form = this.formState(noteId, item);
-    if (form.practising === open4) return;
-    form.practising = open4;
+    if (form.practising === open5) return;
+    form.practising = open5;
     this.notify(noteId, sourceToken);
   }
-  setSkippedOpen(noteId, open4, sourceToken) {
+  setSkippedOpen(noteId, open5, sourceToken) {
     const state = this.noteState(noteId);
-    if (state.skippedOpen === open4) return;
-    state.skippedOpen = open4;
+    if (state.skippedOpen === open5) return;
+    state.skippedOpen = open5;
     this.notify(noteId, sourceToken);
   }
-  setFormOpen(noteId, item, open4, sourceToken) {
+  setFormOpen(noteId, item, open5, sourceToken) {
     const form = this.formState(noteId, item);
-    if (!open4 && form.phase === "submitting") return false;
-    form.open = open4;
-    if (!open4) form.draftBannerDismissed = false;
+    if (!open5 && form.phase === "submitting") return false;
+    form.open = open5;
+    if (!open5) form.draftBannerDismissed = false;
     this.notify(noteId, sourceToken);
     return true;
   }
@@ -42995,10 +43065,10 @@ function renderItem(list3, base, focusItemId) {
   const toggle = button(actions, `Verify ${item.label}`, () => {
     if (!form.hidden && formState.phase === "submitting") return;
     form.hidden = !form.hidden;
-    const open4 = !form.hidden;
-    toggle.setAttribute("aria-expanded", String(open4));
-    plugin.practiceState.setFormOpen(noteId, item, open4, listenerToken);
-    if (!open4) {
+    const open5 = !form.hidden;
+    toggle.setAttribute("aria-expanded", String(open5));
+    plugin.practiceState.setFormOpen(noteId, item, open5, listenerToken);
+    if (!open5) {
       updateDraftMark(false, verification?.hasDraft() ?? hasDraftValues(formState.fields));
       return;
     }
@@ -43096,10 +43166,10 @@ function renderSkipped(parent, plugin, note, noteId, context, state, listenerTok
     const reason = SKIP_REASONS[entry.reason] ?? entry.reason;
     row2.createSpan({ text: entry.label ? `${entry.label}: ${reason}.` : `${capitalized(reason)}.` });
     if (!path) return;
-    const open4 = button(row2, entry.label ? `Open ${entry.label} in the note` : "Open the note", () => {
-      void plugin.openNoteAt(path, { line: entry.line ?? null, mode: "source" }, open4, entry.label ?? "skipped entry");
+    const open5 = button(row2, entry.label ? `Open ${entry.label} in the note` : "Open the note", () => {
+      void plugin.openNoteAt(path, { line: entry.line ?? null, mode: "source" }, open5, entry.label ?? "skipped entry");
     }, "tertiary");
-    open4.setAttribute("data-los-focus-id", `practice:${noteId}:skipped:${index}:${entry.label ?? "unlabeled"}`);
+    open5.setAttribute("data-los-focus-id", `practice:${noteId}:skipped:${index}:${entry.label ?? "unlabeled"}`);
   });
 }
 function renderPracticeReview(parent, plugin, note) {
@@ -43781,9 +43851,9 @@ function renderNoteRows(list3, host, domain, notes, selected, redraw) {
     });
     choice.createSpan({ cls: "los-domain-note-meta", text: `${roleLabel(roleOf(note))} \xB7 ${authorLabel(authorOf(note))}` });
     if (note !== selected) {
-      const open4 = button(row2, "Open", () => host.plugin.nav.openRecord(note), "tertiary");
-      open4.addClass("los-domain-row-open");
-      open4.setAttr("aria-label", `Open note: ${title(note)}`);
+      const open5 = button(row2, "Open", () => host.plugin.nav.openRecord(note), "tertiary");
+      open5.addClass("los-domain-row-open");
+      open5.setAttr("aria-label", `Open note: ${title(note)}`);
     }
   }
   const footer = list3.createDiv({ cls: "los-domain-list-footer", text: `${Math.min(limit, notes.length)} of ${count(notes.length, "note")} shown` });
@@ -46292,8 +46362,8 @@ function renderInspector(surface, host, plane, brief, abilityId) {
   }
   void brief;
   const footer = panel.createDiv({ cls: "los-ability-inspector-foot" });
-  const open4 = button(footer, "Open full ability detail \u2192", () => host.go({ detail: true }), "tertiary");
-  open4.addClass("los-ability-detail-link");
+  const open5 = button(footer, "Open full ability detail \u2192", () => host.go({ detail: true }), "tertiary");
+  open5.addClass("los-ability-detail-link");
 }
 function renderStatus(parent, row2) {
   const status = parent.createDiv({ cls: `los-ability-status is-${row2.state}` });
@@ -46840,12 +46910,12 @@ function questionDestination(target) {
 }
 
 // src/features/atlas/disclosure.ts
-function disclosure3(parent, label, key, open4, onToggle, cls = "") {
+function disclosure3(parent, label, key, open5, onToggle, cls = "") {
   const details = parent.createEl("details", {
     cls: `los-disclosure los-atlas-disclosure ${cls}`.trim()
   });
   details.createEl("summary", { text: label });
-  details.open = open4;
+  details.open = open5;
   details.setAttribute("data-atlas-disclosure", key);
   details.addEventListener("toggle", () => {
     if (details.isConnected !== false) onToggle(details.open);
@@ -46858,7 +46928,7 @@ function conceptDisclosure(parent, host, key, label, cls = "") {
     label,
     key,
     host.concepts.disclosures.get(key) === true,
-    (open4) => host.concepts.disclosures.set(key, open4),
+    (open5) => host.concepts.disclosures.set(key, open5),
     cls
   );
 }
@@ -46868,8 +46938,8 @@ function remainderDisclosure(parent, host, label, cls = "") {
     label,
     "remainder",
     host.remainderOpen,
-    (open4) => {
-      host.remainderOpen = open4;
+    (open5) => {
+      host.remainderOpen = open5;
     },
     cls
   );
@@ -47477,10 +47547,10 @@ function renderRelationSources(parent, host, graph, conceptId) {
 }
 function renderQuestionNote(parent, host, questions, absenceText) {
   const band = parent.createDiv({ cls: "los-atlas-questions" });
-  const open4 = questions.filter((question) => question.state === "open");
+  const open5 = questions.filter((question) => question.state === "open");
   band.createDiv({
     cls: "los-micro los-atlas-kicker",
-    text: questions.length ? `My questions \xB7 ${plural2(open4.length, "open")} of ${questions.length}` : "My questions"
+    text: questions.length ? `My questions \xB7 ${plural2(open5.length, "open")} of ${questions.length}` : "My questions"
   });
   if (!questions.length) {
     band.createDiv({ cls: "los-atlas-absence los-micro", text: absenceText });
@@ -50797,12 +50867,12 @@ function conceptRow2(parent, host, graph, id, update, recent = false) {
   preview.addClass("los-atlas-concept-select");
   preview.setAttrs({ "data-preview-concept": id, "aria-pressed": String(host.concepts.selected === id), "data-los-tab": `preview:${id}`, "data-row-key": `preview:${id}` });
   preview.createSpan({ cls: "los-micro", text: plural2(notes.length, "linked note") });
-  const open4 = button(row2, "Open map", () => host.go({
+  const open5 = button(row2, "Open map", () => host.go({
     concept: id,
     lens: host.state.lens === "bridges" || host.state.lens === "diagnostics" ? "prerequisites" : host.state.lens
   }), "tertiary");
-  open4.addClass("los-atlas-concept-seed");
-  open4.setAttrs({
+  open5.addClass("los-atlas-concept-seed");
+  open5.setAttrs({
     "data-concept-id": id,
     "data-linked-note-count": String(notes.length),
     "aria-label": `Open concept map: ${concept.label}`,
@@ -51046,16 +51116,16 @@ function renderAtlasTools(parent, host, graph) {
   if (!host.state.concept) renderConnectAction(tools, host, null);
 }
 function renderOpenQuestions(parent, host, graph) {
-  const open4 = openQuestions(collectQuestions(host.plugin.store, graph));
-  if (!open4.length) return;
+  const open5 = openQuestions(collectQuestions(host.plugin.store, graph));
+  if (!open5.length) return;
   const group = parent.createDiv({ cls: "los-atlas-entry-group" });
   group.createDiv({
     cls: "los-micro los-atlas-group-head",
-    text: `My open questions \xB7 ${plural2(open4.length, "question")}`
+    text: `My open questions \xB7 ${plural2(open5.length, "question")}`
   });
   const list3 = group.createDiv({ cls: "los-atlas-records" });
   enableButtonGroupKeyboardNavigation(list3, "vertical");
-  for (const question of open4) renderQuestionRow(list3, host, graph, question);
+  for (const question of open5) renderQuestionRow(list3, host, graph, question);
   group.createDiv({
     cls: "los-micro",
     text: "Recording a question says you have one. It does not add a connection, remove one, or claim anything about what you understand."
@@ -51127,13 +51197,13 @@ function renderBoardControls(root, host) {
   const selected = catalog.find(
     (entry) => `${entry.kind}/${entry.id}` === host.boardScope
   );
-  const open4 = button(row2, "Open board", () => {
+  const open5 = button(row2, "Open board", () => {
     if (selected) void host.openAtlasBoard(selected);
   }, "quiet");
   const refresh = button(row2, "Refresh board", () => {
     if (selected) void host.refreshAtlasBoard(selected);
   }, "quiet");
-  open4.disabled = !selected;
+  open5.disabled = !selected;
   refresh.disabled = !selected;
   if (host.plugin.settings.atlasAdvancedCanvas) {
     const advanced = button(
@@ -52146,12 +52216,12 @@ var AtlasBoardVault = class {
     return match;
   }
   isManagedCanvasOpenSync() {
-    let open4 = false;
+    let open5 = false;
     this.app.workspace.iterateAllLeaves((leaf) => {
       const view = leaf.view;
-      if (view?.file?.path.startsWith("boards/atlas/") && view.file.path.endsWith(".canvas")) open4 = true;
+      if (view?.file?.path.startsWith("boards/atlas/") && view.file.path.endsWith(".canvas")) open5 = true;
     });
-    return open4;
+    return open5;
   }
   async managedCanvasOpen() {
     return this.isManagedCanvasOpenSync();
@@ -53068,13 +53138,13 @@ function deskHead(parent, crumbs, view) {
   });
   return bar.createDiv({ cls: "sd-toolbar-actions" });
 }
-function deskRow(parent, cls, label, open4) {
+function deskRow(parent, cls, label, open5) {
   const row2 = parent.createEl("button", {
     cls: `sd-row is-clickable ${cls}`.trim(),
     attr: { type: "button" }
   });
   labelControl(row2, label);
-  row2.addEventListener("click", () => open4());
+  row2.addEventListener("click", () => open5());
   return row2;
 }
 var controlLabelId = 0;
@@ -53094,9 +53164,9 @@ function stageBars(parent, total, done, current = null) {
   }
   return bars;
 }
-function moduleRow(parent, store, module2, open4, state = moduleState(store, module2)) {
+function moduleRow(parent, store, module2, open5, state = moduleState(store, module2)) {
   const title2 = asLabel(module2);
-  const row2 = deskRow(parent, "sd-module-row", `Open module: ${title2}${state ? `. ${state}` : ""}`, open4);
+  const row2 = deskRow(parent, "sd-module-row", `Open module: ${title2}${state ? `. ${state}` : ""}`, open5);
   row2.setAttrs({ "data-cover": coverOf(module2), "data-record-id": asString(module2.id) ?? "" });
   row2.createSpan({ cls: "sd-spine" });
   const copy = row2.createDiv({ cls: "sd-row-copy" });
@@ -53917,7 +53987,7 @@ function renderModules(view, initial, query = "", onQuery) {
     const count4 = actionable.filter((module2) => areaOf(module2) === key).length;
     return [key, key === "all" ? label : `${label} \xB7 ${count4}`];
   });
-  const open4 = (module2) => {
+  const open5 = (module2) => {
     const id = asString(module2.id);
     if (!id) return;
     if ("selectedElementId" in view) view.selectedElementId = id;
@@ -53956,7 +54026,7 @@ function renderModules(view, initial, query = "", onQuery) {
     const tracks = active.filter((module2) => !academics.includes(module2) && !projects.includes(module2));
     const append = (parent, rows2) => {
       for (const module2 of rows2) {
-        moduleRow(parent, store, module2, () => open4(module2));
+        moduleRow(parent, store, module2, () => open5(module2));
         for (const unit of lectureMatches.get(module2) ?? []) {
           const id = asString(unit.id);
           if (!id) continue;
@@ -57730,12 +57800,12 @@ function setFilter(state, filter) {
   state.folded.clear();
 }
 function openInStage(state, stageId) {
-  let open4 = state.stageOpen.get(stageId);
-  if (!open4) {
-    open4 = /* @__PURE__ */ new Set();
-    state.stageOpen.set(stageId, open4);
+  let open5 = state.stageOpen.get(stageId);
+  if (!open5) {
+    open5 = /* @__PURE__ */ new Set();
+    state.stageOpen.set(stageId, open5);
   }
-  return open4;
+  return open5;
 }
 function keepFold(fold, state, key, openNow = false) {
   fold.open = openNow || state.folds.has(key);
@@ -58438,10 +58508,10 @@ function renderSession(context) {
     copy.createEl("strong", { cls: "sd-heading", text: current.label });
     const route2 = routeForResource(current, context.options);
     copy.createDiv({ cls: "sd-row-facts", text: [current.locator, placementAvailability(current, route2).label].filter(Boolean).join(" \xB7 ") });
-    const open4 = opener(context, current);
-    if (open4) {
-      openButton = button(card, openLabelFor(open4.record), () => open4.go(), "cta");
-      renderPageHint(copy, open4.record, (text5) => view.plugin.copyText(text5));
+    const open5 = opener(context, current);
+    if (open5) {
+      openButton = button(card, openLabelFor(open5.record), () => open5.go(), "cta");
+      renderPageHint(copy, open5.record, (text5) => view.plugin.copyText(text5));
     }
   }
   let proofHeading = null;
@@ -58785,8 +58855,8 @@ var EvidencePassageModal = class extends import_obsidian12.Modal {
     claim.createEl("h4", { text: "The claim this evidence is cited for" });
     claim.createEl("p", { text: statement });
     const actions = root.createDiv({ cls: "los-actions" });
-    const open4 = actions.createEl("button", { text: `Open PDF (${anchor.locatorLabel})` });
-    open4.addEventListener("click", () => openPdf());
+    const open5 = actions.createEl("button", { text: `Open PDF (${anchor.locatorLabel})` });
+    open5.addEventListener("click", () => openPdf());
   }
 };
 
@@ -59347,7 +59417,7 @@ var AtlasView = class extends import_obsidian13.ItemView {
       this.concepts.selected = restored?.selected ?? this.concept;
       this.concepts.recentsOnly = restored?.recentsOnly ?? false;
       this.concepts.disclosures.clear();
-      for (const [key, open4] of restored?.disclosures ?? []) this.concepts.disclosures.set(key, open4);
+      for (const [key, open5] of restored?.disclosures ?? []) this.concepts.disclosures.set(key, open5);
       this.edgeId = restored?.edgeId ?? null;
       this.tab = restored?.tab ?? "summary";
       this.semanticOpen = restored?.semanticOpen ?? false;
@@ -61454,7 +61524,7 @@ function renderOrderedCollection(view, detail, collection, title2) {
       const copy = row2.createDiv({
         cls: "los-route-row-copy"
       });
-      const open4 = copy.createEl(
+      const open5 = copy.createEl(
         "button",
         {
           cls: "los-shelf-entry-title is-clickable",
@@ -61464,7 +61534,7 @@ function renderOrderedCollection(view, detail, collection, title2) {
           text: source?.title ?? entry.sourceId
         }
       );
-      open4.addEventListener(
+      open5.addEventListener(
         "click",
         () => {
           if (!source) {
@@ -66827,7 +66897,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:ec1385aaaeb033ba7973185c341fbd3e56e56df401288052d223b38421e83aeb" : "unavailable";
+  return true ? "sha256:0aea8213466a7eb3cd388135e0bf45a4a397b675718c27ba799d6b94b8b6b860" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
@@ -69108,8 +69178,8 @@ var DiagnosticsView = class extends import_obsidian23.ItemView {
   disclosureState(key) {
     return {
       open: this.openDisclosures.has(key),
-      onToggle: (open4) => {
-        if (open4) this.openDisclosures.add(key);
+      onToggle: (open5) => {
+        if (open5) this.openDisclosures.add(key);
         else this.openDisclosures.delete(key);
       }
     };
@@ -69880,13 +69950,13 @@ var ShelvingView = class extends import_obsidian24.ItemView {
     const preview = lines.slice(0, CONTENT_PREVIEW_LINES).join("\n");
     const text5 = parent.createEl("pre", { cls: "los-proposal-content", text: lines.length > CONTENT_PREVIEW_LINES ? preview : content });
     if (lines.length <= CONTENT_PREVIEW_LINES) return;
-    let open4 = false;
-    const label = () => open4 ? "Show fewer lines" : `Show all ${lines.length} lines`;
+    let open5 = false;
+    const label = () => open5 ? "Show fewer lines" : `Show all ${lines.length} lines`;
     const toggle = button(parent, label(), () => {
-      open4 = !open4;
-      text5.setText(open4 ? content : preview);
+      open5 = !open5;
+      text5.setText(open5 ? content : preview);
       toggle.setText(label());
-      toggle.setAttr("aria-expanded", String(open4));
+      toggle.setAttr("aria-expanded", String(open5));
     }, "quiet");
     toggle.setAttr("aria-expanded", "false");
   }
@@ -70460,7 +70530,7 @@ var GlobalSearchModal = class extends import_obsidian26.Modal {
   }
   candidates() {
     const rows2 = [];
-    const add = (record7, kind, subtitle, open4) => {
+    const add = (record7, kind, subtitle, open5) => {
       if (!record7?.id || !record7?.title) return;
       rows2.push({
         id: record7.id,
@@ -70469,7 +70539,7 @@ var GlobalSearchModal = class extends import_obsidian26.Modal {
         authors: [...record7.authors || []],
         kind,
         subtitle,
-        open: open4
+        open: open5
       });
     };
     const aliasesByTarget = /* @__PURE__ */ new Map();
@@ -72847,11 +72917,11 @@ var ResourceOpener = class {
   }
   /** Reveal `originLeaf` and focus its matching `data-los-focus-id` target if present. */
   revealLeafFocus(originLeaf, focusId = null) {
-    let open4 = false;
+    let open5 = false;
     this.app.workspace.iterateAllLeaves((leaf) => {
-      if (leaf === originLeaf) open4 = true;
+      if (leaf === originLeaf) open5 = true;
     });
-    if (!open4) return false;
+    if (!open5) return false;
     this.app.workspace.revealLeaf(originLeaf);
     this.app.workspace.setActiveLeaf?.(originLeaf, { focus: true });
     if (focusId) {
@@ -72874,11 +72944,11 @@ var ResourceOpener = class {
     if (typeof workspace.on !== "function") return;
     let active = true;
     const stillOpen = () => {
-      let open4 = false;
+      let open5 = false;
       this.app.workspace.iterateAllLeaves((leaf) => {
-        if (leaf === opened) open4 = true;
+        if (leaf === opened) open5 = true;
       });
-      return open4;
+      return open5;
     };
     const clear = () => {
       if (!active) return;
@@ -73111,7 +73181,7 @@ function isRecord5(value) {
 function projectedText(value) {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
-var MANIFEST_PATH2 = "generated/manifest.json";
+var MANIFEST_PATH = "generated/manifest.json";
 function emptyStoreIndexes() {
   return {
     archivedModuleIds: /* @__PURE__ */ new Set(),
@@ -73252,7 +73322,7 @@ var ManifestStore = class {
   /** The manifest file's `mtime:size`, or null when the host cannot say. */
   async manifestFile() {
     try {
-      const stat = await this.app.vault.adapter.stat?.(MANIFEST_PATH2);
+      const stat = await this.app.vault.adapter.stat?.(MANIFEST_PATH);
       return stat ? `${stat.mtime}:${stat.size}` : null;
     } catch {
       return null;
@@ -73273,12 +73343,12 @@ var ManifestStore = class {
   async load() {
     const request = ++this.loadVersion;
     try {
-      if (!await this.app.vault.adapter.exists(MANIFEST_PATH2)) {
+      if (!await this.app.vault.adapter.exists(MANIFEST_PATH)) {
         throw new Error("Projection unavailable \u2014 rebuild it to continue.");
       }
       const file = await this.manifestFile();
       const parsed = JSON.parse(
-        await this.app.vault.adapter.read(MANIFEST_PATH2)
+        await this.app.vault.adapter.read(MANIFEST_PATH)
       );
       const generated = isRecord5(parsed) && isRecord5(parsed._generated) ? parsed._generated : null;
       const version = generated?.contract_version;

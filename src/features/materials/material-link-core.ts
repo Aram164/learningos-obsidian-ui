@@ -28,6 +28,13 @@ export interface MaterialLinkCheckPorts {
   hashFile(relpath: string): Promise<string | null> | string | null;
   pageCount(relpath: string): Promise<number | null> | number | null;
   openMaterialPath(path: string, destination: PageDestination | null): Promise<unknown> | unknown;
+  fileIdentity?(relpath: string): Promise<string | null> | string | null;
+  openVerifiedMaterialPath?(
+    path: string,
+    destination: PageDestination | null,
+    expectedSha256: string,
+    expectedIdentity: string | null,
+  ): Promise<boolean> | boolean;
 }
 
 export type MaterialLinkDecision =
@@ -97,14 +104,23 @@ export async function decideMaterialLink(
 
   let seenExisting = false;
   let matchedRelpath: string | null = null;
+  let verifiedIdentity: string | null = null;
   for (const relpath of candidates) {
     if (!(await ports.statFile(relpath))) continue;
     seenExisting = true;
+    const beforeIdentity = ports.fileIdentity ? await ports.fileIdentity(relpath) : null;
+    if (ports.fileIdentity && beforeIdentity === null) continue;
     const digest = await ports.hashFile(relpath);
-    if (digest === parsed.sha256) {
-      matchedRelpath = relpath;
-      break;
+    if (digest !== parsed.sha256) continue;
+    if (ports.fileIdentity) {
+      const afterHashIdentity = await ports.fileIdentity(relpath);
+      if (afterHashIdentity === null || afterHashIdentity !== beforeIdentity) {
+        continue;
+      }
+      verifiedIdentity = beforeIdentity;
     }
+    matchedRelpath = relpath;
+    break;
   }
 
   if (matchedRelpath === null) {
@@ -122,9 +138,31 @@ export async function decideMaterialLink(
     };
   }
 
+  if (ports.fileIdentity) {
+    const preOpenIdentity = await ports.fileIdentity(matchedRelpath);
+    if (preOpenIdentity === null) {
+      return { ok: false, message: `LearningOS: the cited file is missing: ${matchedRelpath}.` };
+    }
+    if (preOpenIdentity !== verifiedIdentity) {
+      return { ok: false, message: MATERIAL_CHANGED_BYTES };
+    }
+  }
+
   const destination: PageDestination | null = totalPages === null
     ? null
     : { page: parsed.page, label: `physical page ${parsed.page}` };
-  await ports.openMaterialPath(`materials/${matchedRelpath}`, destination);
+  if (ports.openVerifiedMaterialPath) {
+    const opened = await ports.openVerifiedMaterialPath(
+      `materials/${matchedRelpath}`,
+      destination,
+      parsed.sha256,
+      verifiedIdentity,
+    );
+    if (!opened) {
+      return { ok: false, message: MATERIAL_CHANGED_BYTES };
+    }
+  } else {
+    await ports.openMaterialPath(`materials/${matchedRelpath}`, destination);
+  }
   return { ok: true, relpath: matchedRelpath, page: parsed.page };
 }

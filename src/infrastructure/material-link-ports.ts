@@ -23,6 +23,23 @@ function streamSha256(realPath: string): Promise<string> {
   });
 }
 
+function formatIdentity(realPath: string, st: fs.Stats): string {
+  return `${realPath}\0${st.dev ?? 0}:${st.ino ?? 0}:${st.size}:${st.mtimeMs ?? st.size}`;
+}
+
+async function readFileIdentity(realPath: string): Promise<string | null> {
+  let handle: fsPromises.FileHandle | null = null;
+  try {
+    handle = await fsPromises.open(realPath, fs.constants.O_RDONLY);
+    const st = await handle.stat();
+    return st.isFile() ? formatIdentity(realPath, st) : null;
+  } catch (_) {
+    return null;
+  } finally {
+    await handle?.close();
+  }
+}
+
 export interface MaterialLinkHost {
   readonly app: App;
   readonly resources: ResourceOpener;
@@ -56,6 +73,11 @@ export function createMaterialLinkPorts(host: MaterialLinkHost): MaterialLinkPor
     loadManifestMap,
     statFile(relpath: string): boolean {
       return host.resources.resolveContainedMaterialFile(relpath) !== null;
+    },
+    async fileIdentity(relpath: string): Promise<string | null> {
+      const realPath = host.resources.resolveContainedMaterialFile(relpath);
+      if (!realPath) return null;
+      return readFileIdentity(realPath);
     },
     async hashFile(relpath: string): Promise<string | null> {
       const realPath = host.resources.resolveContainedMaterialFile(relpath);
@@ -93,6 +115,36 @@ export function createMaterialLinkPorts(host: MaterialLinkHost): MaterialLinkPor
     },
     openMaterialPath(path: string, destination: PageDestination | null) {
       return host.openMaterialPath(path, destination);
+    },
+    async openVerifiedMaterialPath(
+      targetPath: string,
+      destination: PageDestination | null,
+      expectedSha256: string,
+      expectedIdentity: string | null,
+    ): Promise<boolean> {
+      const relpath = targetPath.startsWith('materials/')
+        ? targetPath.slice('materials/'.length)
+        : '';
+      const realPath = relpath ? host.resources.resolveContainedMaterialFile(relpath) : null;
+      if (!realPath) return false;
+      const currentIdentity = await readFileIdentity(realPath);
+      if (currentIdentity === null || currentIdentity !== expectedIdentity) {
+        return false;
+      }
+      // Residual external-viewer race: electron.shell.openPath launches an external OS
+      // process by pathname outside LearningOS's file-descriptor boundary. Re-checking
+      // identity and digest right before handing off minimizes the local race window.
+      let actualSha: string;
+      try {
+        actualSha = await streamSha256(realPath);
+      } catch (_) {
+        return false;
+      }
+      if (actualSha !== expectedSha256) {
+        return false;
+      }
+      await host.openMaterialPath(targetPath, destination);
+      return true;
     },
     notify(message: string) {
       host.notify(message);

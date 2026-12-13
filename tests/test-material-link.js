@@ -245,6 +245,91 @@ async function runTests() {
       fs.rmSync(fixture, { recursive: true, force: true });
     }
   }
+
+  // PA-05: file replaced between hash check and open (unit port & real disk race)
+  {
+    let step = 0;
+    const opened = [];
+    const notices = [];
+    const racePorts = {
+      loadManifestMap: async () => new Map([[DIGEST_A, ['ml/VL 02.pdf']]]),
+      statFile: async () => true,
+      fileIdentity: async () => `id-${step}`,
+      hashFile: async () => DIGEST_A,
+      pageCount: async () => {
+        step += 1; // simulate file replacement during async PDF parse
+        return 78;
+      },
+      openMaterialPath: async (target, dest) => { opened.push([target, dest]); return true; },
+      notify: (msg) => { notices.push(msg); },
+    };
+    assert.equal(await openMaterialCitation(racePorts, {
+      action: MATERIAL_PROTOCOL_ACTION, sha256: DIGEST_A, page: '2',
+    }), false);
+    assert.equal(opened.length, 0);
+    assert.match(notices[0], /changed since it was cited/);
+  }
+
+  {
+    const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'los-material-race-'));
+    try {
+      const repoDir = path.join(fixture, 'repository');
+      const materialsDir = path.join(fixture, 'materials');
+      fs.mkdirSync(path.join(repoDir, 'records'), { recursive: true });
+      fs.mkdirSync(path.join(materialsDir, 'demo'), { recursive: true });
+      const goodBytes = Buffer.from('%PDF-1.4\n%original-bytes\n');
+      const rel = 'demo/race.pdf';
+      const pdfPath = path.join(materialsDir, rel);
+      const swapPath = path.join(materialsDir, 'demo', 'swap.tmp');
+      fs.writeFileSync(pdfPath, goodBytes);
+      const digest = crypto.createHash('sha256').update(goodBytes).digest('hex');
+
+      const hostOpened = [];
+      const hostNotices = [];
+      const hostLoad = createSourceModuleLoader(root, {
+        obsidian: {
+          Notice: class Notice { constructor(message) { hostNotices.push(message); } },
+          parseYaml: () => ({ files: { [rel]: { sha256: `sha256:${digest}` } } }),
+          loadPdfJs: async () => ({
+            getDocument: ({ data }) => {
+              assert.ok(data instanceof Uint8Array);
+              // Swap file on disk mid-verification before openVerifiedMaterialPath runs.
+              fs.writeFileSync(swapPath, Buffer.from('%PDF-1.4\n%swapped!\n'));
+              fs.renameSync(swapPath, pdfPath);
+              return { promise: Promise.resolve({ numPages: 12 }) };
+            },
+          }),
+        },
+        electron: { shell: { openPath: async (filename) => { hostOpened.push(filename); return ''; } } },
+      });
+      const { ResourceOpener } = hostLoad('src/infrastructure/resource-opener.ts');
+      const { createMaterialLinkPorts } = hostLoad('src/infrastructure/material-link-ports.ts');
+      const app = {
+        vault: {
+          adapter: {
+            getBasePath: () => repoDir,
+            stat: async () => ({ mtime: 100, size: 100 }),
+            read: async () => `files:\n  ${rel}: sha256:${digest}\n`,
+          },
+        },
+      };
+      const resources = new ResourceOpener(app);
+      const ports = createMaterialLinkPorts({
+        app,
+        resources,
+        openMaterialPath: (p, d) => resources.openMaterialPath(p, d),
+        notify: (m) => hostNotices.push(m),
+      });
+
+      assert.equal(await openMaterialCitation(ports, {
+        action: MATERIAL_PROTOCOL_ACTION, sha256: digest, page: '3',
+      }), false);
+      assert.equal(hostOpened.length, 0);
+      assert.match(hostNotices.at(-1), /changed since it was cited/);
+    } finally {
+      fs.rmSync(fixture, { recursive: true, force: true });
+    }
+  }
 }
 
 runTests()
