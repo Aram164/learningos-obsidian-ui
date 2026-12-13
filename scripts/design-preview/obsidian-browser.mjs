@@ -50,6 +50,10 @@ Object.assign(proto, {
 });
 DocumentFragment.prototype.createEl = proto.createEl;
 
+// Material citations need the native host. The preview registers no protocol handlers.
+export function parseYaml() { throw new Error('YAML parsing requires Obsidian.'); }
+export async function loadPdfJs() { throw new Error('PDF loading requires Obsidian.'); }
+
 export class Notice { constructor(message) { console.info('[Notice]', message); globalThis.__notices?.push(message); } hide() {} }
 
 export class Modal {
