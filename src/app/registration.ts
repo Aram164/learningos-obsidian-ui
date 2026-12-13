@@ -26,6 +26,9 @@ import {
   openEvidenceBinding,
   parseEvidenceParams,
 } from '../features/atlas/evidence';
+import { MATERIAL_PROTOCOL_ACTION } from '../features/materials/material-link-core';
+import { openMaterialCitation } from '../features/materials/material-link';
+import { createMaterialLinkPorts } from '../infrastructure/material-link-ports';
 import { AbilitiesView } from '../views/abilities-view';
 import { AtlasView } from '../views/atlas-view';
 import { BoundaryView } from '../views/boundary-view';
@@ -133,6 +136,10 @@ export function registerApplication(plugin: ApplicationPlugin): void {
         openMaterialReferencePath: (path, destination) => plugin.openMaterialReferencePath(path, destination),
         notify: (message) => plugin.notify(message),
       }, parsed.relationId, parsed.ordinal);
+    });
+    const materialLinkPorts = createMaterialLinkPorts(plugin);
+    plugin.registerObsidianProtocolHandler(MATERIAL_PROTOCOL_ACTION, (params) => {
+      void openMaterialCitation(materialLinkPorts, params);
     });
   }
 

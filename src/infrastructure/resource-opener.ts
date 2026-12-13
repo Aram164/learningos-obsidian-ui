@@ -369,6 +369,25 @@ export class ResourceOpener {
     return this.openMaterialPath(nodePath.join(hasAliases ? 'materials/.flat' : 'materials', path), destination);
   }
 
+  /** Resolve one materials-relative file inside `<LearningOS>/materials`, or null if missing/unsafe. */
+  resolveContainedMaterialFile(relpath: string): string | null {
+    const vault = this.app.vault.adapter.getBasePath();
+    const learningRoot = nodePath.dirname(vault);
+    const materialsRoot = nodePath.resolve(learningRoot, 'materials');
+    const fullPath = nodePath.resolve(materialsRoot, relpath || '');
+    const relative = nodePath.relative(materialsRoot, fullPath);
+    if (!relpath || relative.startsWith('..') || nodePath.isAbsolute(relative)) {
+      return null;
+    }
+    const realPath = resolvedWithin(materialsRoot, fullPath);
+    if (!realPath) return null;
+    try {
+      return fs.statSync(realPath).isFile() ? realPath : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   openMaterialPath(
     path: string,
     destination: PageDestination | null = null,

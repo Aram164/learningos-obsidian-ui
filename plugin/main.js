@@ -31296,7 +31296,7 @@ var require_responses_validator = __commonJS({
     validate103.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
     exports2.validateMaterialSpanWire = validate104;
     var schema67 = { "properties": { "analysis_refs": {}, "availability": { "enum": ["local-observed", "local-unavailable", "remote-unobserved", "unavailable"] }, "contract": { "const": "material-span-v1" }, "locator": {}, "module_id": { "minLength": 1, "type": "string" }, "route_id": { "minLength": 1, "type": "string" }, "schema_version": { "const": 1 }, "snapshot_id": { "pattern": "^sha256:[a-f0-9]{64}$", "type": "string" }, "source_id": {}, "spans": { "items": { "$ref": "#/$defs/MaterialSpanFileWire" }, "type": "array" }, "unit_id": { "minLength": 1, "type": "string" }, "url": {} }, "required": ["contract", "schema_version", "snapshot_id", "unit_id", "module_id", "route_id", "availability", "spans"], "type": "object" };
-    var schema68 = { "properties": { "excerpt": {}, "excerpt_truncated": {}, "extraction": { "minLength": 1, "type": "string" }, "file_sha256": { "minLength": 1, "type": "string" }, "format": {}, "layout_extraction": { "enum": ["pdftotext-layout", "unavailable"] }, "layout_text": { "type": "string" }, "layout_truncated": { "type": "boolean" }, "material_uri": { "minLength": 1, "type": "string" }, "page_total": {}, "pages": {}, "reason": {} }, "required": ["material_uri", "file_sha256", "extraction"], "type": "object" };
+    var schema68 = { "properties": { "excerpt": {}, "excerpt_truncated": {}, "extraction": { "minLength": 1, "type": "string" }, "file_sha256": { "minLength": 1, "type": "string" }, "format": {}, "layout_extraction": { "enum": ["pdftotext-layout", "unavailable"] }, "layout_text": { "type": "string" }, "layout_truncated": { "type": "boolean" }, "material_uri": { "minLength": 1, "type": "string" }, "open_url": { "minLength": 1, "type": "string" }, "page_total": {}, "pages": {}, "reason": {} }, "required": ["material_uri", "file_sha256", "extraction"], "type": "object" };
     function validate104(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
       let vErrors = null;
       let errors = 0;
@@ -31513,6 +31513,26 @@ var require_responses_validator = __commonJS({
                                                 } else {
                                                   var valid3 = true;
                                                 }
+                                                if (valid3) {
+                                                  if (data7.open_url !== void 0) {
+                                                    let data14 = data7.open_url;
+                                                    const _errs26 = errors;
+                                                    if (errors === _errs26) {
+                                                      if (typeof data14 === "string") {
+                                                        if (func1(data14) < 1) {
+                                                          validate104.errors = [{ instancePath: instancePath + "/spans/" + i0 + "/open_url", schemaPath: "#/$defs/MaterialSpanFileWire/properties/open_url/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
+                                                          return false;
+                                                        }
+                                                      } else {
+                                                        validate104.errors = [{ instancePath: instancePath + "/spans/" + i0 + "/open_url", schemaPath: "#/$defs/MaterialSpanFileWire/properties/open_url/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                        return false;
+                                                      }
+                                                    }
+                                                    var valid3 = _errs26 === errors;
+                                                  } else {
+                                                    var valid3 = true;
+                                                  }
+                                                }
                                               }
                                             }
                                           }
@@ -31540,11 +31560,11 @@ var require_responses_validator = __commonJS({
                         }
                         if (valid0) {
                           if (data.unit_id !== void 0) {
-                            let data14 = data.unit_id;
-                            const _errs26 = errors;
-                            if (errors === _errs26) {
-                              if (typeof data14 === "string") {
-                                if (func1(data14) < 1) {
+                            let data15 = data.unit_id;
+                            const _errs28 = errors;
+                            if (errors === _errs28) {
+                              if (typeof data15 === "string") {
+                                if (func1(data15) < 1) {
                                   validate104.errors = [{ instancePath: instancePath + "/unit_id", schemaPath: "#/properties/unit_id/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
                                   return false;
                                 }
@@ -31553,7 +31573,7 @@ var require_responses_validator = __commonJS({
                                 return false;
                               }
                             }
-                            var valid0 = _errs26 === errors;
+                            var valid0 = _errs28 === errors;
                           } else {
                             var valid0 = true;
                           }
@@ -40054,10 +40074,10 @@ __export(main_exports, {
   default: () => main_default
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian29 = require("obsidian");
-var fs7 = __toESM(require("node:fs"));
+var import_obsidian30 = require("obsidian");
+var fs8 = __toESM(require("node:fs"));
 var import_promises4 = require("node:fs/promises");
-var nodePath8 = __toESM(require("node:path"));
+var nodePath9 = __toESM(require("node:path"));
 
 // src/contracts/generated/manifest.meta.ts
 var MANIFEST_CLOSURE_SHA256 = "sha256:f8d54874921961c5a98b463030fff4dd2f185fe236f134fb93058ec17726929b";
@@ -41689,6 +41709,193 @@ function openEvidenceBinding(ports, relationId, ordinal) {
 }
 var EVIDENCE_PROTOCOL_ACTION = "learningos-atlas-evidence";
 
+// src/features/materials/material-link-core.ts
+var MATERIAL_PROTOCOL_ACTION = "learningos-material";
+var MATERIAL_INVALID_LINK = "LearningOS: this link is not a valid material citation.";
+var MATERIAL_UNKNOWN_DIGEST = `LearningOS: this citation points to a file that is not in your materials record. If you added it recently, run ${["materials", "manifest", "sync"].join(".")}.`;
+var MATERIAL_CHANGED_BYTES = "LearningOS: the cited file has changed since it was cited; not opened.";
+var SHA256_RE = /^[0-9a-f]{64}$/;
+var PAGE_RE = /^[1-9][0-9]{0,4}$/;
+var ALLOWED_PARAM_KEYS = /* @__PURE__ */ new Set(["action", "sha256", "page"]);
+function codePointCompare(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+function parseMaterialParams(params) {
+  const keys = Object.keys(params);
+  if (keys.some((key) => !ALLOWED_PARAM_KEYS.has(key))) {
+    return { error: MATERIAL_INVALID_LINK };
+  }
+  const { action, sha256, page } = params;
+  if (action !== MATERIAL_PROTOCOL_ACTION || typeof sha256 !== "string" || typeof page !== "string" || !SHA256_RE.test(sha256) || !PAGE_RE.test(page)) {
+    return { error: MATERIAL_INVALID_LINK };
+  }
+  return { sha256, page: Number.parseInt(page, 10) };
+}
+function buildManifestMap(parsedYaml) {
+  const map = /* @__PURE__ */ new Map();
+  if (!parsedYaml || typeof parsedYaml !== "object") return map;
+  const files = parsedYaml.files;
+  if (!files || typeof files !== "object") return map;
+  for (const [relpath, entry] of Object.entries(files)) {
+    if (!entry || typeof entry !== "object") continue;
+    const rawDigest = entry.sha256;
+    if (typeof rawDigest !== "string") continue;
+    const bare = rawDigest.replace(/^sha256:/, "");
+    if (!SHA256_RE.test(bare)) continue;
+    const list3 = map.get(bare);
+    if (list3) list3.push(relpath);
+    else map.set(bare, [relpath]);
+  }
+  for (const paths of map.values()) {
+    paths.sort(codePointCompare);
+  }
+  return map;
+}
+async function decideMaterialLink(params, manifestMap, ports) {
+  const parsed = parseMaterialParams(params);
+  if ("error" in parsed) {
+    return { ok: false, message: parsed.error };
+  }
+  const candidates = manifestMap.get(parsed.sha256);
+  const firstCandidate = candidates?.[0];
+  if (!candidates || firstCandidate === void 0) {
+    return { ok: false, message: MATERIAL_UNKNOWN_DIGEST };
+  }
+  let seenExisting = false;
+  let matchedRelpath = null;
+  for (const relpath of candidates) {
+    if (!await ports.statFile(relpath)) continue;
+    seenExisting = true;
+    const digest = await ports.hashFile(relpath);
+    if (digest === parsed.sha256) {
+      matchedRelpath = relpath;
+      break;
+    }
+  }
+  if (matchedRelpath === null) {
+    if (!seenExisting) {
+      return { ok: false, message: `LearningOS: the cited file is missing: ${firstCandidate}.` };
+    }
+    return { ok: false, message: MATERIAL_CHANGED_BYTES };
+  }
+  const totalPages = await ports.pageCount(matchedRelpath);
+  if (totalPages !== null && parsed.page > totalPages) {
+    return {
+      ok: false,
+      message: `LearningOS: page ${parsed.page} is outside this PDF (it has ${totalPages} pages).`
+    };
+  }
+  const destination = totalPages === null ? null : { page: parsed.page, label: `physical page ${parsed.page}` };
+  await ports.openMaterialPath(`materials/${matchedRelpath}`, destination);
+  return { ok: true, relpath: matchedRelpath, page: parsed.page };
+}
+
+// src/features/materials/material-link.ts
+async function openMaterialCitation(ports, params) {
+  let manifestMap;
+  try {
+    manifestMap = await ports.loadManifestMap();
+  } catch (_) {
+    ports.notify(
+      "LearningOS: could not read the materials record (records/materials-manifest.yaml)."
+    );
+    return false;
+  }
+  const decision = await decideMaterialLink(params, manifestMap, ports);
+  if (!decision.ok) {
+    ports.notify(decision.message);
+    return false;
+  }
+  return true;
+}
+
+// src/infrastructure/material-link-ports.ts
+var import_node_crypto = require("node:crypto");
+var fs = __toESM(require("node:fs"));
+var fsPromises = __toESM(require("node:fs/promises"));
+var nodePath = __toESM(require("node:path"));
+var import_obsidian3 = require("obsidian");
+var MANIFEST_PATH = `records/${["materials-manifest", "yaml"].join(".")}`;
+function streamSha256(realPath) {
+  return new Promise((resolve3, reject) => {
+    const hash = (0, import_node_crypto.createHash)("sha256");
+    const stream = fs.createReadStream(realPath);
+    stream.on("data", (chunk) => {
+      hash.update(chunk);
+    });
+    stream.on("end", () => {
+      resolve3(hash.digest("hex"));
+    });
+    stream.on("error", (error) => {
+      reject(error);
+    });
+  });
+}
+function createMaterialLinkPorts(host) {
+  let cachedMtime = null;
+  let cachedMap = null;
+  async function loadManifestMap() {
+    const adapter = host.app.vault.adapter;
+    const stat = typeof adapter.stat === "function" ? await adapter.stat(MANIFEST_PATH) : null;
+    if (stat && cachedMap && cachedMtime === stat.mtime) {
+      return cachedMap;
+    }
+    const raw = await adapter.read(MANIFEST_PATH);
+    const nextMap = buildManifestMap((0, import_obsidian3.parseYaml)(raw));
+    if (stat) {
+      cachedMtime = stat.mtime;
+      cachedMap = nextMap;
+    }
+    return nextMap;
+  }
+  return {
+    loadManifestMap,
+    statFile(relpath) {
+      return host.resources.resolveContainedMaterialFile(relpath) !== null;
+    },
+    async hashFile(relpath) {
+      const realPath = host.resources.resolveContainedMaterialFile(relpath);
+      if (!realPath) return null;
+      try {
+        return await streamSha256(realPath);
+      } catch (_) {
+        return null;
+      }
+    },
+    async pageCount(relpath) {
+      const realPath = host.resources.resolveContainedMaterialFile(relpath);
+      if (!realPath || nodePath.extname(realPath).toLowerCase() !== ".pdf") {
+        return null;
+      }
+      if (typeof import_obsidian3.loadPdfJs !== "function") return null;
+      try {
+        const pdfjs = await (0, import_obsidian3.loadPdfJs)();
+        if (!pdfjs || typeof pdfjs.getDocument !== "function") return null;
+        const bytes = await fsPromises.readFile(realPath);
+        const loadingTask = pdfjs.getDocument({
+          data: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        });
+        let doc = null;
+        try {
+          doc = await loadingTask.promise;
+          return typeof doc.numPages === "number" ? doc.numPages : null;
+        } finally {
+          await doc?.destroy?.();
+          await loadingTask.destroy?.();
+        }
+      } catch (_) {
+        return null;
+      }
+    },
+    openMaterialPath(path, destination) {
+      return host.openMaterialPath(path, destination);
+    },
+    notify(message2) {
+      host.notify(message2);
+    }
+  };
+}
+
 // src/accessibility/render-focus.ts
 function captureRenderFocus(root) {
   const doc = root.ownerDocument ?? globalThis.document;
@@ -41749,7 +41956,7 @@ function withRenderFocus(root, render2) {
 }
 
 // src/views/abilities-view.ts
-var import_obsidian4 = require("obsidian");
+var import_obsidian5 = require("obsidian");
 
 // src/contracts/route-v1.ts
 var LIBRARY_COLLECTIONS = [
@@ -44542,7 +44749,7 @@ function candidatePayload(draft, idempotencyKey) {
 }
 
 // src/features/abilities/draft-modals.ts
-var import_obsidian3 = require("obsidian");
+var import_obsidian4 = require("obsidian");
 
 // src/application/ability-drafts.ts
 var RESULTS = /* @__PURE__ */ new Set(["", "correct", "incorrect", "partial", "abandoned"]);
@@ -44667,7 +44874,7 @@ function select(parent, label, options, value, hint = "") {
 function now() {
   return (/* @__PURE__ */ new Date()).toISOString();
 }
-var AbilityClaimDraftModal = class extends import_obsidian3.Modal {
+var AbilityClaimDraftModal = class extends import_obsidian4.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -44812,7 +45019,7 @@ var AbilityClaimDraftModal = class extends import_obsidian3.Modal {
     button(actions, existing ? "Save changes" : "Save draft", () => {
       const draft = collect();
       const saved = this.options.save(draft) ?? draft;
-      new import_obsidian3.Notice("Draft saved. Nothing is recorded until you confirm it in Review.");
+      new import_obsidian4.Notice("Draft saved. Nothing is recorded until you confirm it in Review.");
       this.close();
       this.options.onSaved?.(saved);
     }, "cta");
@@ -44831,7 +45038,7 @@ var AbilityClaimDraftModal = class extends import_obsidian3.Modal {
     this.contentEl.empty();
   }
 };
-var AbilityConnectionDraftModal = class extends import_obsidian3.Modal {
+var AbilityConnectionDraftModal = class extends import_obsidian4.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -44892,7 +45099,7 @@ var AbilityConnectionDraftModal = class extends import_obsidian3.Modal {
         updatedAt: stamp
       };
       const saved = this.options.save(draft) ?? draft;
-      new import_obsidian3.Notice("Draft saved. Nothing is recorded until you confirm it in Review.");
+      new import_obsidian4.Notice("Draft saved. Nothing is recorded until you confirm it in Review.");
       this.close();
       this.options.onSaved?.(saved);
     }, "cta");
@@ -46194,7 +46401,7 @@ function renderList(root, host, plane, brief, selected) {
 
 // src/views/abilities-view.ts
 var leafAttention = /* @__PURE__ */ new WeakMap();
-var AbilitiesView = class extends import_obsidian4.ItemView {
+var AbilitiesView = class extends import_obsidian5.ItemView {
   plugin;
   route = { group: null, ability: null, layout: "plane", detail: false };
   query = "";
@@ -46286,7 +46493,7 @@ var AbilitiesView = class extends import_obsidian4.ItemView {
 };
 
 // src/views/atlas-view.ts
-var import_obsidian12 = require("obsidian");
+var import_obsidian13 = require("obsidian");
 
 // src/features/atlas/narrative.ts
 function plural2(count4, singular, many = `${singular}s`) {
@@ -47704,9 +47911,9 @@ function renderInspector2(parent, host, graph, view) {
 }
 
 // src/infrastructure/text-hash.ts
-var import_node_crypto = require("node:crypto");
+var import_node_crypto2 = require("node:crypto");
 function sha256Hex(text5) {
-  return (0, import_node_crypto.createHash)("sha256").update(new TextEncoder().encode(text5)).digest("hex");
+  return (0, import_node_crypto2.createHash)("sha256").update(new TextEncoder().encode(text5)).digest("hex");
 }
 
 // src/projection/strict-json.ts
@@ -51329,15 +51536,15 @@ function renderAtlasView(root, host) {
 }
 
 // src/infrastructure/atlas-board-vault.ts
-var fs = __toESM(require("node:fs"));
+var fs2 = __toESM(require("node:fs"));
 var import_promises2 = require("node:fs/promises");
-var nodePath2 = __toESM(require("node:path"));
-var import_obsidian5 = require("obsidian");
+var nodePath3 = __toESM(require("node:path"));
+var import_obsidian6 = require("obsidian");
 
 // src/infrastructure/exclusive-file.ts
 var crypto = __toESM(require("node:crypto"));
 var import_node_fs = require("node:fs");
-var nodePath = __toESM(require("node:path"));
+var nodePath2 = __toESM(require("node:path"));
 var import_node_process = __toESM(require("node:process"));
 var import_promises = require("node:fs/promises");
 var ExclusiveFileExistsError = class extends Error {
@@ -51464,7 +51671,7 @@ function resolveExistingSafeVaultPath(basePath, relativeFilePath) {
   const { realBase, segments } = validateVaultBaseAndSegments(basePath, relativeFilePath);
   let cursor = realBase;
   for (const dirSegment of segments.slice(0, -1)) {
-    cursor = nodePath.join(cursor, dirSegment);
+    cursor = nodePath2.join(cursor, dirSegment);
     const stat = (0, import_node_fs.lstatSync)(cursor, { throwIfNoEntry: false });
     if (!stat) return null;
     if (stat.isSymbolicLink() || !stat.isDirectory()) {
@@ -51472,10 +51679,10 @@ function resolveExistingSafeVaultPath(basePath, relativeFilePath) {
     }
   }
   const resolvedParent = (0, import_node_fs.realpathSync)(cursor);
-  if (resolvedParent !== realBase && !resolvedParent.startsWith(`${realBase}${nodePath.sep}`)) {
+  if (resolvedParent !== realBase && !resolvedParent.startsWith(`${realBase}${nodePath2.sep}`)) {
     throw new Error("Resolved vault path escapes vault base directory.");
   }
-  const target = nodePath.join(resolvedParent, segments[segments.length - 1]);
+  const target = nodePath2.join(resolvedParent, segments[segments.length - 1]);
   const targetStat = (0, import_node_fs.lstatSync)(target, { throwIfNoEntry: false });
   if (!targetStat) return null;
   if (targetStat.isSymbolicLink() || !targetStat.isFile()) {
@@ -51488,7 +51695,7 @@ async function ensureSafeVaultPath(basePath, relativeFilePath, options = {}) {
   let cursor = realBase;
   for (const dirSegment of segments.slice(0, -1)) {
     const parentDir = cursor;
-    cursor = nodePath.join(cursor, dirSegment);
+    cursor = nodePath2.join(cursor, dirSegment);
     let existing = (0, import_node_fs.lstatSync)(cursor, { throwIfNoEntry: false });
     if (!existing) {
       try {
@@ -51508,16 +51715,16 @@ async function ensureSafeVaultPath(basePath, relativeFilePath, options = {}) {
       throw new Error(`Refusing persistence through symlinked or non-directory segment: ${dirSegment}`);
     }
     const resolvedCursor = (0, import_node_fs.realpathSync)(cursor);
-    if (resolvedCursor !== realBase && !resolvedCursor.startsWith(`${realBase}${nodePath.sep}`)) {
+    if (resolvedCursor !== realBase && !resolvedCursor.startsWith(`${realBase}${nodePath2.sep}`)) {
       throw new Error("Resolved vault path escapes vault base directory.");
     }
     await syncDirectoryHandle(parentDir, options.syncDirectory);
   }
   const resolvedParent = (0, import_node_fs.realpathSync)(cursor);
-  if (resolvedParent !== realBase && !resolvedParent.startsWith(`${realBase}${nodePath.sep}`)) {
+  if (resolvedParent !== realBase && !resolvedParent.startsWith(`${realBase}${nodePath2.sep}`)) {
     throw new Error("Resolved vault path escapes vault base directory.");
   }
-  const target = nodePath.join(resolvedParent, segments[segments.length - 1]);
+  const target = nodePath2.join(resolvedParent, segments[segments.length - 1]);
   const targetStat = (0, import_node_fs.lstatSync)(target, { throwIfNoEntry: false });
   if (targetStat?.isSymbolicLink()) {
     throw new Error(`Refusing persistence onto a symlinked target: ${relativeFilePath}`);
@@ -51525,7 +51732,7 @@ async function ensureSafeVaultPath(basePath, relativeFilePath, options = {}) {
   return target;
 }
 async function ensureExistingRegularFileDurable(target, expectedText, options = {}) {
-  const dir = nodePath.dirname(target);
+  const dir = nodePath2.dirname(target);
   assertNonSymlinkDirectory(dir);
   const existingTarget = (0, import_node_fs.lstatSync)(target, { throwIfNoEntry: false });
   if (!existingTarget) return false;
@@ -51548,7 +51755,7 @@ async function ensureExistingRegularFileDurable(target, expectedText, options = 
   return true;
 }
 async function createExclusiveFile(target, text5, options = {}) {
-  const dir = nodePath.dirname(target);
+  const dir = nodePath2.dirname(target);
   assertNonSymlinkDirectory(dir);
   const existingTarget = (0, import_node_fs.lstatSync)(target, { throwIfNoEntry: false });
   if (existingTarget) {
@@ -51557,7 +51764,7 @@ async function createExclusiveFile(target, text5, options = {}) {
     }
     throw new ExclusiveFileExistsError(options.existsMessage);
   }
-  const temp = options.tempPath ?? nodePath.join(
+  const temp = options.tempPath ?? nodePath2.join(
     dir,
     `.los-restore-${import_node_process.default.pid}-${crypto.randomUUID()}.tmp`
   );
@@ -51602,13 +51809,13 @@ async function createExclusiveFile(target, text5, options = {}) {
   }
 }
 async function replaceFileAtomically(target, text5, options = {}) {
-  const dir = nodePath.dirname(target);
+  const dir = nodePath2.dirname(target);
   assertNonSymlinkDirectory(dir);
   const existingTarget = (0, import_node_fs.lstatSync)(target, { throwIfNoEntry: false });
   if (existingTarget && (existingTarget.isSymbolicLink() || !existingTarget.isFile())) {
     throw new Error("Refusing atomic replacement on a symlinked or non-regular target.");
   }
-  const temp = options.tempPath ?? nodePath.join(
+  const temp = options.tempPath ?? nodePath2.join(
     dir,
     `.los-atomic-${import_node_process.default.pid}-${crypto.randomUUID()}.tmp`
   );
@@ -51644,7 +51851,7 @@ async function replaceFileAtomically(target, text5, options = {}) {
   }
 }
 async function compareAndReplaceFileAtomically(target, expectedText, nextText, options = {}) {
-  const dir = nodePath.dirname(target);
+  const dir = nodePath2.dirname(target);
   assertNonSymlinkDirectory(dir);
   if (expectedText === null) {
     try {
@@ -51677,7 +51884,7 @@ async function compareAndReplaceFileAtomically(target, expectedText, nextText, o
   }
   const current = await readRegularFileNoFollow(target);
   if (current !== expectedText) return false;
-  const temp = options.tempPath ?? nodePath.join(
+  const temp = options.tempPath ?? nodePath2.join(
     dir,
     `.los-atomic-${import_node_process.default.pid}-${crypto.randomUUID()}.tmp`
   );
@@ -51732,35 +51939,35 @@ function isRecoveryArtifactPath(path) {
   return RECOVERY_EVIDENCE_RE.test(path) || RECOVERY_JOURNAL_RE.test(path);
 }
 async function readExistingRegularVaultFile(basePath, relativePath) {
-  const baseStat = fs.lstatSync(basePath);
+  const baseStat = fs2.lstatSync(basePath);
   if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
     throw new Error("Vault base path is a symlink or not a directory.");
   }
-  const realBase = fs.realpathSync(basePath);
+  const realBase = fs2.realpathSync(basePath);
   const segments = relativePath.split("/");
   if (segments.some((s) => !s || s === "." || s === ".." || s.includes("\\") || s.includes("\0"))) {
     throw new Error(`Unsafe vault-relative path: ${relativePath}`);
   }
   let cursor = realBase;
   for (const dirSegment of segments.slice(0, -1)) {
-    cursor = nodePath2.join(cursor, dirSegment);
-    const stat = fs.lstatSync(cursor, { throwIfNoEntry: false });
+    cursor = nodePath3.join(cursor, dirSegment);
+    const stat = fs2.lstatSync(cursor, { throwIfNoEntry: false });
     if (!stat) return null;
     if (stat.isSymbolicLink() || !stat.isDirectory()) {
       throw new Error(`Refusing recovery read through symlinked or non-directory segment: ${dirSegment}`);
     }
   }
-  const resolvedParent = fs.realpathSync(cursor);
-  if (resolvedParent !== realBase && !resolvedParent.startsWith(`${realBase}${nodePath2.sep}`)) {
+  const resolvedParent = fs2.realpathSync(cursor);
+  if (resolvedParent !== realBase && !resolvedParent.startsWith(`${realBase}${nodePath3.sep}`)) {
     throw new Error("Resolved vault path escapes vault base directory.");
   }
-  const target = nodePath2.join(resolvedParent, segments[segments.length - 1]);
-  const targetStat = fs.lstatSync(target, { throwIfNoEntry: false });
+  const target = nodePath3.join(resolvedParent, segments[segments.length - 1]);
+  const targetStat = fs2.lstatSync(target, { throwIfNoEntry: false });
   if (!targetStat) return null;
   if (targetStat.isSymbolicLink() || !targetStat.isFile()) {
     throw new Error(`Refusing recovery read from symlinked or non-regular file: ${relativePath}`);
   }
-  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
+  const flags = fs2.constants.O_RDONLY | (fs2.constants.O_NOFOLLOW ?? 0);
   const handle = await (0, import_promises2.open)(target, flags);
   try {
     const openedStat = await handle.stat();
@@ -51920,7 +52127,7 @@ var AtlasBoardVault = class {
   async openLeaf(path) {
     const file = this.file(path);
     if (!file) {
-      new import_obsidian5.Notice(`Board not found: ${path}`);
+      new import_obsidian6.Notice(`Board not found: ${path}`);
       return;
     }
     const existing = this.leafFor(path);
@@ -54131,7 +54338,7 @@ function renderDeskNav(view) {
 }
 
 // src/features/unit/material-card.ts
-var import_obsidian6 = require("obsidian");
+var import_obsidian7 = require("obsidian");
 
 // src/contracts/material-span.ts
 var import_responses_validator = __toESM(require_responses_validator());
@@ -54459,10 +54666,10 @@ function renderRouteChoiceButton(parent, plugin, unitId, option, expectedRevisio
     locked.add(key);
     syncRouteChoiceButtons(plugin, key, true);
     void toggleRouteChoice(plugin, unitId, option, expectedRevisions).then(() => {
-      new import_obsidian6.Notice(wasSelected ? "Material choice removed." : "Material chosen for this lecture.");
+      new import_obsidian7.Notice(wasSelected ? "Material choice removed." : "Material chosen for this lecture.");
       onSuccess?.();
     }).catch((error) => {
-      new import_obsidian6.Notice(errorMessage(error));
+      new import_obsidian7.Notice(errorMessage(error));
     }).finally(() => {
       locked?.delete(key);
       syncRouteChoiceButtons(plugin, key, false);
@@ -54976,7 +55183,7 @@ function renderLearningRouteRail(parent, options) {
 }
 
 // src/features/unit/map-import.ts
-var import_obsidian7 = require("obsidian");
+var import_obsidian8 = require("obsidian");
 function stageIds(value) {
   return Array.isArray(value) ? value.map((row2) => asString(row2)).filter((row2) => Boolean(row2)) : [];
 }
@@ -55057,7 +55264,7 @@ function renderImportDiff(root, answer, stageTitles = /* @__PURE__ */ new Map())
   });
   return true;
 }
-var UnitMapImportModal = class extends import_obsidian7.Modal {
+var UnitMapImportModal = class extends import_obsidian8.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -55342,7 +55549,7 @@ var UnitMapImportModal = class extends import_obsidian7.Modal {
     this.contentEl.empty();
   }
 };
-var StructuralEditModal = class extends import_obsidian7.Modal {
+var StructuralEditModal = class extends import_obsidian8.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -55536,7 +55743,7 @@ function asPlanTemplate(result) {
 }
 
 // src/features/unit/sequence.ts
-var import_obsidian8 = require("obsidian");
+var import_obsidian9 = require("obsidian");
 
 // src/time/berlin-day.ts
 function berlinStudyDay(now2 = /* @__PURE__ */ new Date()) {
@@ -55584,7 +55791,7 @@ var TemporaryStudySequence = class {
     return this.selected;
   }
 };
-var StudySequenceModal = class extends import_obsidian8.Modal {
+var StudySequenceModal = class extends import_obsidian9.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -56091,7 +56298,7 @@ function renderRail(view, layout, unit, studyMap, current) {
 }
 
 // src/features/unit/material-drawer.ts
-var import_obsidian9 = require("obsidian");
+var import_obsidian10 = require("obsidian");
 var STAGE_GROUPS = [
   { key: "required", label: "Required now", description: "What this stage needs you to work through to finish it." },
   { key: "stuck", label: "If stuck", description: "Another explanation when the required work does not land." },
@@ -56103,7 +56310,7 @@ function triageGroup(resource) {
   if (rank === "helpful-now") return "stuck";
   return "reference";
 }
-var MaterialComparisonModal = class extends import_obsidian9.Modal {
+var MaterialComparisonModal = class extends import_obsidian10.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -58367,8 +58574,8 @@ function drawDesignScreen(plugin, key, host) {
 }
 
 // src/features/atlas/board-preview.ts
-var import_obsidian10 = require("obsidian");
-var BoardRefreshModal = class extends import_obsidian10.Modal {
+var import_obsidian11 = require("obsidian");
+var BoardRefreshModal = class extends import_obsidian11.Modal {
   constructor(app, title2, preview, apply) {
     super(app);
     this.title = title2;
@@ -58414,7 +58621,7 @@ var BoardRefreshModal = class extends import_obsidian10.Modal {
     this.contentEl.empty();
   }
 };
-var BoardReconcileModal = class extends import_obsidian10.Modal {
+var BoardReconcileModal = class extends import_obsidian11.Modal {
   constructor(app, title2, preview, apply) {
     super(app);
     this.title = title2;
@@ -58487,7 +58694,7 @@ var BoardReconcileModal = class extends import_obsidian10.Modal {
 };
 
 // src/features/claims/passage-modal.ts
-var import_obsidian11 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 var isRecord3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function readPassage(value, anchor) {
   const spans2 = isRecord3(value) && Array.isArray(value.spans) ? value.spans : [];
@@ -58505,7 +58712,7 @@ function readPassage(value, anchor) {
     truncated: span.excerpt_truncated === true || span.layout_truncated === true
   };
 }
-var EvidencePassageModal = class extends import_obsidian11.Modal {
+var EvidencePassageModal = class extends import_obsidian12.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -58585,7 +58792,7 @@ var EvidencePassageModal = class extends import_obsidian11.Modal {
 
 // src/views/atlas-view.ts
 var RELATION_REGISTRY = "registry-concept-relations";
-var AtlasView = class extends import_obsidian12.ItemView {
+var AtlasView = class extends import_obsidian13.ItemView {
   plugin;
   concept = null;
   module = null;
@@ -58623,7 +58830,7 @@ var AtlasView = class extends import_obsidian12.ItemView {
           ".obsidian/plugins/advanced-canvas/manifest.json"
         );
         if (!advancedBoardAvailable(this.plugin.settings.atlasAdvancedCanvas, installed)) {
-          new import_obsidian12.Notice("Advanced board needs the atlasAdvancedCanvas setting and the pinned Advanced Canvas plugin.");
+          new import_obsidian13.Notice("Advanced board needs the atlasAdvancedCanvas setting and the pinned Advanced Canvas plugin.");
           return;
         }
       }
@@ -58638,19 +58845,19 @@ var AtlasView = class extends import_obsidian12.ItemView {
             const decision = { approvedAdoptionIds: selectedAdoptionIds };
             const proposalResult = controller.prepareReconciliationProposal(preview, decision);
             if (!proposalResult.ok) {
-              new import_obsidian12.Notice(proposalResult.reason);
+              new import_obsidian13.Notice(proposalResult.reason);
               return;
             }
-            void controller.applyReconciliation(preview, decision, proposalResult.proposal).then((settled) => new import_obsidian12.Notice(settled.ok ? "Board reconciled. You can open it again." : settled.reason)).catch((error) => new import_obsidian12.Notice(errorMessage(error)));
+            void controller.applyReconciliation(preview, decision, proposalResult.proposal).then((settled) => new import_obsidian13.Notice(settled.ok ? "Board reconciled. You can open it again." : settled.reason)).catch((error) => new import_obsidian13.Notice(errorMessage(error)));
           }).open();
           return;
         }
-        new import_obsidian12.Notice(preview.reason);
+        new import_obsidian13.Notice(preview.reason);
         return;
       }
-      if (!result.ok) new import_obsidian12.Notice(result.reason);
+      if (!result.ok) new import_obsidian13.Notice(result.reason);
     } catch (error) {
-      new import_obsidian12.Notice(errorMessage(error));
+      new import_obsidian13.Notice(errorMessage(error));
     }
   }
   async usePortalChild(child) {
@@ -58658,15 +58865,15 @@ var AtlasView = class extends import_obsidian12.ItemView {
       (entry) => entry.kind === child.parent_kind && entry.id === child.parent_id
     );
     if (!parent) {
-      new import_obsidian12.Notice("This scope has no parent board to point at it.");
+      new import_obsidian13.Notice("This scope has no parent board to point at it.");
       return;
     }
     try {
       const result = await atlasBoardController(this.app).useEditableChild(parent, child);
-      new import_obsidian12.Notice(result.ok ? "Portals on the parent board now open the editable child." : result.reason);
+      new import_obsidian13.Notice(result.ok ? "Portals on the parent board now open the editable child." : result.reason);
       this.render();
     } catch (error) {
-      new import_obsidian12.Notice(errorMessage(error));
+      new import_obsidian13.Notice(errorMessage(error));
     }
   }
   async refreshAtlasBoard(entry) {
@@ -58681,24 +58888,24 @@ var AtlasView = class extends import_obsidian12.ItemView {
               const decision = { approvedAdoptionIds: selectedAdoptionIds };
               const proposalResult = controller.prepareReconciliationProposal(reconciliation, decision);
               if (!proposalResult.ok) {
-                new import_obsidian12.Notice(proposalResult.reason);
+                new import_obsidian13.Notice(proposalResult.reason);
                 return;
               }
-              void controller.applyReconciliation(reconciliation, decision, proposalResult.proposal).then((settled) => new import_obsidian12.Notice(settled.ok ? "Board reconciled. Refresh again to review the update." : settled.reason)).catch((error) => new import_obsidian12.Notice(errorMessage(error)));
+              void controller.applyReconciliation(reconciliation, decision, proposalResult.proposal).then((settled) => new import_obsidian13.Notice(settled.ok ? "Board reconciled. Refresh again to review the update." : settled.reason)).catch((error) => new import_obsidian13.Notice(errorMessage(error)));
             }).open();
             return;
           }
-          new import_obsidian12.Notice(reconciliation.reason);
+          new import_obsidian13.Notice(reconciliation.reason);
           return;
         }
-        new import_obsidian12.Notice(preview.reason);
+        new import_obsidian13.Notice(preview.reason);
         return;
       }
       new BoardRefreshModal(this.app, entry.title ?? entry.id, preview, () => {
-        void controller.refreshBoard(entry, preview.templateText, preview.workingText, preview.ownershipText).then((result) => new import_obsidian12.Notice(result.ok ? "Board refreshed." : result.reason)).catch((error) => new import_obsidian12.Notice(errorMessage(error)));
+        void controller.refreshBoard(entry, preview.templateText, preview.workingText, preview.ownershipText).then((result) => new import_obsidian13.Notice(result.ok ? "Board refreshed." : result.reason)).catch((error) => new import_obsidian13.Notice(errorMessage(error)));
       }).open();
     } catch (error) {
-      new import_obsidian12.Notice(errorMessage(error));
+      new import_obsidian13.Notice(errorMessage(error));
     }
   }
   tab = "summary";
@@ -58761,7 +58968,7 @@ var AtlasView = class extends import_obsidian12.ItemView {
     openEvidenceBinding({
       store: this.plugin.store,
       openMaterialReferencePath: (path, destination) => this.plugin.openMaterialReferencePath(path, destination),
-      notify: (message2) => new import_obsidian12.Notice(message2)
+      notify: (message2) => new import_obsidian13.Notice(message2)
     }, relationId, ordinal);
   }
   inspectClaimPassage(claim, anchor) {
@@ -58821,12 +59028,12 @@ var AtlasView = class extends import_obsidian12.ItemView {
       const lookup = await this.exactRow(edge);
       if (!this.ownsContext(epoch) || edit !== this.editGeneration) return;
       if (!lookup.ok) {
-        new import_obsidian12.Notice(`The exact stored connection could not be read (${lookup.error}), so it was not opened for editing.`);
+        new import_obsidian13.Notice(`The exact stored connection could not be read (${lookup.error}), so it was not opened for editing.`);
         return;
       }
       const exact = lookup.row;
       if (!exact && isDecorated(edge)) {
-        new import_obsidian12.Notice("The exact stored connection could not be read, so it was not opened for editing.");
+        new import_obsidian13.Notice("The exact stored connection could not be read, so it was not opened for editing.");
         return;
       }
       this.editor = editDraft(edge, exact ?? void 0);
@@ -58838,12 +59045,12 @@ var AtlasView = class extends import_obsidian12.ItemView {
     const lookup = await this.exactRow(edge);
     if (!this.ownsContext(epoch)) return;
     if (!lookup.ok) {
-      new import_obsidian12.Notice(`The exact stored connection could not be read (${lookup.error}), so nothing was pinned or unpinned.`);
+      new import_obsidian13.Notice(`The exact stored connection could not be read (${lookup.error}), so nothing was pinned or unpinned.`);
       return;
     }
     const exact = lookup.row;
     if (!exact && isDecorated(edge)) {
-      new import_obsidian12.Notice("The exact stored connection could not be read, so nothing was pinned or unpinned.");
+      new import_obsidian13.Notice("The exact stored connection could not be read, so nothing was pinned or unpinned.");
       return;
     }
     const old = exact ?? rowOf(edge);
@@ -59021,7 +59228,7 @@ var AtlasView = class extends import_obsidian12.ItemView {
       if (!leaf) retire?.();
     }).catch((error) => {
       retire?.();
-      if (!this.viewClosed) new import_obsidian12.Notice(errorMessage(error));
+      if (!this.viewClosed) new import_obsidian13.Notice(errorMessage(error));
     });
   }
   openConceptBrowser() {
@@ -59254,11 +59461,11 @@ var AtlasView = class extends import_obsidian12.ItemView {
    */
   async write(action, ownsPresentation, onRefusal) {
     if (this.mutationPending) {
-      new import_obsidian12.Notice("A LearningOS write is already running.");
+      new import_obsidian13.Notice("A LearningOS write is already running.");
       return false;
     }
     if (this.plugin.gateway.isBusy) {
-      new import_obsidian12.Notice("Queued behind the running LearningOS write.");
+      new import_obsidian13.Notice("Queued behind the running LearningOS write.");
     }
     this.mutationPending = true;
     try {
@@ -59268,7 +59475,7 @@ var AtlasView = class extends import_obsidian12.ItemView {
       if (ownsPresentation()) {
         const message2 = errorMessage(error);
         onRefusal?.(message2);
-        new import_obsidian12.Notice(message2);
+        new import_obsidian13.Notice(message2);
         this.render();
       }
       return false;
@@ -59331,7 +59538,7 @@ var AtlasView = class extends import_obsidian12.ItemView {
 };
 
 // src/views/boundary-view.ts
-var import_obsidian13 = require("obsidian");
+var import_obsidian14 = require("obsidian");
 
 // src/contracts/masters-planning.ts
 var import_responses_validator2 = __toESM(require_responses_validator());
@@ -59376,7 +59583,7 @@ function sourceLists(source) {
     return key ? [MASTER_LIST_LABELS[key] ?? key] : [];
   }))];
 }
-var BoundaryView = class extends import_obsidian13.ItemView {
+var BoundaryView = class extends import_obsidian14.ItemView {
   plugin;
   boundaryId = null;
   mastersDashboard = null;
@@ -59654,10 +59861,10 @@ var BoundaryView = class extends import_obsidian13.ItemView {
 };
 
 // src/views/garden-view.ts
-var import_obsidian15 = require("obsidian");
+var import_obsidian16 = require("obsidian");
 
 // src/features/ai-actions/action-button.ts
-var import_obsidian14 = require("obsidian");
+var import_obsidian15 = require("obsidian");
 function renderGardenShelveAction(parent, plugin, target, onChanged = null) {
   const wrap = parent.createDiv({ cls: "los-ai-action-row" });
   const providers = plugin.aiActions.providers();
@@ -59674,7 +59881,7 @@ function renderGardenShelveAction(parent, plugin, target, onChanged = null) {
   const targetId = target.id;
   const launch = button(wrap, "Refine with AI", async () => {
     if (!targetId) {
-      new import_obsidian14.Notice("This Garden item has no projected identity. Refresh LearningOS and try again.");
+      new import_obsidian15.Notice("This Garden item has no projected identity. Refresh LearningOS and try again.");
       return;
     }
     launch.setAttr("disabled", "disabled");
@@ -59685,10 +59892,10 @@ function renderGardenShelveAction(parent, plugin, target, onChanged = null) {
         provider
       );
       const bundlePath = result.bundle_path || result.request?.bundle_path;
-      new import_obsidian14.Notice(bundlePath ? `AI request prepared: ${bundlePath}` : "AI request prepared.");
+      new import_obsidian15.Notice(bundlePath ? `AI request prepared: ${bundlePath}` : "AI request prepared.");
       onChanged?.(result);
     } catch (error) {
-      new import_obsidian14.Notice(errorMessage(error));
+      new import_obsidian15.Notice(errorMessage(error));
       launch.removeAttribute?.("disabled");
       launch.setText("Refine with AI");
     }
@@ -59710,7 +59917,7 @@ var GARDEN_STATE_LABEL = {
   "review-due": "Review due",
   "harvest-candidate": "Harvest candidate"
 };
-var GardenView = class extends import_obsidian15.ItemView {
+var GardenView = class extends import_obsidian16.ItemView {
   plugin;
   /** Deliveries whose application is in flight, across every redraw. */
   applyingDeliveries = /* @__PURE__ */ new Set();
@@ -59915,7 +60122,7 @@ var GardenView = class extends import_obsidian15.ItemView {
     const text5 = this.seedText;
     const title2 = this.seedTitle.trim();
     if (!text5.trim()) {
-      new import_obsidian15.Notice(
+      new import_obsidian16.Notice(
         "Write something before adding the seed."
       );
       return;
@@ -59930,9 +60137,9 @@ var GardenView = class extends import_obsidian15.ItemView {
         )
       );
       this.plugin.clearGardenDraft({ title: title2, text: text5 });
-      new import_obsidian15.Notice("Garden seed added.");
+      new import_obsidian16.Notice("Garden seed added.");
     } catch (error) {
-      new import_obsidian15.Notice(errorMessage(error));
+      new import_obsidian16.Notice(errorMessage(error));
     } finally {
       this.planting = false;
       this.render();
@@ -60018,11 +60225,11 @@ var GardenView = class extends import_obsidian15.ItemView {
               await this.plugin.aiActions.applyApprovedDelivery(
                 deliveryId
               );
-              new import_obsidian15.Notice(
+              new import_obsidian16.Notice(
                 "Approved AI delivery applied and projection refreshed."
               );
             } catch (error) {
-              new import_obsidian15.Notice(
+              new import_obsidian16.Notice(
                 errorMessage(error)
               );
             } finally {
@@ -60234,8 +60441,8 @@ function moduleNextAction(view, module2) {
 }
 
 // src/views/home-view.ts
-var import_obsidian16 = require("obsidian");
-var HomeView = class extends import_obsidian16.ItemView {
+var import_obsidian17 = require("obsidian");
+var HomeView = class extends import_obsidian17.ItemView {
   plugin;
   constructor(leaf, plugin) {
     super(leaf);
@@ -61634,18 +61841,18 @@ function renderGroup2(view, root) {
 }
 
 // src/infrastructure/material-tree.ts
-var fs2 = __toESM(require("node:fs"));
-var nodePath3 = __toESM(require("node:path"));
+var fs3 = __toESM(require("node:fs"));
+var nodePath4 = __toESM(require("node:path"));
 var HIDDEN_NAMES = /* @__PURE__ */ new Set([".flat", ".git", ".ds_store", "__pycache__"]);
 function hidden(name) {
   return name.startsWith(".") || HIDDEN_NAMES.has(foldCase(name));
 }
 function containedRealPath(root, candidate2) {
   try {
-    const realRoot = fs2.realpathSync(root);
-    const realCandidate = fs2.realpathSync(candidate2);
-    const relative4 = nodePath3.relative(realRoot, realCandidate);
-    return relative4.startsWith("..") || nodePath3.isAbsolute(relative4) ? null : realCandidate;
+    const realRoot = fs3.realpathSync(root);
+    const realCandidate = fs3.realpathSync(candidate2);
+    const relative4 = nodePath4.relative(realRoot, realCandidate);
+    return relative4.startsWith("..") || nodePath4.isAbsolute(relative4) ? null : realCandidate;
   } catch (_) {
     return null;
   }
@@ -61656,19 +61863,19 @@ var MaterialTree = class {
   }
   roots() {
     const vault = this.app.vault.adapter.getBasePath();
-    const learningRoot = nodePath3.dirname(vault);
+    const learningRoot = nodePath4.dirname(vault);
     return {
       learningRoot,
-      materialsRoot: nodePath3.resolve(learningRoot, "materials")
+      materialsRoot: nodePath4.resolve(learningRoot, "materials")
     };
   }
   /** The real, contained path for a projected `materials/…` path, or null. */
   resolve(path) {
     if (!path) return null;
     const { learningRoot, materialsRoot } = this.roots();
-    const full = nodePath3.resolve(learningRoot, path);
-    const lexical = nodePath3.relative(materialsRoot, full);
-    if (lexical.startsWith("..") || nodePath3.isAbsolute(lexical)) return null;
+    const full = nodePath4.resolve(learningRoot, path);
+    const lexical = nodePath4.relative(materialsRoot, full);
+    if (lexical.startsWith("..") || nodePath4.isAbsolute(lexical)) return null;
     return containedRealPath(materialsRoot, full);
   }
   /** True when the projected path is a directory the browser can descend into. */
@@ -61676,7 +61883,7 @@ var MaterialTree = class {
     const real = this.resolve(path);
     if (!real) return false;
     try {
-      return fs2.statSync(real).isDirectory();
+      return fs3.statSync(real).isDirectory();
     } catch (_) {
       return false;
     }
@@ -61686,7 +61893,7 @@ var MaterialTree = class {
     const real = this.resolve(path);
     if (!real) return 0;
     try {
-      return fs2.readdirSync(real).filter((name) => !hidden(name)).length;
+      return fs3.readdirSync(real).filter((name) => !hidden(name)).length;
     } catch (_) {
       return 0;
     }
@@ -61707,7 +61914,7 @@ var MaterialTree = class {
     if (!real) return [];
     let dirents;
     try {
-      dirents = fs2.readdirSync(real, { withFileTypes: true });
+      dirents = fs3.readdirSync(real, { withFileTypes: true });
     } catch (_) {
       return [];
     }
@@ -61715,12 +61922,12 @@ var MaterialTree = class {
     const parent = path.replace(/\/+$/, "");
     for (const dirent of dirents) {
       if (hidden(dirent.name)) continue;
-      const absolute = nodePath3.join(real, dirent.name);
+      const absolute = nodePath4.join(real, dirent.name);
       let isDirectory = dirent.isDirectory();
       let size = 0;
       if (dirent.isSymbolicLink() || !isDirectory) {
         try {
-          const stat = fs2.statSync(absolute);
+          const stat = fs3.statSync(absolute);
           isDirectory = stat.isDirectory();
           size = isDirectory ? 0 : stat.size;
         } catch (_) {
@@ -61743,7 +61950,7 @@ var MaterialTree = class {
   /** Item count for an already-resolved absolute directory. */
   countAt(absolute) {
     try {
-      return fs2.readdirSync(absolute).filter((name) => !hidden(name)).length;
+      return fs3.readdirSync(absolute).filter((name) => !hidden(name)).length;
     } catch (_) {
       return 0;
     }
@@ -63468,8 +63675,8 @@ function renderSourceBrowser(view, root) {
 }
 
 // src/views/library-view.ts
-var import_obsidian17 = require("obsidian");
-var LibraryView = class extends import_obsidian17.ItemView {
+var import_obsidian18 = require("obsidian");
+var LibraryView = class extends import_obsidian18.ItemView {
   plugin;
   screen = "home";
   collection = "sources";
@@ -64236,8 +64443,8 @@ function renderGroupList(view, root) {
 }
 
 // src/views/module-view.ts
-var import_obsidian18 = require("obsidian");
-var ModuleView = class extends import_obsidian18.ItemView {
+var import_obsidian19 = require("obsidian");
+var ModuleView = class extends import_obsidian19.ItemView {
   plugin;
   screen;
   groupId;
@@ -64366,8 +64573,8 @@ var ModuleView = class extends import_obsidian18.ItemView {
 };
 
 // src/views/nav-view.ts
-var import_obsidian19 = require("obsidian");
-var NavView = class extends import_obsidian19.ItemView {
+var import_obsidian20 = require("obsidian");
+var NavView = class extends import_obsidian20.ItemView {
   plugin;
   constructor(leaf, plugin) {
     super(leaf);
@@ -64430,7 +64637,7 @@ var NavView = class extends import_obsidian19.ItemView {
 };
 
 // src/views/program-view.ts
-var import_obsidian20 = require("obsidian");
+var import_obsidian21 = require("obsidian");
 var COORDINATION_HEADINGS = [
   "Priorities",
   "Commitments",
@@ -64453,7 +64660,7 @@ function readProgramSemesters(value) {
   }
   return semesters;
 }
-var ProgramView = class extends import_obsidian20.ItemView {
+var ProgramView = class extends import_obsidian21.ItemView {
   plugin;
   programId = null;
   captureFeedback = "";
@@ -64781,7 +64988,7 @@ var ProgramView = class extends import_obsidian20.ItemView {
         if (this.capturing) return;
         const text5 = editor.value.trim();
         if (!text5) {
-          new import_obsidian20.Notice(
+          new import_obsidian21.Notice(
             "Enter some text before capturing."
           );
           editor.focus();
@@ -64871,7 +65078,7 @@ var ProgramView = class extends import_obsidian20.ItemView {
         if (this.capturing) return;
         const localPath = localFilePath(picker.files?.[0]);
         if (!localPath) {
-          new import_obsidian20.Notice(
+          new import_obsidian21.Notice(
             "Choose a local file first."
           );
           return;
@@ -64908,7 +65115,7 @@ var ProgramView = class extends import_obsidian20.ItemView {
   async capture(action, clear = null, feedback = "Captured to Inbox. It is awaiting routing.") {
     if (this.capturing) return;
     if (this.plugin.gateway.isBusy) {
-      new import_obsidian20.Notice(
+      new import_obsidian21.Notice(
         "Queued behind the running LearningOS write."
       );
     }
@@ -64928,13 +65135,13 @@ var ProgramView = class extends import_obsidian20.ItemView {
       );
       clear?.();
       this.captureFeedback = feedback;
-      new import_obsidian20.Notice(
+      new import_obsidian21.Notice(
         "Captured to the LearningOS inbox."
       );
       this.capturing = false;
       this.render();
     } catch (error) {
-      new import_obsidian20.Notice(errorMessage(error));
+      new import_obsidian21.Notice(errorMessage(error));
     } finally {
       this.capturing = false;
       this.syncCaptureControls?.();
@@ -64943,14 +65150,14 @@ var ProgramView = class extends import_obsidian20.ItemView {
 };
 
 // src/views/review-view.ts
-var import_obsidian22 = require("obsidian");
+var import_obsidian23 = require("obsidian");
 
 // src/features/review/detail.ts
-var import_obsidian21 = require("obsidian");
+var import_obsidian22 = require("obsidian");
 
 // src/gateway-client.ts
 var import_responses_validator4 = __toESM(require_responses_validator());
-var import_node_crypto3 = require("node:crypto");
+var import_node_crypto4 = require("node:crypto");
 var import_promises3 = require("node:fs/promises");
 var import_node_os = require("node:os");
 var import_node_path = require("node:path");
@@ -66550,11 +66757,11 @@ function projectionSettlement(facts) {
 }
 
 // src/infrastructure/trace-context.ts
-var import_node_crypto2 = require("node:crypto");
+var import_node_crypto3 = require("node:crypto");
 var TRACE_ID_BYTES = 16;
 var SPAN_ID_BYTES = 8;
 function hex(bytes) {
-  return (0, import_node_crypto2.randomBytes)(bytes).toString("hex");
+  return (0, import_node_crypto3.randomBytes)(bytes).toString("hex");
 }
 function newOperationContext(sampled = true) {
   return { traceId: hex(TRACE_ID_BYTES), spanId: hex(SPAN_ID_BYTES), sampled };
@@ -66614,13 +66821,13 @@ function parseTraceparent(value) {
 
 // src/infrastructure/los-runtime.ts
 var import_node_child_process = require("node:child_process");
-var fs3 = __toESM(require("node:fs"));
-var nodePath4 = __toESM(require("node:path"));
+var fs4 = __toESM(require("node:fs"));
+var nodePath5 = __toESM(require("node:path"));
 var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:7b96f73101142f3684d17f593ba68bc94abe9ed57d2d0bb81f3a4a707989e81e" : "unavailable";
+  return true ? "sha256:ec1385aaaeb033ba7973185c341fbd3e56e56df401288052d223b38421e83aeb" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
@@ -66709,13 +66916,13 @@ var LosRuntime = class {
     const configured = this.configuredPython().trim();
     const searchOrder = [
       [configured, "configured in settings"],
-      [nodePath4.join(base, ".venv", "bin", "python"), "project virtual environment"],
-      [nodePath4.join(base, ".venv", "Scripts", "python.exe"), "project virtual environment (Windows)"]
+      [nodePath5.join(base, ".venv", "bin", "python"), "project virtual environment"],
+      [nodePath5.join(base, ".venv", "Scripts", "python.exe"), "project virtual environment (Windows)"]
     ];
     const candidates = searchOrder.filter(([path]) => path);
     const attempted = candidates.map(([path]) => path);
     for (const [path, origin] of candidates) {
-      if (fs3.existsSync(path)) return { path, origin, attempted };
+      if (fs4.existsSync(path)) return { path, origin, attempted };
     }
     const fallback = import_node_process2.default.platform === "win32" ? "python" : "python3";
     return { path: fallback, origin: "PATH fallback", attempted: [...attempted, fallback] };
@@ -66732,7 +66939,7 @@ var LosRuntime = class {
    */
   run(args, callback, stdin, traceParent) {
     const base = this.app.vault.adapter.getBasePath();
-    const script = nodePath4.join(base, "tools", "los.py");
+    const script = nodePath5.join(base, "tools", "los.py");
     const child = (0, import_node_child_process.execFile)(
       this.resolvePython().path,
       [script, ...args],
@@ -66775,7 +66982,7 @@ function expandedLocalPath(filePath) {
 }
 async function fileSha256(filePath) {
   const bytes = await (0, import_promises3.readFile)(expandedLocalPath(filePath));
-  return `sha256:${(0, import_node_crypto3.createHash)("sha256").update(bytes).digest("hex")}`;
+  return `sha256:${(0, import_node_crypto4.createHash)("sha256").update(bytes).digest("hex")}`;
 }
 function gatewayErrorDetails(value) {
   const response = typeof value === "object" && value !== null ? value : {};
@@ -67868,7 +68075,7 @@ Last response: ${result.error.message}`,
     const markerPath = (0, import_node_path.join)(directory, STRUCTURAL_INTENT_MARKER);
     try {
       const payloadText = JSON.stringify({ unit_id: unitId, structural_edit: edit });
-      const digest = `sha256:${(0, import_node_crypto3.createHash)("sha256").update(new TextEncoder().encode(payloadText)).digest("hex")}`;
+      const digest = `sha256:${(0, import_node_crypto4.createHash)("sha256").update(new TextEncoder().encode(payloadText)).digest("hex")}`;
       await (0, import_promises3.writeFile)(file, payloadText, { mode: 384 });
       await (0, import_promises3.writeFile)(
         markerPath,
@@ -68099,10 +68306,10 @@ async function send(host, draftId, action, done) {
   try {
     const confirmed = await host.plugin.confirmAbilityDraft(draftId, action);
     if (!confirmed) return false;
-    new import_obsidian21.Notice(done);
+    new import_obsidian22.Notice(done);
     return true;
   } catch (error) {
-    new import_obsidian21.Notice(errorMessage(error));
+    new import_obsidian22.Notice(errorMessage(error));
     return false;
   } finally {
     host.sending = false;
@@ -68139,7 +68346,7 @@ function editConnection(host, draft) {
   const brief = host.plugin.abilityHorizon.current();
   const from = brief?.abilities.find((row2) => row2.id === draft.fromAbility);
   if (!brief || !from) {
-    new import_obsidian21.Notice("The ability map is not loaded, so this connection cannot be edited yet.");
+    new import_obsidian22.Notice("The ability map is not loaded, so this connection cannot be edited yet.");
     return;
   }
   new AbilityConnectionDraftModal(host.app, {
@@ -68154,7 +68361,7 @@ function drop(host, id) {
   if (host.sending || host.plugin.isAbilityDraftConfirming(id)) return;
   host.plugin.discardAbilityDraft(id);
   host.select(null);
-  new import_obsidian21.Notice("Draft dropped. Nothing was recorded.");
+  new import_obsidian22.Notice("Draft dropped. Nothing was recorded.");
 }
 function renderClaimDraft(parent, host, draft) {
   ensureAbility(host, draft.abilityId);
@@ -68240,7 +68447,7 @@ function renderClaimDraft(parent, host, draft) {
     if (host.sending || host.plugin.isAbilityDraftConfirming(draft.id)) return;
     const current = host.plugin.listAbilityDrafts().find((row22) => row22.id === draft.id);
     if (!current || current.kind !== "claim" || current.updatedAt !== draft.updatedAt) {
-      new import_obsidian21.Notice("The draft changed; review it again before confirming.");
+      new import_obsidian22.Notice("The draft changed; review it again before confirming.");
       host.render();
       return;
     }
@@ -68305,7 +68512,7 @@ function renderConnectionDraft(parent, host, draft) {
     if (host.sending || host.plugin.isAbilityDraftConfirming(draft.id)) return;
     const current = host.plugin.listAbilityDrafts().find((row2) => row2.id === draft.id);
     if (!current || current.kind !== "connection" || current.updatedAt !== draft.updatedAt) {
-      new import_obsidian21.Notice("The draft changed; review it again before confirming.");
+      new import_obsidian22.Notice("The draft changed; review it again before confirming.");
       host.render();
       return;
     }
@@ -68451,7 +68658,7 @@ var HEALTH_STATUS_LABEL = {
   warning: "advisory",
   unknown: "not checked"
 };
-var ReviewView = class extends import_obsidian22.ItemView {
+var ReviewView = class extends import_obsidian23.ItemView {
   plugin;
   selectedKey = null;
   sending = false;
@@ -68589,7 +68796,7 @@ var OPERATIONS_FILTERS = [
   ["attention", "Needs attention"],
   ["recoveries", "Recoveries"]
 ];
-var DiagnosticsView = class extends import_obsidian22.ItemView {
+var DiagnosticsView = class extends import_obsidian23.ItemView {
   plugin;
   report = "";
   screen = "health";
@@ -69327,7 +69534,7 @@ Tried: ${resolved.attempted.join(", ")}`;
     this.render();
   }
 };
-var StaleRecoveryArchiveModal = class extends import_obsidian22.Modal {
+var StaleRecoveryArchiveModal = class extends import_obsidian23.Modal {
   constructor(app, plugin, state, onDone) {
     super(app);
     this.plugin = plugin;
@@ -69375,7 +69582,7 @@ var StaleRecoveryArchiveModal = class extends import_obsidian22.Modal {
         this.archiving = false;
         confirmBtn.disabled = false;
         confirmBtn.setText("Confirm & archive stale intent");
-        new import_obsidian22.Notice(errorMessage(error));
+        new import_obsidian23.Notice(errorMessage(error));
       }
     }, "cta");
     const cancelBtn = button(actions, "Cancel", () => this.close(), "quiet");
@@ -69394,7 +69601,7 @@ var StaleRecoveryArchiveModal = class extends import_obsidian22.Modal {
 };
 
 // src/views/shelving-view.ts
-var import_obsidian23 = require("obsidian");
+var import_obsidian24 = require("obsidian");
 
 // src/features/shelving/proposal.ts
 var SHELVING_ITEM_FIELDS = [
@@ -69543,7 +69750,7 @@ function reconciliationSummary({ kept, changed, added }) {
 // src/views/shelving-view.ts
 var CONTENT_PREVIEW_LINES = 12;
 var PROPOSAL_MOVED = "The proposal changed before your approval was sent. Nothing was written; review the current proposal and approve again.";
-var ShelvingView = class extends import_obsidian23.ItemView {
+var ShelvingView = class extends import_obsidian24.ItemView {
   plugin;
   unitId = null;
   constructor(leaf, plugin) {
@@ -69731,7 +69938,7 @@ var ShelvingView = class extends import_obsidian23.ItemView {
       );
       this.render();
     } catch (error) {
-      new import_obsidian23.Notice(errorMessage(error));
+      new import_obsidian24.Notice(errorMessage(error));
     }
   }
   /**
@@ -69748,7 +69955,7 @@ var ShelvingView = class extends import_obsidian23.ItemView {
     if (control2.disabled) return;
     const selected = this.currentSelection(shown);
     if (!selected.length) {
-      new import_obsidian23.Notice("Select at least one proposal.");
+      new import_obsidian24.Notice("Select at least one proposal.");
       return;
     }
     control2.disabled = true;
@@ -69761,7 +69968,7 @@ var ShelvingView = class extends import_obsidian23.ItemView {
       this.render();
     } catch (error) {
       control2.disabled = false;
-      new import_obsidian23.Notice(errorMessage(error));
+      new import_obsidian24.Notice(errorMessage(error));
     }
   }
 };
@@ -69891,8 +70098,8 @@ function renderArtifacts(view, root, unit) {
 }
 
 // src/views/unit-view.ts
-var import_obsidian24 = require("obsidian");
-var UnitView = class extends import_obsidian24.ItemView {
+var import_obsidian25 = require("obsidian");
+var UnitView = class extends import_obsidian25.ItemView {
   plugin;
   unitId;
   stageId;
@@ -69978,13 +70185,13 @@ var UnitView = class extends import_obsidian24.ItemView {
    */
   async mutate(action, onConfirmed = null) {
     if (this.mutationPending) {
-      new import_obsidian24.Notice(
+      new import_obsidian25.Notice(
         "A LearningOS write is already running."
       );
       return;
     }
     if (this.plugin.gateway.isBusy) {
-      new import_obsidian24.Notice(
+      new import_obsidian25.Notice(
         "Queued behind the running LearningOS write."
       );
     }
@@ -69996,7 +70203,7 @@ var UnitView = class extends import_obsidian24.ItemView {
       onConfirmed?.();
       this.render();
     } catch (error) {
-      new import_obsidian24.Notice(
+      new import_obsidian25.Notice(
         errorMessage3(error)
       );
     } finally {
@@ -70006,7 +70213,7 @@ var UnitView = class extends import_obsidian24.ItemView {
   async selectStage(stageId) {
     const unitId = this.unitId;
     if (!unitId) {
-      new import_obsidian24.Notice(
+      new import_obsidian25.Notice(
         "This unit is no longer available."
       );
       return;
@@ -70103,6 +70310,10 @@ function registerApplication(plugin) {
         notify: (message2) => plugin.notify(message2)
       }, parsed.relationId, parsed.ordinal);
     });
+    const materialLinkPorts = createMaterialLinkPorts(plugin);
+    plugin.registerObsidianProtocolHandler(MATERIAL_PROTOCOL_ACTION, (params) => {
+      void openMaterialCitation(materialLinkPorts, params);
+    });
   }
   plugin.addSettingTab(new LearningOSSettingsTab(plugin.app, plugin));
   plugin.addRibbonIcon("route", "Open LearningOS", () => plugin.nav.openHome());
@@ -70146,11 +70357,11 @@ function detachApplication(plugin) {
 }
 
 // src/app/navigator.ts
-var import_obsidian26 = require("obsidian");
+var import_obsidian27 = require("obsidian");
 
 // src/app/global-search.ts
-var import_obsidian25 = require("obsidian");
-var GlobalSearchModal = class extends import_obsidian25.Modal {
+var import_obsidian26 = require("obsidian");
+var GlobalSearchModal = class extends import_obsidian26.Modal {
   plugin;
   query;
   filter;
@@ -70629,7 +70840,7 @@ var AppNavigator = class {
   }
   openFullTextSearch() {
     const ok = this.app.commands?.executeCommandById?.(FULL_TEXT_COMMAND);
-    if (!ok) new import_obsidian26.Notice("Omnisearch is unavailable; structural Library search still works.");
+    if (!ok) new import_obsidian27.Notice("Omnisearch is unavailable; structural Library search still works.");
   }
 };
 
@@ -71281,8 +71492,8 @@ var ApplicationRouter = class {
 };
 
 // src/app/unit-note-modal.ts
-var import_obsidian27 = require("obsidian");
-var UnitNoteModal = class extends import_obsidian27.Modal {
+var import_obsidian28 = require("obsidian");
+var UnitNoteModal = class extends import_obsidian28.Modal {
   plugin;
   unit;
   studyMap;
@@ -71347,7 +71558,7 @@ var UnitNoteModal = class extends import_obsidian27.Modal {
         this.expectedRevisions,
         this.recoveredStages
       );
-      new import_obsidian27.Notice(`Removed retired stage reference(s) from this note draft: ${droppedStageIds.join(", ")}.`);
+      new import_obsidian28.Notice(`Removed retired stage reference(s) from this note draft: ${droppedStageIds.join(", ")}.`);
     }
     this.referencedStageIds = [
       .../* @__PURE__ */ new Set([
@@ -71452,25 +71663,25 @@ var UnitNoteModal = class extends import_obsidian27.Modal {
   async save() {
     const text5 = String(this.editor?.value || "");
     if (!text5.trim()) {
-      new import_obsidian27.Notice("Write a note before saving.");
+      new import_obsidian28.Notice("Write a note before saving.");
       this.editor?.focus();
       return;
     }
     if (this.saving) {
-      new import_obsidian27.Notice("This note is already being saved.");
+      new import_obsidian28.Notice("This note is already being saved.");
       return;
     }
     if (this.plugin.gateway.isBusy) {
-      new import_obsidian27.Notice("Queued behind the running LearningOS write.");
+      new import_obsidian28.Notice("Queued behind the running LearningOS write.");
     }
     const unitId = this.unit.id;
     if (!unitId) {
-      new import_obsidian27.Notice("The unit identity is unavailable. Reload LearningOS and try again.");
+      new import_obsidian28.Notice("The unit identity is unavailable. Reload LearningOS and try again.");
       return;
     }
     const filePaths = this.files.map((file) => localFilePath(file)).filter((value) => Boolean(value));
     if (filePaths.length !== this.files.length) {
-      new import_obsidian27.Notice("One selected attachment has no readable local path. Remove it and choose the file again.");
+      new import_obsidian28.Notice("One selected attachment has no readable local path. Remove it and choose the file again.");
       return;
     }
     this.expectedRevisions = this.plugin.store.artifactGuard(unitId);
@@ -71488,7 +71699,7 @@ var UnitNoteModal = class extends import_obsidian27.Modal {
       }
       this.recoveredStages = nextRecovered;
       this.renderStageSummary(liveStages);
-      new import_obsidian27.Notice(`Removed retired stage reference(s) before saving: ${dropped.join(", ")}.`);
+      new import_obsidian28.Notice(`Removed retired stage reference(s) before saving: ${dropped.join(", ")}.`);
     }
     this.saving = true;
     try {
@@ -71499,10 +71710,10 @@ var UnitNoteModal = class extends import_obsidian27.Modal {
         filePaths
       }, this.expectedRevisions));
       this.plugin.clearUnitNoteDraft(unitId, this.recoveredStages, sent);
-      new import_obsidian27.Notice("Learning-session note saved.");
+      new import_obsidian28.Notice("Learning-session note saved.");
       this.close();
     } catch (error) {
-      new import_obsidian27.Notice(errorMessage(error));
+      new import_obsidian28.Notice(errorMessage(error));
     } finally {
       this.saving = false;
     }
@@ -72373,8 +72584,8 @@ var AIActionClient = class {
 };
 
 // src/infrastructure/build-info.ts
-var fs4 = __toESM(require("node:fs"));
-var nodePath5 = __toESM(require("node:path"));
+var fs5 = __toESM(require("node:fs"));
+var nodePath6 = __toESM(require("node:path"));
 function fallbackBuildInfo(uiVersion) {
   return {
     ui_version: uiVersion,
@@ -72391,10 +72602,10 @@ function readBuildInfo(options) {
   const fallback = fallbackBuildInfo(options.uiVersion);
   try {
     if (!options.basePath) return fallback;
-    const directory = options.pluginDir || nodePath5.join(".obsidian", "plugins", options.pluginId || "learningos-ui");
-    const target = nodePath5.join(options.basePath, directory, "build-info.json");
-    if (!fs4.existsSync(target)) return fallback;
-    const parsed = JSON.parse(fs4.readFileSync(target, "utf8"));
+    const directory = options.pluginDir || nodePath6.join(".obsidian", "plugins", options.pluginId || "learningos-ui");
+    const target = nodePath6.join(options.basePath, directory, "build-info.json");
+    if (!fs5.existsSync(target)) return fallback;
+    const parsed = JSON.parse(fs5.readFileSync(target, "utf8"));
     if (!isRecord(parsed)) return fallback;
     return {
       ui_version: typeof parsed.ui_version === "string" ? parsed.ui_version : fallback.ui_version,
@@ -72415,12 +72626,12 @@ function readBuildInfo(options) {
 }
 
 // src/infrastructure/vault-identity.ts
-var fs5 = __toESM(require("node:fs"));
+var fs6 = __toESM(require("node:fs"));
 var os = __toESM(require("node:os"));
-var nodePath6 = __toESM(require("node:path"));
+var nodePath7 = __toESM(require("node:path"));
 function realOrSame(path) {
   try {
-    return fs5.realpathSync(path);
+    return fs6.realpathSync(path);
   } catch (_) {
     return path;
   }
@@ -72430,8 +72641,8 @@ function temporaryRoots() {
   return [...new Set(roots.flatMap((root) => [root, realOrSame(root)]))];
 }
 function isInside(root, path) {
-  const relative4 = nodePath6.relative(root, path);
-  return relative4 !== "" && !relative4.startsWith("..") && !nodePath6.isAbsolute(relative4);
+  const relative4 = nodePath7.relative(root, path);
+  return relative4 !== "" && !relative4.startsWith("..") && !nodePath7.isAbsolute(relative4);
 }
 function isTemporary(path) {
   try {
@@ -72454,9 +72665,9 @@ function vaultIdentity(basePath, setting) {
 
 // src/infrastructure/resource-opener.ts
 var import_electron2 = require("electron");
-var fs6 = __toESM(require("node:fs"));
-var nodePath7 = __toESM(require("node:path"));
-var import_obsidian28 = require("obsidian");
+var fs7 = __toESM(require("node:fs"));
+var nodePath8 = __toESM(require("node:path"));
+var import_obsidian29 = require("obsidian");
 function pageState(destination) {
   return { page: destination.page, subpath: `#page=${destination.page}` };
 }
@@ -72532,10 +72743,10 @@ function normalizedVaultPath(value) {
 }
 function resolvedWithin(root, candidate2) {
   try {
-    const realRoot = fs6.realpathSync(root);
-    const realCandidate = fs6.realpathSync(candidate2);
-    const relative4 = nodePath7.relative(realRoot, realCandidate);
-    return relative4.startsWith("..") || nodePath7.isAbsolute(relative4) ? null : realCandidate;
+    const realRoot = fs7.realpathSync(root);
+    const realCandidate = fs7.realpathSync(candidate2);
+    const relative4 = nodePath8.relative(realRoot, realCandidate);
+    return relative4.startsWith("..") || nodePath8.isAbsolute(relative4) ? null : realCandidate;
   } catch (_) {
     return null;
   }
@@ -72547,15 +72758,15 @@ var ResourceOpener = class {
   async openVaultPath(path, destination = null, noteView = null) {
     const target = normalizedVaultPath(path);
     if (!target || target.startsWith("/") || target.split("/").includes("..")) {
-      new import_obsidian28.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
+      new import_obsidian29.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
       return void 0;
     }
-    const candidate2 = nodePath7.resolve(this.app.vault.adapter.getBasePath(), target);
-    if (fs6.existsSync(candidate2)) {
+    const candidate2 = nodePath8.resolve(this.app.vault.adapter.getBasePath(), target);
+    if (fs7.existsSync(candidate2)) {
       try {
-        fs6.realpathSync(candidate2);
+        fs7.realpathSync(candidate2);
       } catch (_) {
-        new import_obsidian28.Notice(`File unavailable: ${target}`);
+        new import_obsidian29.Notice(`File unavailable: ${target}`);
         return void 0;
       }
       const realPath = resolvedWithin(
@@ -72563,13 +72774,13 @@ var ResourceOpener = class {
         candidate2
       );
       if (!realPath) {
-        new import_obsidian28.Notice(`Unsafe vault symlink refused: ${target}`);
+        new import_obsidian29.Notice(`Unsafe vault symlink refused: ${target}`);
         return void 0;
       }
     }
     const file = this.app.vault.getAbstractFileByPath(target);
     if (!file) {
-      new import_obsidian28.Notice(`File unavailable: ${target}`);
+      new import_obsidian29.Notice(`File unavailable: ${target}`);
       return void 0;
     }
     let existing = null;
@@ -72704,16 +72915,16 @@ var ResourceOpener = class {
       try {
         view.setEphemeralState(pageState(destination));
       } catch (_) {
-        new import_obsidian28.Notice(`Go to ${destination.label}.`);
+        new import_obsidian29.Notice(`Go to ${destination.label}.`);
         return;
       }
-      new import_obsidian28.Notice(`Page requested \u2014 go to ${destination.label} if the viewer did not move.`);
+      new import_obsidian29.Notice(`Page requested \u2014 go to ${destination.label} if the viewer did not move.`);
       return;
     }
     try {
       await leaf.openFile(file, { eState: pageState(destination) });
     } catch (_) {
-      new import_obsidian28.Notice(`Go to ${destination.label}.`);
+      new import_obsidian29.Notice(`Go to ${destination.label}.`);
       return;
     }
     this.announceDestination(leaf, destination);
@@ -72721,52 +72932,52 @@ var ResourceOpener = class {
   /** Only a viewer that can be positioned is told it landed there. */
   announceDestination(leaf, destination) {
     void leaf;
-    new import_obsidian28.Notice(`Opened \u2014 go to ${destination.label}.`);
+    new import_obsidian29.Notice(`Opened \u2014 go to ${destination.label}.`);
   }
   isCodePath(path) {
-    if (!fs6.existsSync(path)) return false;
-    const extension = foldCase(nodePath7.extname(path));
+    if (!fs7.existsSync(path)) return false;
+    const extension = foldCase(nodePath8.extname(path));
     return !extension || CODE_EXTENSIONS.has(extension);
   }
   async openSystemPath(path, successMessage) {
     const error = await import_electron2.shell.openPath(path);
     if (error) {
-      new import_obsidian28.Notice(`Could not open file: ${error}`);
+      new import_obsidian29.Notice(`Could not open file: ${error}`);
       return false;
     }
-    new import_obsidian28.Notice(successMessage);
+    new import_obsidian29.Notice(successMessage);
     return true;
   }
   async openCodePath(path) {
     try {
       await import_electron2.shell.openExternal(visualStudioCodeUrl(path));
-      new import_obsidian28.Notice("Opened in Visual Studio Code.");
+      new import_obsidian29.Notice("Opened in Visual Studio Code.");
       return true;
     } catch (_) {
-      new import_obsidian28.Notice("Visual Studio Code was unavailable; opening in the system app instead.");
+      new import_obsidian29.Notice("Visual Studio Code was unavailable; opening in the system app instead.");
       return this.openSystemPath(path, "Opened in the system app.");
     }
   }
   openPreferredLocalPath(path, systemMessage) {
     let realPath = "";
     try {
-      realPath = fs6.realpathSync(path);
+      realPath = fs7.realpathSync(path);
     } catch (_) {
-      new import_obsidian28.Notice(`File unavailable: ${path || "unknown path"}`);
+      new import_obsidian29.Notice(`File unavailable: ${path || "unknown path"}`);
       return Promise.resolve(false);
     }
     return this.isCodePath(realPath) ? this.openCodePath(realPath) : this.openSystemPath(realPath, systemMessage);
   }
   async openExternalPath(path, successMessage = "Opened in the default app.") {
-    if (!path || !fs6.existsSync(path)) {
-      new import_obsidian28.Notice(`File unavailable: ${path || "unknown path"}`);
+    if (!path || !fs7.existsSync(path)) {
+      new import_obsidian29.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
     }
     let realPath = "";
     try {
-      realPath = fs6.realpathSync(path);
+      realPath = fs7.realpathSync(path);
     } catch (_) {
-      new import_obsidian28.Notice(`File unavailable: ${path || "unknown path"}`);
+      new import_obsidian29.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
     }
     return this.openSystemPath(realPath, successMessage);
@@ -72774,33 +72985,51 @@ var ResourceOpener = class {
   /** Evidence records carry a path relative to Core's material lookup root. */
   openMaterialReferencePath(path, destination) {
     if (!path || path.startsWith("/") || path.includes("\\") || path.split("/").includes("..")) {
-      new import_obsidian28.Notice(`Unsafe material reference refused: ${path || "unknown path"}`);
+      new import_obsidian29.Notice(`Unsafe material reference refused: ${path || "unknown path"}`);
       return false;
     }
     const vault = this.app.vault.adapter.getBasePath();
-    const aliases = nodePath7.resolve(nodePath7.dirname(vault), "materials", ".flat");
+    const aliases = nodePath8.resolve(nodePath8.dirname(vault), "materials", ".flat");
     let hasAliases;
     try {
-      hasAliases = fs6.lstatSync(aliases, { throwIfNoEntry: false })?.isDirectory() === true;
+      hasAliases = fs7.lstatSync(aliases, { throwIfNoEntry: false })?.isDirectory() === true;
     } catch (_) {
-      new import_obsidian28.Notice(`Material reference unavailable: ${path}`);
+      new import_obsidian29.Notice(`Material reference unavailable: ${path}`);
       return false;
     }
-    return this.openMaterialPath(nodePath7.join(hasAliases ? "materials/.flat" : "materials", path), destination);
+    return this.openMaterialPath(nodePath8.join(hasAliases ? "materials/.flat" : "materials", path), destination);
+  }
+  /** Resolve one materials-relative file inside `<LearningOS>/materials`, or null if missing/unsafe. */
+  resolveContainedMaterialFile(relpath) {
+    const vault = this.app.vault.adapter.getBasePath();
+    const learningRoot = nodePath8.dirname(vault);
+    const materialsRoot = nodePath8.resolve(learningRoot, "materials");
+    const fullPath = nodePath8.resolve(materialsRoot, relpath || "");
+    const relative4 = nodePath8.relative(materialsRoot, fullPath);
+    if (!relpath || relative4.startsWith("..") || nodePath8.isAbsolute(relative4)) {
+      return null;
+    }
+    const realPath = resolvedWithin(materialsRoot, fullPath);
+    if (!realPath) return null;
+    try {
+      return fs7.statSync(realPath).isFile() ? realPath : null;
+    } catch (_) {
+      return null;
+    }
   }
   openMaterialPath(path, destination = null) {
     const vault = this.app.vault.adapter.getBasePath();
-    const learningRoot = nodePath7.dirname(vault);
-    const materialsRoot = nodePath7.resolve(learningRoot, "materials");
-    const fullPath = nodePath7.resolve(learningRoot, path || "");
-    const relative4 = nodePath7.relative(materialsRoot, fullPath);
-    if (!path || relative4.startsWith("..") || nodePath7.isAbsolute(relative4)) {
-      new import_obsidian28.Notice(`Unsafe material path refused: ${path || "unknown path"}`);
+    const learningRoot = nodePath8.dirname(vault);
+    const materialsRoot = nodePath8.resolve(learningRoot, "materials");
+    const fullPath = nodePath8.resolve(learningRoot, path || "");
+    const relative4 = nodePath8.relative(materialsRoot, fullPath);
+    if (!path || relative4.startsWith("..") || nodePath8.isAbsolute(relative4)) {
+      new import_obsidian29.Notice(`Unsafe material path refused: ${path || "unknown path"}`);
       return false;
     }
     const realPath = resolvedWithin(materialsRoot, fullPath);
     if (!realPath) {
-      new import_obsidian28.Notice(`Unsafe material symlink refused: ${path || "unknown path"}`);
+      new import_obsidian29.Notice(`Unsafe material symlink refused: ${path || "unknown path"}`);
       return false;
     }
     return this.openExternalPath(
@@ -72809,22 +73038,22 @@ var ResourceOpener = class {
     );
   }
   openAuthoredPath(path) {
-    const extension = foldCase(nodePath7.extname(path || ""));
+    const extension = foldCase(nodePath8.extname(path || ""));
     if ([".md", ".pdf", ".canvas", ".base"].includes(extension)) return this.openVaultPath(path);
     const base = this.app.vault.adapter.getBasePath();
-    const fullPath = nodePath7.resolve(base, path || "");
-    const relative4 = nodePath7.relative(base, fullPath);
-    if (!path || relative4.startsWith("..") || nodePath7.isAbsolute(relative4)) {
-      new import_obsidian28.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
+    const fullPath = nodePath8.resolve(base, path || "");
+    const relative4 = nodePath8.relative(base, fullPath);
+    if (!path || relative4.startsWith("..") || nodePath8.isAbsolute(relative4)) {
+      new import_obsidian29.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
       return false;
     }
-    if (!fs6.existsSync(fullPath)) {
-      new import_obsidian28.Notice(`File unavailable: ${path || "unknown path"}`);
+    if (!fs7.existsSync(fullPath)) {
+      new import_obsidian29.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
     }
     const realPath = resolvedWithin(base, fullPath);
     if (!realPath) {
-      new import_obsidian28.Notice(`Unsafe vault symlink refused: ${path || "unknown path"}`);
+      new import_obsidian29.Notice(`Unsafe vault symlink refused: ${path || "unknown path"}`);
       return false;
     }
     return this.openPreferredLocalPath(
@@ -72848,29 +73077,29 @@ var ResourceOpener = class {
     if (resource.url) {
       const url = safeWebUrl(resource.url);
       if (!url) {
-        new import_obsidian28.Notice(`Refused an unsupported link: ${String(resource.url).slice(0, 80)}`);
+        new import_obsidian29.Notice(`Refused an unsupported link: ${String(resource.url).slice(0, 80)}`);
         return false;
       }
       return Promise.resolve(import_electron2.shell.openExternal(url.href)).catch(() => {
-        new import_obsidian28.Notice("Could not open the link in your browser.");
+        new import_obsidian29.Notice("Could not open the link in your browser.");
         return false;
       });
     }
     if (materialPath.trim()) {
-      new import_obsidian28.Notice(resource.material_exists === false ? `File unavailable: ${materialPath.trim()}` : "Choose an exact file from this material collection.");
+      new import_obsidian29.Notice(resource.material_exists === false ? `File unavailable: ${materialPath.trim()}` : "Choose an exact file from this material collection.");
     } else if (vaultPath.trim().toLowerCase().startsWith("material://")) {
-      new import_obsidian28.Notice(`Refused an unresolved material link: ${vaultPath.trim().slice(0, 80)}`);
+      new import_obsidian29.Notice(`Refused an unresolved material link: ${vaultPath.trim().slice(0, 80)}`);
     } else if (vaultPath.trim()) {
-      new import_obsidian28.Notice("Choose an exact file from this vault collection.");
+      new import_obsidian29.Notice("Choose an exact file from this vault collection.");
     }
     return false;
   }
   copyText(value) {
     try {
       void navigator.clipboard.writeText(value);
-      new import_obsidian28.Notice(`Copied ${value}`);
+      new import_obsidian29.Notice(`Copied ${value}`);
     } catch (_) {
-      new import_obsidian28.Notice(value);
+      new import_obsidian29.Notice(value);
     }
   }
 };
@@ -72882,7 +73111,7 @@ function isRecord5(value) {
 function projectedText(value) {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
-var MANIFEST_PATH = "generated/manifest.json";
+var MANIFEST_PATH2 = "generated/manifest.json";
 function emptyStoreIndexes() {
   return {
     archivedModuleIds: /* @__PURE__ */ new Set(),
@@ -73023,7 +73252,7 @@ var ManifestStore = class {
   /** The manifest file's `mtime:size`, or null when the host cannot say. */
   async manifestFile() {
     try {
-      const stat = await this.app.vault.adapter.stat?.(MANIFEST_PATH);
+      const stat = await this.app.vault.adapter.stat?.(MANIFEST_PATH2);
       return stat ? `${stat.mtime}:${stat.size}` : null;
     } catch {
       return null;
@@ -73044,12 +73273,12 @@ var ManifestStore = class {
   async load() {
     const request = ++this.loadVersion;
     try {
-      if (!await this.app.vault.adapter.exists(MANIFEST_PATH)) {
+      if (!await this.app.vault.adapter.exists(MANIFEST_PATH2)) {
         throw new Error("Projection unavailable \u2014 rebuild it to continue.");
       }
       const file = await this.manifestFile();
       const parsed = JSON.parse(
-        await this.app.vault.adapter.read(MANIFEST_PATH)
+        await this.app.vault.adapter.read(MANIFEST_PATH2)
       );
       const generated = isRecord5(parsed) && isRecord5(parsed._generated) ? parsed._generated : null;
       const version = generated?.contract_version;
@@ -73467,7 +73696,7 @@ function restoreBlockedNotice(classification) {
       return "LearningOS found an unreadable record of an unfinished write and will not send anything until it is reviewed. Open Diagnostics \u2192 Gateway recovery.";
   }
 }
-var LearningOSUI = class extends import_obsidian29.Plugin {
+var LearningOSUI = class extends import_obsidian30.Plugin {
   lastAiPrompt = "";
   /** Set when startup found an unusable record; the app registers read-only. */
   recoveryBlocked = false;
@@ -73895,7 +74124,7 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
       if (base) {
         const target = resolveExistingSafeVaultPath(base, relative4);
         if (target === null) return null;
-        const flags = fs7.constants.O_RDONLY | (fs7.constants.O_NOFOLLOW ?? 0);
+        const flags = fs8.constants.O_RDONLY | (fs8.constants.O_NOFOLLOW ?? 0);
         const handle = await (0, import_promises4.open)(target, flags);
         try {
           const openedStat = await handle.stat();
@@ -73938,7 +74167,7 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
     const basePath = adapter.getBasePath();
     if (basePath) {
       for (const staged of [staging, `${staging}/manifest.json`, `${staging}/data.json`]) {
-        const stat = fs7.lstatSync(nodePath8.join(basePath, staged), { throwIfNoEntry: false });
+        const stat = fs8.lstatSync(nodePath9.join(basePath, staged), { throwIfNoEntry: false });
         if (stat?.isSymbolicLink()) {
           throw new Error("Staged restore files must not be symlinks.");
         }
@@ -73959,8 +74188,8 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
     const result = await projectPluginStateForRestore(source, {
       executableExists: (path) => {
         try {
-          if (!nodePath8.isAbsolute(path) || !fs7.statSync(path).isFile()) return false;
-          fs7.accessSync(path, fs7.constants.X_OK);
+          if (!nodePath9.isAbsolute(path) || !fs8.statSync(path).isFile()) return false;
+          fs8.accessSync(path, fs8.constants.X_OK);
           return true;
         } catch (_) {
           return false;
@@ -74101,7 +74330,7 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
   /** Every Notice the gateway and recovery paths raise goes through here. */
   notify(message2) {
     if (!this.isLifecycleActive()) return;
-    new import_obsidian29.Notice(message2);
+    new import_obsidian30.Notice(message2);
   }
   /**
    * Finish, or refuse to finish, whatever the last session left in flight.
@@ -74361,7 +74590,7 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
   async archiveStaleRecovery() {
     const state = this.recovery.state;
     if (!canArchiveStaleRecovery(state)) {
-      new import_obsidian29.Notice("Only a verified stale unconfirmed request can be archived.");
+      new import_obsidian30.Notice("Only a verified stale unconfirmed request can be archived.");
       return;
     }
     const { evidence: evidence2, validatedEntry, validatedPrepare, error: storedReason } = state;
@@ -74470,7 +74699,7 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
     });
     this.refreshRecoveryBlocked();
     this.redrawApplicationViews();
-    new import_obsidian29.Notice(
+    new import_obsidian30.Notice(
       this.recovery.unresolved ? "Recovery state updated; open Diagnostics \u2192 Gateway recovery for details." : "Stale unresolved request archived as non-executable evidence; canonical writes are unblocked."
     );
   }
@@ -74482,30 +74711,30 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
   async retryRecoveredWrite() {
     if (this.settingsCoordinator?.startupFault) {
       this.recoveryBlocked = true;
-      new import_obsidian29.Notice(startupIntegrityNotice(this.settingsCoordinator.startupFault));
+      new import_obsidian30.Notice(startupIntegrityNotice(this.settingsCoordinator.startupFault));
       return;
     }
     if (this.settingsCoordinator?.uncertainty) {
       this.recoveryBlocked = true;
-      new import_obsidian29.Notice("LearningOS cannot replay or settle recovery while a prior plugin settings publication is unverified. Restart Obsidian to re-verify settings from disk.");
+      new import_obsidian30.Notice("LearningOS cannot replay or settle recovery while a prior plugin settings publication is unverified. Restart Obsidian to re-verify settings from disk.");
       return;
     }
     if (!this.recovery.unresolved) {
-      new import_obsidian29.Notice("There is no unresolved Gateway write.");
+      new import_obsidian30.Notice("There is no unresolved Gateway write.");
       return;
     }
     const state = this.recovery.state;
     if (state.kind === "archive-corrupt") {
       this.recoveryBlocked = true;
-      new import_obsidian29.Notice(state.error);
+      new import_obsidian30.Notice(state.error);
       return;
     }
     if (state.kind === "malformed") {
-      new import_obsidian29.Notice("The stored record is unreadable, so LearningOS cannot replay it. It is kept exactly as written.");
+      new import_obsidian30.Notice("The stored record is unreadable, so LearningOS cannot replay it. It is kept exactly as written.");
       return;
     }
     if (state.kind === "restore-blocked") {
-      new import_obsidian29.Notice(state.error);
+      new import_obsidian30.Notice(state.error);
       return;
     }
     if (state.kind === "ai-prepare") {
@@ -74563,7 +74792,7 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
       });
       this.refreshRecoveryBlocked();
       if (!this.recovery.unresolved) this.redrawApplicationViews();
-      new import_obsidian29.Notice("The recovered Gateway write is settled.");
+      new import_obsidian30.Notice("The recovered Gateway write is settled.");
     } catch (error) {
       this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
@@ -74573,19 +74802,19 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
           message: errorMessage4(error)
         });
       }
-      new import_obsidian29.Notice(errorMessage4(error));
+      new import_obsidian30.Notice(errorMessage4(error));
     }
   }
   /** Re-check Core read-only evidence for `unavailable` or `inconsistent-confirmation` restore blocks. */
   async recheckRestoredEvidence() {
     const state = this.recovery.state;
     if (state.kind !== "restore-blocked" || state.classification !== "unavailable" && state.classification !== "inconsistent-confirmation") {
-      new import_obsidian29.Notice("No re-checkable restore evidence is pending.");
+      new import_obsidian30.Notice("No re-checkable restore evidence is pending.");
       return;
     }
     const { classification, evidence: evidence2, validatedEntry, validatedPrepare } = state;
     if (!validatedEntry && !validatedPrepare) {
-      new import_obsidian29.Notice("The stored restore evidence could not be validated locally and cannot be queried.");
+      new import_obsidian30.Notice("The stored restore evidence could not be validated locally and cannot be queried.");
       return;
     }
     try {
@@ -74658,13 +74887,13 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
       });
       this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
-      new import_obsidian29.Notice(
+      new import_obsidian30.Notice(
         this.recovery.unresolved ? "Core evidence was updated; open Diagnostics \u2192 Gateway recovery for next steps." : "Core confirmed the prior write and LearningOS settled recovery."
       );
     } catch (error) {
       this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
-      new import_obsidian29.Notice(errorMessage4(error));
+      new import_obsidian30.Notice(errorMessage4(error));
     }
   }
   /**
@@ -74724,10 +74953,10 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
     try {
       const base = this.app.vault.adapter.getBasePath?.();
       if (typeof base !== "string" || !base.trim()) return;
-      const dir = nodePath8.join(base, "operations", "diagnostics");
-      fs7.mkdirSync(dir, { recursive: true });
-      fs7.appendFileSync(
-        nodePath8.join(dir, "traces.jsonl"),
+      const dir = nodePath9.join(base, "operations", "diagnostics");
+      fs8.mkdirSync(dir, { recursive: true });
+      fs8.appendFileSync(
+        nodePath9.join(dir, "traces.jsonl"),
         `${JSON.stringify(storeEnvelope(event))}
 `,
         "utf8"
@@ -74812,7 +75041,7 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
     this.gateway.assertLifecycleActive();
     let rebuildError = null;
     if (observed !== confirmation.snapshot_after) {
-      new import_obsidian29.Notice("LearningOS is rebuilding the projection so the confirmed write becomes visible.");
+      new import_obsidian30.Notice("LearningOS is rebuilding the projection so the confirmed write becomes visible.");
       try {
         await this.gateway.call(["generate"], { expectJson: false });
       } catch (error) {
@@ -74856,7 +75085,7 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
       );
     }
     if (observed !== confirmation.snapshot_after) {
-      new import_obsidian29.Notice("Recovered the prior write; newer canonical changes are also present.");
+      new import_obsidian30.Notice("Recovered the prior write; newer canonical changes are also present.");
     }
     await this.recovery.settleConfirmed(owner);
     this.refreshRecoveryBlocked();
@@ -74946,7 +75175,7 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
    * draft stays intact for one deliberate reconciliation and retry.
    */
   async refreshAfterConflict() {
-    new import_obsidian29.Notice("Canonical files changed since this view loaded \u2014 refreshing them. Your draft was kept; review it before retrying.");
+    new import_obsidian30.Notice("Canonical files changed since this view loaded \u2014 refreshing them. Your draft was kept; review it before retrying.");
     await this.gateway.call(["generate"], { expectJson: false });
     await this.reloadStore();
   }
@@ -74958,9 +75187,9 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
         await this.gateway.call(["generate"], { expectJson: false });
         await this.reloadStore();
       });
-      new import_obsidian29.Notice("LearningOS projection rebuilt.");
+      new import_obsidian30.Notice("LearningOS projection rebuilt.");
     } catch (error) {
-      new import_obsidian29.Notice(errorMessage4(error));
+      new import_obsidian30.Notice(errorMessage4(error));
     }
   }
   async reviewSessionEnd() {
@@ -74975,7 +75204,7 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
       }).open();
       return review2;
     } catch (error) {
-      new import_obsidian29.Notice(errorMessage4(error));
+      new import_obsidian30.Notice(errorMessage4(error));
       return null;
     }
   }
@@ -74993,7 +75222,7 @@ var LearningOSUI = class extends import_obsidian29.Plugin {
     if (leaf && originLeaf) {
       this.resources.returnWhenClosed(leaf, originLeaf, focusId);
       if (returnLabel) {
-        new import_obsidian29.Notice(`Opened ${view.mode === "preview" ? "read-only" : "for editing"} \u2014 close this tab to return to ${returnLabel}.`);
+        new import_obsidian30.Notice(`Opened ${view.mode === "preview" ? "read-only" : "for editing"} \u2014 close this tab to return to ${returnLabel}.`);
       }
     }
     return leaf;
@@ -75087,7 +75316,7 @@ The active file is supplementary context only. Use only action-specific Learning
     if (agent?.sendToChat) await agent.sendToChat(prompt);
     else {
       this.copyText(prompt);
-      new import_obsidian29.Notice("Scoped prompt copied. Open Agentic Copilot to continue.");
+      new import_obsidian30.Notice("Scoped prompt copied. Open Agentic Copilot to continue.");
     }
     return prompt;
   }

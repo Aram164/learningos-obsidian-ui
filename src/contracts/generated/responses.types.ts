@@ -629,6 +629,7 @@ export type UiResponses_MaterialSpanFileWire = {
   readonly layout_text?: string;
   readonly layout_truncated?: boolean;
   readonly material_uri: string;
+  readonly open_url?: string;
   readonly page_total?: unknown;
   readonly pages?: unknown;
   readonly reason?: unknown;

@@ -128,6 +128,10 @@ declare module 'obsidian' {
       path: string,
     ): Promise<boolean>;
 
+    stat?(
+      path: string,
+    ): Promise<{ mtime: number; size: number } | null>;
+
     read(
       path: string,
     ): Promise<string>;
@@ -386,6 +390,22 @@ declare module 'obsidian' {
     element: Element,
     iconId: string,
   ): void;
+
+  export function parseYaml(yaml: string): unknown;
+
+  export interface PdfDocumentProxy {
+    readonly numPages: number;
+    destroy?(): Promise<void> | void;
+  }
+
+  export interface PdfJsModule {
+    getDocument(src: { data: Uint8Array }): {
+      promise: Promise<PdfDocumentProxy>;
+      destroy?(): Promise<void> | void;
+    };
+  }
+
+  export function loadPdfJs(): Promise<PdfJsModule>;
 }
 
 declare module 'electron' {
@@ -501,6 +521,14 @@ declare module 'node:fs' {
   export function readdirSync(
     path: string,
   ): string[];
+
+  export interface ReadStream {
+    on(event: 'data', listener: (chunk: Uint8Array) => void): this;
+    on(event: 'end', listener: () => void): this;
+    on(event: 'error', listener: (error: Error) => void): this;
+  }
+
+  export function createReadStream(path: string): ReadStream;
 
   export function readdirSync(
     path: string,
