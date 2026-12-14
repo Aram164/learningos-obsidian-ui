@@ -44,12 +44,6 @@ export interface GatewayResponseIdentityV2 {
   capability: string;
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
-}
-
 function nonEmpty(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
@@ -216,8 +210,9 @@ export function gatewayApprovalSubject(
   expectedSnapshot: string,
   expectedRevisions: Readonly<Record<string, number>>,
   payload: Record<string, unknown>,
+  sessionId?: string,
 ): Record<string, unknown> {
-  return {
+  const subject: Record<string, unknown> = {
     schema_version: GATEWAY_SCHEMA_VERSION,
     capability,
     channel: 'ui',
@@ -225,16 +220,81 @@ export function gatewayApprovalSubject(
     expected_revisions: expectedRevisions,
     payload,
   };
+  // Core covers the sealed session only when the envelope carries one, so an
+  // envelope without it hashes exactly as it always did (intent_subject).
+  if (sessionId !== undefined) subject.session_id = sessionId;
+  return subject;
 }
 
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  const object = record(value);
-  if (!object) return value;
-  return Object.fromEntries(
-    Object.keys(object).sort(unicodeCodePointCompare)
-      .map((key) => [key, canonical(object[key])]),
-  );
+function hasLoneSurrogate(text: string): boolean {
+  for (let index = 0; index < text.length; index += 1) {
+    const unit = text.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = text.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      index += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function plainRecord(value: object): Record<string, unknown> | null {
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return null;
+  return value as Record<string, unknown>;
+}
+
+/**
+ * Serialize exactly as Core's ``json.dumps(sort_keys=True,
+ * separators=(",", ":"), ensure_ascii=False)`` does for the approval subject.
+ *
+ * A direct serializer replaces ``JSON.stringify(canonical(value))`` because
+ * that pair silently disagreed with Core in both directions: JS sorts UTF-16
+ * code units unless re-keyed, drops ``undefined`` members, rounds nothing but
+ * accepts values Python never emits, and escapes lone surrogates instead of
+ * refusing them. Anything this function cannot prove Core would emit throws,
+ * so an unrepresentable subject can never be signed with a digest Core will
+ * treat as a different intent.
+ */
+export function canonicalJson(value: unknown): string {
+  if (value === null) return 'null';
+  switch (typeof value) {
+    case 'boolean':
+      return value ? 'true' : 'false';
+    case 'string':
+      if (hasLoneSurrogate(value)) {
+        throw new TypeError('canonicalJson refuses a lone surrogate');
+      }
+      return JSON.stringify(value);
+    case 'number':
+      if (!Number.isSafeInteger(value) || Object.is(value, -0)) {
+        throw new TypeError(`canonicalJson refuses a non-integer JSON number: ${String(value)}`);
+      }
+      return String(value);
+    case 'object': {
+      if (Array.isArray(value)) {
+        return `[${value.map((item) => canonicalJson(item === undefined ? null : item)).join(',')}]`;
+      }
+      const object = plainRecord(value);
+      if (!object) {
+        throw new TypeError('canonicalJson refuses a non-plain object');
+      }
+      const members: string[] = [];
+      for (const key of Object.keys(object).sort(unicodeCodePointCompare)) {
+        const member = object[key];
+        if (member === undefined) continue; // JSON.stringify drops it too
+        if (hasLoneSurrogate(key)) {
+          throw new TypeError('canonicalJson refuses a lone surrogate in a key');
+        }
+        members.push(`${JSON.stringify(key)}:${canonicalJson(member)}`);
+      }
+      return `{${members.join(',')}}`;
+    }
+    default:
+      throw new TypeError(`canonicalJson refuses ${typeof value}`);
+  }
 }
 
 /** Python's sort_keys compares Unicode code points, not UTF-16 code units. */
@@ -256,7 +316,7 @@ function unicodeCodePointCompare(left: string, right: string): number {
 export async function gatewaySubjectSha256(
   subject: Record<string, unknown>,
 ): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify(canonical(subject)));
+  const bytes = new TextEncoder().encode(canonicalJson(subject));
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   return `sha256:${[...new Uint8Array(digest)]
     .map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;

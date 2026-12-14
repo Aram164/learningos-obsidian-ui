@@ -678,6 +678,26 @@ function mayRollBack(error: unknown): boolean {
 }
 
 /**
+ * Restore the entries the failed cleanup removed, and only those.
+ *
+ * An entry the cleanup kept, or one the learner typed since, is never
+ * resurrected from the pre-save snapshot: the current map wins whenever it
+ * already has the key.
+ */
+function restoreMissing<T>(
+  pre: Readonly<Record<string, T>> | undefined,
+  post: Readonly<Record<string, T>> | undefined,
+  current: Record<string, T> | undefined,
+): void {
+  if (!pre || !post || !current) return;
+  for (const key of Object.keys(pre)) {
+    if (key in post || key in current) continue;
+    const value = pre[key];
+    if (value !== undefined) current[key] = value;
+  }
+}
+
+/**
  * A startup fact that refuses every write while it stands (G01a).
  *
  * `malformed-settings` means `data.json` itself is not strict JSON;
@@ -1508,32 +1528,24 @@ export class SettingsGatewayRecoveryStore extends MemoryGatewayRecoveryStore {
       this.current = previousCurrent;
       this.status = previousStatus;
 
-      const sameDraft = (a: any, b: any) => a.title === b.title && a.text === b.text;
-
-      if (!sameDraft(previousDrafts.inbox, postCleanupDrafts.inbox)) {
-        if (sameDraft(this.settings.uiDrafts.inbox, postCleanupDrafts.inbox)) {
-          this.settings.uiDrafts.inbox = previousDrafts.inbox;
-        }
+      if (!sameComposerDraft(previousDrafts.inbox, postCleanupDrafts.inbox)
+          && sameComposerDraft(this.settings.uiDrafts.inbox, postCleanupDrafts.inbox)) {
+        this.settings.uiDrafts.inbox = previousDrafts.inbox;
       }
 
-      if (!sameDraft(previousDrafts.garden, postCleanupDrafts.garden)) {
-        if (sameDraft(this.settings.uiDrafts.garden, postCleanupDrafts.garden)) {
-          this.settings.uiDrafts.garden = previousDrafts.garden;
-        }
+      if (!sameComposerDraft(previousDrafts.garden, postCleanupDrafts.garden)
+          && sameComposerDraft(this.settings.uiDrafts.garden, postCleanupDrafts.garden)) {
+        this.settings.uiDrafts.garden = previousDrafts.garden;
       }
 
-      for (const mapName of ['unitNotes', 'stages', 'doneWhen', 'abilityDrafts'] as const) {
-        const preMap = previousDrafts[mapName] as Record<string, any> | undefined;
-        const postMap = postCleanupDrafts[mapName] as Record<string, any> | undefined;
-        const currentMap = this.settings.uiDrafts[mapName] as Record<string, any> | undefined;
-        if (!preMap || !postMap || !currentMap) continue;
-
-        for (const key of Object.keys(preMap)) {
-          if (!(key in postMap) && !(key in currentMap)) {
-            currentMap[key] = preMap[key];
-          }
-        }
-      }
+      restoreMissing(previousDrafts.unitNotes, postCleanupDrafts.unitNotes,
+        this.settings.uiDrafts.unitNotes);
+      restoreMissing(previousDrafts.stages, postCleanupDrafts.stages,
+        this.settings.uiDrafts.stages);
+      restoreMissing(previousDrafts.doneWhen, postCleanupDrafts.doneWhen,
+        this.settings.uiDrafts.doneWhen);
+      restoreMissing(previousDrafts.abilityDrafts, postCleanupDrafts.abilityDrafts,
+        this.settings.uiDrafts.abilityDrafts);
 
       throw error;
     }

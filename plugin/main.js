@@ -40382,22 +40382,22 @@ function optionalString(value) {
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
 }
-function asLabel(record7, fallback = "Untitled") {
-  if (!record7) return fallback;
-  return asString(record7.title) ?? asString(record7.label) ?? asString(record7.name) ?? asString(record7.id) ?? fallback;
+function asLabel(record6, fallback = "Untitled") {
+  if (!record6) return fallback;
+  return asString(record6.title) ?? asString(record6.label) ?? asString(record6.name) ?? asString(record6.id) ?? fallback;
 }
-function projectedString(record7, ...keys) {
+function projectedString(record6, ...keys) {
   for (const key of keys) {
-    const value = record7?.[key];
+    const value = record6?.[key];
     if (typeof value === "string" && value.trim()) return value.trim();
   }
   return "";
 }
-function projectedLabel(record7, fallback = "Untitled") {
-  return projectedString(record7, "title", "label", "name", "id") || fallback;
+function projectedLabel(record6, fallback = "Untitled") {
+  return projectedString(record6, "title", "label", "name", "id") || fallback;
 }
-function projectedRecords(record7, key) {
-  const value = record7?.[key];
+function projectedRecords(record6, key) {
+  const value = record6?.[key];
   return Array.isArray(value) ? value.filter(isRecord) : [];
 }
 function stageProgress(stages) {
@@ -40495,15 +40495,15 @@ function statusTone(status) {
   const tone = STATUS_TONES[key];
   return tone ? `los-status los-status--${tone}` : "los-status";
 }
-function chip(parent, record7, onClick) {
+function chip(parent, record6, onClick) {
   const el = parent.createEl("button", {
-    cls: `los-chip los-t-${record7?.type || "record"} is-clickable`,
+    cls: `los-chip los-t-${record6?.type || "record"} is-clickable`,
     attr: { type: "button" }
   });
-  const iconName = ICONS[String(record7?.type || "")] || "circle";
+  const iconName = ICONS[String(record6?.type || "")] || "circle";
   icon(el.createSpan({ cls: "los-chip-icon" }), iconName);
-  el.createSpan({ text: record7?.title || record7?.id || "Unknown" });
-  if (onClick) el.addEventListener("click", () => onClick(record7));
+  el.createSpan({ text: record6?.title || record6?.id || "Unknown" });
+  if (onClick) el.addEventListener("click", () => onClick(record6));
   return el;
 }
 function pageHeader(parent, kicker, title2, description = "", headingId = "") {
@@ -41064,8 +41064,8 @@ function compareModules(left, right) {
   if (left.actionable !== right.actionable) return left.actionable ? -1 : 1;
   return compareStrings(left.sortKey, right.sortKey) || compareStrings(left.id, right.id);
 }
-function shortModuleLabel(record7, label) {
-  return unifiedShortModuleLabel(label, asString(record7.code)) ?? label;
+function shortModuleLabel(record6, label) {
+  return unifiedShortModuleLabel(label, asString(record6.code)) ?? label;
 }
 function edgeIdentity(relation) {
   return `${relation.from}--${relation.type}--${relation.to}`;
@@ -41124,24 +41124,24 @@ function buildAtlasGraph(store) {
     const isDeprecated = raw?.type === "concept" && raw.deprecated === true;
     if (isDeprecated) deprecatedIds.add(id);
     const deprecatedRecord = isDeprecated ? raw ?? null : deprecatedIds.has(id) ? store.deprecatedConceptRecord?.(id) ?? null : null;
-    const record7 = raw && !isDeprecated ? raw : null;
-    const label = record7 ? asLabel(record7, id) : id;
-    const aliases = Array.isArray(record7?.aliases) ? record7.aliases.filter((value) => typeof value === "string" && Boolean(value)) : [];
+    const record6 = raw && !isDeprecated ? raw : null;
+    const label = record6 ? asLabel(record6, id) : id;
+    const aliases = Array.isArray(record6?.aliases) ? record6.aliases.filter((value) => typeof value === "string" && Boolean(value)) : [];
     const concept = {
       id,
       label,
       sortKey: normalizedSortKey(label),
       aliases,
-      record: record7 ?? null,
+      record: record6 ?? null,
       deprecatedRecord
     };
     conceptById.set(id, concept);
     return concept;
   };
-  for (const record7 of store.of("concept")) {
-    const id = asString(record7.id);
+  for (const record6 of store.of("concept")) {
+    const id = asString(record6.id);
     if (!id) continue;
-    if (record7.deprecated === true || deprecatedIds.has(id)) {
+    if (record6.deprecated === true || deprecatedIds.has(id)) {
       deprecatedIds.add(id);
       continue;
     }
@@ -41163,8 +41163,8 @@ function buildAtlasGraph(store) {
     remember(edge.from);
     remember(edge.to);
     if (edge.source && !resolvedSources.has(edge.source)) {
-      const record7 = store.get(edge.source);
-      if (record7) resolvedSources.set(edge.source, record7);
+      const record6 = store.get(edge.source);
+      if (record6) resolvedSources.set(edge.source, record6);
     }
     if (edge.status !== "active") {
       push(historyEdges, edge.from, edge);
@@ -41196,16 +41196,16 @@ function buildAtlasGraph(store) {
     push(modulesByConcept, conceptId, moduleId);
     push(conceptsByModule, moduleId, conceptId);
   }
-  const modules = store.modules().flatMap((record7) => {
-    const id = asString(record7.id);
+  const modules = store.modules().flatMap((record6) => {
+    const id = asString(record6.id);
     if (!id) return [];
-    const label = asLabel(record7, id);
+    const label = asLabel(record6, id);
     return [{
       id,
       label,
-      shortLabel: shortModuleLabel(record7, label),
+      shortLabel: shortModuleLabel(record6, label),
       sortKey: normalizedSortKey(label),
-      actionable: record7.is_actionable === true,
+      actionable: record6.is_actionable === true,
       conceptCount: conceptsByModule.get(id)?.length ?? 0
     }];
   }).sort(compareModules);
@@ -41274,12 +41274,12 @@ function studyOrderSentence(graph, edge) {
 }
 function provenanceOf(graph, edge) {
   if (!edge.source) return { state: "undocumented" };
-  const record7 = graph.resolvedSources.get(edge.source);
-  return record7 ? {
+  const record6 = graph.resolvedSources.get(edge.source);
+  return record6 ? {
     state: "resolved",
     sourceId: edge.source,
-    label: asLabel(record7, edge.source),
-    record: record7
+    label: asLabel(record6, edge.source),
+    record: record6
   } : { state: "unresolved", sourceId: edge.source };
 }
 function evidenceFor(graph, moduleId, conceptId) {
@@ -42052,8 +42052,8 @@ function isAtlasDepth(value) {
   return ATLAS_DEPTHS.includes(value);
 }
 function asLibrarySourceFilters(value) {
-  const record7 = typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
-  const read = (key) => typeof record7[key] === "string" ? record7[key] : "";
+  const record6 = typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+  const read = (key) => typeof record6[key] === "string" ? record6[key] : "";
   return {
     domain: read("domain"),
     topic: read("topic"),
@@ -42687,9 +42687,9 @@ function openAnswer(ctx, origin) {
   void ctx.plugin.openNoteAt(path, { line: ctx.item.line ?? null, mode: "preview" }, origin, ctx.item.label);
 }
 function populatePickerForSource(plugin, picker, sourceId) {
-  const record7 = plugin.store.get(sourceId);
-  const alias = registeredPath(asString(record7?.material));
-  const folder2 = asString(record7?.material_path);
+  const record6 = plugin.store.get(sourceId);
+  const alias = registeredPath(asString(record6?.material));
+  const folder2 = asString(record6?.material_path);
   picker.input.empty();
   picker.wrap.hidden = true;
   if (/\.pdf$/i.test(alias)) return alias;
@@ -42736,9 +42736,9 @@ function renderVerification(parent, ctx) {
   const source = control(official, "Primary evidence source", "select");
   source.input.createEl("option", { text: "Choose a linked source", attr: { value: "" } });
   for (const id of asStrings(note.sources)) {
-    const record7 = plugin.store.get(id);
-    if (record7?.type !== "source") continue;
-    source.input.createEl("option", { text: asLabel(record7, id), attr: { value: id } });
+    const record6 = plugin.store.get(id);
+    if (record6?.type !== "source") continue;
+    source.input.createEl("option", { text: asLabel(record6, id), attr: { value: id } });
   }
   source.input.value = formState.fields.sourceId;
   const picker = control(
@@ -42972,7 +42972,7 @@ function renderVerification(parent, ctx) {
       page: Number(page.input.value),
       quote: quote.input.value.trim()
     } : null;
-    const record7 = {
+    const record6 = {
       item_id: item.item_id,
       expected_old: item.stored_row,
       new_status,
@@ -42989,7 +42989,7 @@ function renderVerification(parent, ctx) {
       practiceIndexRevision: ctx.context.practice_index_revision,
       contentSha256: item.content_sha256,
       expectedOldJson: JSON.stringify(item.stored_row ?? null),
-      record: record7,
+      record: record6,
       binding,
       methodTitle,
       recordedNow: capitalized(asString(stored?.status) ?? "unverified"),
@@ -43606,8 +43606,8 @@ function domainRank(catalog) {
     return at < 0 ? order.length : at;
   };
 }
-function noteDomain(record7) {
-  return asText(record7.domain_bucket) ?? CROSS_DOMAIN;
+function noteDomain(record6) {
+  return asText(record6.domain_bucket) ?? CROSS_DOMAIN;
 }
 
 // src/features/atlas/domains.ts
@@ -43630,11 +43630,11 @@ var AUTHOR_LABELS = {
 };
 var INITIAL_ROWS = 20;
 var count = (amount, singular, plural4 = singular.endsWith("shelf") ? `${singular.slice(0, -5)}shelves` : `${singular}s`) => `${amount} ${amount === 1 ? singular : plural4}`;
-var roleOf = (record7) => asText(record7.role) ?? "unrecorded";
-var authorOf = (record7) => asText(record7.authorship) ?? "unrecorded";
+var roleOf = (record6) => asText(record6.role) ?? "unrecorded";
+var authorOf = (record6) => asText(record6.authorship) ?? "unrecorded";
 var roleLabel = (role) => ROLE_LABELS[role] ?? role;
 var authorLabel = (author) => AUTHOR_LABELS[author] ?? author;
-var title = (record7) => asText(record7.title) ?? asText(record7.id) ?? "Untitled record";
+var title = (record6) => asText(record6.title) ?? asText(record6.id) ?? "Untitled record";
 var prose = (value) => {
   const text5 = asText(value)?.trim() ?? "";
   return text5.startsWith("<!--") ? "" : text5;
@@ -44650,10 +44650,10 @@ function projectionLabels(store) {
   return {
     concept: (id) => asString(store.get(id)?.title),
     module: (id) => {
-      const record7 = store.get(id);
+      const record6 = store.get(id);
       return shortModuleLabel2(
-        asString(record7?.title),
-        asString(record7?.code),
+        asString(record6?.title),
+        asString(record6?.code),
         id.replace(/^module-/, "")
       );
     }
@@ -46830,8 +46830,8 @@ function conceptIds(value) {
 }
 function sourceNamesConcept(source, conceptId) {
   return Array.isArray(source.evaluations) && source.evaluations.some((evaluation) => {
-    const record7 = objectValue(evaluation);
-    return record7 ? conceptIds(record7.concepts).includes(conceptId) : false;
+    const record6 = objectValue(evaluation);
+    return record6 ? conceptIds(record6.concepts).includes(conceptId) : false;
   });
 }
 function byLabel(left, right) {
@@ -46843,7 +46843,7 @@ function buildConceptContext(store, conceptId) {
   return { notes, sources };
 }
 function linkedConceptNotes(store, conceptId) {
-  return store.related(conceptId).map((row2) => row2.rec).filter((record7) => record7?.type === "note").sort(byLabel);
+  return store.related(conceptId).map((row2) => row2.rec).filter((record6) => record6?.type === "note").sort(byLabel);
 }
 
 // src/features/atlas/questions.ts
@@ -46867,19 +46867,19 @@ function compare(left, right) {
 }
 function collectQuestions(store, graph) {
   const questions = [];
-  for (const record7 of store.of("note")) {
-    const block2 = asRecord(record7.atlas_question);
+  for (const record6 of store.of("note")) {
+    const block2 = asRecord(record6.atlas_question);
     if (!block2) continue;
-    const noteId = asString(record7.id);
+    const noteId = asString(record6.id);
     const state = asString(block2.state);
     const target = readTarget(block2.target);
     if (!noteId || !target) continue;
     if (state !== "open" && state !== "resolved") continue;
     questions.push({
       noteId,
-      title: asString(record7.title) ?? noteId,
-      body: asString(record7.summary) ?? "",
-      path: asString(record7.path) ?? "",
+      title: asString(record6.title) ?? noteId,
+      body: asString(record6.summary) ?? "",
+      path: asString(record6.path) ?? "",
       state,
       target,
       answerNotes: asStrings(block2.answer_notes),
@@ -47104,7 +47104,7 @@ function renderEndpoint(parent, host, graph, draft, end) {
   const paint = () => {
     results.empty();
     const query = draft.search.trim();
-    const eligible = (query ? host.plugin.store.search(query, ["concept"]).map((record7) => asString(record7.id)).filter((id) => Boolean(id)) : graph.concepts.map((concept) => concept.id)).filter((id) => id !== draft[end === "from" ? "to" : "from"]);
+    const eligible = (query ? host.plugin.store.search(query, ["concept"]).map((record6) => asString(record6.id)).filter((id) => Boolean(id)) : graph.concepts.map((concept) => concept.id)).filter((id) => id !== draft[end === "from" ? "to" : "from"]);
     const matches3 = eligible.slice(0, 12);
     if (!matches3.length) {
       results.createDiv({
@@ -47268,14 +47268,14 @@ function setUnitMode(host, unitId, mode) {
 }
 
 // src/features/atlas/inspector.ts
-function aliasesOf(record7) {
-  return Array.isArray(record7?.aliases) ? record7.aliases.map((value) => asString(value)).filter((value) => Boolean(value)) : [];
+function aliasesOf(record6) {
+  return Array.isArray(record6?.aliases) ? record6.aliases.map((value) => asString(value)).filter((value) => Boolean(value)) : [];
 }
 function stringsOf(value) {
   return Array.isArray(value) ? value.map((item) => asString(item)).filter((item) => Boolean(item)) : [];
 }
-function renderDescriptionEvidence(parent, host, record7) {
-  const bindings = Array.isArray(record7.description_evidence) ? record7.description_evidence.filter(isRecord) : [];
+function renderDescriptionEvidence(parent, host, record6) {
+  const bindings = Array.isArray(record6.description_evidence) ? record6.description_evidence.filter(isRecord) : [];
   if (!bindings.length) return;
   const list3 = parent.createDiv({ cls: "los-atlas-definition-evidence" });
   list3.createDiv({ cls: "los-micro", text: `Description evidence \xB7 ${bindings.length}` });
@@ -47292,8 +47292,8 @@ function renderDescriptionEvidence(parent, host, record7) {
     }
   }
 }
-function renderReplacement(parent, host, record7, lead = "Replacement") {
-  const replacementId = asString(record7.replaced_by);
+function renderReplacement(parent, host, record6, lead = "Replacement") {
+  const replacementId = asString(record6.replaced_by);
   if (!replacementId) return;
   const row2 = parent.createDiv({ cls: "los-micro los-atlas-replacement" });
   row2.createSpan({ text: `${lead}: ` });
@@ -47305,12 +47305,12 @@ function renderReplacement(parent, host, record7, lead = "Replacement") {
   }
 }
 function renderDeprecatedConcept(parent, host, concept) {
-  const record7 = concept.deprecatedRecord;
-  if (record7 === null) {
+  const record6 = concept.deprecatedRecord;
+  if (record6 === null) {
     absence(parent, `The projection carries no concept record for ${concept.id}. It is shown under its identifier because relations name it; nothing is invented to stand in for the record.`);
     return;
   }
-  const description = asString(record7.description);
+  const description = asString(record6.description);
   parent.createDiv({
     cls: "los-atlas-deprecated-note",
     text: description ?? `${concept.id} is marked deprecated in the concept registry.`
@@ -47319,12 +47319,12 @@ function renderDeprecatedConcept(parent, host, concept) {
     cls: "los-micro",
     text: `Deprecated: ${concept.id} is retired from live concept browsing. Relations that name it stay visible.`
   });
-  const hints = stringsOf(record7.domain_hints);
+  const hints = stringsOf(record6.domain_hints);
   if (hints.length) {
     parent.createDiv({ cls: "los-micro", text: `Domain hints: ${hints.join(" \xB7 ")}` });
   }
-  renderReplacement(parent, host, record7);
-  renderDescriptionEvidence(parent, host, record7);
+  renderReplacement(parent, host, record6);
+  renderDescriptionEvidence(parent, host, record6);
 }
 function section3(parent, title2) {
   const wrap = parent.createDiv({ cls: "los-atlas-inspector-section" });
@@ -48624,21 +48624,21 @@ function sidecarFor(templateSha256, managedIds, templateGeometry, pendingRefresh
   const filteredGeometry = templateGeometry ? Object.fromEntries(
     Object.entries(templateGeometry).filter(([id]) => !uncertainSet.has(id))
   ) : void 0;
-  const record7 = {
+  const record6 = {
     schema_version: 1,
     template_sha256: templateSha256,
     managed_ids: [...managedIds]
   };
   if (filteredGeometry !== void 0) {
-    record7.template_geometry = filteredGeometry;
+    record6.template_geometry = filteredGeometry;
   }
   if (uncertain && uncertain.length > 0) {
-    record7.geometry_uncertain_ids = uncertain;
+    record6.geometry_uncertain_ids = uncertain;
   }
   if (pendingRefresh !== void 0) {
-    record7.pending_refresh = pendingRefresh;
+    record6.pending_refresh = pendingRefresh;
   }
-  return record7;
+  return record6;
 }
 var SIDECAR_KEYS = /* @__PURE__ */ new Set([
   "schema_version",
@@ -50967,7 +50967,7 @@ function renderConceptBrowser(parent, host, graph) {
       host.go({ concept: null, lens: "domains" });
     }, "quiet");
   }
-  const searched = query ? new Set(host.plugin.store.search(query, ["concept"]).map((record7) => asText(record7.id))) : null;
+  const searched = query ? new Set(host.plugin.store.search(query, ["concept"]).map((record6) => asText(record6.id))) : null;
   const folder2 = host.concepts.subdomain ? place?.folders.get(host.concepts.subdomain) : null;
   let ids = graph.concepts.filter((concept) => concept.record && (!searched || searched.has(concept.id)) && (!place || place.concepts.has(concept.id)) && (!folder2 || folder2.has(concept.id)) && (!host.state.module || (graph.modulesByConcept.get(concept.id) ?? []).includes(host.state.module)) && (!host.concepts.recentsOnly || recentIds.includes(concept.id))).map((concept) => concept.id);
   ids = host.concepts.recentsOnly ? recentIds.filter((id) => ids.includes(id)) : ids.sort((a, b) => compareStrings(conceptOf(graph, a).label, conceptOf(graph, b).label) || compareStrings(a, b));
@@ -52486,14 +52486,14 @@ function isFileShapedPath(value) {
   const name = path.replace(/\\/g, "/").split("/").pop() ?? "";
   return /^[^./][^/]*\.[^./]+$/.test(name);
 }
-function isDirectMaterialFileTarget(record7) {
-  return record7.material_exists === true && isFileShapedPath(record7.material_path);
+function isDirectMaterialFileTarget(record6) {
+  return record6.material_exists === true && isFileShapedPath(record6.material_path);
 }
 var QUALIFIED_PAGES = /(?:physical\s+PDF|physical|PDF)\s+(?:p{1,2}\.|pages?)\s*(\d{1,4})(?:\s*[-–—]\s*(\d{1,4}))?/i;
-function pageDestination(record7) {
-  const target = typeof record7.material_path === "string" ? record7.material_path : typeof record7.vault_path === "string" ? record7.vault_path : "";
+function pageDestination(record6) {
+  const target = typeof record6.material_path === "string" ? record6.material_path : typeof record6.vault_path === "string" ? record6.vault_path : "";
   if (!/\.pdf$/i.test(target.trim().split(/[?#]/, 1)[0] ?? "")) return null;
-  const locator = typeof record7.locator === "string" ? record7.locator : "";
+  const locator = typeof record6.locator === "string" ? record6.locator : "";
   const match = QUALIFIED_PAGES.exec(locator);
   if (!match) return null;
   const first = Number(match[1]);
@@ -52507,34 +52507,34 @@ function pageDestination(record7) {
     label: last === null ? `physical page ${first}` : `physical pages ${first}\u2013${last}`
   };
 }
-function hasDirectResourceTarget(record7) {
-  if (isDirectMaterialFileTarget(record7)) return true;
-  const vaultPath = typeof record7.vault_path === "string" ? record7.vault_path.trim() : "";
+function hasDirectResourceTarget(record6) {
+  if (isDirectMaterialFileTarget(record6)) return true;
+  const vaultPath = typeof record6.vault_path === "string" ? record6.vault_path.trim() : "";
   if (vaultPath && !vaultPath.toLowerCase().startsWith("material://") && isFileShapedPath(vaultPath)) return true;
-  return safeWebUrl(record7.url) !== null;
+  return safeWebUrl(record6.url) !== null;
 }
 
 // src/features/page-hint.ts
-function externalPdfPage(record7) {
-  return record7 && isDirectMaterialFileTarget(record7) ? pageDestination(record7) : null;
+function externalPdfPage(record6) {
+  return record6 && isDirectMaterialFileTarget(record6) ? pageDestination(record6) : null;
 }
-function openLabelFor(record7, fallback = "Open") {
-  if (!record7) return fallback;
-  if (isDirectMaterialFileTarget(record7)) {
-    const path = typeof record7.material_path === "string" ? record7.material_path : "";
+function openLabelFor(record6, fallback = "Open") {
+  if (!record6) return fallback;
+  if (isDirectMaterialFileTarget(record6)) {
+    const path = typeof record6.material_path === "string" ? record6.material_path : "";
     return /\.pdf$/i.test(path.trim()) ? "Open PDF in default app" : "Open in default app";
   }
-  const vaultPath = typeof record7.vault_path === "string" ? record7.vault_path.trim() : "";
+  const vaultPath = typeof record6.vault_path === "string" ? record6.vault_path.trim() : "";
   if (vaultPath && !vaultPath.toLowerCase().startsWith("material://") && isFileShapedPath(vaultPath)) {
     if (/\.md$/i.test(vaultPath)) return "Open note";
     if (/\.pdf$/i.test(vaultPath)) return "Open PDF";
     return fallback;
   }
-  if (typeof record7.url === "string" && record7.url.trim()) return "Open link";
+  if (typeof record6.url === "string" && record6.url.trim()) return "Open link";
   return fallback;
 }
-function renderPageHint(parent, record7, copy) {
-  const destination = externalPdfPage(record7);
+function renderPageHint(parent, record6, copy) {
+  const destination = externalPdfPage(record6);
   if (!destination) return null;
   const hint = parent.createDiv({ cls: "los-page-hint", attr: { role: "note" } });
   hint.createSpan({ cls: "los-page-hint-text", text: `In your PDF app, go to ${destination.label}.` });
@@ -52647,14 +52647,14 @@ function whyThisOne(copy, detailText, fillFoot) {
   toggle.addClass("los-resource-angle-trigger");
   toggle.setAttrs({ "aria-controls": detailId, "aria-expanded": "false" });
 }
-function renderMaterialCautions(parent, record7) {
-  for (const asset of Array.isArray(record7.requires_assets) ? record7.requires_assets : []) {
+function renderMaterialCautions(parent, record6) {
+  for (const asset of Array.isArray(record6.requires_assets) ? record6.requires_assets : []) {
     if (!isRecord(asset) || typeof asset.name !== "string") continue;
     const part2 = asText(asset.needed_for);
     const origin = asText(asset.obtain_from);
     parent.createDiv({ cls: "los-micro", text: `${asset.material_uri ? "Required file" : "Not registered locally"}: ${asset.name}` + (part2 ? ` \u2014 needed for ${part2}` : "") + (origin ? `. Obtain from ${origin}.` : ".") });
   }
-  if (Array.isArray(record7.exposes_solutions_for) && record7.exposes_solutions_for.length) {
+  if (Array.isArray(record6.exposes_solutions_for) && record6.exposes_solutions_for.length) {
     parent.createDiv({ cls: "los-micro", text: "Contains related task solutions. Read after your attempt, and report prior exposure before using those tasks as independent evidence." });
   }
 }
@@ -52715,29 +52715,29 @@ function readModuleViewState(value) {
     hasTab
   };
 }
-function readThematicGroup(record7) {
-  if (!record7) {
+function readThematicGroup(record6) {
+  if (!record6) {
     return null;
   }
-  const id = asString(record7.id);
+  const id = asString(record6.id);
   if (!id) {
     return null;
   }
   return {
     id,
-    title: asString(record7.title) ?? asString(record7.label) ?? id,
-    description: asText(record7.description) ?? ""
+    title: asString(record6.title) ?? asString(record6.label) ?? id,
+    description: asText(record6.description) ?? ""
   };
 }
 function readComponents(value) {
-  return asRecords(value).map((record7) => {
-    const id = asString(record7.id);
+  return asRecords(value).map((record6) => {
+    const id = asString(record6.id);
     if (!id) {
       return null;
     }
     return {
       id,
-      title: asString(record7.short_title) ?? asString(record7.title) ?? id
+      title: asString(record6.short_title) ?? asString(record6.title) ?? id
     };
   }).filter(nonNull);
 }
@@ -52748,44 +52748,44 @@ function readExamination(value) {
     notes: asText(examination.notes)
   };
 }
-function readModuleRecord(record7, fallbackId = null) {
-  if (!record7) {
+function readModuleRecord(record6, fallbackId = null) {
+  if (!record6) {
     return null;
   }
-  const id = asString(record7.id) ?? fallbackId;
+  const id = asString(record6.id) ?? fallbackId;
   if (!id) {
     return null;
   }
   return {
-    record: record7,
+    record: record6,
     id,
-    areaId: asString(record7.area_id) ?? "",
-    title: asString(record7.title) ?? id,
-    kind: asString(record7.kind) ?? "Module",
-    code: asText(record7.code) ?? "",
-    semester: asText(record7.semester) ?? "",
-    status: asString(record7.status) ?? "unspecified",
-    institution: asText(record7.institution) ?? "",
-    credits: asText(record7.credits),
-    examination: readExamination(record7.examination),
-    components: readComponents(record7.components),
-    unitOrder: asStrings(record7.unit_order)
+    areaId: asString(record6.area_id) ?? "",
+    title: asString(record6.title) ?? id,
+    kind: asString(record6.kind) ?? "Module",
+    code: asText(record6.code) ?? "",
+    semester: asText(record6.semester) ?? "",
+    status: asString(record6.status) ?? "unspecified",
+    institution: asText(record6.institution) ?? "",
+    credits: asText(record6.credits),
+    examination: readExamination(record6.examination),
+    components: readComponents(record6.components),
+    unitOrder: asStrings(record6.unit_order)
   };
 }
-function normalizeUnitRecord(record7) {
-  const id = asString(record7.id);
+function normalizeUnitRecord(record6) {
+  const id = asString(record6.id);
   if (!id) {
     return null;
   }
-  const title2 = asString(record7.title) ?? id;
-  const status = asString(record7.status) ?? "unspecified";
-  const order = asCount(record7.order);
+  const title2 = asString(record6.title) ?? id;
+  const status = asString(record6.status) ?? "unspecified";
+  const order = asCount(record6.order);
   const normalized = {
-    ...record7,
+    ...record6,
     id,
     title: title2,
     status,
-    scope: asText(record7.scope) ?? ""
+    scope: asText(record6.scope) ?? ""
   };
   return {
     record: normalized,
@@ -52812,18 +52812,18 @@ function orderModuleUnits(module2, units) {
     }
   );
 }
-function normalizeWorkspaceRecord(record7) {
+function normalizeWorkspaceRecord(record6) {
   return {
-    ...record7,
-    id: asString(record7.id) ?? "",
-    title: asString(record7.title) ?? asString(record7.id) ?? "Workspace",
-    status: asString(record7.status) ?? "unspecified",
-    objective: asText(record7.objective) ?? "",
-    next_action: asText(record7.next_action) ?? "",
-    deadline: asText(record7.deadline) ?? "",
-    standing: record7.standing === true,
-    module_ids: asStrings(record7.module_ids),
-    unit_ids: asStrings(record7.unit_ids)
+    ...record6,
+    id: asString(record6.id) ?? "",
+    title: asString(record6.title) ?? asString(record6.id) ?? "Workspace",
+    status: asString(record6.status) ?? "unspecified",
+    objective: asText(record6.objective) ?? "",
+    next_action: asText(record6.next_action) ?? "",
+    deadline: asText(record6.deadline) ?? "",
+    standing: record6.standing === true,
+    module_ids: asStrings(record6.module_ids),
+    unit_ids: asStrings(record6.unit_ids)
   };
 }
 function readProgress(value) {
@@ -52841,42 +52841,42 @@ function readProgress(value) {
   };
 }
 function readDeadlineModules(value) {
-  return asRecords(value).map((record7) => {
-    const moduleId = asString(record7.module_id);
+  return asRecords(value).map((record6) => {
+    const moduleId = asString(record6.module_id);
     if (!moduleId) {
       return null;
     }
     return {
       moduleId,
-      action: asText(record7.action)
+      action: asText(record6.action)
     };
   }).filter(nonNull);
 }
-function readAcademicDeadline(record7) {
-  const startDate = asString(record7.start_date) ?? "";
-  const endDate = asString(record7.end_date) ?? "";
+function readAcademicDeadline(record6) {
+  const startDate = asString(record6.start_date) ?? "";
+  const endDate = asString(record6.end_date) ?? "";
   return {
-    record: record7,
-    kind: asString(record7.kind) ?? "academic-date",
-    label: asString(record7.label) ?? asString(record7.title) ?? "Academic date",
-    title: asString(record7.title) ?? "",
+    record: record6,
+    kind: asString(record6.kind) ?? "academic-date",
+    label: asString(record6.label) ?? asString(record6.title) ?? "Academic date",
+    title: asString(record6.title) ?? "",
     startDate,
     endDate,
-    time: asText(record7.time),
+    time: asText(record6.time),
     registrationState: asString(
-      record7.registration_state
+      record6.registration_state
     ) ?? "unregistered",
-    directModuleId: asString(record7.module_id),
-    modules: readDeadlineModules(record7.modules)
+    directModuleId: asString(record6.module_id),
+    modules: readDeadlineModules(record6.modules)
   };
 }
 function readSourceEntries(value) {
-  return asRecords(value).map((record7) => ({
-    record: record7,
-    role: asString(record7.role) ?? "unassigned",
-    sourceId: asString(record7.source_id),
-    why: asText(record7.why) ?? "",
-    unitRouteCount: Array.isArray(record7.unit_routes) ? record7.unit_routes.length : 0
+  return asRecords(value).map((record6) => ({
+    record: record6,
+    role: asString(record6.role) ?? "unassigned",
+    sourceId: asString(record6.source_id),
+    why: asText(record6.why) ?? "",
+    unitRouteCount: Array.isArray(record6.unit_routes) ? record6.unit_routes.length : 0
   }));
 }
 
@@ -52937,7 +52937,7 @@ function renderLogistics(view, root, module2) {
 }
 function deadlinesFor(view, module2) {
   return view.plugin.store.rows("academic_deadlines").map(
-    (record7) => readAcademicDeadline(record7)
+    (record6) => readAcademicDeadline(record6)
   ).filter(
     (row2) => row2.directModuleId === module2.id || row2.modules.some(
       (entry) => entry.moduleId === module2.id
@@ -53233,18 +53233,18 @@ function readUnitViewState(value) {
     hasStageId
   };
 }
-function readUnitRecord(record7, fallbackId) {
-  if (!record7) {
+function readUnitRecord(record6, fallbackId) {
+  if (!record6) {
     return null;
   }
-  const id = asString(record7.id) ?? fallbackId;
-  const moduleId = asString(record7.module_id);
+  const id = asString(record6.id) ?? fallbackId;
+  const moduleId = asString(record6.module_id);
   if (!id || !moduleId) {
     return null;
   }
   const knowledgeMap = isRecord(
-    record7.knowledge_map
-  ) ? record7.knowledge_map : null;
+    record6.knowledge_map
+  ) ? record6.knowledge_map : null;
   const knowledgeNodes = asRecords(
     knowledgeMap?.nodes
   ).map((node) => {
@@ -53269,18 +53269,18 @@ function readUnitRecord(record7, fallbackId) {
     (node) => node !== null
   );
   return {
-    record: record7,
+    record: record6,
     id,
     moduleId,
-    componentId: asString(record7.component_id),
-    kind: asString(record7.kind) ?? "unit",
-    title: asString(record7.title) ?? id,
-    scope: asText(record7.scope) ?? "",
+    componentId: asString(record6.component_id),
+    kind: asString(record6.kind) ?? "unit",
+    title: asString(record6.title) ?? id,
+    scope: asText(record6.scope) ?? "",
     knowledgeSummary: asText(
       knowledgeMap?.summary
     ) ?? "",
     knowledgeNodes,
-    needsStudyMap: record7.needs_study_map === true
+    needsStudyMap: record6.needs_study_map === true
   };
 }
 function readMaterialOptions(value, unitId, selectionsValue) {
@@ -53330,18 +53330,18 @@ function readMaterialOptions(value, unitId, selectionsValue) {
   }
   return options;
 }
-function readResource(record7) {
-  const label = asString(record7.label) ?? asString(record7.title) ?? asString(record7.source_id) ?? "Resource";
+function readResource(record6) {
+  const label = asString(record6.label) ?? asString(record6.title) ?? asString(record6.source_id) ?? "Resource";
   return {
-    record: record7,
-    id: asString(record7.id),
-    kind: asString(record7.kind) ?? "read",
+    record: record6,
+    id: asString(record6.id),
+    kind: asString(record6.kind) ?? "read",
     label,
-    locator: asText(record7.locator),
-    sourceId: asString(record7.source_id),
-    scopeTriage: asString(record7.scope_triage),
-    isEntry: record7.is_entry === true,
-    canOpen: hasDirectResourceTarget(record7)
+    locator: asText(record6.locator),
+    sourceId: asString(record6.source_id),
+    scopeTriage: asString(record6.scope_triage),
+    isEntry: record6.is_entry === true,
+    canOpen: hasDirectResourceTarget(record6)
   };
 }
 function readStageAttachment(value) {
@@ -53366,56 +53366,56 @@ function readStageAttachment(value) {
     label: asString(value.label) ?? path
   };
 }
-function readStage(record7) {
-  const id = asString(record7.id);
+function readStage(record6) {
+  const id = asString(record6.id);
   if (!id) {
     return null;
   }
   const attachments = Array.isArray(
-    record7.attachments
-  ) ? record7.attachments.map(readStageAttachment).filter(
+    record6.attachments
+  ) ? record6.attachments.map(readStageAttachment).filter(
     (attachment) => attachment !== null
   ) : [];
   return {
-    record: record7,
+    record: record6,
     id,
-    title: asString(record7.title) ?? id,
-    status: asString(record7.status) ?? "active",
-    isOpen: record7.is_open === true,
-    scopeTriage: asText(record7.scope_triage) ?? "",
-    objective: asText(record7.objective),
-    estimateMinutes: asText(record7.estimate_minutes),
-    examCritical: record7.exam_critical === true,
-    concepts: asStrings(record7.concepts),
+    title: asString(record6.title) ?? id,
+    status: asString(record6.status) ?? "active",
+    isOpen: record6.is_open === true,
+    scopeTriage: asText(record6.scope_triage) ?? "",
+    objective: asText(record6.objective),
+    estimateMinutes: asText(record6.estimate_minutes),
+    examCritical: record6.exam_critical === true,
+    concepts: asStrings(record6.concepts),
     resources: asRecords(
-      record7.resources
+      record6.resources
     ).map((resource, resourceIndex) => ({ ...readResource(resource), resourceIndex })),
     doneWhen: asStrings(
-      record7.done_when
+      record6.done_when
     ).filter(
       (criterion) => Boolean(criterion.trim())
     ),
     attachments,
     sourceFeedback: asRecords(
-      record7.source_feedback
+      record6.source_feedback
     )
   };
 }
-function readStudyMap(record7) {
+function readStudyMap(record6) {
   const stages = asRecords(
-    record7.stages
+    record6.stages
   ).map(readStage).filter(
     (stage) => stage !== null
   );
   return {
-    record: record7,
+    record: record6,
     currentStageId: asString(
-      record7.current_stage
+      record6.current_stage
     ),
     stages,
-    detours: asRecords(record7.detours),
+    detours: asRecords(record6.detours),
     planTemplateVersion: asFiniteNumber(
-      record7.plan_template_version
+      record6.plan_template_version
     )
   };
 }
@@ -53470,9 +53470,9 @@ function orderedUnits(store, moduleId, componentId = null) {
   })).map((unit) => unit.record);
 }
 function unitWork(store, unitId) {
-  const record7 = store.mapForUnit(unitId);
-  if (!record7) return null;
-  const map = readStudyMap(record7);
+  const record6 = store.mapForUnit(unitId);
+  if (!record6) return null;
+  const map = readStudyMap(record6);
   const { done } = stageProgress(map.stages);
   const next = map.stages.find((stage) => stage.id === map.currentStageId && isOpenStage(stage)) ?? null;
   return { map, done, next };
@@ -53515,10 +53515,10 @@ function renderDeskHome(view) {
   const side = layout.createDiv({ cls: "sd-side sd-home-side" });
   const academic = store.openAcademicModules().filter((module2) => module2.is_actionable === true);
   const byId = new Map(academic.map((module2) => [module2.id, module2]));
-  const plans = store.of("workspace").flatMap((record7) => {
-    const action = asText(record7.next_action);
-    const module2 = asStrings(record7.module_ids).map((id) => byId.get(id)).find((row2) => row2 !== void 0);
-    return action && module2 && record7.is_open === true ? [{ record: record7, module: module2, action }] : [];
+  const plans = store.of("workspace").flatMap((record6) => {
+    const action = asText(record6.next_action);
+    const module2 = asStrings(record6.module_ids).map((id) => byId.get(id)).find((row2) => row2 !== void 0);
+    return action && module2 && record6.is_open === true ? [{ record: record6, module: module2, action }] : [];
   });
   const resume = resolveResumeTarget(store);
   const resumeId = resume.unit ? asString(resume.unit.id) : null;
@@ -53547,17 +53547,17 @@ function renderDeskHome(view) {
     if (!shown.length) return;
     main.createEl("h2", { cls: "sd-heading", text: heading });
     const sheet = main.createDiv({ cls: "sd-sheet sd-home-list sd-home-plans" });
-    for (const { action, record: record7, module: module2 } of shown) {
+    for (const { action, record: record6, module: module2 } of shown) {
       const row2 = deskRow(
         sheet,
         "sd-today-row sd-plan-row",
-        `${action} (${asLabel(record7)}, ${moduleName(module2)})`,
+        `${action} (${asLabel(record6)}, ${moduleName(module2)})`,
         () => nav.openModule(asString(module2.id) ?? "")
       );
       row2.setAttr("title", action);
       const copy = row2.createDiv({ cls: "sd-row-copy" });
       copy.createEl("strong", { cls: "sd-plan-action", text: action });
-      copy.createDiv({ cls: "sd-row-facts", text: `${asLabel(record7)} \xB7 ${moduleName(module2)} \xB7 the full plan is on the module page` });
+      copy.createDiv({ cls: "sd-row-facts", text: `${asLabel(record6)} \xB7 ${moduleName(module2)} \xB7 the full plan is on the module page` });
     }
   };
   if (!resumed) renderPlans("Your plans say next");
@@ -53706,7 +53706,7 @@ function renderOverview(view, root, module2) {
     text: `${progress.stagesComplete} of ${progress.stagesTotal} stages complete across ${progress.unitsTotal} unit${progress.unitsTotal === 1 ? "" : "s"}`
   });
   const workspaces = view.plugin.store.workspacesForModule(module2.id).map(
-    (record7) => normalizeWorkspaceRecord(record7)
+    (record6) => normalizeWorkspaceRecord(record6)
   );
   for (const workspace of workspaces) {
     workspaceCard(
@@ -53726,7 +53726,7 @@ function renderOverview(view, root, module2) {
   const units = orderModuleUnits(
     module2,
     view.plugin.store.unitsFor(module2.id).map(
-      (record7) => normalizeUnitRecord(record7)
+      (record6) => normalizeUnitRecord(record6)
     ).filter(nonNull)
   );
   const next = units.find(
@@ -53802,7 +53802,7 @@ function renderUnits(view, root, module2) {
     module2.id,
     view.componentId
   ).map(
-    (record7) => normalizeUnitRecord(record7)
+    (record6) => normalizeUnitRecord(record6)
   ).filter(nonNull);
   if (!units.length) {
     empty(
@@ -54064,19 +54064,19 @@ function renderModules(view, initial, query = "", onQuery) {
 }
 function renderDeskModuleDetail(view) {
   const { plugin } = view;
-  const record7 = view.moduleId ? plugin.store.get(view.moduleId) : null;
-  const module2 = readModuleRecord(record7, view.moduleId);
-  if (!record7 || !module2) return false;
+  const record6 = view.moduleId ? plugin.store.get(view.moduleId) : null;
+  const module2 = readModuleRecord(record6, view.moduleId);
+  if (!record6 || !module2) return false;
   const tab = view.tab ?? view.defaultTab(module2);
-  const short = moduleShort(record7);
+  const short = moduleShort(record6);
   const root = deskPage(view.contentEl, "module", plugin.store);
-  deskHead(root, [{ label: "Modules", go: () => plugin.nav.openModules() }, { label: moduleName(record7) }], view);
-  const head = root.createDiv({ cls: "sd-module-head", attr: { "data-cover": coverOf(record7) } });
+  deskHead(root, [{ label: "Modules", go: () => plugin.nav.openModules() }, { label: moduleName(record6) }], view);
+  const head = root.createDiv({ cls: "sd-module-head", attr: { "data-cover": coverOf(record6) } });
   const cover = head.createDiv({ cls: "sd-book", attr: { "aria-hidden": "true" } });
   cover.createDiv({ cls: "sd-book-title", text: short });
   if (module2.semester) cover.createDiv({ cls: "sd-book-foot", text: module2.semester.replace(/^sose-/i, "Summer ").replace(/^wise-/i, "Winter ") });
   const copy = head.createDiv({ cls: "sd-module-copy" });
-  copy.createEl("h1", { cls: "sd-title", text: moduleLongTitle(record7) });
+  copy.createEl("h1", { cls: "sd-title", text: moduleLongTitle(record6) });
   const facts = view.headline(module2);
   if (facts) copy.createDiv({ cls: "sd-facts", text: facts });
   filterTabs(
@@ -54092,8 +54092,8 @@ function renderDeskModuleDetail(view) {
   else {
     const layout = root.createDiv({ cls: "sd-plan-layout sd-modules-layout" });
     const main = layout.createDiv({ cls: "sd-plan-main" });
-    renderExamPreparation(main, view, record7, module2);
-    renderUnitSheet(main, view, record7, module2);
+    renderExamPreparation(main, view, record6, module2);
+    renderUnitSheet(main, view, record6, module2);
     const workspace = plugin.store.workspacesForModule(module2.id).find((row2) => row2.is_open === true && asText(row2.next_action));
     if (workspace) {
       const plan = sideGroup(layout.createDiv({ cls: "sd-side sd-modules-side" }), "Your plan");
@@ -54104,7 +54104,7 @@ function renderDeskModuleDetail(view) {
   }
   return true;
 }
-function renderExamPreparation(root, view, record7, module2) {
+function renderExamPreparation(root, view, record6, module2) {
   const { plugin } = view;
   const exams = orderModuleUnits(module2, plugin.store.unitsFor(module2.id, null).filter((row2) => row2.kind === "exam-block").map((row2) => normalizeUnitRecord(row2)).filter(nonNull));
   if (!exams.length) return;
@@ -54126,7 +54126,7 @@ function renderExamPreparation(root, view, record7, module2) {
     const work = unitWork(plugin.store, unit.id);
     const stages = work?.map.stages ?? [];
     const done = work?.done ?? 0;
-    const label = unitLabel(plugin.store.get(unit.id), record7);
+    const label = unitLabel(plugin.store.get(unit.id), record6);
     const next = work?.next ?? null;
     const finished = stages.length > 0 && done === stages.length;
     const item = section4.createDiv({ cls: "sd-exam-item" });
@@ -54163,7 +54163,7 @@ function renderExamPreparation(root, view, record7, module2) {
     }
   }
 }
-function renderUnitSheet(root, view, record7, module2) {
+function renderUnitSheet(root, view, record6, module2) {
   const { plugin } = view;
   if (module2.components.length) {
     const options = [["", "All components"], ...module2.components.map((row2) => [row2.id, row2.title])];
@@ -54183,7 +54183,7 @@ function renderUnitSheet(root, view, record7, module2) {
     const work = unitWork(plugin.store, unit.id);
     const stages = work?.map.stages ?? [];
     const done = work?.done ?? 0;
-    const label = unitLabel(plugin.store.get(unit.id), record7);
+    const label = unitLabel(plugin.store.get(unit.id), record6);
     const here = pointerUnitId !== null && pointerUnitId === unit.id;
     const row2 = deskRow(parent, `sd-unit-row${here ? " is-here" : ""}`, `Open unit: ${unit.title}`, () => {
       view.selectedElementId = unit.id;
@@ -54537,22 +54537,22 @@ function routeForResource(resource, options) {
   const matches3 = options.filter((option) => option.sourceId === resource.sourceId && option.locator === resource.locator);
   return matches3.length === 1 ? matches3[0] ?? null : null;
 }
-function projectedAvailability(record7) {
-  const local = asString(record7.material_uri) ?? asString(record7.material_path);
+function projectedAvailability(record6) {
+  const local = asString(record6.material_uri) ?? asString(record6.material_path);
   if (local) {
-    return record7.material_exists === false ? { kind: "local-missing", label: "Local copy missing", detail: "Registered locally, but the file is not on this computer." } : { kind: "local", label: "Local file", detail: "On this computer; a bounded excerpt can be inspected." };
+    return record6.material_exists === false ? { kind: "local-missing", label: "Local copy missing", detail: "Registered locally, but the file is not on this computer." } : { kind: "local", label: "Local file", detail: "On this computer; a bounded excerpt can be inspected." };
   }
-  const vault = asString(record7.vault_path);
+  const vault = asString(record6.vault_path);
   if (vault && !vault.toLowerCase().startsWith("material://")) {
     return { kind: "local", label: "In the vault", detail: "A file inside this vault." };
   }
-  if (safeWebUrl(record7.url)) {
+  if (safeWebUrl(record6.url)) {
     return { kind: "remote", label: "Remote", detail: "Opens in your browser. LearningOS never fetches it." };
   }
   return { kind: "none", label: "Not available", detail: "No local copy and no link is registered for this material." };
 }
-function hasOwnTarget(record7) {
-  return Boolean(asString(record7.material_uri) ?? asString(record7.material_path) ?? asString(record7.vault_path) ?? asString(record7.url));
+function hasOwnTarget(record6) {
+  return Boolean(asString(record6.material_uri) ?? asString(record6.material_path) ?? asString(record6.vault_path) ?? asString(record6.url));
 }
 var TYPE_LABEL = {
   "course-material": "Course",
@@ -54573,10 +54573,10 @@ var TYPE_LABEL = {
   course: "Course",
   article: "Article"
 };
-function materialKind(record7, route2, workingKind, source = null) {
-  const declared = (asString(record7.format) ?? route2?.format ?? asString(source?.source_type) ?? "").toLowerCase();
+function materialKind(record6, route2, workingKind, source = null) {
+  const declared = (asString(record6.format) ?? route2?.format ?? asString(source?.source_type) ?? "").toLowerCase();
   const base = TYPE_LABEL[declared] ?? (workingKind === "practise" ? "Exercise" : workingKind === "watch" ? "Video" : "Material");
-  const file = asString(record7.material_uri) ?? asString(record7.material_path) ?? asString(route2?.record.material_uri) ?? "";
+  const file = asString(record6.material_uri) ?? asString(record6.material_path) ?? asString(route2?.record.material_uri) ?? "";
   const extension = file.match(/\.([a-z0-9]{2,5})$/i)?.[1]?.toUpperCase();
   if (!extension || base === "Video" || base === "Web page") return base;
   return `${base} ${extension}`;
@@ -54986,7 +54986,7 @@ function renderMaterialMenu(view, root, unit, options, flat = false) {
         }
       }
       const source = option.sourceId ? view.plugin.store.get(option.sourceId) : null;
-      if (source) chip(metadata, source, (record7) => view.plugin.nav.openRecord(record7));
+      if (source) chip(metadata, source, (record6) => view.plugin.nav.openRecord(record6));
       if (flat) {
         const access = projectedAvailability(option.record);
         copy.createDiv({ cls: `los-material-availability is-${access.kind}`, text: `${access.kind === "none" ? "Location needed" : access.label} \xB7 ${access.detail}` });
@@ -55086,8 +55086,8 @@ function renderMaterialSynthesis(view, root, synthesis, options, moduleId) {
     card.createDiv({ cls: "los-micro", text: assessment.locator });
     const source = view.plugin.store.get(assessment.source_id);
     if (source) {
-      chip(card, source, (record7) => {
-        const sourceId = asString(record7.id);
+      chip(card, source, (record6) => {
+        const sourceId = asString(record6.id);
         return sourceId ? view.plugin.nav.openLibrary(sourceId) : void 0;
       });
     }
@@ -55113,7 +55113,7 @@ function renderMaterialSynthesis(view, root, synthesis, options, moduleId) {
       const concepts = card.createDiv({ cls: "los-material-metadata" });
       for (const conceptId of assessment.concept_ids) {
         const concept = view.plugin.store.get(conceptId);
-        if (concept) chip(concepts, concept, (record7) => view.plugin.nav.openRecord(record7));
+        if (concept) chip(concepts, concept, (record6) => view.plugin.nav.openRecord(record6));
       }
     }
     const evidenceCount = assessment.evidence?.length || 0;
@@ -55152,16 +55152,16 @@ function renderMaterialSynthesis(view, root, synthesis, options, moduleId) {
       const local = [];
       let elsewhere = 0;
       for (const relatedId of [...group.related_unit_ids, ...group.bridge_note_ids]) {
-        const record7 = view.plugin.store.get(relatedId);
-        if (!record7) continue;
-        const recordModule = asString(record7.module_id);
+        const record6 = view.plugin.store.get(relatedId);
+        if (!record6) continue;
+        const recordModule = asString(record6.module_id);
         if (recordModule && recordModule !== moduleId) elsewhere += 1;
-        else local.push(record7);
+        else local.push(record6);
       }
       if (local.length) {
         const related = row2.createDiv({ cls: "los-material-metadata" });
-        for (const record7 of local) {
-          chip(related, record7, (target) => view.plugin.nav.openRecord(target));
+        for (const record6 of local) {
+          chip(related, record6, (target) => view.plugin.nav.openRecord(target));
         }
       }
       if (elsewhere) {
@@ -56408,7 +56408,7 @@ var MaterialComparisonModal = class extends import_obsidian10.Modal {
   courseRoutes() {
     const { plugin, unit } = this.options;
     const sourceMap = plugin.store.sourceMap(unit.moduleId);
-    return plugin.store.unitsFor(unit.moduleId, unit.componentId).map((record7) => readUnitRecord(record7, asString(record7.id))).filter((owner) => owner !== null && owner.id !== unit.id).flatMap((owner) => readMaterialOptions(sourceMap?.sources, owner.id, owner.record.source_selections).map((option) => ({ owner, option })));
+    return plugin.store.unitsFor(unit.moduleId, unit.componentId).map((record6) => readUnitRecord(record6, asString(record6.id))).filter((owner) => owner !== null && owner.id !== unit.id).flatMap((owner) => readMaterialOptions(sourceMap?.sources, owner.id, owner.record.source_selections).map((option) => ({ owner, option })));
   }
   courseLabel() {
     const { plugin, unit } = this.options;
@@ -56709,18 +56709,18 @@ function renderStage(view, layout, unit, studyMap, stage) {
   }
   const conceptRecords = stage.concepts.flatMap(
     (conceptId) => {
-      const record7 = view.plugin.store.get(conceptId);
-      return record7 ? [record7] : [];
+      const record6 = view.plugin.store.get(conceptId);
+      return record6 ? [record6] : [];
     }
   );
   if (conceptRecords.length) {
     const concepts = center.createDiv({
       cls: "los-stage-concepts"
     });
-    for (const record7 of conceptRecords) {
+    for (const record6 of conceptRecords) {
       chip(
         concepts,
-        record7,
+        record6,
         (target) => view.plugin.nav.openRecord(target)
       );
     }
@@ -57213,12 +57213,12 @@ function resolveType(facts) {
   if (!facts.hasSource && facts.target === "vault") return "notes-docs";
   return "other";
 }
-function targetOf(record7) {
-  if (!record7) return "none";
-  if (asString(record7.url)) return "web";
-  const vault = asString(record7.vault_path);
+function targetOf(record6) {
+  if (!record6) return "none";
+  if (asString(record6.url)) return "web";
+  const vault = asString(record6.vault_path);
   if (vault && !foldCase(vault).startsWith("material://")) return "vault";
-  if (asString(record7.material_uri) ?? asString(record7.material_path)) return "file";
+  if (asString(record6.material_uri) ?? asString(record6.material_path)) return "file";
   return "none";
 }
 function stageUseOf(triage) {
@@ -57542,9 +57542,9 @@ function namedNotes(locator, lookup) {
     add(match[0]);
   }
   return ids.flatMap((id) => {
-    const record7 = lookup(id);
-    if (!record7 || record7.type !== "note") return [];
-    return [{ id, title: asString(record7.title) ?? id, record: record7 }];
+    const record6 = lookup(id);
+    if (!record6 || record6.type !== "note") return [];
+    return [{ id, title: asString(record6.title) ?? id, record: record6 }];
   });
 }
 
@@ -58404,10 +58404,10 @@ function renderPlanSide(layout, context) {
   const position = order.findIndex((row2) => row2.id === unit.id);
   if (position >= 0 && (position > 0 || position < order.length - 1)) {
     const adjacent = sideGroup(side, "Before and after");
-    for (const [label, record7] of [["Before", order[position - 1]], ["After", order[position + 1]]]) {
-      const id = asString(record7?.id);
-      if (!record7 || !id) continue;
-      const place = unitLabel(record7, module2);
+    for (const [label, record6] of [["Before", order[position - 1]], ["After", order[position + 1]]]) {
+      const id = asString(record6?.id);
+      if (!record6 || !id) continue;
+      const place = unitLabel(record6, module2);
       adjacent.createDiv({ cls: "sd-row-facts", text: label });
       textLink(adjacent, place.number ? `${place.place} \xB7 ${place.title}` : place.title, () => nav.openUnit(id));
     }
@@ -58416,8 +58416,8 @@ function renderPlanSide(layout, context) {
     ...durable.stages.flatMap((stage) => stage.concepts),
     ...unit.knowledgeNodes.flatMap((node) => node.conceptIds)
   ])].flatMap((id) => {
-    const record7 = store.get(id);
-    return record7 ? [{ id, title: asLabel(record7) }] : [];
+    const record6 = store.get(id);
+    return record6 ? [{ id, title: asLabel(record6) }] : [];
   });
   if (concepts.length) {
     const group = sideGroup(side, "Concepts in this lecture");
@@ -58428,19 +58428,19 @@ function renderPlanSide(layout, context) {
   }
   const artifacts = readArtifacts(unit.record.artifacts);
   const kit = artifacts.named.flatMap(([key, id]) => {
-    const record7 = store.get(id);
-    return record7 ? [{ key, record: record7 }] : [];
+    const record6 = store.get(id);
+    return record6 ? [{ key, record: record6 }] : [];
   });
   if (kit.length) {
     const group = sideGroup(side, "Lecture kit");
     const glyphs = { ultimate_reference: "file-text", exercise_bank: "list-checks", mock_exam: "graduation-cap" };
-    for (const { key, record: record7 } of kit) {
+    for (const { key, record: record6 } of kit) {
       const label = key === "ultimate_reference" ? "Reference note" : artifactLabel(key);
-      const row2 = deskRow(group, "sd-kit-card", `${label}: ${asLabel(record7)}`, () => nav.openRecord(record7));
+      const row2 = deskRow(group, "sd-kit-card", `${label}: ${asLabel(record6)}`, () => nav.openRecord(record6));
       icon(row2.createSpan({ cls: "sd-kit-icon" }), glyphs[key] ?? "file-text");
       const copy = row2.createSpan({ cls: "sd-row-copy" });
       copy.createEl("strong", { text: label });
-      copy.createSpan({ cls: "sd-row-facts", text: asLabel(record7) });
+      copy.createSpan({ cls: "sd-row-facts", text: asLabel(record6) });
       chevron(row2);
     }
   }
@@ -58593,8 +58593,8 @@ function renderSession(context) {
     });
   }
   const concepts = stage.concepts.flatMap((id) => {
-    const record7 = view.plugin.store.get(id);
-    return record7 ? [{ id, label: asLabel(record7) }] : [];
+    const record6 = view.plugin.store.get(id);
+    return record6 ? [{ id, label: asLabel(record6) }] : [];
   });
   if (concepts.length) {
     const group = sideGroup(right, concepts.length === 1 ? "Concept" : "Concepts");
@@ -59269,8 +59269,8 @@ var AtlasView = class extends import_obsidian13.ItemView {
   }
   getDisplayText() {
     const focus = this.lens === "domains" ? this.domains.selectedNote : this.concept;
-    const record7 = focus ? this.plugin.store.get(focus) : null;
-    const label = record7 ? projectedLabel(record7, focus ?? "") : focus;
+    const record6 = focus ? this.plugin.store.get(focus) : null;
+    const label = record6 ? projectedLabel(record6, focus ?? "") : focus;
     return label ? `${label} \xB7 Atlas` : "LearningOS \xB7 Atlas";
   }
   getIcon() {
@@ -60349,14 +60349,14 @@ function elsewhereRows(view) {
     view.plugin.store.data?.resume_pointer
   );
   const rows2 = [];
-  for (const record7 of candidateModules(view.plugin.store)) {
-    const recordId = asString(record7.id);
+  for (const record6 of candidateModules(view.plugin.store)) {
+    const recordId = asString(record6.id);
     if (!recordId || recordId === pointer2.module_id) {
       continue;
     }
     rows2.push({
-      record: record7,
-      type: asString(record7.kind) === "skill" ? "Skill" : "Module",
+      record: record6,
+      type: asString(record6.kind) === "skill" ? "Skill" : "Module",
       open: () => view.plugin.nav.openModule(
         recordId
       )
@@ -60888,7 +60888,7 @@ function readLibraryRecords(value) {
     return [];
   }
   return value.map(readLibraryRecord).filter(
-    (record7) => record7 !== null
+    (record6) => record6 !== null
   );
 }
 function readRelatedRecords(value) {
@@ -60900,21 +60900,21 @@ function readRelatedRecords(value) {
     if (!isRecord(candidate2)) {
       continue;
     }
-    const record7 = readLibraryRecord(candidate2.rec);
-    if (record7) {
-      records.push(record7);
+    const record6 = readLibraryRecord(candidate2.rec);
+    if (record6) {
+      records.push(record6);
     }
   }
   return records;
 }
 
 // src/features/library/detail.ts
-function renderRecordActions(view, detail, record7) {
+function renderRecordActions(view, detail, record6) {
   const actions = detail.createDiv({
     cls: "los-actions"
   });
-  if (record7.url) {
-    const url = record7.url;
+  if (record6.url) {
+    const url = record6.url;
     button(
       actions,
       "Open online",
@@ -60924,29 +60924,29 @@ function renderRecordActions(view, detail, record7) {
       "info"
     );
   }
-  if (record7.materialPath && record7.materialExists === true) {
+  if (record6.materialPath && record6.materialExists === true) {
     button(
       actions,
-      isFileShapedPath(record7.materialPath) ? "Open local copy" : "Browse local collection",
+      isFileShapedPath(record6.materialPath) ? "Open local copy" : "Browse local collection",
       () => view.plugin.openMaterialPath(
-        record7.materialPath
+        record6.materialPath
       ),
       "info"
     );
   }
-  if (record7.path) {
+  if (record6.path) {
     button(
       actions,
       "Open authored file",
       () => view.plugin.openAuthoredPath(
-        record7.path
+        record6.path
       ),
       "info"
     );
   }
 }
-function renderAttachments(view, detail, record7) {
-  if (!record7.attachments.length) {
+function renderAttachments(view, detail, record6) {
+  if (!record6.attachments.length) {
     return;
   }
   const attachments = section(
@@ -60954,7 +60954,7 @@ function renderAttachments(view, detail, record7) {
     "Attachments",
     "Open the original handwriting, image, or PDF."
   );
-  for (const attachment of record7.attachments) {
+  for (const attachment of record6.attachments) {
     button(
       attachments,
       `Open ${attachment.label}`,
@@ -60965,10 +60965,10 @@ function renderAttachments(view, detail, record7) {
     );
   }
 }
-function renderRelated(view, detail, record7) {
+function renderRelated(view, detail, record6) {
   const related = readRelatedRecords(
     view.plugin.store.related(
-      record7.id
+      record6.id
     )
   );
   const groups = /* @__PURE__ */ new Map();
@@ -61038,7 +61038,7 @@ function renderRelated(view, detail, record7) {
     }
   }
 }
-function renderSourceDetail(view, detail, record7) {
+function renderSourceDetail(view, detail, record6) {
   const facts = section(
     detail,
     "Source facts"
@@ -61046,19 +61046,19 @@ function renderSourceDetail(view, detail, record7) {
   const factRows = [
     [
       "Authors",
-      record7.authors.join(", ")
+      record6.authors.join(", ")
     ],
     [
       "Organization",
-      record7.organization
+      record6.organization
     ],
     [
       "Year",
-      record7.year
+      record6.year
     ],
     [
       "Type",
-      record7.sourceType
+      record6.sourceType
     ]
   ];
   for (const [
@@ -61080,11 +61080,11 @@ function renderSourceDetail(view, detail, record7) {
       text: value
     });
   }
-  if (record7.examination && !record7.examination.evaluated && record7.examination.approvedAnalysisCount === 0) {
+  if (record6.examination && !record6.examination.evaluated && record6.examination.approvedAnalysisCount === 0) {
     const placed2 = facts.createDiv({ cls: "los-chip-row" });
-    badge(placed2, record7.examination.metadataPlaced ? "Placed from metadata \xB7 not examined" : "Not examined", "status");
+    badge(placed2, record6.examination.metadataPlaced ? "Placed from metadata \xB7 not examined" : "Not examined", "status");
   }
-  const discovery = isRecord(record7.record.discovery) ? record7.record.discovery : null;
+  const discovery = isRecord(record6.record.discovery) ? record6.record.discovery : null;
   if (discovery) {
     const provenance = section(
       detail,
@@ -61098,7 +61098,7 @@ function renderSourceDetail(view, detail, record7) {
       provenance.createDiv({ cls: "los-micro", text: `Recorded ${discovery.observed}` });
     }
   }
-  const identifiers = isRecord(record7.record.identifiers) ? record7.record.identifiers : {};
+  const identifiers = isRecord(record6.record.identifiers) ? record6.record.identifiers : {};
   const titles = discovery && isRecord(discovery.child_titles) ? discovery.child_titles : {};
   const knownLinks = Object.entries(identifiers).filter(([, value]) => typeof value === "string" && /^https?:\/\//i.test(value));
   if (knownLinks.length) {
@@ -61109,7 +61109,7 @@ function renderSourceDetail(view, detail, record7) {
     }
   }
   const memberships = view.shelfIndex().get(
-    record7.id
+    record6.id
   ) ?? [];
   const placed = section(
     detail,
@@ -61171,7 +61171,7 @@ function renderSourceDetail(view, detail, record7) {
   );
   const units = readLibraryRecords(
     view.plugin.store.useUnits(
-      record7.id
+      record6.id
     )
   );
   if (!units.length) {
@@ -61190,12 +61190,12 @@ function renderSourceDetail(view, detail, record7) {
       )
     );
   }
-  if (record7.evaluations.length) {
+  if (record6.evaluations.length) {
     const evidence2 = section(
       detail,
       "What this source is good for"
     );
-    for (const evaluation of record7.evaluations) {
+    for (const evaluation of record6.evaluations) {
       const card = evidence2.createDiv({
         cls: "los-evidence-card"
       });
@@ -61224,7 +61224,7 @@ function renderSourceDetail(view, detail, record7) {
     }
   }
 }
-function renderTechnical(view, detail, record7) {
+function renderTechnical(view, detail, record6) {
   const technical = disclosure(
     detail,
     "Technical details",
@@ -61239,17 +61239,17 @@ function renderTechnical(view, detail, record7) {
   });
   idRow.createSpan({
     cls: "los-fact-value los-detail-id",
-    text: record7.id
+    text: record6.id
   });
   button(
     technical,
     "Copy ID",
     () => view.plugin.copyText(
-      record7.id
+      record6.id
     ),
     "quiet"
   );
-  if (record7.path) {
+  if (record6.path) {
     const pathRow = technical.createDiv({
       cls: "los-fact-row"
     });
@@ -61259,21 +61259,21 @@ function renderTechnical(view, detail, record7) {
     });
     pathRow.createSpan({
       cls: "los-fact-value",
-      text: record7.path
+      text: record6.path
     });
   }
 }
 
 // src/features/library/collections.ts
-function renderRecordRow(view, list3, record7, isPack = false) {
+function renderRecordRow(view, list3, record6, isPack = false) {
   const row2 = list3.createEl(
     "button",
     {
       cls: "los-route-row is-clickable",
       attr: {
         type: "button",
-        "aria-label": `Open ${record7.title}`,
-        "data-record-id": record7.id
+        "aria-label": `Open ${record6.title}`,
+        "data-record-id": record6.id
       }
     }
   );
@@ -61283,18 +61283,18 @@ function renderRecordRow(view, list3, record7, isPack = false) {
   copy.createEl(
     "strong",
     {
-      text: record7.title
+      text: record6.title
     }
   );
   const meta = isPack ? [
-    record7.purpose,
-    `${record7.entries.length} items`
+    record6.purpose,
+    `${record6.entries.length} items`
   ].filter(Boolean).join(" \xB7 ") : [
-    record7.sourceType,
-    record7.year,
-    record7.organization,
-    record7.materialExists || record7.materialPath ? "local" : null,
-    record7.url ? "online" : null
+    record6.sourceType,
+    record6.year,
+    record6.organization,
+    record6.materialExists || record6.materialPath ? "local" : null,
+    record6.url ? "online" : null
   ].filter(Boolean).join(" \xB7 ");
   if (meta) {
     copy.createDiv({
@@ -61309,17 +61309,17 @@ function renderRecordRow(view, list3, record7, isPack = false) {
   row2.addEventListener(
     "click",
     () => {
-      view.selectedElementId = record7.id;
+      view.selectedElementId = record6.id;
       if (isPack) {
         view.plugin.nav.openTopicPackDetail(
-          record7.id,
+          record6.id,
           view.groupId,
           view.query
         );
         return;
       }
       view.plugin.nav.openSourceDetail(
-        record7.id,
+        record6.id,
         view.groupId,
         view.query,
         view.facet,
@@ -61329,7 +61329,7 @@ function renderRecordRow(view, list3, record7, isPack = false) {
   );
 }
 function renderSourcePage(view, root) {
-  const record7 = readLibraryRecord(
+  const record6 = readLibraryRecord(
     view.resourceId ? view.plugin.store.get(
       view.resourceId
     ) : null
@@ -61341,7 +61341,7 @@ function renderSourcePage(view, root) {
     "quiet"
   );
   back.addClass("los-route-back");
-  if (!record7 || record7.type !== "source") {
+  if (!record6 || record6.type !== "source") {
     empty(
       root,
       "Learning source unavailable",
@@ -61357,28 +61357,28 @@ function renderSourcePage(view, root) {
   pageHeader(
     detail,
     "Learning Source",
-    record7.title,
-    record7.summary
+    record6.title,
+    record6.summary
   );
   view.renderRecordActions(
     detail,
-    record7
+    record6
   );
   view.renderAttachments(
     detail,
-    record7
+    record6
   );
   view.renderSourceDetail(
     detail,
-    record7
+    record6
   );
   view.renderRelated(
     detail,
-    record7
+    record6
   );
   view.renderTechnical(
     detail,
-    record7
+    record6
   );
 }
 function renderTopicPackPage(view, root) {
@@ -61615,7 +61615,7 @@ function renderLegacyList(view, root) {
   );
   if (view.domain) {
     rows2 = rows2.filter(
-      (record7) => record7.domain === view.domain
+      (record6) => record6.domain === view.domain
     );
   }
   rows2.sort(
@@ -61635,14 +61635,14 @@ function renderLegacyList(view, root) {
   const list3 = root.createDiv({
     cls: "los-route-list"
   });
-  for (const record7 of rows2) {
+  for (const record6 of rows2) {
     const row2 = list3.createEl(
       "button",
       {
         cls: "los-route-row is-clickable",
         attr: {
           type: "button",
-          "data-record-id": record7.id
+          "data-record-id": record6.id
         }
       }
     );
@@ -61652,33 +61652,33 @@ function renderLegacyList(view, root) {
     copy.createEl(
       "strong",
       {
-        text: record7.title
+        text: record6.title
       }
     );
     copy.createDiv({
       cls: "los-route-meta",
       text: [
-        record7.role,
-        record7.domain,
-        record7.state
+        record6.role,
+        record6.domain,
+        record6.state
       ].filter(Boolean).join(" \xB7 ")
     });
     row2.createSpan({
       cls: "los-route-open",
-      text: record7.path ? "Open file \u2192" : "Open \u2192"
+      text: record6.path ? "Open file \u2192" : "Open \u2192"
     });
     row2.addEventListener(
       "click",
       () => {
-        view.selectedElementId = record7.id;
-        if (record7.path) {
+        view.selectedElementId = record6.id;
+        if (record6.path) {
           view.plugin.openAuthoredPath(
-            record7.path
+            record6.path
           );
           return;
         }
         view.plugin.nav.openRecord(
-          record7.record
+          record6.record
         );
       }
     );
@@ -61855,19 +61855,19 @@ function renderGroup2(view, root) {
   );
   const needle = foldCase(view.query.trim());
   const words2 = needle.split(/\s+/).filter(Boolean);
-  const rows2 = all.filter((record7) => {
+  const rows2 = all.filter((record6) => {
     if (!words2.length) {
       return true;
     }
     const hay = foldCase(
       [
-        record7.id,
-        record7.title,
-        record7.purpose,
-        record7.summary,
-        ...record7.aliases,
-        ...record7.authors,
-        record7.organization
+        record6.id,
+        record6.title,
+        record6.purpose,
+        record6.summary,
+        ...record6.aliases,
+        ...record6.authors,
+        record6.organization
       ].filter(Boolean).join(" ")
     );
     return words2.every(
@@ -61901,10 +61901,10 @@ function renderGroup2(view, root) {
   const list3 = root.createDiv({
     cls: "los-route-list los-library-route-list"
   });
-  for (const record7 of rows2) {
+  for (const record6 of rows2) {
     view.renderRecordRow(
       list3,
-      record7,
+      record6,
       true
     );
   }
@@ -62133,9 +62133,9 @@ function normalizeRelativePath(raw) {
 function isStrictChildPath(parentPath, childPath) {
   return childPath.startsWith(`${parentPath}/`);
 }
-function titleOf(record7) {
-  if (!record7) return "Unknown";
-  return asText(record7.title) ?? asString(record7.id) ?? "Unknown";
+function titleOf(record6) {
+  if (!record6) return "Unknown";
+  return asText(record6.title) ?? asString(record6.id) ?? "Unknown";
 }
 function byTitle3(left, right) {
   return compareStrings(titleOf(left), titleOf(right));
@@ -62750,30 +62750,30 @@ function shelfFolder(context, shelf, rest, full) {
       icon: iconName,
       kindLabel: "Shelf",
       description: isPacks ? "Narrow, manually ordered collections. The order is the argument." : "Standing shelves that cut across domains.",
-      entries: shelves.map((record8) => folderEntry({
-        segment: segment(prefix, asString(record8.id) ?? ""),
+      entries: shelves.map((record7) => folderEntry({
+        segment: segment(prefix, asString(record7.id) ?? ""),
         kind: "bucket",
-        name: titleOf(record8),
+        name: titleOf(record7),
         icon: iconName,
         kindLabel: isPacks ? "Pack" : "Catalogue",
-        count: shelfSources(store, record8).length,
-        detail: asText(record8.purpose) ?? ""
+        count: shelfSources(store, record7).length,
+        detail: asText(record7.purpose) ?? ""
       }))
     });
   }
   const [head = "", ...tail] = rest;
   const [headPrefix, id] = parseSegment(head);
   if (headPrefix !== prefix) return unavailable(full);
-  const record7 = store.get(id);
-  if (!record7) return unavailable(full);
+  const record6 = store.get(id);
+  if (!record6) return unavailable(full);
   if (!tail.length) {
     return folder({
       path: full,
-      name: titleOf(record7),
+      name: titleOf(record6),
       icon: iconName,
       kindLabel: isPacks ? "Pack" : "Catalogue",
-      description: asText(record7.purpose) ?? "",
-      entries: shelfSources(store, record7).map(({ source, group, why }) => ({
+      description: asText(record6.purpose) ?? "",
+      entries: shelfSources(store, record6).map(({ source, group, why }) => ({
         ...sourceEntry(context, source),
         ...group || why ? { collectionContext: { group, why } } : {}
       }))
@@ -64020,8 +64020,8 @@ var LibraryView = class extends import_obsidian18.ItemView {
       facet: this.facet
     }, this.leaf);
   }
-  renderRecordRow(list3, record7, isPack = false) {
-    renderRecordRow(this, list3, record7, isPack);
+  renderRecordRow(list3, record6, isPack = false) {
+    renderRecordRow(this, list3, record6, isPack);
   }
   renderSourcePage(root) {
     renderSourcePage(this, root);
@@ -64038,20 +64038,20 @@ var LibraryView = class extends import_obsidian18.ItemView {
   renderLegacyList(root) {
     renderLegacyList(this, root);
   }
-  renderRecordActions(detail, record7) {
-    renderRecordActions(this, detail, record7);
+  renderRecordActions(detail, record6) {
+    renderRecordActions(this, detail, record6);
   }
-  renderAttachments(detail, record7) {
-    renderAttachments(this, detail, record7);
+  renderAttachments(detail, record6) {
+    renderAttachments(this, detail, record6);
   }
-  renderRelated(detail, record7) {
-    renderRelated(this, detail, record7);
+  renderRelated(detail, record6) {
+    renderRelated(this, detail, record6);
   }
-  renderSourceDetail(detail, record7) {
-    renderSourceDetail(this, detail, record7);
+  renderSourceDetail(detail, record6) {
+    renderSourceDetail(this, detail, record6);
   }
-  renderTechnical(detail, record7) {
-    renderTechnical(this, detail, record7);
+  renderTechnical(detail, record6) {
+    renderTechnical(this, detail, record6);
   }
   // ------------------------------------------------------- folder browser
   finderContext() {
@@ -64273,9 +64273,9 @@ function renderSources(view, root, module2) {
         chip(
           row2,
           source,
-          (record7) => {
+          (record6) => {
             const id = asString(
-              record7.id
+              record6.id
             );
             if (!id) {
               return;
@@ -64300,7 +64300,7 @@ function renderSources(view, root, module2) {
 // src/features/module/navigation.ts
 function renderGroups(view, root) {
   const modules = view.plugin.store.openAcademicModules().map(
-    (record7) => readModuleRecord(record7)
+    (record6) => readModuleRecord(record6)
   ).filter(nonNull);
   pageHeader(
     root,
@@ -64423,7 +64423,7 @@ function renderGroupList(view, root) {
     }
   );
   const all = view.plugin.store.modulesForGroup(group.id).map(
-    (record7) => readModuleRecord(record7)
+    (record6) => readModuleRecord(record6)
   ).filter(nonNull);
   const needle = foldCase(view.query.trim());
   const rows2 = all.filter(
@@ -65250,9 +65250,6 @@ var DEFINITIVE_NO_COMMIT_CODES = [
 function isDefinitiveNoCommitCode(code) {
   return typeof code === "string" && DEFINITIVE_NO_COMMIT_CODES.includes(code);
 }
-function record3(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
-}
 function nonEmpty(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
@@ -65345,8 +65342,8 @@ function requestArtifactId(capability, idempotencyKey) {
   }
   return `${prefix}:${idempotencyKey}`;
 }
-function gatewayApprovalSubject(capability, expectedSnapshot, expectedRevisions, payload) {
-  return {
+function gatewayApprovalSubject(capability, expectedSnapshot, expectedRevisions, payload, sessionId) {
+  const subject = {
     schema_version: GATEWAY_SCHEMA_VERSION,
     capability,
     channel: "ui",
@@ -65354,14 +65351,64 @@ function gatewayApprovalSubject(capability, expectedSnapshot, expectedRevisions,
     expected_revisions: expectedRevisions,
     payload
   };
+  if (sessionId !== void 0) subject.session_id = sessionId;
+  return subject;
 }
-function canonical(value) {
-  if (Array.isArray(value)) return value.map(canonical);
-  const object = record3(value);
-  if (!object) return value;
-  return Object.fromEntries(
-    Object.keys(object).sort(unicodeCodePointCompare).map((key) => [key, canonical(object[key])])
-  );
+function hasLoneSurrogate(text5) {
+  for (let index = 0; index < text5.length; index += 1) {
+    const unit = text5.charCodeAt(index);
+    if (unit >= 55296 && unit <= 56319) {
+      const next = text5.charCodeAt(index + 1);
+      if (!(next >= 56320 && next <= 57343)) return true;
+      index += 1;
+    } else if (unit >= 56320 && unit <= 57343) {
+      return true;
+    }
+  }
+  return false;
+}
+function plainRecord(value) {
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return null;
+  return value;
+}
+function canonicalJson3(value) {
+  if (value === null) return "null";
+  switch (typeof value) {
+    case "boolean":
+      return value ? "true" : "false";
+    case "string":
+      if (hasLoneSurrogate(value)) {
+        throw new TypeError("canonicalJson refuses a lone surrogate");
+      }
+      return JSON.stringify(value);
+    case "number":
+      if (!Number.isSafeInteger(value) || Object.is(value, -0)) {
+        throw new TypeError(`canonicalJson refuses a non-integer JSON number: ${String(value)}`);
+      }
+      return String(value);
+    case "object": {
+      if (Array.isArray(value)) {
+        return `[${value.map((item) => canonicalJson3(item === void 0 ? null : item)).join(",")}]`;
+      }
+      const object = plainRecord(value);
+      if (!object) {
+        throw new TypeError("canonicalJson refuses a non-plain object");
+      }
+      const members = [];
+      for (const key of Object.keys(object).sort(unicodeCodePointCompare)) {
+        const member = object[key];
+        if (member === void 0) continue;
+        if (hasLoneSurrogate(key)) {
+          throw new TypeError("canonicalJson refuses a lone surrogate in a key");
+        }
+        members.push(`${JSON.stringify(key)}:${canonicalJson3(member)}`);
+      }
+      return `{${members.join(",")}}`;
+    }
+    default:
+      throw new TypeError(`canonicalJson refuses ${typeof value}`);
+  }
 }
 function unicodeCodePointCompare(left, right) {
   const leftPoints = [...left].map((value) => value.codePointAt(0) ?? 0);
@@ -65377,7 +65424,7 @@ function unicodeCodePointCompare(left, right) {
   return leftPoints.length - rightPoints.length;
 }
 async function gatewaySubjectSha256(subject) {
-  const bytes = new TextEncoder().encode(JSON.stringify(canonical(subject)));
+  const bytes = new TextEncoder().encode(canonicalJson3(subject));
   const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
   return `sha256:${[...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
@@ -65678,7 +65725,7 @@ function sameReceiptIdentity(a, b) {
   return a.ok === true && b.ok === true && a.capability === b.capability && a.request_id === b.request_id && a.idempotency_key === b.idempotency_key && a.transaction_id === b.transaction_id && a.receipt_path === b.receipt_path && a.snapshot_after === b.snapshot_after;
 }
 function parseRestoreBlockedRecord(value) {
-  const candidate2 = record4(value);
+  const candidate2 = record3(value);
   if (!candidate2) return null;
   const keys = Object.keys(candidate2);
   if (!keys.includes("restore_blocked") || !keys.includes("evidence")) return null;
@@ -65732,7 +65779,7 @@ var ABILITY_DRAFT_CAPABILITIES = /* @__PURE__ */ new Set([
   "learner.ability-observation.append",
   "ability.candidate.append"
 ]);
-function record4(value) {
+function record3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
 }
 function exactKeys(value, keys) {
@@ -65743,7 +65790,7 @@ function nonEmpty2(value) {
 }
 async function validateGatewayRecoveryRecord(value) {
   const refuse = (error) => ({ ok: false, error });
-  const candidate2 = record4(value);
+  const candidate2 = record3(value);
   if (!candidate2) return refuse("the recovery record is not an object");
   const version = candidate2.schema_version;
   if (version !== 1 && version !== 2) {
@@ -65802,7 +65849,7 @@ async function validateGatewayRecoveryRecord(value) {
   }
   let lastError = null;
   if (candidate2.last_error !== null) {
-    const failure = record4(candidate2.last_error);
+    const failure = record3(candidate2.last_error);
     if (!failure || !exactKeys(failure, ["code", "message"]) || !nonEmpty2(failure.code) || typeof failure.message !== "string") {
       return refuse("the recorded error is not a {code, message} pair");
     }
@@ -65826,7 +65873,7 @@ async function validateGatewayRecoveryRecord(value) {
   }
   let draftOwner = null;
   if (candidate2.draft_owner !== null) {
-    const owner = record4(candidate2.draft_owner);
+    const owner = record3(candidate2.draft_owner);
     if (!owner || !exactKeys(owner, ["id", "updated_at"]) || !nonEmpty2(owner.id) || !nonEmpty2(owner.updated_at) || !Number.isFinite(Date.parse(owner.updated_at))) {
       return refuse("the recorded draft_owner is not a {id, updated_at} pair");
     }
@@ -65867,7 +65914,7 @@ var RECORD_KEYS_V3 = [
 var AI_PREPARE_PHASES = ["prepared", "recovering", "blocked"];
 function validateAiPrepareRecord(value) {
   const refuse = (error) => ({ ok: false, error });
-  const candidate2 = record4(value);
+  const candidate2 = record3(value);
   if (!candidate2) return refuse("the AI prepare record is not an object");
   if (candidate2.schema_version !== 3 || candidate2.kind !== "ai-prepare") {
     return refuse("an AI prepare record must be schema_version 3, kind ai-prepare");
@@ -65892,7 +65939,7 @@ function validateAiPrepareRecord(value) {
   }
   let lastError = null;
   if (candidate2.last_error !== null) {
-    const failure = record4(candidate2.last_error);
+    const failure = record3(candidate2.last_error);
     if (!failure || !exactKeys(failure, ["code", "message"]) || !nonEmpty2(failure.code) || typeof failure.message !== "string") {
       return refuse("the recorded error is not a {code, message} pair");
     }
@@ -66002,6 +66049,14 @@ function mayRollBack(error) {
   if (!isPublishedUncertainty(error)) return true;
   return error instanceof RecoveryPersistenceUncertainError && error.outcome === "different-persisted-document";
 }
+function restoreMissing(pre, post, current) {
+  if (!pre || !post || !current) return;
+  for (const key of Object.keys(pre)) {
+    if (key in post || key in current) continue;
+    const value = pre[key];
+    if (value !== void 0) current[key] = value;
+  }
+}
 var StartupIntegrityError = class extends Error {
   constructor(startupFault) {
     super(`Plugin settings failed startup integrity verification (${startupFault.kind}): ${startupFault.message} No writes are permitted until the file is repaired and Obsidian restarts.`);
@@ -66031,7 +66086,7 @@ var ARCHIVED_ENTRY_KEYS = /* @__PURE__ */ new Set([
   "evidence"
 ]);
 function parseArchivedRecoveryEntry(item) {
-  const obj = record4(item);
+  const obj = record3(item);
   if (!obj || !Object.keys(obj).every((k) => ARCHIVED_ENTRY_KEYS.has(k)) || obj.schema_version !== 1 || !nonEmpty2(obj.archive_id) || !nonEmpty2(obj.archived_at) || !Number.isFinite(Date.parse(obj.archived_at)) || obj.classification !== "stale" || obj.status !== "abandoned-not-replayed" || !nonEmpty2(obj.capability) || !(obj.request_id === null || nonEmpty2(obj.request_id)) || !(obj.idempotency_key === null || nonEmpty2(obj.idempotency_key)) || !(obj.created_at === null || nonEmpty2(obj.created_at) && Number.isFinite(Date.parse(obj.created_at))) || !nonEmpty2(obj.reason) || typeof obj.evidence_sha256 !== "string" || !/^sha256:[0-9a-f]{64}$/.test(obj.evidence_sha256) || !("evidence" in obj)) {
     return null;
   }
@@ -66255,7 +66310,7 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
       };
       return this.status;
     }
-    if (record4(raw)?.schema_version === 3) {
+    if (record3(raw)?.schema_version === 3) {
       const prepare = validateAiPrepareRecord(raw);
       this.saveVersion += 1;
       this.current = null;
@@ -66329,7 +66384,7 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     let validatedEntry = null;
     let validatedPrepare = null;
     if (classification === "malformed") return { validatedEntry, validatedPrepare };
-    const evidenceRecord = record4(evidence2);
+    const evidenceRecord = record3(evidence2);
     if (evidenceRecord && evidenceRecord.schema_version === 3) {
       const prepare = validateAiPrepareRecord(evidenceRecord);
       if (prepare.ok) validatedPrepare = prepare.record;
@@ -66603,28 +66658,32 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
       this.settings.gatewayRecovery = previousSlot;
       this.current = previousCurrent;
       this.status = previousStatus;
-      const sameDraft = (a, b) => a.title === b.title && a.text === b.text;
-      if (!sameDraft(previousDrafts.inbox, postCleanupDrafts.inbox)) {
-        if (sameDraft(this.settings.uiDrafts.inbox, postCleanupDrafts.inbox)) {
-          this.settings.uiDrafts.inbox = previousDrafts.inbox;
-        }
+      if (!sameComposerDraft(previousDrafts.inbox, postCleanupDrafts.inbox) && sameComposerDraft(this.settings.uiDrafts.inbox, postCleanupDrafts.inbox)) {
+        this.settings.uiDrafts.inbox = previousDrafts.inbox;
       }
-      if (!sameDraft(previousDrafts.garden, postCleanupDrafts.garden)) {
-        if (sameDraft(this.settings.uiDrafts.garden, postCleanupDrafts.garden)) {
-          this.settings.uiDrafts.garden = previousDrafts.garden;
-        }
+      if (!sameComposerDraft(previousDrafts.garden, postCleanupDrafts.garden) && sameComposerDraft(this.settings.uiDrafts.garden, postCleanupDrafts.garden)) {
+        this.settings.uiDrafts.garden = previousDrafts.garden;
       }
-      for (const mapName of ["unitNotes", "stages", "doneWhen", "abilityDrafts"]) {
-        const preMap = previousDrafts[mapName];
-        const postMap = postCleanupDrafts[mapName];
-        const currentMap = this.settings.uiDrafts[mapName];
-        if (!preMap || !postMap || !currentMap) continue;
-        for (const key of Object.keys(preMap)) {
-          if (!(key in postMap) && !(key in currentMap)) {
-            currentMap[key] = preMap[key];
-          }
-        }
-      }
+      restoreMissing(
+        previousDrafts.unitNotes,
+        postCleanupDrafts.unitNotes,
+        this.settings.uiDrafts.unitNotes
+      );
+      restoreMissing(
+        previousDrafts.stages,
+        postCleanupDrafts.stages,
+        this.settings.uiDrafts.stages
+      );
+      restoreMissing(
+        previousDrafts.doneWhen,
+        postCleanupDrafts.doneWhen,
+        this.settings.uiDrafts.doneWhen
+      );
+      restoreMissing(
+        previousDrafts.abilityDrafts,
+        postCleanupDrafts.abilityDrafts,
+        this.settings.uiDrafts.abilityDrafts
+      );
       throw error;
     }
     if (this.saveVersion !== version) {
@@ -66897,7 +66956,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:0aea8213466a7eb3cd388135e0bf45a4a397b675718c27ba799d6b94b8b6b860" : "unavailable";
+  return true ? "sha256:901dbca0608ea96691d0e842a70354c7671833725bea1b355d88eb565b9f08e6" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
@@ -67030,7 +67089,7 @@ var STRUCTURAL_INTENT_MARKER = ".learningos-structural-intent.json";
 var STRUCTURAL_INTENT_OWNER = "learningos-ui-structural-intent";
 var GATEWAY_RECOVERY_NOTICE = "The Gateway response was interrupted. Replaying the same approved request; no new write will be created.";
 var GATEWAY_RECOVERY_BLOCKED = "LearningOS could not confirm whether the previous write landed, so it will not send another. Your draft was kept. Open Diagnostics \u2192 Gateway recovery to retry the same request.";
-function record5(value) {
+function record4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
 }
 var requestCounter = 0;
@@ -67458,7 +67517,7 @@ var GatewayClient = class {
         }
       });
     }
-    const identity = record5(parsed);
+    const identity = record4(parsed);
     const claimsAnother = identity !== null && (typeof identity.request_id === "string" || typeof identity.idempotency_key === "string") && (identity.request_id !== expected.requestId || identity.idempotency_key !== expected.idempotencyKey || identity.capability !== expected.capability);
     return received({
       outcome: "ambiguous",
@@ -67872,8 +67931,8 @@ Last response: ${result.error.message}`,
       { expectedRevisions }
     );
   }
-  recordPracticeVerification(record7, context, identity) {
-    return this.capability("practice.verification.record", { record: record7 }, {
+  recordPracticeVerification(record6, context, identity) {
+    return this.capability("practice.verification.record", { record: record6 }, {
       expectedSnapshot: context.snapshot_id,
       expectedRevisions: {
         "registry-practice-index": context.practice_index_revision,
@@ -68113,10 +68172,10 @@ Last response: ${result.error.message}`,
       args.push("--retire-reason", overrides.retireReason.trim());
     }
     args.push("--json");
-    const result = record5(await this.call(args));
-    const revisions = record5(result?.expected_revisions);
+    const result = record4(await this.call(args));
+    const revisions = record4(result?.expected_revisions);
     const studyMapId = typeof result?.study_map_id === "string" && result.study_map_id.length > 0 ? result.study_map_id : null;
-    if (!result || result.ok !== true || result.mode !== "check" || result.canonical_files_written !== 0 || !record5(result.diff) || result.unit_id !== unitId || result.file_sha256 !== digest || !isSha256(result.snapshot_id) || !revisions || !studyMapId || !Object.values(revisions).every((v) => typeof v === "number" && Number.isInteger(v) && v >= 0) || !(unitId in revisions) || !(studyMapId in revisions)) {
+    if (!result || result.ok !== true || result.mode !== "check" || result.canonical_files_written !== 0 || !record4(result.diff) || result.unit_id !== unitId || result.file_sha256 !== digest || !isSha256(result.snapshot_id) || !revisions || !studyMapId || !Object.values(revisions).every((v) => typeof v === "number" && Number.isInteger(v) && v >= 0) || !(unitId in revisions) || !(studyMapId in revisions)) {
       throw new Error("LearningOS could not provide a complete, bound no-write review. Nothing was imported.");
     }
     return {
@@ -68665,18 +68724,18 @@ function renderCore(parent, host, entry) {
   const claim = part(parent, "Why it is here");
   claim.createDiv({ cls: "los-review-claim", text: entry.reason || "Core recorded no reason." });
   const targetId = asString(target?.unit_id) ?? asString(target?.id);
-  const record7 = targetId ? host.plugin.store.get(targetId) : null;
+  const record6 = targetId ? host.plugin.store.get(targetId) : null;
   const path = asString(target?.path);
-  if (record7 || path) {
+  if (record6 || path) {
     const where = part(parent, "Target");
-    if (record7) chip(where, record7, (row2) => host.plugin.nav.openRecord(row2));
+    if (record6) chip(where, record6, (row2) => host.plugin.nav.openRecord(row2));
     if (path) where.createDiv({ cls: "los-review-pointer-text", text: path });
   }
   const proposals = Array.isArray(target?.proposal_ids) ? target?.proposal_ids.length ?? 0 : 0;
-  const practice = record7 !== null && (record7.role === "exercise-bank" || record7.role === "mock-exam");
+  const practice = record6 !== null && (record6.role === "exercise-bank" || record6.role === "mock-exam");
   if (practice || proposals) {
     const evidence2 = part(parent, "Evidence");
-    if (record7 && practice) renderPracticeReview(evidence2, host.plugin, record7);
+    if (record6 && practice) renderPracticeReview(evidence2, host.plugin, record6);
     if (proposals) evidence2.createDiv({ cls: "los-micro", text: `${proposals} proposed ${proposals === 1 ? "item" : "items"}` });
   }
   rule(parent);
@@ -69733,15 +69792,15 @@ function shelvingKindLabel(kind) {
 }
 
 // src/features/shelving/selection.ts
-function canonical2(value) {
-  if (Array.isArray(value)) return `[${value.map(canonical2).join(",")}]`;
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (isRecord(value)) {
-    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical2(value[key])}`).join(",")}}`;
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
   }
   return JSON.stringify(value ?? null);
 }
 function itemFingerprint(item) {
-  return canonical2(Object.fromEntries(SHELVING_ACTED_FIELDS.map((field2) => [field2, item[field2] ?? null])));
+  return canonical(Object.fromEntries(SHELVING_ACTED_FIELDS.map((field2) => [field2, item[field2] ?? null])));
 }
 var ShelvingChoiceStore = class {
   units = /* @__PURE__ */ new Map();
@@ -70138,10 +70197,10 @@ function renderArtifacts(view, root, unit) {
     card.createEl("h3", {
       text: artifactLabel(key)
     });
-    const record7 = view.plugin.store.get(id) ?? fallbackRecord(id);
+    const record6 = view.plugin.store.get(id) ?? fallbackRecord(id);
     chip(
       card,
-      record7,
+      record6,
       (selected) => view.plugin.nav.openRecord(
         selected
       )
@@ -70149,10 +70208,10 @@ function renderArtifacts(view, root, unit) {
   }
   for (const id of artifacts.other) {
     count4 += 1;
-    const record7 = view.plugin.store.get(id) ?? fallbackRecord(id);
+    const record6 = view.plugin.store.get(id) ?? fallbackRecord(id);
     chip(
       wrap,
-      record7,
+      record6,
       (selected) => view.plugin.nav.openRecord(
         selected
       )
@@ -70530,13 +70589,13 @@ var GlobalSearchModal = class extends import_obsidian26.Modal {
   }
   candidates() {
     const rows2 = [];
-    const add = (record7, kind, subtitle, open5) => {
-      if (!record7?.id || !record7?.title) return;
+    const add = (record6, kind, subtitle, open5) => {
+      if (!record6?.id || !record6?.title) return;
       rows2.push({
-        id: record7.id,
-        title: record7.title,
-        aliases: [...record7.aliases || [], ...aliasesByTarget.get(record7.id) || []],
-        authors: [...record7.authors || []],
+        id: record6.id,
+        title: record6.title,
+        aliases: [...record6.aliases || [], ...aliasesByTarget.get(record6.id) || []],
+        authors: [...record6.authors || []],
         kind,
         subtitle,
         open: open5
@@ -70726,11 +70785,11 @@ var AppNavigator = class {
     if (recordId === void 0 || recordId === null) {
       return recordType === "topic-pack" ? this.openLibraryHome("topic-packs") : this.openLibraryFolder([]);
     }
-    const record7 = this.store.get(recordId);
-    if (record7?.type === "source" || recordType === "source") return this.openSourceDetail(recordId);
-    if (record7?.type === "topic-pack" || recordType === "topic-pack") return this.openTopicPackDetail(recordId);
-    if (record7?.type === "collection" || recordType === "collection") return this.openCatalogueDetail(recordId);
-    return this.router.navigate({ name: "legacy-library-list", recordType: recordType || record7?.type || "note", query: "" });
+    const record6 = this.store.get(recordId);
+    if (record6?.type === "source" || recordType === "source") return this.openSourceDetail(recordId);
+    if (record6?.type === "topic-pack" || recordType === "topic-pack") return this.openTopicPackDetail(recordId);
+    if (record6?.type === "collection" || recordType === "collection") return this.openCatalogueDetail(recordId);
+    return this.router.navigate({ name: "legacy-library-list", recordType: recordType || record6?.type || "note", query: "" });
   }
   /**
    * Open one folder of the Library's folder browser.
@@ -70862,28 +70921,28 @@ var AppNavigator = class {
     const stageId = asString(pointer2?.stage_id);
     return unitId ? this.openUnit(unitId, stageId) : this.openHome();
   }
-  openRecord(record7) {
-    if (!record7) return;
-    const recordId = asString(record7.id);
-    if (record7.type === "unit" && recordId) return this.openUnit(recordId);
-    if (record7.type === "module" && recordId) return this.openModule(recordId);
-    if (record7.type === "project" && recordId) return this.openProject(recordId);
-    if (record7.type === "program" && recordId) return this.openProgram(recordId);
-    if (record7.type === "source" && recordId) return this.openSourceDetail(recordId);
-    if (record7.type === "topic-pack" && recordId) return this.openTopicPackDetail(recordId);
-    if (record7.type === "collection" && recordId) return this.openCatalogueDetail(recordId);
-    if (record7.type === "note" || record7.type === "concept") {
-      if (record7.path) return this.resources.openAuthoredPath(record7.path);
-      return this.openLibraryFiltered(record7.type);
+  openRecord(record6) {
+    if (!record6) return;
+    const recordId = asString(record6.id);
+    if (record6.type === "unit" && recordId) return this.openUnit(recordId);
+    if (record6.type === "module" && recordId) return this.openModule(recordId);
+    if (record6.type === "project" && recordId) return this.openProject(recordId);
+    if (record6.type === "program" && recordId) return this.openProgram(recordId);
+    if (record6.type === "source" && recordId) return this.openSourceDetail(recordId);
+    if (record6.type === "topic-pack" && recordId) return this.openTopicPackDetail(recordId);
+    if (record6.type === "collection" && recordId) return this.openCatalogueDetail(recordId);
+    if (record6.type === "note" || record6.type === "concept") {
+      if (record6.path) return this.resources.openAuthoredPath(record6.path);
+      return this.openLibraryFiltered(record6.type);
     }
-    if (record7.type === "workspace") {
-      if (record7.project_id) return this.openProject(record7.project_id);
-      const unit = (record7.unit_ids || []).map((id) => this.store.get(id)).find(Boolean);
+    if (record6.type === "workspace") {
+      if (record6.project_id) return this.openProject(record6.project_id);
+      const unit = (record6.unit_ids || []).map((id) => this.store.get(id)).find(Boolean);
       if (unit?.id) return this.openUnit(unit.id);
-      const module2 = (record7.module_ids || []).map((id) => this.store.get(id)).find(Boolean);
+      const module2 = (record6.module_ids || []).map((id) => this.store.get(id)).find(Boolean);
       return module2?.id ? this.openModule(module2.id) : this.openHome();
     }
-    if (record7.path) return this.resources.openAuthoredPath(record7.path);
+    if (record6.path) return this.resources.openAuthoredPath(record6.path);
   }
   /**
    * Omnisearch's modal is another plugin's DOM, and reaching into it to seed
@@ -71073,12 +71132,12 @@ var ApplicationRouter = class {
     };
     const recordId = asText2(state.recordId);
     if (recordId) {
-      const record7 = this.plugin.store?.get?.(recordId);
-      if (record7?.type === "source" || recordType === "source") {
+      const record6 = this.plugin.store?.get?.(recordId);
+      if (record6?.type === "source" || recordType === "source") {
         return { name: "source-detail", resourceId: recordId };
       }
-      if (record7?.type === "topic-pack") return { name: "topic-pack-detail", topicPackId: recordId };
-      if (record7?.type === "collection" || recordType === "collection") {
+      if (record6?.type === "topic-pack") return { name: "topic-pack-detail", topicPackId: recordId };
+      if (record6?.type === "collection" || recordType === "collection") {
         return { name: "catalogue-detail", catalogueId: recordId };
       }
     }
@@ -71249,7 +71308,7 @@ var ApplicationRouter = class {
     }
   }
   sameRoute(left, right) {
-    const canonical3 = (value) => JSON.stringify(
+    const canonical2 = (value) => JSON.stringify(
       (function strip(input) {
         if (Array.isArray(input)) return input.map(strip);
         if (input && typeof input === "object") {
@@ -71260,7 +71319,7 @@ var ApplicationRouter = class {
         return input;
       })(value)
     );
-    return canonical3(left) === canonical3(right);
+    return canonical2(left) === canonical2(right);
   }
   get usesPaneDesign() {
     return this.plugin.settings.uiDesign !== BASE_VIEWS_DESIGN_ID;
@@ -71810,11 +71869,11 @@ function isRecord4(value) {
 }
 var BACKUP_STATE_PATH = ".obsidian/plugins/learningos-ui/data.json";
 var RESTORE_STAGING_DIR = ".obsidian/learningos-ui-restore";
-function canonicalJson3(value) {
+function canonicalJson4(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson3).join(",")}]`;
+  if (Array.isArray(value)) return `[${value.map(canonicalJson4).join(",")}]`;
   const keys = Object.keys(value).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson3(value[k])}`).join(",")}}`;
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson4(value[k])}`).join(",")}}`;
 }
 function verifiedPluginState(manifestText, stateText, options = {}) {
   let inventory;
@@ -71851,7 +71910,7 @@ ${row2.path}`;
     if (seen.has(id)) throw new Error("The backup inventory contains duplicate entries.");
     seen.add(id);
   }
-  if (typeof inventory.aggregate_sha256 !== "string" || inventory.aggregate_sha256 !== `sha256:${sha256Hex(canonicalJson3(inventory.entries))}`) {
+  if (typeof inventory.aggregate_sha256 !== "string" || inventory.aggregate_sha256 !== `sha256:${sha256Hex(canonicalJson4(inventory.entries))}`) {
     throw new Error("The backup inventory aggregate digest does not match its entries.");
   }
   const rows2 = inventory.entries.filter((row2) => row2.root === "core" && row2.path === BACKUP_STATE_PATH);
@@ -72113,7 +72172,7 @@ async function projectPluginStateForRestore(saved, env) {
 // src/contracts/ability-context.ts
 var import_responses_validator8 = __toESM(require_responses_validator());
 var FRESHNESS = /* @__PURE__ */ new Set(["current", "stale", "unavailable", "not-reviewed"]);
-function record6(value) {
+function record5(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
 }
 function text4(value) {
@@ -72135,7 +72194,7 @@ function route(item) {
   };
 }
 function evidence(item) {
-  const origin = record6(item.origin);
+  const origin = record5(item.origin);
   return {
     id: item.id,
     result: item.result,
@@ -72178,7 +72237,7 @@ function review(item) {
   return { state: item.state, reviewed_by: text4(item.reviewed_by), reviewed_on: text4(item.reviewed_on) };
 }
 function bridge(item) {
-  const freshness = record6(item.source_freshness);
+  const freshness = record5(item.source_freshness);
   const status = freshness && FRESHNESS.has(String(freshness.status)) ? freshness.status : null;
   return {
     from: item.from,
@@ -73194,17 +73253,17 @@ function emptyStoreIndexes() {
     searchDocuments: []
   };
 }
-function isArchivedRecord(record7, archivedModuleIds) {
-  if (record7.type === "module" && record7.status === "archived") {
+function isArchivedRecord(record6, archivedModuleIds) {
+  if (record6.type === "module" && record6.status === "archived") {
     return true;
   }
-  return typeof record7.module_id === "string" && archivedModuleIds.has(record7.module_id);
+  return typeof record6.module_id === "string" && archivedModuleIds.has(record6.module_id);
 }
-function isDeprecatedConcept(record7) {
-  return record7.type === "concept" && record7.deprecated === true;
+function isDeprecatedConcept(record6) {
+  return record6.type === "concept" && record6.deprecated === true;
 }
-function isHiddenRecord(record7, archivedModuleIds) {
-  return isArchivedRecord(record7, archivedModuleIds) || isDeprecatedConcept(record7);
+function isHiddenRecord(record6, archivedModuleIds) {
+  return isArchivedRecord(record6, archivedModuleIds) || isDeprecatedConcept(record6);
 }
 function projectedRows(value) {
   return Array.isArray(value) ? value.filter(
@@ -73267,20 +73326,20 @@ function buildStoreIndexes(manifest, records) {
       materialSynthesisByUnit.set(unitId, synthesis);
     }
   }
-  const searchDocuments = visibleRecords.map((record7) => ({
-    record: record7,
+  const searchDocuments = visibleRecords.map((record6) => ({
+    record: record6,
     strictText: foldCase([
-      record7.id,
-      record7.title,
-      ...record7.aliases || [],
-      ...record7.authors || [],
-      record7.organization,
-      record7.domain
+      record6.id,
+      record6.title,
+      ...record6.aliases || [],
+      ...record6.authors || [],
+      record6.organization,
+      record6.domain
     ].filter(Boolean).join(" ")),
     compactText: foldCase([
-      record7.id,
-      record7.title,
-      ...record7.aliases || []
+      record6.id,
+      record6.title,
+      ...record6.aliases || []
     ].filter(Boolean).join(" ")).replace(/\s+/g, "")
   }));
   return {
@@ -73416,8 +73475,8 @@ var ManifestStore = class {
     }
   }
   get(id) {
-    const record7 = this.byId.get(id) || null;
-    return record7 && !this.isHiddenRecord(record7) ? record7 : null;
+    const record6 = this.byId.get(id) || null;
+    return record6 && !this.isHiddenRecord(record6) ? record6 : null;
   }
   deprecatedConceptIds() {
     return [...this.indexes.deprecatedConceptIds];
@@ -73428,8 +73487,8 @@ var ManifestStore = class {
    * endpoint points at, and that pointer lives only in the row.
    */
   deprecatedConceptRecord(id) {
-    const record7 = this.byId.get(id) ?? null;
-    return record7 && isDeprecatedConcept(record7) ? record7 : null;
+    const record6 = this.byId.get(id) ?? null;
+    return record6 && isDeprecatedConcept(record6) ? record6 : null;
   }
   of(type) {
     return [...this.indexes.rowsByType.get(type) ?? []];
@@ -73443,9 +73502,9 @@ var ManifestStore = class {
     if (!this.data) return [];
     return [...this.indexes.rowsByGroup.get(group) ?? []];
   }
-  isHiddenRecord(record7) {
+  isHiddenRecord(record6) {
     return isHiddenRecord(
-      record7,
+      record6,
       this.indexes.archivedModuleIds
     );
   }
@@ -73652,13 +73711,13 @@ var ManifestStore = class {
     const words2 = foldCase(String(query || "")).split(/\s+/).filter(Boolean);
     const allowed = types ? new Set(types) : null;
     const documents = this.indexes.searchDocuments.filter(
-      ({ record: record7 }) => !allowed || typeof record7.type === "string" && allowed.has(record7.type)
+      ({ record: record6 }) => !allowed || typeof record6.type === "string" && allowed.has(record6.type)
     );
     if (!words2.length) {
-      return documents.map(({ record: record7 }) => record7);
+      return documents.map(({ record: record6 }) => record6);
     }
     const strict = documents.filter(({ strictText }) => words2.every((word) => strictText.includes(word)));
-    if (strict.length) return strict.map(({ record: record7 }) => record7);
+    if (strict.length) return strict.map(({ record: record6 }) => record6);
     const needle = words2.join("");
     return documents.filter(({ compactText }) => {
       let at = 0;
@@ -73666,11 +73725,11 @@ var ManifestStore = class {
         if (char === needle[at]) at += 1;
       }
       return at === needle.length;
-    }).map(({ record: record7 }) => record7);
+    }).map(({ record: record6 }) => record6);
   }
   related(id) {
-    const record7 = this.get(id);
-    if (!record7) return [];
+    const record6 = this.get(id);
+    if (!record6) return [];
     const ids = /* @__PURE__ */ new Set();
     for (const key of [
       "concepts",
@@ -73683,7 +73742,7 @@ var ManifestStore = class {
       "unit_order",
       "related_module_ids"
     ]) {
-      for (const value of asStrings(record7[key])) ids.add(value);
+      for (const value of asStrings(record6[key])) ids.add(value);
     }
     for (const table of Object.values(this.data?.backlinks || {})) {
       if (isRecord5(table) && Array.isArray(table[id])) {
@@ -73749,8 +73808,8 @@ function cloneSettings(settings) {
 function canonicalJsonValue(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
   if (Array.isArray(value)) return `[${value.map(canonicalJsonValue).join(",")}]`;
-  const record7 = value;
-  return `{${Object.keys(record7).sort().map((key) => `${JSON.stringify(key)}:${canonicalJsonValue(record7[key])}`).join(",")}}`;
+  const record6 = value;
+  return `{${Object.keys(record6).sort().map((key) => `${JSON.stringify(key)}:${canonicalJsonValue(record6[key])}`).join(",")}}`;
 }
 function restoreBlockedNotice(classification) {
   switch (classification) {
@@ -74272,7 +74331,7 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
         return Array.isArray(stage.done_when) ? stage.done_when.filter((item) => typeof item === "string") : [];
       },
       verifyGateway: (entry) => this.gateway.verifyRestoredEnvelope(entry),
-      verifyAiPrepare: (record7) => this.aiActions.verifyRestoredPrepare(record7)
+      verifyAiPrepare: (record6) => this.aiActions.verifyRestoredPrepare(record6)
     });
     if (!this.isLifecycleActive()) return;
     if (await adapter.exists(`${dir}/data.json`)) throw new Error("Plugin state appeared during restore.");
@@ -75326,28 +75385,28 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
   materialFolderCount(path) {
     return this.materials.count(path);
   }
-  openRecord(record7) {
-    if (!record7) return;
-    const recordId = asString(record7.id);
-    if (record7.type === "unit" && recordId) return this.nav.openUnit(recordId);
-    if (record7.type === "module" && recordId) return this.nav.openModule(recordId);
-    if (record7.type === "project" && recordId) return this.nav.openProject(recordId);
-    if (record7.type === "program" && recordId) return this.nav.openProgram(recordId);
-    if (record7.type === "source" && recordId) return this.nav.openSourceDetail(recordId);
-    if (record7.type === "topic-pack" && recordId) return this.nav.openTopicPackDetail(recordId);
-    if (record7.type === "collection" && recordId) return this.nav.openCatalogueDetail(recordId);
-    if (record7.type === "note" || record7.type === "concept") {
-      if (record7.path) return this.openAuthoredPath(record7.path);
-      return this.nav.openLibraryFiltered(record7.type);
+  openRecord(record6) {
+    if (!record6) return;
+    const recordId = asString(record6.id);
+    if (record6.type === "unit" && recordId) return this.nav.openUnit(recordId);
+    if (record6.type === "module" && recordId) return this.nav.openModule(recordId);
+    if (record6.type === "project" && recordId) return this.nav.openProject(recordId);
+    if (record6.type === "program" && recordId) return this.nav.openProgram(recordId);
+    if (record6.type === "source" && recordId) return this.nav.openSourceDetail(recordId);
+    if (record6.type === "topic-pack" && recordId) return this.nav.openTopicPackDetail(recordId);
+    if (record6.type === "collection" && recordId) return this.nav.openCatalogueDetail(recordId);
+    if (record6.type === "note" || record6.type === "concept") {
+      if (record6.path) return this.openAuthoredPath(record6.path);
+      return this.nav.openLibraryFiltered(record6.type);
     }
-    if (record7.type === "workspace") {
-      if (record7.project_id) return this.nav.openProject(record7.project_id);
-      const unit = (record7.unit_ids || []).map((id) => this.store.get(id)).find(Boolean);
+    if (record6.type === "workspace") {
+      if (record6.project_id) return this.nav.openProject(record6.project_id);
+      const unit = (record6.unit_ids || []).map((id) => this.store.get(id)).find(Boolean);
       if (unit?.id) return this.nav.openUnit(unit.id);
-      const module2 = (record7.module_ids || []).map((id) => this.store.get(id)).find(Boolean);
+      const module2 = (record6.module_ids || []).map((id) => this.store.get(id)).find(Boolean);
       return module2?.id ? this.nav.openModule(module2.id) : this.nav.openHome();
     }
-    if (record7.path) return this.openAuthoredPath(record7.path);
+    if (record6.path) return this.openAuthoredPath(record6.path);
   }
   openResource(resource) {
     return this.resources.openResource(resource, this);
