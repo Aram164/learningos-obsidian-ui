@@ -114,6 +114,16 @@ test('every external workflow action is pinned to a commit SHA (UI #17)', () => 
     assert.ok(seen > 0, 'no external action reference found');
 });
 
+test('UI CI pins one exact Node release (UI #21)', () => {
+    // A bare major resolves to the runner's current patch; Core's paired
+    // workflows pin the same release (Core tests/test_workflows.py).
+    const yml = readFileSync('.github/workflows/ui-ci.yml', 'utf8');
+    const versions = [...yml.matchAll(/node-version:\s*'?([^'\s]+)'?/g)].map((match) => match[1]);
+    assert.ok(versions.length > 0, 'no setup-node version found');
+    for (const version of versions) assert.match(version, /^\d+\.\d+\.\d+$/);
+    assert.strictEqual(new Set(versions).size, 1);
+});
+
 test('source graph bans Node builtins outside host adapters and view imports across pure layers', () => {
     const tmp = mkdtempSync(path.join(os.tmpdir(), 'los-source-graph-'));
     try {
