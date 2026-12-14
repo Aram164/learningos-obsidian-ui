@@ -182,7 +182,10 @@ export class LosRuntime {
       callback,
     );
     this.children.add(child);
-    child.once('exit', () => { this.children.delete(child); });
+    const release = (): void => { this.children.delete(child); };
+    child.once('exit', release);
+    child.once('error', release);
+    child.once('close', release);
     if (stdin !== undefined) child.stdin?.end(stdin);
   }
 

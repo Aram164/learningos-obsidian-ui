@@ -275,7 +275,7 @@ export function canonicalJson(value: unknown): string {
       return String(value);
     case 'object': {
       if (Array.isArray(value)) {
-        return `[${value.map((item) => canonicalJson(item === undefined ? null : item)).join(',')}]`;
+        return `[${Array.from(value, (item) => canonicalJson(item === undefined ? null : item)).join(',')}]`;
       }
       const object = plainRecord(value);
       if (!object) {

@@ -154,4 +154,17 @@ for (const [name, value] of refusals) {
   assert.throws(() => canonicalJson(value), TypeError, `${name} must be refused`);
 }
 
+// R06: sparse arrays and array-element undefined normalize to null (matching JSON.stringify),
+// while top-level undefined remains refused above.
+{
+  const sparse = [];
+  sparse[1] = 1;
+  sparse.length = 3;
+  assert.equal(canonicalJson(sparse), '[null,1,null]', 'sparse array holes become null');
+  assert.equal(canonicalJson(new Array(2)), '[null,null]', 'new Array(n) holes become null');
+  assert.equal(canonicalJson([undefined, 1, undefined]), '[null,1,null]', 'element undefined becomes null');
+  assert.equal(canonicalJson({ a: sparse }), '{"a":[null,1,null]}', 'nested sparse array normalizes holes');
+  assert.equal(canonicalJson([0, 'a', null]), '[0,"a",null]', 'dense array control unchanged');
+}
+
 console.log(`gateway-subject differential: ${corpus.length} subjects and ${refusals.length} refusals match Core`);

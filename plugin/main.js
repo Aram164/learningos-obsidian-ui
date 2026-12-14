@@ -65389,7 +65389,7 @@ function canonicalJson3(value) {
       return String(value);
     case "object": {
       if (Array.isArray(value)) {
-        return `[${value.map((item) => canonicalJson3(item === void 0 ? null : item)).join(",")}]`;
+        return `[${Array.from(value, (item) => canonicalJson3(item === void 0 ? null : item)).join(",")}]`;
       }
       const object = plainRecord(value);
       if (!object) {
@@ -66956,7 +66956,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:2e0975863d842824dc516d16e015cc651a8642640927dcd7e84a64e60003948b" : "unavailable";
+  return true ? "sha256:072f37b2688a5e0b7e24eace3568be476c879c19e7016308572664c41fc2bf8e" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
@@ -67082,9 +67082,12 @@ var LosRuntime = class {
       callback
     );
     this.children.add(child);
-    child.once("exit", () => {
+    const release = () => {
       this.children.delete(child);
-    });
+    };
+    child.once("exit", release);
+    child.once("error", release);
+    child.once("close", release);
     if (stdin !== void 0) child.stdin?.end(stdin);
   }
   inFlight() {

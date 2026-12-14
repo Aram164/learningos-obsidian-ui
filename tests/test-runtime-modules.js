@@ -1982,6 +1982,86 @@ function routerPlugin(settings = {}) {
     assert.ok(spawned.every(({ child }) => child.killCalls === 0), 'tracking never kills a child');
   });
 
+  await test('a spawn failure releases the tracked child without killing it', async () => {
+    const { EventEmitter } = require('node:events');
+    const spawned = [];
+    const mocked = createSourceModuleLoader(ROOT, {
+      'node:child_process': {
+        execFile: (file, args, options, callback) => {
+          const child = new EventEmitter();
+          child.killCalls = 0;
+          child.kill = () => { child.killCalls += 1; };
+          child.stdin = { end: () => {} };
+          spawned.push({ child, callback });
+          return child;
+        },
+      },
+    });
+    const { LosRuntime } = mocked('src/infrastructure/los-runtime.ts');
+    const runtime = new LosRuntime(
+      { vault: { adapter: { getBasePath: () => ROOT } } },
+      () => 'python3',
+    );
+    const delivered = [];
+    runtime.run(['x'], (error, stdout, stderr) => delivered.push({ error, stdout, stderr }));
+    assert.equal(runtime.inFlight(), 1);
+    const enoent = Object.assign(new Error('spawn python3 ENOENT'), { code: 'ENOENT' });
+    spawned[0].child.emit('error', enoent);
+    assert.equal(runtime.inFlight(), 0, 'error releases the child immediately');
+    spawned[0].child.emit('close', null, null);
+    spawned[0].callback(enoent, '', '');
+    assert.equal(runtime.inFlight(), 0, 'close keeps Set.delete idempotent');
+    assert.equal(delivered.length, 1);
+    assert.equal(delivered[0].error, enoent);
+
+    runtime.run(['x'], (error, stdout, stderr) => delivered.push({ error, stdout, stderr }));
+    assert.equal(runtime.inFlight(), 1);
+    spawned[1].child.emit('close', null, null);
+    assert.equal(runtime.inFlight(), 0, 'close releases the child even without error or exit');
+    assert.ok(spawned.every(({ child }) => child.killCalls === 0), 'tracking never kills a child');
+
+    // Premise check: real Node ChildProcess emits error and close (no exit) on ENOENT.
+    const realEvents = [];
+    await new Promise((resolve) => {
+      const realChild = require('node:child_process').execFile('/definitely-not-a-real-binary-r05-check', [], () => {});
+      realChild.on('exit', () => realEvents.push('exit'));
+      realChild.on('error', () => realEvents.push('error'));
+      realChild.on('close', () => {
+        realEvents.push('close');
+        resolve();
+      });
+    });
+    assert.ok(realEvents.includes('error') && realEvents.includes('close') && !realEvents.includes('exit'),
+      `expected real ENOENT ChildProcess to emit error+close without exit, got ${JSON.stringify(realEvents)}`);
+
+    const realFs = require('node:fs');
+    const missingBinary = '/definitely-not-a-real-binary-r05-check';
+    const { LosRuntime: RealLosRuntime } = createSourceModuleLoader(ROOT, {
+      'node:fs': {
+        ...realFs,
+        existsSync: (target) => target === missingBinary || realFs.existsSync(target),
+      },
+    })('src/infrastructure/los-runtime.ts');
+    const realRuntime = new RealLosRuntime(
+      { vault: { adapter: { getBasePath: () => ROOT } } },
+      () => missingBinary,
+    );
+    await new Promise((resolve, reject) => {
+      realRuntime.run(['--version'], (error) => {
+        try {
+          assert.ok(error && error.code === 'ENOENT', `expected ENOENT from real execFile, got ${error && error.code}`);
+          resolve();
+        } catch (err) {
+          reject(err);
+        }
+      });
+      assert.equal(realRuntime.inFlight(), 1, 'real spawned child starts tracked');
+    });
+    assert.equal(realRuntime.inFlight(), 0, 'real ENOENT releases child via error listener');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(realRuntime.inFlight(), 0, 'real child remains released after close');
+  });
+
   await test('a late callback after unload rejects as unloaded and leaves the recovery record untouched', async () => {
     const { EventEmitter } = require('node:events');
     const spawned = [];

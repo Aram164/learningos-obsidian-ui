@@ -435,6 +435,8 @@ declare module 'node:child_process' {
   export interface ChildProcess {
     readonly stdin?: WritableChildStream | null;
     once(event: 'exit', listener: (code: number | null, signal: string | null) => void): this;
+    once(event: 'error', listener: (error: Error) => void): this;
+    once(event: 'close', listener: (code: number | null, signal: string | null) => void): this;
   }
 
   export type ExecFileCallback = (
