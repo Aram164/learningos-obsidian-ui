@@ -1368,17 +1368,30 @@ class AcceptedArtifactTests(unittest.TestCase):
             ))
 
         metadata = {"path": ".github/workflows/release-pair.yml"}
-        for attempt, gate_log, refusal in (
-            (1, logs(core, ui, verified), None),
-            (2, logs(core, ui, verified), "attempt"),
-            (1, logs("c" * 40, ui, verified), "checkout"),
-            (1, logs(core, "c" * 40, verified), "checkout"),
-            (1, logs(core, ui, verified.replace(ui, "c" * 40)), "receipt verification"),
+        failed_gate = [{**hosted["jobs"][0], "conclusion": "failure"}]
+        skipped_step = [{**hosted["jobs"][0], "steps": [
+            {"name": step, "conclusion": "skipped" if step == receipt_step else "success"} for step in steps
+        ]}]
+        for attempt, gate_log, refusal, overrides, other_path in (
+            (1, logs(core, ui, verified), None, {}, None),
+            (2, logs(core, ui, verified), "attempt", {}, None),
+            (1, logs("c" * 40, ui, verified), "checkout", {}, None),
+            (1, logs(core, "c" * 40, verified), "checkout", {}, None),
+            (1, logs(core, ui, verified.replace(ui, "c" * 40)), "receipt verification", {}, None),
+            # UI #18 negative controls: a failed job, a skipped required step,
+            # a non-dispatch run, a failed run and another workflow are refused.
+            (1, logs(core, ui, verified), "hosted", {"jobs": failed_gate}, None),
+            (1, logs(core, ui, verified), "steps do not match", {"jobs": skipped_step}, None),
+            (1, logs(core, ui, verified), "attempt", {"event": "push"}, None),
+            (1, logs(core, ui, verified), "hosted", {"conclusion": "failure"}, None),
+            (1, logs(core, ui, verified), "hosted", {}, ".github/workflows/validate.yml"),
         ):
-            with self.subTest(attempt=attempt, refusal=refusal), \
+            with self.subTest(attempt=attempt, refusal=refusal, overrides=sorted(overrides)), \
                     mock.patch.object(INSTALLER.subprocess, "run", side_effect=[
-                        subprocess.CompletedProcess([], 0, json.dumps({**hosted, "attempt": attempt}), ""),
-                        subprocess.CompletedProcess([], 0, json.dumps(metadata), ""),
+                        subprocess.CompletedProcess(
+                            [], 0, json.dumps({**hosted, "attempt": attempt, **overrides}), ""),
+                        subprocess.CompletedProcess(
+                            [], 0, json.dumps({"path": other_path} if other_path else metadata), ""),
                         subprocess.CompletedProcess([], 0, gate_log, ""),
                     ]):
                 if refusal:
