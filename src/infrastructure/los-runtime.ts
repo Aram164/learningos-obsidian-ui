@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as nodePath from 'node:path';
 import process from 'node:process';
@@ -132,6 +133,8 @@ interface LosRuntimeHost {
 
 /** Host-process adapter for the stable LearningOS CLI. */
 export class LosRuntime {
+  private readonly children = new Set<ChildProcess>();
+
   constructor(
     private readonly app: LosRuntimeHost,
     private readonly configuredPython: () => string,
@@ -178,6 +181,12 @@ export class LosRuntime {
       },
       callback,
     );
+    this.children.add(child);
+    child.once('exit', () => { this.children.delete(child); });
     if (stdin !== undefined) child.stdin?.end(stdin);
+  }
+
+  inFlight(): number {
+    return this.children.size;
   }
 }

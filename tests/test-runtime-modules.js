@@ -1948,6 +1948,98 @@ function routerPlugin(settings = {}) {
       'a UI-spawned child must carry the running build identity');
   });
 
+  await test('LosRuntime tracks each Core child until its exit event', async () => {
+    const { EventEmitter } = require('node:events');
+    const spawned = [];
+    const mocked = createSourceModuleLoader(ROOT, {
+      'node:child_process': {
+        execFile: (file, args, options, callback) => {
+          const child = new EventEmitter();
+          child.killCalls = 0;
+          child.kill = () => { child.killCalls += 1; };
+          child.stdin = { end: () => {} };
+          spawned.push({ child, callback });
+          return child;
+        },
+      },
+    });
+    const { LosRuntime } = mocked('src/infrastructure/los-runtime.ts');
+    const runtime = new LosRuntime(
+      { vault: { adapter: { getBasePath: () => ROOT } } },
+      () => 'python3',
+    );
+    const delivered = [];
+    runtime.run(['x'], (error, stdout, stderr) => delivered.push({ error, stdout, stderr }));
+    assert.equal(runtime.inFlight(), 1, 'a spawned Core child is in flight');
+    spawned[0].child.emit('exit', 0, null);
+    assert.equal(runtime.inFlight(), 0, 'exit releases the child');
+    runtime.run(['x'], (error, stdout, stderr) => delivered.push({ error, stdout, stderr }));
+    assert.equal(runtime.inFlight(), 1);
+    spawned[1].child.emit('exit', 0, null);
+    assert.equal(runtime.inFlight(), 0);
+    assert.equal(delivered.length, 0,
+      'exit releases the child even when its callback was never called');
+    assert.ok(spawned.every(({ child }) => child.killCalls === 0), 'tracking never kills a child');
+  });
+
+  await test('a late callback after unload rejects as unloaded and leaves the recovery record untouched', async () => {
+    const { EventEmitter } = require('node:events');
+    const spawned = [];
+    let onSpawn = null;
+    const mocked = createSourceModuleLoader(ROOT, {
+      'node:child_process': {
+        execFile: (file, args, options, callback) => {
+          const child = new EventEmitter();
+          child.stdinText = null;
+          child.killCalls = 0;
+          child.kill = () => { child.killCalls += 1; return true; };
+          child.stdin = { end: (text) => { child.stdinText = text; } };
+          spawned.push({ child, callback });
+          if (onSpawn) onSpawn();
+          return child;
+        },
+      },
+    });
+    const { LosRuntime } = mocked('src/infrastructure/los-runtime.ts');
+    const runtime = new LosRuntime(
+      { vault: { adapter: { getBasePath: () => ROOT } } },
+      () => 'python3',
+    );
+    let active = true;
+    const recovery = new MemoryGatewayRecoveryStore(true);
+    const host = {
+      runLos: (args, callback, stdin, traceParent) => runtime.run(args, callback, stdin, traceParent),
+      store: { snapshotId: SNAPSHOT },
+      recovery,
+      isLifecycleActive: () => active,
+      diagnostics: () => {},
+    };
+    const gateway = new GatewayClient(host);
+    const spawnedSignal = new Promise((resolve) => { onSpawn = resolve; });
+    const pendingWrite = gateway.captureText('keep this draft');
+    await spawnedSignal;
+    assert.equal(spawned.length, 1);
+    assert.equal(runtime.inFlight(), 1, 'the in-flight Core child is tracked');
+    const prepared = structuredClone(recovery.state);
+    assert.equal(prepared.kind, 'record');
+    assert.equal(prepared.entry.record.phase, 'prepared');
+    const snapshotBefore = host.store.snapshotId;
+    active = false;
+    const { child, callback } = spawned[0];
+    assert.ok(child.stdinText, 'the prepared envelope was written to child stdin');
+    callback(null, gatewayConfirmation(child.stdinText, SNAPSHOT), '');
+    await assert.rejects(pendingWrite, (error) => error.gatewayCode === 'PLUGIN_UNLOADED');
+    assert.equal(child.killCalls, 0, 'unload never kills a committing Core child');
+    assert.equal(runtime.inFlight(), 1, 'the child stays tracked until its exit event');
+    child.emit('exit', 0, null);
+    assert.equal(runtime.inFlight(), 0, 'exit releases the late child');
+    assert.deepEqual(recovery.state, prepared,
+      'the prepared recovery record is untouched by the late callback');
+    assert.equal(recovery.replayable().record.phase, 'prepared');
+    assert.equal(recovery.unresolved, true);
+    assert.equal(host.store.snapshotId, snapshotBefore, 'host settings were not mutated');
+  });
+
   await test('Gateway approval sorting matches Python Unicode code-point order', async () => {
     const subject = {
       schema_version: 2,

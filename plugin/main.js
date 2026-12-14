@@ -66956,7 +66956,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:901dbca0608ea96691d0e842a70354c7671833725bea1b355d88eb565b9f08e6" : "unavailable";
+  return true ? "sha256:2e0975863d842824dc516d16e015cc651a8642640927dcd7e84a64e60003948b" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
@@ -67040,6 +67040,7 @@ var LosRuntime = class {
     this.app = app;
     this.configuredPython = configuredPython;
   }
+  children = /* @__PURE__ */ new Set();
   resolvePython() {
     const base = this.app.vault.adapter.getBasePath();
     const configured = this.configuredPython().trim();
@@ -67080,7 +67081,14 @@ var LosRuntime = class {
       },
       callback
     );
+    this.children.add(child);
+    child.once("exit", () => {
+      this.children.delete(child);
+    });
     if (stdin !== void 0) child.stdin?.end(stdin);
+  }
+  inFlight() {
+    return this.children.size;
   }
 };
 
