@@ -95,6 +95,25 @@ test('UI CI policy', () => {
     }
 });
 
+test('every external workflow action is pinned to a commit SHA (UI #17)', () => {
+    // A mutable tag (`@v4`) can change the action code under an unchanged UI
+    // commit. Local composite actions (`./…`) belong to a checked-out tree.
+    const files = readdirSync('.github/workflows').filter((name) => /\.ya?ml$/.test(name));
+    let seen = 0;
+    for (const name of files) {
+        const lines = readFileSync(path.join('.github/workflows', name), 'utf8').split('\n');
+        lines.forEach((line, index) => {
+            const match = line.match(/^\s*(?:-\s*)?uses:\s*(\S+)(.*)$/);
+            if (!match || match[1].startsWith('./')) return;
+            seen += 1;
+            const where = `${name}:${index + 1}`;
+            assert.match(match[1], /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/, `${where} is not pinned to a commit SHA`);
+            assert.match(match[2], /^\s*#\s*v\d+(\.\d+)*\s*$/, `${where} lacks its # vX.Y.Z tag`);
+        });
+    }
+    assert.ok(seen > 0, 'no external action reference found');
+});
+
 test('source graph bans Node builtins outside host adapters and view imports across pure layers', () => {
     const tmp = mkdtempSync(path.join(os.tmpdir(), 'los-source-graph-'));
     try {

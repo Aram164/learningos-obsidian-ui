@@ -31,7 +31,7 @@ jobs:
         working-directory: obsidian-ui
     steps:
       - name: Check out the UI
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           path: obsidian-ui
           # Full history: Core's test_flows_pin needs the UI commit FLOWS.md pins.
@@ -51,7 +51,7 @@ jobs:
           fi
 
       - name: Check out the paired Core producer
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: Aram164/LearningOS
           ref: ${{ steps.producer-ref.outputs.ref }}
@@ -93,10 +93,10 @@ jobs:
             echo "- Resolved Core ref: \`$RESOLVED_CORE_REF\` (\`$core_sha\`)"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.14.4"
 
@@ -179,7 +179,7 @@ jobs:
         run: npm run test:rendered -- --strict
 
       - name: Upload built plugin
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: learningos-ui-plugin
           path: obsidian-ui/plugin/
@@ -187,7 +187,7 @@ jobs:
 
       - name: Upload UI CI producer provenance
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ui-ci-provenance
           path: ui-ci-provenance/
