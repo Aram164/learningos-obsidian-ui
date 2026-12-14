@@ -49,6 +49,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -228,7 +229,7 @@ def unknown_installed_entries(directory: Path, owned: set[str]) -> list[Path]:
 
 
 def preflight_plugin_directory(vault: Path, *, recover: bool = True,
-                               source_dir: Path | None = None) -> None:
+                               source_dir: Path | None = None, ui_root: Path | None = None) -> None:
     """Refuse the whole install before new configuration is written.
 
     Order matters here and is the reason this is a separate step: the installer
@@ -237,8 +238,9 @@ def preflight_plugin_directory(vault: Path, *, recover: bool = True,
     changed the learner's vault settings. A real install may first complete a
     fully recorded rollback left by a killed prior install; a dry run never does.
     """
-    shipped, vault_owned = read_plugin_assets()
-    source_dir = source_dir if source_dir is not None else HERE / "plugin"
+    ui_root = HERE if ui_root is None else ui_root
+    shipped, vault_owned = read_plugin_assets(ui_root)
+    source_dir = source_dir if source_dir is not None else ui_root / "plugin"
     source_problem = directory_problem(source_dir)
     if source_problem:
         sys.exit(
@@ -273,7 +275,7 @@ def preflight_plugin_directory(vault: Path, *, recover: bool = True,
         obsidian / "core-plugins.json",
         obsidian / "community-plugins.json",
     ]
-    base_source = HERE / "bases"
+    base_source = ui_root / "bases"
     source_problem = directory_problem(base_source)
     if source_problem:
         sys.exit(f"install: {base_source} {source_problem}; nothing was written.")
@@ -1109,7 +1111,7 @@ def _git_rev_parse(repo: Path) -> str | None:
     return value if re.fullmatch(r"[0-9a-f]{40}", value) else None
 
 
-def real_vault_install_problems(vault: Path, build_info: dict) -> list[str]:
+def real_vault_install_problems(vault: Path, build_info: dict, *, ui_root: Path | None = None) -> list[str]:
     """Every reason a real-vault install must refuse; empty means clear.
 
     Unknown is never clean: a missing, malformed, or unreadable value is
@@ -1144,7 +1146,7 @@ def real_vault_install_problems(vault: Path, build_info: dict) -> list[str]:
             f"(core_dirty={build_info.get('core_dirty')!r})"
         )
 
-    actual_ui = _git_rev_parse(HERE)
+    actual_ui = _git_rev_parse(HERE if ui_root is None else ui_root)
     if actual_ui is None:
         problems.append("cannot read the UI repository's current Git revision")
     elif revision_ok(ui_revision) and actual_ui != ui_revision:
@@ -1300,21 +1302,23 @@ def smoke_test_cli(vault: Path) -> None:
             f"  cd {vault} && make setup\n{proc.stderr.strip()[:300]}")
 
 
-def _hosted_run(repository: str, run_id: str, expected_sha: str,
-                workflow_path: str | None = None) -> dict:
+def _hosted_run(repository: str, run_id: str, expected_sha: str | None,
+                workflow_path: str | None = None, *, allow_pending: bool = False) -> dict:
     if not re.fullmatch(r"[1-9][0-9]*", str(run_id)):
         raise PluginAssetsError("hosted run id must be a positive decimal id")
     result = subprocess.run(
         ["gh", "run", "view", str(run_id), "--repo", repository, "--json",
-         "databaseId,status,conclusion,headSha,jobs"],
+         "databaseId,status,conclusion,headSha,event,attempt,jobs"],
         capture_output=True, text=True, timeout=60,
     )
     try:
         data = json.loads(result.stdout)
-        if (result.returncode != 0 or data["status"] != "completed"
-                or data["conclusion"] != "success" or data["headSha"] != expected_sha
-                or not data["jobs"]
-                or any(job["conclusion"] != "success" for job in data["jobs"])):
+        pending = (allow_pending and data["status"] == "in_progress" and not data["conclusion"]
+                   and all(job["conclusion"] in ("", None, "success") for job in data["jobs"]))
+        successful = (data["status"] == "completed" and data["conclusion"] == "success"
+                      and all(job["conclusion"] == "success" for job in data["jobs"]))
+        if (result.returncode != 0 or not data["jobs"] or not (successful or pending)
+                or (expected_sha is not None and data["headSha"] != expected_sha)):
             raise ValueError("incomplete, failed, skipped or different source")
     except (ValueError, KeyError, TypeError) as exc:
         raise PluginAssetsError(f"hosted acceptance could not be corroborated: {repository}/{run_id}") from exc
@@ -1329,11 +1333,77 @@ def _hosted_run(repository: str, run_id: str, expected_sha: str,
     return data
 
 
-def corroborate_hosted_pair(receipt: dict, validate_run: str, ui_run: str) -> None:
+def _pair_job_proof(run: dict, receipt: dict, job_name: str,
+                    required_steps: set[str], extra_steps: set[str]) -> dict[str, list[str]]:
+    jobs = [job for job in run["jobs"] if job.get("name") == job_name]
+    checkout_steps = {
+        "Check out Core at the exact SHA": receipt["core_sha"],
+        "Check out UI at the exact SHA": receipt["ui_sha"],
+    }
+    if (len(jobs) != 1 or not {*checkout_steps, *required_steps} <= {
+            step["name"] for step in jobs[0].get("steps", []) if step.get("conclusion") == "success"
+    }):
+        raise PluginAssetsError(f"hosted release-pair {job_name} steps do not match the receipt")
+    logs = subprocess.run(
+        ["gh", "run", "view", receipt["workflow_run_id"], "--repo", "Aram164/LearningOS",
+         "--job", str(jobs[0]["databaseId"]), "--log"],
+        capture_output=True, text=True, timeout=60,
+    )
+    if logs.returncode != 0:
+        raise PluginAssetsError(f"hosted release-pair {job_name} logs could not be read")
+    proof: dict[str, list[str]] = {}
+    selected = {*checkout_steps, *extra_steps}
+    for line in logs.stdout.splitlines():
+        # gh identifies the workflow job and step before the timestamp.
+        fields = line.split("\t", 2)
+        if len(fields) == 3 and fields[0] == job_name and fields[1] in selected:
+            proof.setdefault(fields[1], []).append(fields[2].partition(" ")[2])
+    for step, expected in checkout_steps.items():
+        lines = proof.get(step, [])
+        observed = [result for command, result in zip(lines, lines[1:])
+                    if command == "[command]/usr/bin/git log -1 --format=%H"]
+        if observed != [expected]:
+            raise PluginAssetsError(f"hosted release-pair {job_name} checkout does not match the receipt")
+    return proof
+
+
+def corroborate_release_pair(receipt: dict, *, require_ui_check: bool = False) -> None:
+    """Bind the hosted dispatch attempt to the exact checkouts tested by its gate."""
+    repo = "Aram164/LearningOS"
+    run_id = receipt["workflow_run_id"]
+    # A dispatch records the workflow ref in headSha. The gate checks out its
+    # Core and UI inputs independently, then rebuilds and verifies their receipt.
+    run = _hosted_run(repo, run_id, None, ".github/workflows/release-pair.yml")
+    if (str(run.get("databaseId")) != str(run_id) or run.get("event") != "workflow_dispatch"
+            or str(run.get("attempt")) != receipt["workflow_run_attempt"]):
+        raise PluginAssetsError("hosted release-pair attempt does not match the receipt")
+    receipt_step = "Verify the assembled artifact against its own receipt"
+    proof = _pair_job_proof(run, receipt, "gate", {
+        "Prove the shards are exactly the suite, then run static gates", "Generate the pair receipt",
+        receipt_step, "Upload learningos-pair-<core-12>-<ui-12>",
+    }, {receipt_step})
+    verified = [json.loads(line) for line in proof.get(receipt_step, []) if line.startswith("{")]
+    if verified != [{"ok": True, "action": "verify",
+                     "core_sha": receipt["core_sha"], "ui_sha": receipt["ui_sha"]}]:
+        raise PluginAssetsError("hosted release-pair receipt verification does not match the selected pair")
+    if require_ui_check:
+        _pair_job_proof(run, receipt, "ui-check", {
+            "Verify each checkout is exactly the requested commit and clean",
+            "UI check (npm run check)", "Rendered layout witness (headless Chrome)",
+        }, set())
+
+
+def corroborate_hosted_pair(receipt: dict, validate_run: str, ui_run: str, *,
+                            allow_pending_ui: bool = False) -> None:
     """A receipt authenticates bytes internally; actual hosted runs prove execution."""
     _hosted_run("Aram164/LearningOS", validate_run, receipt["core_sha"], ".github/workflows/validate.yml")
-    _hosted_run("Aram164/LearningOS", receipt["workflow_run_id"], receipt["core_sha"], ".github/workflows/release-pair.yml")
-    ui = _hosted_run("Aram164/learningos-obsidian-ui", ui_run, receipt["ui_sha"], ".github/workflows/ui-ci.yml")
+    ui = _hosted_run("Aram164/learningos-obsidian-ui", ui_run, receipt["ui_sha"],
+                     ".github/workflows/ui-ci.yml", allow_pending=allow_pending_ui)
+    if allow_pending_ui and ui["status"] == "in_progress":
+        corroborate_release_pair(receipt, require_ui_check=True)
+        log(f"standalone UI CI {ui_run} is in progress; verified exact-pair UI and rendered checks")
+        return
+    corroborate_release_pair(receipt)
     if len(ui["jobs"]) != 1:
         raise PluginAssetsError("UI hosted producer proof has an unexpected job population")
     result = subprocess.run(
@@ -1515,42 +1585,75 @@ def preserve_legacy_rollback(destination: Path, previous: Path, rollback: Path,
     log(f"original legacy plugin bytes preserved at {rollback}")
 
 
+def _codex_model_overlay(vault: Path) -> bool:
+    """Recognize the owner's two runtime settings in the otherwise pinned Core."""
+    relative = ".codex/config.toml"
+    if directory_problem(vault / ".codex"):
+        return False
+    baseline = subprocess.run(
+        ["git", "show", f"HEAD:{relative}"], cwd=vault, env=_clean_git_env(),
+        capture_output=True, timeout=30,
+    )
+    if baseline.returncode != 0:
+        return False
+    original = baseline.stdout.decode("utf-8")
+    current = _read_regular_bytes(vault / relative).decode("utf-8")
+    fields = {"model", "model_reasoning_effort"}
+    settings = tomllib.loads(current)
+    # This exception applies only to the dedicated flat model config. Keep
+    # comments and every other byte outside the two setting lines identical.
+    if tomllib.loads(original).keys() != fields or settings.keys() != fields:
+        return False
+    if any(not isinstance(value, str) or not value.strip() for value in settings.values()):
+        return False
+    assignments = re.compile(r"(?m)^(?:model|model_reasoning_effort)[ \t]*=[^\r\n]*$")
+    return assignments.subn("", original)[1] == assignments.subn("", current)[1] == len(fields) \
+        and assignments.sub("", original) == assignments.sub("", current)
+
+
 def install_accepted_artifact(vault: Path, artifact: Path, previous: Path | None,
                              validate_run: str, ui_run: str, *, dry: bool,
-                             legacy_rollback: Path | None = None) -> None:
+                             legacy_rollback: Path | None = None, ui_root: Path | None = None,
+                             allow_pending_ui: bool = False) -> None:
+    ui_root = HERE if ui_root is None else ui_root
     receipt = verified_artifact(vault, artifact)
-    shipped, owned = read_plugin_assets()
+    shipped, owned = read_plugin_assets(ui_root)
     if set(receipt["shipped_asset_sha256"]) != set(shipped):
         raise PluginAssetsError("receipt and shipping manifest inventories differ")
     info = json.loads((artifact / "plugin/build-info.json").read_text(encoding="utf-8"))
-    problems = real_vault_install_problems(vault, info)
-    if receipt["core_sha"] != _git_rev_parse(vault) or receipt["ui_sha"] != _git_rev_parse(HERE):
+    problems = real_vault_install_problems(vault, info, ui_root=ui_root)
+    if receipt["core_sha"] != _git_rev_parse(vault) or receipt["ui_sha"] != _git_rev_parse(ui_root):
         problems.append("artifact receipt does not name the current source pair")
     if problems:
         raise PluginAssetsError("; ".join(problems))
     old = verified_artifact(vault, previous, previous=True) if previous is not None else None
-    corroborate_hosted_pair(receipt, validate_run, ui_run)
+    if allow_pending_ui:
+        corroborate_hosted_pair(receipt, validate_run, ui_run, allow_pending_ui=True)
+    else:
+        corroborate_hosted_pair(receipt, validate_run, ui_run)
     verify_published_artifact(artifact, receipt)
-    source_journal = HERE / INSTALL_TRANSACTION
+    source_journal = ui_root / INSTALL_TRANSACTION
     if source_journal.exists() or source_journal.is_symlink():
         if dry:
             raise PluginAssetsError("dry-run will not recover an interrupted source-output transaction")
-        recover_interrupted_install(HERE, HERE / "plugin", shipped)
-    for root, permitted in ((vault, set()), (HERE, {"plugin/main.js", "plugin/styles.css", "plugin/build-info.json"})):
+        recover_interrupted_install(ui_root, ui_root / "plugin", shipped)
+    for root, permitted in ((vault, set()), (ui_root, {"plugin/main.js", "plugin/styles.css", "plugin/build-info.json"})):
         result = subprocess.run(["git", "status", "--porcelain=v1", "-z"], cwd=root,
                                 capture_output=True, timeout=30, env=_clean_git_env())
         entries = result.stdout.split(b"\0")[:-1]
+        if root == vault and b" M .codex/config.toml" in entries and _codex_model_overlay(vault):
+            permitted = {".codex/config.toml"}
         if result.returncode != 0 or any(
                 entry[:3] != b" M " or os.fsdecode(entry[3:]) not in permitted for entry in entries):
             problems.append(f"source checkout has unexpected or unknown changes: {root}")
     if problems:
         raise PluginAssetsError("; ".join(problems))
-    if unknown_installed_entries(HERE / "plugin", set(shipped)):
+    if unknown_installed_entries(ui_root / "plugin", set(shipped)):
         raise PluginAssetsError("source plugin outputs contain undeclared entries")
     destination = vault / ".obsidian/plugins" / PLUGIN_ID
     # Complete any fully recorded prior transaction only after the new release
     # and previous receipt have been independently checked. Dry-run never recovers.
-    preflight_plugin_directory(vault, recover=not dry, source_dir=artifact / "plugin")
+    preflight_plugin_directory(vault, recover=not dry, source_dir=artifact / "plugin", ui_root=ui_root)
     present = [name for name in shipped if (destination / name).exists()]
     if present and (old is None or set(old["shipped_asset_sha256"]) != set(shipped)):
         raise PluginAssetsError("an existing installation requires its previous verified artifact")
@@ -1561,12 +1664,12 @@ def install_accepted_artifact(vault: Path, artifact: Path, previous: Path | None
                                                core_root=vault)
         if legacy_rollback is None:
             raise PluginAssetsError("legacy local installation requires --legacy-rollback DIRECTORY to preserve its original bytes")
-        _hosted_run("Aram164/LearningOS", old["workflow_run_id"], old["core_sha"], ".github/workflows/release-pair.yml")
+        corroborate_release_pair(old)
         verify_published_artifact(previous, old)
-        legacy_rollback_destination(legacy_rollback, (vault, HERE, artifact, previous))
+        legacy_rollback_destination(legacy_rollback, (vault, ui_root, artifact, previous))
     before_owned = {name: _hash_or_missing(destination / name) for name in owned}
     expected = {name: receipt["shipped_asset_sha256"][name].removeprefix("sha256:") for name in shipped}
-    if _sha256(HERE / "plugin/manifest.json") != expected["manifest.json"]:
+    if _sha256(ui_root / "plugin/manifest.json") != expected["manifest.json"]:
         raise PluginAssetsError("accepted artifact would change the source manifest")
     if legacy:
         if dry:
@@ -1581,7 +1684,7 @@ def install_accepted_artifact(vault: Path, artifact: Path, previous: Path | None
     # Keep the checkout's declared build outputs aligned: Core Diagnostics and
     # the ordinary install-status command compare against these exact files.
     # No implementation source is copied from the artifact.
-    copy_shipped_plugin(HERE / "plugin", shipped, dry,
+    copy_shipped_plugin(ui_root / "plugin", shipped, dry,
                         source_dir=artifact / "plugin", expected_hashes=expected)
     if not dry:
         if before_owned != {name: _hash_or_missing(destination / name) for name in owned}:
@@ -1595,6 +1698,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--vault", default=None,
                     help="vault root (default: ../repository next to obsidian-ui/)")
+    ap.add_argument("--ui-root", type=Path,
+                    help="certified UI checkout for accepted-artifact installation from a separate installer checkout")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--skip-tests", action="store_true",
                     help="skip the Node UI test suite (not recommended)")
@@ -1612,6 +1717,8 @@ def main() -> int:
                     help="new absolute directory preserving a legacy local install with only Node-version or verified ancestral Core stamps")
     ap.add_argument("--validate-run", help="successful hosted validate run for the accepted Core SHA")
     ap.add_argument("--ui-run", help="successful UI CI run that checked the accepted Core SHA")
+    ap.add_argument("--allow-pending-ui", action="store_true",
+                    help="allow in-progress standalone UI CI only with a successful exact-pair UI and rendered check")
     args = ap.parse_args()
 
     if args.accepted_artifact:
@@ -1619,16 +1726,18 @@ def main() -> int:
             ap.error("--accepted-artifact cannot combine with --local-build")
         if args.skip_tests or args.ecosystem or not args.validate_run or not args.ui_run:
             ap.error("--accepted-artifact requires --validate-run and --ui-run and cannot combine with --skip-tests or --ecosystem")
-        vault = Path(args.vault).resolve() if args.vault else (HERE.parent / "repository").resolve()
+        ui_root = args.ui_root.resolve() if args.ui_root else HERE
+        vault = Path(args.vault).resolve() if args.vault else (ui_root.parent / "repository").resolve()
         try:
             install_accepted_artifact(vault, args.accepted_artifact.absolute(),
                                       args.previous_artifact.absolute() if args.previous_artifact else None,
                                       args.validate_run, args.ui_run, dry=args.dry_run,
-                                      legacy_rollback=args.legacy_rollback.absolute() if args.legacy_rollback else None)
+                                      legacy_rollback=args.legacy_rollback.absolute() if args.legacy_rollback else None,
+                                      ui_root=ui_root, allow_pending_ui=args.allow_pending_ui)
         except (PluginAssetsError, OSError, ValueError, subprocess.SubprocessError) as exc:
             sys.exit(f"install: accepted artifact refused: {exc}")
         return 0
-    if args.previous_artifact or args.validate_run or args.ui_run:
+    if args.previous_artifact or args.validate_run or args.ui_run or args.ui_root or args.allow_pending_ui:
         ap.error("artifact provenance options require --accepted-artifact")
     if not args.local_build:
         ap.error("install requires --accepted-artifact (recommended) or explicit --local-build")

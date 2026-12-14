@@ -1114,6 +1114,7 @@ class LegacyLocalMetadataTests(unittest.TestCase):
         shutil.copytree(self.previous / "plugin", artifact / "plugin")
         shutil.copytree(self.previous / "plugin", ui / "plugin")
         shutil.copytree(ROOT / "bases", ui / "bases")
+        shutil.copy2(ROOT / "plugin-assets.json", ui / "plugin-assets.json")
         shutil.copytree(ROOT / "vault-config", ui / "vault-config")
         shutil.copy2(ROOT / "plugin-assets.json", ui / "plugin-assets.json")
         info = {**self.hosted_info, "source_revision": "b" * 40,
@@ -1146,7 +1147,7 @@ class LegacyLocalMetadataTests(unittest.TestCase):
                                   self.hosted_core if directory == self.core else receipt["ui_sha"]), \
                 mock.patch.object(INSTALLER, "corroborate_hosted_pair") as hosted, \
                 mock.patch.object(INSTALLER, "verify_published_artifact") as published, \
-                mock.patch.object(INSTALLER, "_hosted_run") as previous_run, \
+                mock.patch.object(INSTALLER, "corroborate_release_pair") as previous_run, \
                 mock.patch.object(INSTALLER.subprocess, "run", side_effect=run), \
                 mock.patch.object(INSTALLER, "smoke_test_cli"):
             with self.assertRaisesRegex(INSTALLER.PluginAssetsError, "requires --legacy-rollback"):
@@ -1161,9 +1162,7 @@ class LegacyLocalMetadataTests(unittest.TestCase):
             self.assertEqual((self.destination / name).read_bytes(), (artifact / "plugin" / name).read_bytes())
         self.assertEqual((self.destination / "data.json").read_bytes(), b'{"working-draft":"keep exactly"}')
         hosted.assert_called_with(receipt, "14", "15")
-        previous_run.assert_called_once_with(
-            "Aram164/LearningOS", self.old["workflow_run_id"], self.old["core_sha"],
-            ".github/workflows/release-pair.yml")
+        previous_run.assert_called_once_with(self.old)
         published.assert_has_calls([mock.call(artifact, receipt),
                                     mock.call(artifact, receipt), mock.call(self.previous, self.old)])
 
@@ -1187,6 +1186,7 @@ class AcceptedArtifactTests(unittest.TestCase):
         self.fake_ui = base / 'obsidian-ui'
         (self.fake_ui / 'plugin').mkdir(parents=True)
         shutil.copytree(ROOT / 'bases', self.fake_ui / 'bases')
+        shutil.copy2(ROOT / 'plugin-assets.json', self.fake_ui / 'plugin-assets.json')
         shutil.copytree(ROOT / 'vault-config', self.fake_ui / 'vault-config')
         for name in SHIPPED:
             shutil.copy2(source / name, self.fake_ui / 'plugin' / name)
@@ -1198,13 +1198,13 @@ class AcceptedArtifactTests(unittest.TestCase):
             with mock.patch.object(INSTALLER, 'verified_artifact', return_value=receipt), \
                     mock.patch.object(INSTALLER, 'corroborate_hosted_pair') as hosted, \
                     mock.patch.object(INSTALLER, 'verify_published_artifact'), \
-                    mock.patch.object(INSTALLER, 'HERE', self.fake_ui), \
                     mock.patch.object(INSTALLER, '_git_rev_parse', side_effect=lambda root:
                                       receipt['core_sha'] if root == vault else receipt['ui_sha']), \
                     mock.patch.object(INSTALLER.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, b'', b'')), \
                     mock.patch.object(INSTALLER, 'smoke_test_cli'), \
                     mock.patch.object(INSTALLER, 'run_ui_tests', side_effect=AssertionError('local rebuild forbidden')):
-                INSTALLER.install_accepted_artifact(vault, artifact, None, '13', '14', dry=False)
+                INSTALLER.install_accepted_artifact(vault, artifact, None, '13', '14',
+                                                    dry=False, ui_root=self.fake_ui)
             hosted.assert_called_once_with(receipt, '13', '14')
             installed = vault / '.obsidian/plugins/learningos-ui'
             self.assertEqual({p.name for p in installed.iterdir()}, set(SHIPPED))
@@ -1340,10 +1340,88 @@ class AcceptedArtifactTests(unittest.TestCase):
         receipt = {'core_sha': core, 'ui_sha': ui, 'workflow_run_id': '12'}
         with mock.patch.object(INSTALLER, '_hosted_run', return_value={
             'jobs': [{'databaseId': 77, 'conclusion': 'success'}],
-        }), mock.patch.object(INSTALLER.subprocess, 'run', return_value=subprocess.CompletedProcess(
-            [], 0, 'Core commit checked out: ' + 'c' * 40, '')):
+        }), mock.patch.object(INSTALLER, 'corroborate_release_pair'), \
+                mock.patch.object(INSTALLER.subprocess, 'run', return_value=subprocess.CompletedProcess(
+                    [], 0, 'Core commit checked out: ' + 'c' * 40, '')):
             with self.assertRaisesRegex(INSTALLER.PluginAssetsError, 'producer'):
                 INSTALLER.corroborate_hosted_pair(receipt, '13', '14')
+
+    def test_release_pair_uses_exact_gate_checkout_instead_of_dispatch_head(self):
+        core, ui = "a" * 40, "b" * 40
+        receipt = {"workflow_run_id": "12", "workflow_run_attempt": "1", "core_sha": core, "ui_sha": ui}
+        core_step, ui_step = "Check out Core at the exact SHA", "Check out UI at the exact SHA"
+        receipt_step = "Verify the assembled artifact against its own receipt"
+        steps = [core_step, ui_step, receipt_step, "Generate the pair receipt",
+                 "Prove the shards are exactly the suite, then run static gates",
+                 "Upload learningos-pair-<core-12>-<ui-12>"]
+        hosted = {"databaseId": 12, "attempt": 1, "event": "workflow_dispatch", "headSha": "c" * 40,
+                  "status": "completed", "conclusion": "success",
+                  "jobs": [{"name": "gate", "databaseId": 17, "conclusion": "success",
+                            "steps": [{"name": step, "conclusion": "success"} for step in steps]}]}
+        verified = json.dumps({"ok": True, "action": "verify", "core_sha": core, "ui_sha": ui})
+
+        def logs(core_checkout, ui_checkout, receipt_json):
+            return "\n".join(f"gate\t{step}\t2026-12-14T04:21:48Z {line}" for step, line in (
+                (core_step, "[command]/usr/bin/git log -1 --format=%H"), (core_step, core_checkout),
+                (ui_step, "[command]/usr/bin/git log -1 --format=%H"), (ui_step, ui_checkout),
+                (receipt_step, receipt_json),
+            ))
+
+        metadata = {"path": ".github/workflows/release-pair.yml"}
+        for attempt, gate_log, refusal in (
+            (1, logs(core, ui, verified), None),
+            (2, logs(core, ui, verified), "attempt"),
+            (1, logs("c" * 40, ui, verified), "checkout"),
+            (1, logs(core, "c" * 40, verified), "checkout"),
+            (1, logs(core, ui, verified.replace(ui, "c" * 40)), "receipt verification"),
+        ):
+            with self.subTest(attempt=attempt, refusal=refusal), \
+                    mock.patch.object(INSTALLER.subprocess, "run", side_effect=[
+                        subprocess.CompletedProcess([], 0, json.dumps({**hosted, "attempt": attempt}), ""),
+                        subprocess.CompletedProcess([], 0, json.dumps(metadata), ""),
+                        subprocess.CompletedProcess([], 0, gate_log, ""),
+                    ]):
+                if refusal:
+                    with self.assertRaisesRegex(INSTALLER.PluginAssetsError, refusal):
+                        INSTALLER.corroborate_release_pair(receipt)
+                else:
+                    INSTALLER.corroborate_release_pair(receipt)
+
+    def test_pending_ui_requires_exact_pair_ui_and_rendered_proof(self):
+        receipt = {"core_sha": "a" * 40, "ui_sha": "b" * 40}
+        with mock.patch.object(INSTALLER, "_hosted_run", side_effect=[{}, {"status": "in_progress"}]) as hosted, \
+                mock.patch.object(INSTALLER, "corroborate_release_pair") as paired:
+            INSTALLER.corroborate_hosted_pair(receipt, "13", "14", allow_pending_ui=True)
+        hosted.assert_called_with("Aram164/learningos-obsidian-ui", "14", receipt["ui_sha"],
+                                  ".github/workflows/ui-ci.yml", allow_pending=True)
+        paired.assert_called_once_with(receipt, require_ui_check=True)
+
+        completed_failure = {"status": "completed", "conclusion": "failure", "headSha": "a" * 40,
+                             "jobs": [{"conclusion": "failure"}]}
+        with mock.patch.object(INSTALLER.subprocess, "run", return_value=subprocess.CompletedProcess(
+            [], 0, json.dumps(completed_failure), "",
+        )):
+            with self.assertRaisesRegex(INSTALLER.PluginAssetsError, "hosted"):
+                INSTALLER._hosted_run("Aram164/LearningOS", "12", "a" * 40, allow_pending=True)
+
+    def test_only_the_flat_codex_model_values_can_differ(self):
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            (vault / ".codex").mkdir()
+            live = vault / ".codex/config.toml"
+            baseline = b'# Local model\nmodel = "baseline"\nmodel_reasoning_effort = "high"\n'
+            with mock.patch.object(INSTALLER.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 0, baseline, b"",
+            )):
+                live.write_bytes(baseline.replace(b"baseline", b"owner-model").replace(b"high", b"medium"))
+                self.assertTrue(INSTALLER._codex_model_overlay(vault))
+                for content in (
+                    baseline + b'sandbox_mode = "danger-full-access"\n',
+                    baseline.replace(b"# Local model", b"# Changed"),
+                    baseline.replace(b'"high"', b"false"),
+                ):
+                    live.write_bytes(content)
+                    self.assertFalse(INSTALLER._codex_model_overlay(vault))
 
     def test_hosted_run_rejects_skipped_jobs_even_when_overall_run_succeeded(self):
         payload = {'status': 'completed', 'conclusion': 'success', 'headSha': 'a' * 40,
