@@ -124,6 +124,15 @@ test('UI CI pins one exact Node release (UI #21)', () => {
     assert.strictEqual(new Set(versions).size, 1);
 });
 
+test('UI CI installs Core Python dependencies from the hashed lock (Core #117)', () => {
+    const yml = readFileSync('.github/workflows/ui-ci.yml', 'utf8');
+    assert.match(yml, /pip install --require-hashes --no-deps -r requirements\.lock/);
+    assert.match(yml, /pip install --no-deps --no-build-isolation -e \./);
+    // A Core checkout that predates the lock may still resolve, but visibly.
+    assert.strictEqual((yml.match(/pip install -e "\.\[dev\]"/g) || []).length,
+        (yml.match(/predates requirements\.lock/g) || []).length);
+});
+
 test('source graph bans Node builtins outside host adapters and view imports across pure layers', () => {
     const tmp = mkdtempSync(path.join(os.tmpdir(), 'los-source-graph-'));
     try {
