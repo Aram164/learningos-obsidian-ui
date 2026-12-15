@@ -9486,6 +9486,30 @@
           "transport_only": false,
           "envelope_owned": false
         },
+        "include": {
+          "flags": [
+            "--include"
+          ],
+          "position": null,
+          "action": "append",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "qualified": {
+          "flags": [
+            "--qualified"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
         "json": {
           "flags": [
             "--json"
@@ -9522,6 +9546,18 @@
         "verify_primary": {
           "flags": [
             "--verify-primary"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "compact": {
+          "flags": [
+            "--compact"
           ],
           "position": null,
           "action": "store_true",
