@@ -9510,6 +9510,18 @@
           "transport_only": false,
           "envelope_owned": false
         },
+        "page_guide": {
+          "flags": [
+            "--page-guide"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
         "json": {
           "flags": [
             "--json"
