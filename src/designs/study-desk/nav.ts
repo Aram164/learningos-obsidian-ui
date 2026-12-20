@@ -48,7 +48,10 @@ export function renderDeskNav(view: NavScreenHost): void {
   enableButtonGroupKeyboardNavigation(primary, 'vertical');
   renderNavItems(
     primary,
-    primaryNavItems(plugin, { icons: { modules: 'folder', garden: 'leaf', review: 'circle-check' } }).filter((item) => item.key !== 'learn'),
+    primaryNavItems(plugin, {
+      icons: { modules: 'folder', garden: 'leaf', review: 'circle-check' },
+      openLibrary: () => plugin.nav.openLibraryHome('sources'),
+    }).filter((item) => item.key !== 'learn'),
     row,
   );
 

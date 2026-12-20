@@ -1,7 +1,8 @@
-import { filterTabs, icon } from '../../components';
+import { button, filterTabs, icon, plural, projectedExcerpt } from '../../components';
 import { resolveResumeTarget } from '../../features/home/model';
 import { todayItems } from '../../features/home/focus';
-import { MODULE_TABS, nonNull, normalizeUnitRecord, orderModuleUnits, readModuleRecord } from '../../features/module/model';
+import { MODULE_TABS, nonNull, normalizeUnitRecord, orderModuleUnits, readModuleRecord, readSourceEntries } from '../../features/module/model';
+import { examinationLabel } from '../../features/module/logistics';
 import { renderModuleUnitGroups } from '../../features/module/detail';
 import { examSittings, localToday, sittingText, stageStateWords } from '../../features/module/sittings';
 import type { ProjectionRecord } from '../../contracts/manifest';
@@ -177,8 +178,26 @@ export function renderDeskModuleDetail(view: ModuleDetailScreenHost): boolean {
   copy.createEl('h1', { cls: 'sd-title', text: moduleLongTitle(record) });
   const facts = view.headline(module);
   if (facts) copy.createDiv({ cls: 'sd-facts', text: facts });
-  filterTabs(copy, 'Module sections',
+  const headControls = copy.createDiv({ cls: 'sd-module-head-controls' });
+  filterTabs(headControls, 'Module sections',
     [...MODULE_TABS].sort(([a], [b]) => (a === 'units' ? -1 : b === 'units' ? 1 : 0)), tab, (key) => view.selectTab(key));
+  const orderedAll = orderModuleUnits(
+    module,
+    plugin.store.unitsFor(module.id, null).map((row) => normalizeUnitRecord(row)).filter(nonNull),
+  );
+  const nextCandidate = orderedAll.find((unit) => plugin.store.mapForUnit(unit.id)?.is_study_candidate === true);
+  if (nextCandidate && tab === 'units') {
+    const nextWork = unitWork(plugin.store, nextCandidate.id);
+    const nextStage = nextWork?.next ?? null;
+    button(
+      headControls,
+      `Continue ${unitLabel(nextCandidate.record, record).place}`,
+      () => nextStage
+        ? plugin.nav.openUnit(nextCandidate.id, nextStage.id, (leaf) => setUnitMode(leaf, nextCandidate.id, 'session'))
+        : plugin.nav.openUnit(nextCandidate.id),
+      'cta',
+    ).addClass('sd-module-continue');
+  }
 
   if (tab === 'overview') view.renderOverview(root, module);
   else if (tab === 'resources') view.renderSources(root, module);
@@ -188,15 +207,89 @@ export function renderDeskModuleDetail(view: ModuleDetailScreenHost): boolean {
     const main = layout.createDiv({ cls: 'sd-plan-main' });
     renderExamPreparation(main, view, record, module);
     renderUnitSheet(main, view, record, module);
-    const workspace = plugin.store.workspacesForModule(module.id).find((row) => row.is_open === true && asText(row.next_action));
-    if (workspace) {
-      const plan = sideGroup(layout.createDiv({ cls: 'sd-side sd-modules-side' }), 'Your plan');
-      plan.createEl('strong', { text: asLabel(workspace) });
-      plan.createEl('p', { cls: 'sd-note', text: asText(workspace.next_action) ?? '' });
-      textLink(plan, 'Open plan', () => view.selectTab('overview'));
-    }
+    renderModuleSide(layout, view, record, module);
   }
   return true;
+}
+
+function renderModuleSide(
+  layout: HTMLElement,
+  view: ModuleDetailScreenHost,
+  _record: ProjectionRecord,
+  module: NonNullable<ReturnType<typeof readModuleRecord>>,
+): void {
+  const { plugin } = view;
+  const side = layout.createDiv({ cls: 'sd-side sd-modules-side' });
+
+  const workspace = plugin.store.workspacesForModule(module.id)
+    .find((row) => row.is_open === true && asText(row.next_action));
+  if (workspace) {
+    const plan = sideGroup(side, 'Your plan');
+    plan.createEl('strong', { text: asLabel(workspace) });
+    plan.createEl('p', { cls: 'sd-note', text: projectedExcerpt(asText(workspace.next_action) ?? '', 320) });
+    textLink(plan, 'Open plan', () => view.selectTab('overview'));
+  }
+
+  const sittings = examSittings(plugin.store.rows('academic_deadlines'), module.id, localToday());
+  if (module.examination.type || sittings.length) {
+    const exam = sideGroup(side, 'Exam');
+    if (module.examination.type) {
+      exam.createEl('strong', { text: examinationLabel(module.examination.type) });
+    }
+    if (sittings.length) {
+      for (const sitting of sittings.slice(0, 2)) {
+        exam.createDiv({ cls: 'sd-row-facts', text: sittingText(sitting) });
+      }
+    } else {
+      exam.createDiv({ cls: 'sd-row-facts', text: 'No sitting date recorded.' });
+    }
+    textLink(exam, 'Open logistics', () => view.selectTab('logistics'));
+  }
+
+  // M-02: Concept membership & direct bridge into the module's Atlas map.
+  const conceptIds = [...new Set(
+    plugin.store.moduleConceptEdges()
+      .filter((edge) => edge.module_id === module.id)
+      .map((edge) => edge.concept_id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0),
+  )];
+  const concepts = conceptIds.flatMap((id) => {
+    const target = plugin.store.get(id);
+    return target ? [{ id, title: asLabel(target) }] : [];
+  });
+  const conceptGroup = sideGroup(side, concepts.length ? `Concepts · ${concepts.length}` : 'Concepts');
+  if (concepts.length) {
+    const chips = conceptGroup.createDiv({ cls: 'sd-concept-chips' });
+    for (const concept of concepts.slice(0, 8)) {
+      button(
+        chips,
+        concept.title,
+        () => plugin.nav.openAtlas({ concept: concept.id, module: module.id, lens: 'prerequisites' }),
+        'quiet',
+      ).addClass('sd-concept-chip');
+    }
+    if (concepts.length > 8) {
+      conceptGroup.createDiv({ cls: 'sd-row-facts', text: `+ ${concepts.length - 8} more in this module` });
+    }
+  } else {
+    conceptGroup.createEl('p', { cls: 'sd-note', text: 'No concepts linked to this module yet.' });
+  }
+  textLink(conceptGroup, 'Open in Atlas', () =>
+    plugin.nav.openAtlas({ concept: null, module: module.id, lens: 'prerequisites' }));
+
+  const sourceMap = plugin.store.sourceMap(module.id);
+  const sourceEntries = readSourceEntries(sourceMap?.sources);
+  if (sourceEntries.length) {
+    const byRole = new Map<string, number>();
+    for (const entry of sourceEntries) {
+      byRole.set(entry.role, (byRole.get(entry.role) ?? 0) + 1);
+    }
+    const materials = sideGroup(side, `Materials · ${sourceEntries.length}`);
+    for (const [role, count] of [...byRole.entries()].slice(0, 4)) {
+      materials.createDiv({ cls: 'sd-row-facts', text: `${role.replaceAll('-', ' ')} · ${plural(count, 'source')}` });
+    }
+    textLink(materials, 'Open all materials', () => view.selectTab('resources'));
+  }
 }
 
 /**
@@ -313,7 +406,9 @@ function renderUnitSheet(
     });
     row.createSpan({ cls: 'sd-unit-number', text: label.number ?? '·' });
     const copy = row.createSpan({ cls: 'sd-row-copy' });
-    copy.createSpan({ cls: 'sd-unit-title', text: label.title });
+    const titleLine = copy.createSpan({ cls: 'sd-unit-title-line' });
+    titleLine.createSpan({ cls: 'sd-unit-title', text: label.title });
+    if (here) titleLine.createSpan({ cls: 'sd-here-pill', text: 'You are here' });
     if (stages.length) copy.createSpan({ cls: 'sd-row-facts', text: `${done} of ${stages.length} stages completed` });
     if (stages.length) stageBars(row, stages.length, done);
     row.createSpan({

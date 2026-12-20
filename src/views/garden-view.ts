@@ -21,6 +21,8 @@ import type {
   ProjectionRecord,
 } from '../contracts/manifest';
 import type { AppSurface } from '../app/surface';
+import type { AppNavigator } from '../app/navigator';
+import { drawDesignScreen } from '../designs/registry';
 import { asLabel, asString, errorMessage } from '../projection/readers';
 
 type GardenPlugin = Pick<
@@ -33,11 +35,14 @@ type GardenPlugin = Pick<
   | 'getGardenDraft'
   | 'mutate'
   | 'openVaultPath'
+  | 'router'
   | 'scheduleDraftSave'
   | 'setGardenDraft'
   | 'settings'
   | 'store'
->;
+> & {
+  readonly nav: Pick<AppNavigator, 'openCapture' | 'openReview'>;
+};
 
 type GardenFilter =
   | 'all'
@@ -71,11 +76,16 @@ const GARDEN_STATE_LABEL: Readonly<Record<string, string>> = {
  * AI remains a separate, explicit action on an already-existing seed.
  */
 export class GardenView extends ItemView {
-  private readonly plugin: GardenPlugin;
+  readonly plugin: GardenPlugin;
   /** Deliveries whose application is in flight, across every redraw. */
   private readonly applyingDeliveries = new Set<string>();
   private planting = false;
-  private filter: GardenFilter = 'all';
+  filter: GardenFilter = 'all';
+
+  setFilter(next: GardenFilter): void {
+    this.filter = next;
+    this.render();
+  }
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -121,6 +131,7 @@ export class GardenView extends ItemView {
   }
 
   private renderContent(): void {
+    if (this.plugin.store.ready && drawDesignScreen(this.plugin, 'garden', this)) return;
     const root = this.contentEl;
 
     root.empty();

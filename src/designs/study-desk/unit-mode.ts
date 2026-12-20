@@ -8,7 +8,7 @@
  * The mode belongs to the pane that drew it: keyed by leaf in a WeakMap,
  * so Back and Forward restore it and separate panes never share it.
  */
-export type UnitMode = 'plan' | 'materials' | 'session';
+export type UnitMode = 'plan' | 'materials' | 'notes' | 'session';
 
 const modesByHost = new WeakMap<object, Map<string, UnitMode>>();
 

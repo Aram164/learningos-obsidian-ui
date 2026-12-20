@@ -177,12 +177,14 @@ export function renderSources(
         });
 
         if (entry.unitRouteCount) {
+          const countText = entry.distinctUnitCount > 0 && entry.distinctUnitCount < entry.unitRouteCount
+            ? `${entry.distinctUnitCount} unit${entry.distinctUnitCount === 1 ? '' : 's'} · ${entry.unitRouteCount} route${entry.unitRouteCount === 1 ? '' : 's'}`
+            : entry.distinctUnitCount > 0
+              ? `${entry.distinctUnitCount} unit${entry.distinctUnitCount === 1 ? '' : 's'}`
+              : `${entry.unitRouteCount} stage route${entry.unitRouteCount === 1 ? '' : 's'}`;
           row.createDiv({
             cls: 'los-micro',
-            text:
-              `${
-                entry.unitRouteCount
-              } routed unit(s)`,
+            text: countText,
           });
         }
       }

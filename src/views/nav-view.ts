@@ -29,6 +29,7 @@ type NavPlugin = Pick<
     | 'openHome'
     | 'openLearn'
     | 'openLibrary'
+    | 'openLibraryHome'
     | 'openModules'
     | 'openProjects'
     | 'openReview'

@@ -11,8 +11,15 @@
  */
 import type { AtlasHost } from '../features/atlas/ports';
 import type { HomeElsewhereHost } from '../features/home/ports';
+import type {
+  LibraryCollectionsHost,
+  LibraryDetailHost,
+  LibraryFiltersHost,
+  LibraryHomeHost,
+} from '../features/library/ports';
 import type { ModuleDetailHost, ModuleNavigationHost } from '../features/module/ports';
 import type { UnitShellHost, UnitStageHost } from '../features/unit/ports';
+import type { ProjectionRecord } from '../contracts/manifest';
 import type { AppNavigator } from '../app/navigator';
 import type { AppSurface } from '../app/surface';
 import type { WorkspaceLeaf } from 'obsidian';
@@ -30,7 +37,7 @@ export type NavScreenPlugin = Pick<
   readonly nav: Pick<
     AppNavigator,
     | 'openAtlas' | 'openBoundary' | 'openCapture' | 'openDiagnostics' | 'openGarden' | 'openGlobalSearch'
-    | 'openHome' | 'openLearn' | 'openLibrary' | 'openModules' | 'openReview' | 'openUnit'
+    | 'openHome' | 'openLearn' | 'openLibrary' | 'openLibraryHome' | 'openModules' | 'openReview' | 'openUnit'
   >;
 };
 
@@ -51,6 +58,21 @@ export type ModuleListScreenHost = DesignView & ModuleNavigationHost;
 export type ModuleDetailScreenHost = DesignView & ModuleDetailHost;
 export type UnitScreenHost = DesignView & UnitShellHost & UnitStageHost;
 export type AtlasScreenHost = DesignView & AtlasHost;
+export type LibraryScreenHost = DesignView
+  & LibraryCollectionsHost
+  & LibraryDetailHost
+  & LibraryFiltersHost
+  & LibraryHomeHost;
+
+export interface GardenScreenHost extends DesignView {
+  readonly plugin: Pick<AppSurface, 'generate' | 'openVaultPath' | 'router' | 'store'> & {
+    readonly nav: Pick<AppNavigator, 'openCapture' | 'openReview'>;
+  };
+  readonly filter: 'all' | 'seed' | 'review-due' | 'harvest-candidate';
+  setFilter(next: 'all' | 'seed' | 'review-due' | 'harvest-candidate'): void;
+  renderComposer(root: HTMLElement): void;
+  card(parent: HTMLElement, target: ProjectionRecord): HTMLElement;
+}
 
 /** `false` means "draw the classic screen for this state"; anything else means handled. */
 type Screen<Host> = (host: Host) => boolean | void;
@@ -62,5 +84,7 @@ export interface DesignScreens {
   readonly moduleList?: Screen<ModuleListScreenHost>;
   readonly moduleDetail?: Screen<ModuleDetailScreenHost>;
   readonly unit?: Screen<UnitScreenHost>;
+  readonly library?: Screen<LibraryScreenHost>;
+  readonly garden?: Screen<GardenScreenHost>;
   readonly atlas?: Screen<AtlasScreenHost>;
 }

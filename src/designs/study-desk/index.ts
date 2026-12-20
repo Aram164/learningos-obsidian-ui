@@ -1,5 +1,7 @@
 import type { DesignScreens } from '../screens';
+import { renderDeskGarden } from './garden';
 import { renderDeskHome } from './home';
+import { renderDeskLibrary } from './library';
 import { renderDeskLearn, renderDeskModuleDetail, renderDeskModuleList } from './modules';
 import { renderDeskNav } from './nav';
 import { renderDeskUnit } from './unit';
@@ -12,6 +14,7 @@ export const studyDeskScreens: DesignScreens = {
   moduleList: renderDeskModuleList,
   moduleDetail: renderDeskModuleDetail,
   unit: renderDeskUnit,
-  // Atlas is the shared list/inspector renderer in every design (P4 step 29):
-  // no design-owned graph screen, so the base view draws it, restyled.
+  library: renderDeskLibrary,
+  garden: renderDeskGarden,
+  // Atlas will be wired in Stage E (v3 Atlas walkthrough).
 };

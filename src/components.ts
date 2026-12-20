@@ -323,7 +323,7 @@ export function workspaceCard(
   const top = card.createDiv({ cls: 'los-card-top' });
   top.createEl('h3', { text: workspaceTitle });
   badge(top, workspace.standing ? `${workspaceStatus} · standing` : workspaceStatus, workspaceStatus);
-  if (workspace.objective) card.createEl('p', { cls: 'los-workspace-objective', text: workspace.objective });
+  if (workspace.objective) card.createEl('p', { cls: 'los-workspace-objective', text: projectedExcerpt(workspace.objective, 900) });
   const next = card.createDiv({ cls: 'los-next-action' });
   next.createDiv({ cls: 'los-kicker', text: 'Next action' });
   next.createEl('p', { text: projectedExcerpt(workspace.next_action, 1600) || 'No next action recorded.' });
@@ -339,9 +339,16 @@ export function workspaceCard(
     const module = plugin.store.get(id);
     if (module) button(actions, `Open ${module.title}`, () => plugin.nav.openModule(id), 'quiet');
   }
-  for (const id of (workspace.unit_ids || []).slice(0, 3)) {
-    const unit = plugin.store.get(id);
-    if (unit) button(actions, `Open ${unit.title}`, () => plugin.nav.openUnit(id), 'quiet');
+  const units = (workspace.unit_ids || [])
+    .map((id: string) => ({ id, unit: plugin.store.get(id) }))
+    .filter((entry): entry is { id: string; unit: ProjectionRecord } => Boolean(entry.unit))
+    .sort((left, right) => {
+      const lo = typeof left.unit.order === 'number' ? left.unit.order : Number.MAX_SAFE_INTEGER;
+      const ro = typeof right.unit.order === 'number' ? right.unit.order : Number.MAX_SAFE_INTEGER;
+      return lo - ro || String(left.unit.title || left.id).localeCompare(String(right.unit.title || right.id), undefined, { numeric: true, sensitivity: 'base' });
+    });
+  for (const { id, unit } of units.slice(0, 3)) {
+    button(actions, `Open ${unit.title}`, () => plugin.nav.openUnit(id), 'quiet');
   }
   return card;
 }

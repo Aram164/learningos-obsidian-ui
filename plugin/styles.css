@@ -7725,4 +7725,189 @@ body.los-ui-study-desk {
     background: var(--los-surface-raised);
     box-shadow: var(--los-shadow-raised);
   }
+
+  /* ── Stage D: V3-D Home, B2 Module, C5 Notes, D4 Compact, E1-E3 Library, F2 Garden, F3 Review ── */
+  .sd-home-head { display: flex; flex-direction: column; gap: 4px; }
+  .sd-hero-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .sd-hero-module-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--sd-cover, var(--los-accent)) 16%, transparent);
+    color: var(--sd-cover, var(--los-accent));
+    font-size: 11.5px;
+    font-weight: 650;
+  }
+  .sd-checkin-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px 18px;
+    border: 1px solid color-mix(in srgb, var(--los-warning) 35%, var(--los-rule));
+    border-radius: 12px;
+    background: var(--los-warning-wash);
+  }
+  .sd-checkin-eyebrow { color: var(--los-warning-strong); }
+  .sd-checkin-title { font-size: 18px; line-height: 24px; }
+  .sd-checkin-choices { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+  .sd-checkin-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--los-ink);
+    cursor: pointer;
+  }
+  .sd-checkin-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+  .sd-quick-capture { display: flex; gap: 6px; align-items: center; }
+  .sd-quick-capture-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 28px;
+    padding: 0 9px;
+    border: 1px solid var(--los-rule);
+    border-radius: 7px;
+    background: var(--los-surface-raised);
+    color: var(--los-ink);
+    font: inherit;
+    font-size: 12.5px;
+  }
+
+  .sd-module-head-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 6px; }
+  .sd-unit-title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .sd-here-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: 99px;
+    background: var(--los-accent-wash);
+    color: var(--los-accent);
+    font-size: 11px;
+    font-weight: 650;
+  }
+
+  .sd-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px 18px;
+    border: 1px solid var(--los-rule);
+    border-radius: 12px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--los-shadow-raised);
+  }
+  .sd-notes-stages { display: flex; flex-direction: column; gap: 10px; }
+  .sd-note-stage-row { align-items: center; }
+
+  .sd-compact-stage-picker { display: none; }
+  .sd-compact-stage-select {
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--los-rule);
+    border-radius: 7px;
+    background: var(--los-surface-raised);
+    color: var(--los-ink);
+    font: inherit;
+    font-size: 12.5px;
+  }
+  @container sd-page (max-width: 760px) {
+    .sd-compact-stage-picker { display: flex; align-items: center; gap: 8px; }
+    .sd-compact-stage-picker > label { display: flex; align-items: center; gap: 8px; width: 100%; }
+    .sd-compact-stage-picker select { flex: 1 1 auto; min-width: 0; }
+  }
+
+  .sd-shelf-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 12px;
+  }
+  .sd-shelf-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 16px;
+    border: 1px solid var(--los-rule);
+    border-radius: 12px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--los-shadow-raised);
+    text-align: left;
+    cursor: pointer;
+    color: var(--los-ink);
+  }
+  .sd-shelf-card:hover { background: var(--los-paper-2); border-color: var(--los-rule-strong); }
+  .sd-shelf-spines { display: flex; gap: 4px; align-items: flex-end; height: 22px; margin-bottom: 4px; }
+  .sd-shelf-spine { width: 6px; height: 20px; border-radius: 2px; background: var(--sd-cover, var(--los-accent)); }
+  .sd-shelf-spine:nth-child(2n) { height: 16px; }
+  .sd-shelf-spine:nth-child(3n) { height: 22px; }
+  .sd-source-row { align-items: center; }
+  .sd-source-use-head { padding: 8px 12px 4px; }
+  .sd-verdict-card { gap: 8px; }
+
+  .sd-garden-layout .los-garden-seed-composer {
+    padding: 16px 18px;
+    border: 1px solid var(--los-rule);
+    border-radius: 12px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--los-shadow-raised);
+    margin-bottom: 4px;
+  }
+  .sd-garden-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px;
+  }
+  .sd-garden-grid .los-garden-card {
+    border: 1px solid var(--los-rule);
+    border-radius: 12px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--los-shadow-raised);
+    padding: 14px 16px;
+  }
+  .sd-garden-placeholder {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 18px 16px;
+    border: 1px dashed var(--los-rule-strong);
+    border-radius: 12px;
+    background: transparent;
+  }
+  .sd-garden-step { display: flex; gap: 10px; align-items: flex-start; }
+  .sd-garden-step-num {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 99px;
+    background: var(--los-paper-3);
+    color: var(--los-ink-soft);
+    font-size: 11px;
+    font-weight: 650;
+  }
+
+  /* F3 Review & D5 Session End modal warm Study Desk polish */
+  .los-review-view .los-review-pane,
+  .los-review-view .los-review-detail {
+    border: 1px solid var(--los-rule);
+    border-radius: 12px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--los-shadow-raised);
+    padding: 16px 18px;
+  }
+  .los-review-view .los-review-item.is-selected {
+    background: var(--los-paper-2);
+    border-left: 3px solid var(--los-accent);
+  }
+  .modal.los-modal--session-end {
+    border-radius: 14px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--los-shadow-window);
+    border: 1px solid var(--los-rule);
+  }
+  .los-session-modal { background: var(--los-surface-raised); border-radius: 14px; }
 }

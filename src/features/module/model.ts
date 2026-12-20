@@ -116,6 +116,7 @@ export interface SourceEntryView {
   readonly sourceId: string | null;
   readonly why: string;
   readonly unitRouteCount: number;
+  readonly distinctUnitCount: number;
 }
 
 export type ModulePlugin = Pick<
@@ -128,6 +129,7 @@ export type ModulePlugin = Pick<
   readonly nav: Pick<
     AppNavigator,
     | 'back'
+    | 'openAtlas'
     | 'openLibrary'
     | 'openModule'
     | 'openModuleDetail'
@@ -411,6 +413,7 @@ export function orderModuleUnits(
 
       return (
         left.order - right.order
+        || left.title.localeCompare(right.title, undefined, { numeric: true, sensitivity: 'base' })
         || compareStrings(left.title, right.title)
       );
     },
@@ -537,19 +540,29 @@ export function readSourceEntries(
   value: unknown,
 ): SourceEntryView[] {
   return projectedRecords(value)
-    .map((record): SourceEntryView => ({
-      record,
-      role:
-        projectedString(record.role)
-        ?? 'unassigned',
-      sourceId:
-        projectedString(record.source_id),
-      why:
-        projectedText(record.why)
-        ?? '',
-      unitRouteCount:
-        Array.isArray(record.unit_routes)
-          ? record.unit_routes.length
-          : 0,
-    }));
+    .map((record): SourceEntryView => {
+      const routes = Array.isArray(record.unit_routes) ? record.unit_routes : [];
+      const unitIds = new Set<string>();
+      for (const route of routes) {
+        if (typeof route === 'string' && route) {
+          unitIds.add(route);
+        } else if (isRecord(route)) {
+          const id = projectedString(route.unit_id) ?? projectedString(route.unit);
+          if (id) unitIds.add(id);
+        }
+      }
+      return {
+        record,
+        role:
+          projectedString(record.role)
+          ?? 'unassigned',
+        sourceId:
+          projectedString(record.source_id),
+        why:
+          projectedText(record.why)
+          ?? '',
+        unitRouteCount: routes.length,
+        distinctUnitCount: unitIds.size,
+      };
+    });
 }

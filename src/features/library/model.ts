@@ -186,6 +186,7 @@ export type LibraryPlugin = Pick<
   | 'openMaterialPath'
   | 'openResource'
   | 'router'
+  | 'settings'
   | 'store'
 > & {
   readonly nav: Pick<
@@ -199,6 +200,7 @@ export type LibraryPlugin = Pick<
     | 'openLibraryFolder'
     | 'openLibraryGroup'
     | 'openLibraryHome'
+    | 'openModule'
     | 'openRecord'
     | 'openSourceDetail'
     | 'openTopicPackDetail'

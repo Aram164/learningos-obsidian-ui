@@ -19,6 +19,7 @@ import {
   empty,
   pageHeader,
 } from '../components';
+import { drawDesignScreen } from '../designs/registry';
 import { VIEW_LIBRARY } from '../constants';
 import {
   asLibrarySourceFilters,
@@ -284,6 +285,8 @@ export class LibraryView extends ItemView {
       }
       return;
     }
+
+    if (drawDesignScreen(this.plugin, 'library', this)) return;
 
     if (this.screen === 'group') {
       if (this.collection === 'sources') {

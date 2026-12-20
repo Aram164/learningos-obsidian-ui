@@ -63,6 +63,7 @@ export function primaryNavItems(
     readonly includeLearn?: boolean;
     readonly learnFirst?: boolean;
     readonly openModules?: () => unknown;
+    readonly openLibrary?: () => unknown;
   } = {},
 ): NavItem[] {
   const icons = options.icons ?? {};
@@ -84,7 +85,7 @@ export function primaryNavItems(
   return [
     { key: 'home', label: 'Home', icon: 'home', go: () => plugin.nav.openHome() },
     ...curriculum,
-    { key: 'library', label: 'Library', icon: 'library', go: () => plugin.nav.openLibrary() },
+    { key: 'library', label: 'Library', icon: 'library', go: options.openLibrary ?? (() => plugin.nav.openLibrary()) },
     {
       key: 'abilities',
       label: 'Atlas',

@@ -40074,7 +40074,7 @@ __export(main_exports, {
   default: () => main_default
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian30 = require("obsidian");
+var import_obsidian31 = require("obsidian");
 var fs8 = __toESM(require("node:fs"));
 var import_promises4 = require("node:fs/promises");
 var nodePath9 = __toESM(require("node:path"));
@@ -40607,7 +40607,7 @@ function workspaceCard(parent, plugin, workspace, moduleContext = null) {
   const top = card.createDiv({ cls: "los-card-top" });
   top.createEl("h3", { text: workspaceTitle });
   badge(top, workspace.standing ? `${workspaceStatus} \xB7 standing` : workspaceStatus, workspaceStatus);
-  if (workspace.objective) card.createEl("p", { cls: "los-workspace-objective", text: workspace.objective });
+  if (workspace.objective) card.createEl("p", { cls: "los-workspace-objective", text: projectedExcerpt(workspace.objective, 900) });
   const next = card.createDiv({ cls: "los-next-action" });
   next.createDiv({ cls: "los-kicker", text: "Next action" });
   next.createEl("p", { text: projectedExcerpt(workspace.next_action, 1600) || "No next action recorded." });
@@ -40623,9 +40623,13 @@ function workspaceCard(parent, plugin, workspace, moduleContext = null) {
     const module2 = plugin.store.get(id);
     if (module2) button(actions, `Open ${module2.title}`, () => plugin.nav.openModule(id), "quiet");
   }
-  for (const id of (workspace.unit_ids || []).slice(0, 3)) {
-    const unit = plugin.store.get(id);
-    if (unit) button(actions, `Open ${unit.title}`, () => plugin.nav.openUnit(id), "quiet");
+  const units = (workspace.unit_ids || []).map((id) => ({ id, unit: plugin.store.get(id) })).filter((entry) => Boolean(entry.unit)).sort((left, right) => {
+    const lo = typeof left.unit.order === "number" ? left.unit.order : Number.MAX_SAFE_INTEGER;
+    const ro = typeof right.unit.order === "number" ? right.unit.order : Number.MAX_SAFE_INTEGER;
+    return lo - ro || String(left.unit.title || left.id).localeCompare(String(right.unit.title || right.id), void 0, { numeric: true, sensitivity: "base" });
+  });
+  for (const { id, unit } of units.slice(0, 3)) {
+    button(actions, `Open ${unit.title}`, () => plugin.nav.openUnit(id), "quiet");
   }
   return card;
 }
@@ -46571,7 +46575,7 @@ var AbilitiesView = class extends import_obsidian5.ItemView {
 };
 
 // src/views/atlas-view.ts
-var import_obsidian13 = require("obsidian");
+var import_obsidian14 = require("obsidian");
 
 // src/features/atlas/narrative.ts
 function plural2(count4, singular, many = `${singular}s`) {
@@ -52236,437 +52240,6 @@ var AtlasBoardVault = class {
   }
 };
 
-// src/features/home/model.ts
-function readResumePointer(value) {
-  if (!isRecord(value)) {
-    return {};
-  }
-  return {
-    unit_id: asString(value.unit_id) ?? void 0,
-    study_map_id: asString(value.study_map_id) ?? void 0,
-    stage_id: asString(value.stage_id) ?? void 0,
-    module_id: asString(value.module_id) ?? void 0
-  };
-}
-function candidateModules(store) {
-  const seen = /* @__PURE__ */ new Set();
-  const modules = [];
-  for (const map of store.rows("study_maps")) {
-    if (map.is_study_candidate !== true) {
-      continue;
-    }
-    const moduleId = asString(map.module_id);
-    if (!moduleId || seen.has(moduleId)) {
-      continue;
-    }
-    const module2 = store.get(moduleId);
-    if (!module2) {
-      continue;
-    }
-    seen.add(moduleId);
-    modules.push(module2);
-  }
-  return modules.sort((a, b) => compareStrings(
-    asString(a.id) ?? "",
-    asString(b.id) ?? ""
-  ));
-}
-function resolveResumeTarget(store) {
-  const pointer2 = readResumePointer(store.data?.resume_pointer);
-  const unresolved = {
-    pointer: pointer2,
-    unit: null,
-    map: null,
-    unitMap: null,
-    stage: null,
-    moduleId: null,
-    module: null
-  };
-  if (!pointer2.unit_id || !pointer2.study_map_id || !pointer2.stage_id || !pointer2.module_id) {
-    return unresolved;
-  }
-  const unit = store.get(pointer2.unit_id);
-  const unitMap = store.mapForUnit(pointer2.unit_id);
-  const map = store.get(pointer2.study_map_id);
-  const module2 = store.get(pointer2.module_id);
-  if (!unit || !unitMap || !map || !module2 || asString(unit.module_id) !== pointer2.module_id || asString(unitMap.id) !== pointer2.study_map_id || asString(unitMap.unit_id) !== pointer2.unit_id || asString(unitMap.module_id) !== pointer2.module_id) {
-    return unresolved;
-  }
-  const stage = asRecords(unitMap.stages).find(
-    (row2) => asString(row2.id) === pointer2.stage_id
-  ) ?? null;
-  if (!stage) {
-    return unresolved;
-  }
-  return { pointer: pointer2, unit, map, unitMap, stage, moduleId: pointer2.module_id, module: module2 };
-}
-function firstProjectedModuleId(value) {
-  for (const candidate2 of asRecords(value)) {
-    const moduleId = asString(candidate2.module_id);
-    if (moduleId) {
-      return moduleId;
-    }
-  }
-  return null;
-}
-
-// src/features/home/focus.ts
-function renderContinue(view, root) {
-  const {
-    pointer: pointer2,
-    unit,
-    map,
-    stage,
-    moduleId: unitModuleId,
-    module: module2
-  } = resolveResumeTarget(view.plugin.store);
-  const wrap = root.createDiv({
-    cls: "los-continue"
-  });
-  if (!unit || !stage || !pointer2.unit_id || !pointer2.stage_id) {
-    empty(
-      wrap,
-      "Nothing to resume yet",
-      "Open Learn and choose a module or project.",
-      "Open Learn",
-      () => view.plugin.nav.openLearn()
-    );
-    return;
-  }
-  wrap.createDiv({
-    cls: "los-kicker",
-    text: "Continue learning"
-  });
-  const body = wrap.createDiv({
-    cls: "los-continue-body"
-  });
-  const copy = body.createDiv({
-    cls: "los-continue-copy"
-  });
-  copy.createDiv({
-    cls: "los-continue-module",
-    text: `${module2 ? asLabel(module2) : unitModuleId ?? "Unknown module"} \xB7 ${asLabel(unit)}`
-  });
-  copy.createEl("h2", {
-    text: asLabel(stage)
-  });
-  const stages = asRecords(map?.stages);
-  const position = stages.findIndex(
-    (row2) => asString(row2.id) === pointer2.stage_id
-  );
-  const meta = copy.createDiv({
-    cls: "los-continue-meta"
-  });
-  if (stages.length) {
-    meta.createSpan({
-      text: `Stage ${position >= 0 ? position + 1 : 1} of ${stages.length}`
-    });
-  }
-  const estimate = asText(
-    stage.estimate_minutes
-  );
-  if (estimate) {
-    meta.createSpan({
-      text: `${estimate} min planned`
-    });
-  }
-  copy.createDiv({
-    cls: "los-continue-context",
-    text: "Your selected stage, exact resources, and open working state are kept together."
-  });
-  const actions = body.createDiv({
-    cls: "los-actions"
-  });
-  button(
-    actions,
-    "Continue session",
-    () => view.plugin.nav.openUnit(
-      pointer2.unit_id,
-      pointer2.stage_id
-    ),
-    "cta"
-  );
-}
-function todayItems(view) {
-  const items = [];
-  const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const upcoming = view.plugin.store.rows("academic_deadlines").filter(
-    (row2) => {
-      const boundary = asString(row2.end_date) ?? asString(
-        row2.start_date
-      ) ?? "";
-      return boundary >= today;
-    }
-  ).sort(
-    (left, right) => {
-      const leftDate = asString(
-        left.start_date
-      ) ?? asString(
-        left.end_date
-      ) ?? "";
-      const rightDate = asString(
-        right.start_date
-      ) ?? asString(
-        right.end_date
-      ) ?? "";
-      return compareStrings(
-        leftDate,
-        rightDate
-      );
-    }
-  );
-  for (const deadline of upcoming.slice(0, 2)) {
-    const moduleId = asString(deadline.module_id) ?? firstProjectedModuleId(
-      deadline.modules
-    );
-    const kind = asString(deadline.kind);
-    const label = asString(deadline.label);
-    const title2 = kind === "registration-window" ? label ?? asLabel(deadline) : asString(deadline.title) ?? label ?? asLabel(deadline);
-    const startDate = asString(deadline.start_date);
-    const endDate = asString(deadline.end_date);
-    const date = endDate && startDate && endDate !== startDate ? `${startDate} \u2192 ${endDate}` : startDate ?? endDate ?? "Date pending";
-    const registrationState = asString(
-      deadline.registration_state
-    );
-    const registrationDetail = registrationState && registrationState !== "registered" ? ` \xB7 ${registrationState}` : "";
-    items.push({
-      title: title2,
-      detail: `${date}${registrationDetail}`,
-      actionLabel: moduleId ? "Open module" : "",
-      action: moduleId ? () => view.plugin.nav.openModule(
-        moduleId
-      ) : null
-    });
-  }
-  const reviewItems = view.plugin.store.reviewItems();
-  const reviewCount = reviewItems.length;
-  if (reviewCount) {
-    const categories = /* @__PURE__ */ new Map();
-    for (const item of reviewItems) {
-      const category = asString(item.category) ?? "other";
-      categories.set(
-        category,
-        (categories.get(category) ?? 0) + 1
-      );
-    }
-    const details = [...categories.entries()].map(
-      ([category, count4]) => `${count4} ${category.replaceAll("-", " ")}`
-    );
-    items.push({
-      title: `${reviewCount} decision${reviewCount === 1 ? "" : "s"} waiting`,
-      detail: details.join(" \xB7 "),
-      actionLabel: "Open review",
-      action: () => view.plugin.nav.openReview()
-    });
-  }
-  return items;
-}
-function renderToday(view, root) {
-  const sectionEl = section(
-    root,
-    "Today",
-    "Only items likely to affect the next decision."
-  );
-  const items = todayItems(view);
-  if (!items.length) {
-    empty(
-      sectionEl,
-      "Nothing time-sensitive",
-      "Continue the active learning session when you are ready."
-    );
-    return;
-  }
-  const list3 = sectionEl.createDiv({
-    cls: "los-home-list"
-  });
-  for (const item of items.slice(0, 4)) {
-    view.renderHomeRow(
-      list3,
-      item
-    );
-  }
-}
-
-// src/infrastructure/resource-target.ts
-function isFileShapedPath(value) {
-  if (typeof value !== "string") return false;
-  const path = value.trim().split(/[?#]/, 1)[0] ?? "";
-  const name = path.replace(/\\/g, "/").split("/").pop() ?? "";
-  return /^[^./][^/]*\.[^./]+$/.test(name);
-}
-function isDirectMaterialFileTarget(record6) {
-  return record6.material_exists === true && isFileShapedPath(record6.material_path);
-}
-var QUALIFIED_PAGES = /(?:physical\s+PDF|physical|PDF)\s+(?:p{1,2}\.|pages?)\s*(\d{1,4})(?:\s*[-–—]\s*(\d{1,4}))?/i;
-function pageDestination(record6) {
-  const target = typeof record6.material_path === "string" ? record6.material_path : typeof record6.vault_path === "string" ? record6.vault_path : "";
-  if (!/\.pdf$/i.test(target.trim().split(/[?#]/, 1)[0] ?? "")) return null;
-  const locator = typeof record6.locator === "string" ? record6.locator : "";
-  const match = QUALIFIED_PAGES.exec(locator);
-  if (!match) return null;
-  const first = Number(match[1]);
-  const last = match[2] ? Number(match[2]) : null;
-  if (!Number.isInteger(first) || first < 1) return null;
-  if (last !== null && (!Number.isInteger(last) || last <= first)) {
-    return { page: first, label: `physical page ${first}` };
-  }
-  return {
-    page: first,
-    label: last === null ? `physical page ${first}` : `physical pages ${first}\u2013${last}`
-  };
-}
-function hasDirectResourceTarget(record6) {
-  if (isDirectMaterialFileTarget(record6)) return true;
-  const vaultPath = typeof record6.vault_path === "string" ? record6.vault_path.trim() : "";
-  if (vaultPath && !vaultPath.toLowerCase().startsWith("material://") && isFileShapedPath(vaultPath)) return true;
-  return safeWebUrl(record6.url) !== null;
-}
-
-// src/features/page-hint.ts
-function externalPdfPage(record6) {
-  return record6 && isDirectMaterialFileTarget(record6) ? pageDestination(record6) : null;
-}
-function openLabelFor(record6, fallback = "Open") {
-  if (!record6) return fallback;
-  if (isDirectMaterialFileTarget(record6)) {
-    const path = typeof record6.material_path === "string" ? record6.material_path : "";
-    return /\.pdf$/i.test(path.trim()) ? "Open PDF in default app" : "Open in default app";
-  }
-  const vaultPath = typeof record6.vault_path === "string" ? record6.vault_path.trim() : "";
-  if (vaultPath && !vaultPath.toLowerCase().startsWith("material://") && isFileShapedPath(vaultPath)) {
-    if (/\.md$/i.test(vaultPath)) return "Open note";
-    if (/\.pdf$/i.test(vaultPath)) return "Open PDF";
-    return fallback;
-  }
-  if (typeof record6.url === "string" && record6.url.trim()) return "Open link";
-  return fallback;
-}
-function renderPageHint(parent, record6, copy) {
-  const destination = externalPdfPage(record6);
-  if (!destination) return null;
-  const hint = parent.createDiv({ cls: "los-page-hint", attr: { role: "note" } });
-  hint.createSpan({ cls: "los-page-hint-text", text: `In your PDF app, go to ${destination.label}.` });
-  const control2 = button(hint, `Copy page ${destination.page}`, () => copy(String(destination.page)), "tertiary");
-  control2.setAttr("aria-label", `Copy page number ${destination.page}`);
-  return hint;
-}
-
-// src/features/stage-resources.ts
-var TRIAGE_HEADING = {
-  "required-now": "Do this",
-  "helpful-now": "If you get stuck",
-  deferred: "Depth \u2014 not now",
-  "reference-only": "Reference \u2014 preserved, not reading for this stage"
-};
-function triageSummary(resources) {
-  const count4 = (rank) => resources.filter(
-    (resource) => resource.scopeTriage === rank
-  ).length;
-  const required2 = count4("required-now") + resources.filter((resource) => !resource.scopeTriage).length;
-  const stuck = count4("helpful-now");
-  const preserved = count4("deferred") + count4("reference-only");
-  const parts = [];
-  if (required2) parts.push(`${required2} required now`);
-  if (stuck) parts.push(`${stuck} if stuck`);
-  if (preserved) parts.push(`${preserved} for reference`);
-  return parts.join(" \xB7 ");
-}
-function currentWorkResource(resources) {
-  return resources.find((resource) => resource.isEntry === true) ?? null;
-}
-var MATERIAL_TYPE_ICON = {
-  "course-material": "presentation",
-  exercise: "pencil-line",
-  solutions: "clipboard-check",
-  exam: "graduation-cap",
-  book: "book-open",
-  paper: "newspaper",
-  video: "play",
-  website: "globe",
-  documentation: "file-text",
-  code: "code",
-  course: "library",
-  article: "file-text"
-};
-function normaliseMaterialType(declared) {
-  switch (declared) {
-    case "course-material":
-      return "course-material";
-    case "exercise":
-    case "practice":
-    case "practise":
-    case "problem-set":
-    case "homework":
-    case "quiz":
-      return "exercise";
-    case "solutions":
-      return "solutions";
-    case "exam":
-      return "exam";
-    case "book":
-    case "textbook":
-      return "book";
-    case "paper":
-      return "paper";
-    case "video":
-      return "video";
-    case "website":
-    case "web":
-    case "web-page":
-    case "webpage":
-      return "website";
-    case "documentation":
-    case "docs":
-      return "documentation";
-    case "code":
-      return "code";
-    case "course":
-      return "course";
-    default:
-      return "article";
-  }
-}
-function materialTypeIcon(type) {
-  return MATERIAL_TYPE_ICON[normaliseMaterialType((type ?? "").toLowerCase())];
-}
-var angleDetailSequence = 0;
-function whyThisOne(copy, detailText, fillFoot) {
-  const detailId = `los-resource-angle-detail-${++angleDetailSequence}`;
-  const detail = copy.createDiv({
-    cls: "los-resource-angle-detail",
-    text: detailText,
-    attr: { hidden: "", id: detailId }
-  });
-  const foot = copy.createDiv({ cls: "los-resource-foot" });
-  fillFoot?.(foot);
-  let expanded = false;
-  const toggle = button(
-    foot,
-    "\u25B8 Why this one",
-    () => {
-      expanded = !expanded;
-      toggle.setText(`${expanded ? "\u25BE" : "\u25B8"} Why this one`);
-      toggle.setAttr("aria-expanded", String(expanded));
-      if (expanded) detail.removeAttribute("hidden");
-      else detail.setAttr("hidden", "");
-    },
-    "quiet"
-  );
-  toggle.addClass("los-resource-angle-trigger");
-  toggle.setAttrs({ "aria-controls": detailId, "aria-expanded": "false" });
-}
-function renderMaterialCautions(parent, record6) {
-  for (const asset of Array.isArray(record6.requires_assets) ? record6.requires_assets : []) {
-    if (!isRecord(asset) || typeof asset.name !== "string") continue;
-    const part2 = asText(asset.needed_for);
-    const origin = asText(asset.obtain_from);
-    parent.createDiv({ cls: "los-micro", text: `${asset.material_uri ? "Required file" : "Not registered locally"}: ${asset.name}` + (part2 ? ` \u2014 needed for ${part2}` : "") + (origin ? `. Obtain from ${origin}.` : ".") });
-  }
-  if (Array.isArray(record6.exposes_solutions_for) && record6.exposes_solutions_for.length) {
-    parent.createDiv({ cls: "los-micro", text: "Contains related task solutions. Read after your attempt, and report prior exposure before using those tasks as independent evidence." });
-  }
-}
-
 // src/features/module/model.ts
 var MODULE_TABS = [
   ["overview", "Overview"],
@@ -52816,7 +52389,7 @@ function orderModuleUnits(module2, units) {
       if (leftRank !== void 0 || rightRank !== void 0) {
         return (leftRank ?? Number.MAX_SAFE_INTEGER) - (rightRank ?? Number.MAX_SAFE_INTEGER);
       }
-      return left.order - right.order || compareStrings(left.title, right.title);
+      return left.order - right.order || left.title.localeCompare(right.title, void 0, { numeric: true, sensitivity: "base" }) || compareStrings(left.title, right.title);
     }
   );
 }
@@ -52879,13 +52452,26 @@ function readAcademicDeadline(record6) {
   };
 }
 function readSourceEntries(value) {
-  return asRecords(value).map((record6) => ({
-    record: record6,
-    role: asString(record6.role) ?? "unassigned",
-    sourceId: asString(record6.source_id),
-    why: asText(record6.why) ?? "",
-    unitRouteCount: Array.isArray(record6.unit_routes) ? record6.unit_routes.length : 0
-  }));
+  return asRecords(value).map((record6) => {
+    const routes = Array.isArray(record6.unit_routes) ? record6.unit_routes : [];
+    const unitIds = /* @__PURE__ */ new Set();
+    for (const route2 of routes) {
+      if (typeof route2 === "string" && route2) {
+        unitIds.add(route2);
+      } else if (isRecord(route2)) {
+        const id = asString(route2.unit_id) ?? asString(route2.unit);
+        if (id) unitIds.add(id);
+      }
+    }
+    return {
+      record: record6,
+      role: asString(record6.role) ?? "unassigned",
+      sourceId: asString(record6.source_id),
+      why: asText(record6.why) ?? "",
+      unitRouteCount: routes.length,
+      distinctUnitCount: unitIds.size
+    };
+  });
 }
 
 // src/features/module/logistics.ts
@@ -53205,6 +52791,617 @@ function sideGroup(parent, title2) {
   return group;
 }
 
+// src/designs/study-desk/garden.ts
+var GARDEN_FILTERS = [
+  ["all", "All"],
+  ["seed", "Growing"],
+  ["review-due", "Review due"],
+  ["harvest-candidate", "Candidates"]
+];
+function renderDeskGarden(view) {
+  const { plugin } = view;
+  const { store, nav } = plugin;
+  const root = deskPage(view.contentEl, "garden", store);
+  deskHead(root, [{ label: "Garden" }], view);
+  const head = root.createDiv({ cls: "sd-title-copy" });
+  head.createEl("h1", { cls: "sd-title", text: "Garden" });
+  head.createDiv({
+    cls: "sd-facts",
+    text: "Ideas can stay messy here until you know what they want to become."
+  });
+  const layout = root.createDiv({ cls: "sd-plan-layout sd-garden-layout" });
+  const main = layout.createDiv({ cls: "sd-plan-main" });
+  const side = layout.createDiv({ cls: "sd-side sd-garden-side" });
+  view.renderComposer(main);
+  const entries2 = store.gardenEntries();
+  filterTabs(
+    main,
+    "Garden filters",
+    GARDEN_FILTERS,
+    view.filter,
+    (value) => view.setFilter(value),
+    (value) => value === "all" ? entries2.length : entries2.filter((entry) => String(entry.state || "seed") === value).length
+  );
+  const listHead = main.createDiv({ cls: "sd-section-head" });
+  listHead.createEl("h2", { cls: "sd-heading", text: "Growing ideas" });
+  listHead.createSpan({
+    cls: "sd-row-facts",
+    text: "A seed comes back for review when it is due. Until then it just grows here."
+  });
+  const visible = view.filter === "all" ? entries2 : entries2.filter((entry) => String(entry.state || "seed") === view.filter);
+  if (!visible.length) {
+    empty(
+      main,
+      entries2.length ? "Nothing in this view" : "No Garden seeds yet",
+      entries2.length ? "Choose another Garden filter." : "Plant one above. A seed needs no module, topic, destination, or AI."
+    );
+  } else {
+    const grid = main.createDiv({ cls: "los-garden-list sd-garden-grid" });
+    for (const target of visible) {
+      view.card(grid, target);
+    }
+    const nextSlot = grid.createDiv({ cls: "sd-garden-placeholder", attr: { "aria-hidden": "true" } });
+    nextSlot.createDiv({ cls: "sd-eyebrow", text: "Room for the next one" });
+    nextSlot.createEl("p", { cls: "sd-note", text: "Add a seed above whenever an idea keeps returning." });
+  }
+  const how = sideGroup(side, "How an idea grows");
+  for (const [step, title2, detail] of [
+    ["1", "Growing", "Stays quiet here while you keep noticing links and examples."],
+    ["2", "Review due", "Surfaces in Review when it is time to decide what it wants to become."],
+    ["3", "Harvest candidate", "Ready to grow into a note, concept, or project when you approve it."]
+  ]) {
+    const item = how.createDiv({ cls: "sd-garden-step" });
+    item.createSpan({ cls: "sd-garden-step-num", text: step });
+    const copy = item.createDiv({ cls: "sd-row-copy" });
+    copy.createEl("strong", { text: title2 });
+    copy.createDiv({ cls: "sd-row-facts", text: detail });
+  }
+  const inbox = sideGroup(side, "Not the inbox");
+  inbox.createEl("p", {
+    cls: "sd-note",
+    text: "Use Capture for incoming links, slides, or files that need filing. Garden is for thoughts that need time."
+  });
+  textLink(inbox, "Open Capture", () => nav.openCapture());
+  const tools = disclosure(side, "Garden tools", "sd-side-disclosure");
+  button(tools, "Open Garden base", () => plugin.openVaultPath("bases/garden.base"), "quiet");
+  button(tools, "Refresh projection", () => plugin.generate(), "quiet");
+  return true;
+}
+
+// src/designs/study-desk/home.ts
+var import_obsidian7 = require("obsidian");
+
+// src/features/home/model.ts
+function readResumePointer(value) {
+  if (!isRecord(value)) {
+    return {};
+  }
+  return {
+    unit_id: asString(value.unit_id) ?? void 0,
+    study_map_id: asString(value.study_map_id) ?? void 0,
+    stage_id: asString(value.stage_id) ?? void 0,
+    module_id: asString(value.module_id) ?? void 0
+  };
+}
+function candidateModules(store) {
+  const seen = /* @__PURE__ */ new Set();
+  const modules = [];
+  for (const map of store.rows("study_maps")) {
+    if (map.is_study_candidate !== true) {
+      continue;
+    }
+    const moduleId = asString(map.module_id);
+    if (!moduleId || seen.has(moduleId)) {
+      continue;
+    }
+    const module2 = store.get(moduleId);
+    if (!module2) {
+      continue;
+    }
+    seen.add(moduleId);
+    modules.push(module2);
+  }
+  return modules.sort((a, b) => compareStrings(
+    asString(a.id) ?? "",
+    asString(b.id) ?? ""
+  ));
+}
+function resolveResumeTarget(store) {
+  const pointer2 = readResumePointer(store.data?.resume_pointer);
+  const unresolved = {
+    pointer: pointer2,
+    unit: null,
+    map: null,
+    unitMap: null,
+    stage: null,
+    moduleId: null,
+    module: null
+  };
+  if (!pointer2.unit_id || !pointer2.study_map_id || !pointer2.stage_id || !pointer2.module_id) {
+    return unresolved;
+  }
+  const unit = store.get(pointer2.unit_id);
+  const unitMap = store.mapForUnit(pointer2.unit_id);
+  const map = store.get(pointer2.study_map_id);
+  const module2 = store.get(pointer2.module_id);
+  if (!unit || !unitMap || !map || !module2 || asString(unit.module_id) !== pointer2.module_id || asString(unitMap.id) !== pointer2.study_map_id || asString(unitMap.unit_id) !== pointer2.unit_id || asString(unitMap.module_id) !== pointer2.module_id) {
+    return unresolved;
+  }
+  const stage = asRecords(unitMap.stages).find(
+    (row2) => asString(row2.id) === pointer2.stage_id
+  ) ?? null;
+  if (!stage) {
+    return unresolved;
+  }
+  return { pointer: pointer2, unit, map, unitMap, stage, moduleId: pointer2.module_id, module: module2 };
+}
+function firstProjectedModuleId(value) {
+  for (const candidate2 of asRecords(value)) {
+    const moduleId = asString(candidate2.module_id);
+    if (moduleId) {
+      return moduleId;
+    }
+  }
+  return null;
+}
+
+// src/features/home/focus.ts
+function renderContinue(view, root) {
+  const {
+    pointer: pointer2,
+    unit,
+    map,
+    stage,
+    moduleId: unitModuleId,
+    module: module2
+  } = resolveResumeTarget(view.plugin.store);
+  const wrap = root.createDiv({
+    cls: "los-continue"
+  });
+  if (!unit || !stage || !pointer2.unit_id || !pointer2.stage_id) {
+    empty(
+      wrap,
+      "Nothing to resume yet",
+      "Open Learn and choose a module or project.",
+      "Open Learn",
+      () => view.plugin.nav.openLearn()
+    );
+    return;
+  }
+  wrap.createDiv({
+    cls: "los-kicker",
+    text: "Continue learning"
+  });
+  const body = wrap.createDiv({
+    cls: "los-continue-body"
+  });
+  const copy = body.createDiv({
+    cls: "los-continue-copy"
+  });
+  copy.createDiv({
+    cls: "los-continue-module",
+    text: `${module2 ? asLabel(module2) : unitModuleId ?? "Unknown module"} \xB7 ${asLabel(unit)}`
+  });
+  copy.createEl("h2", {
+    text: asLabel(stage)
+  });
+  const stages = asRecords(map?.stages);
+  const position = stages.findIndex(
+    (row2) => asString(row2.id) === pointer2.stage_id
+  );
+  const meta = copy.createDiv({
+    cls: "los-continue-meta"
+  });
+  if (stages.length) {
+    meta.createSpan({
+      text: `Stage ${position >= 0 ? position + 1 : 1} of ${stages.length}`
+    });
+  }
+  const estimate = asText(
+    stage.estimate_minutes
+  );
+  if (estimate) {
+    meta.createSpan({
+      text: `${estimate} min planned`
+    });
+  }
+  copy.createDiv({
+    cls: "los-continue-context",
+    text: "Your selected stage, exact resources, and open working state are kept together."
+  });
+  const actions = body.createDiv({
+    cls: "los-actions"
+  });
+  button(
+    actions,
+    "Continue session",
+    () => view.plugin.nav.openUnit(
+      pointer2.unit_id,
+      pointer2.stage_id
+    ),
+    "cta"
+  );
+}
+function todayItems(view) {
+  const items = [];
+  const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const upcoming = view.plugin.store.rows("academic_deadlines").filter(
+    (row2) => {
+      const boundary = asString(row2.end_date) ?? asString(
+        row2.start_date
+      ) ?? "";
+      return boundary >= today;
+    }
+  ).sort(
+    (left, right) => {
+      const leftDate = asString(
+        left.start_date
+      ) ?? asString(
+        left.end_date
+      ) ?? "";
+      const rightDate = asString(
+        right.start_date
+      ) ?? asString(
+        right.end_date
+      ) ?? "";
+      return compareStrings(
+        leftDate,
+        rightDate
+      );
+    }
+  );
+  for (const deadline of upcoming.slice(0, 2)) {
+    const moduleId = asString(deadline.module_id) ?? firstProjectedModuleId(
+      deadline.modules
+    );
+    const kind = asString(deadline.kind);
+    const label = asString(deadline.label);
+    const title2 = kind === "registration-window" ? label ?? asLabel(deadline) : asString(deadline.title) ?? label ?? asLabel(deadline);
+    const startDate = asString(deadline.start_date);
+    const endDate = asString(deadline.end_date);
+    const date = endDate && startDate && endDate !== startDate ? `${startDate} \u2192 ${endDate}` : startDate ?? endDate ?? "Date pending";
+    const registrationState = asString(
+      deadline.registration_state
+    );
+    const registrationDetail = registrationState && registrationState !== "registered" ? ` \xB7 ${registrationState}` : "";
+    items.push({
+      title: title2,
+      detail: `${date}${registrationDetail}`,
+      actionLabel: moduleId ? "Open module" : "",
+      action: moduleId ? () => view.plugin.nav.openModule(
+        moduleId
+      ) : null
+    });
+  }
+  const reviewItems = view.plugin.store.reviewItems();
+  const reviewCount = reviewItems.length;
+  if (reviewCount) {
+    const categories = /* @__PURE__ */ new Map();
+    for (const item of reviewItems) {
+      const category = asString(item.category) ?? "other";
+      categories.set(
+        category,
+        (categories.get(category) ?? 0) + 1
+      );
+    }
+    const details = [...categories.entries()].map(
+      ([category, count4]) => `${count4} ${category.replaceAll("-", " ")}`
+    );
+    items.push({
+      title: `${reviewCount} decision${reviewCount === 1 ? "" : "s"} waiting`,
+      detail: details.join(" \xB7 "),
+      actionLabel: "Open review",
+      action: () => view.plugin.nav.openReview()
+    });
+  }
+  return items;
+}
+function renderToday(view, root) {
+  const sectionEl = section(
+    root,
+    "Today",
+    "Only items likely to affect the next decision."
+  );
+  const items = todayItems(view);
+  if (!items.length) {
+    empty(
+      sectionEl,
+      "Nothing time-sensitive",
+      "Continue the active learning session when you are ready."
+    );
+    return;
+  }
+  const list3 = sectionEl.createDiv({
+    cls: "los-home-list"
+  });
+  for (const item of items.slice(0, 4)) {
+    view.renderHomeRow(
+      list3,
+      item
+    );
+  }
+}
+
+// src/features/module/sittings.ts
+function localToday(now2 = /* @__PURE__ */ new Date()) {
+  const pad2 = (value) => String(value).padStart(2, "0");
+  return `${now2.getFullYear()}-${pad2(now2.getMonth() + 1)}-${pad2(now2.getDate())}`;
+}
+function examSittings(rows2, moduleId, today) {
+  return rows2.filter((row2) => row2.kind === "exam" && asString(row2.module_id) === moduleId).flatMap((row2) => {
+    const date = asString(row2.end_date) ?? asString(row2.start_date);
+    if (!date) return [];
+    return [{
+      label: asString(row2.label) ?? "Exam",
+      date,
+      past: date < today,
+      withdrawn: row2.registration_state === "withdrawn"
+    }];
+  }).sort((left, right) => compareStrings(left.date, right.date));
+}
+function formatSittingDate(date) {
+  const parsed = /* @__PURE__ */ new Date(`${date}T12:00:00`);
+  return Number.isNaN(parsed.getTime()) ? date : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(parsed);
+}
+function sittingText(sitting) {
+  return [
+    sitting.label,
+    formatSittingDate(sitting.date),
+    sitting.past ? "past" : null,
+    sitting.withdrawn ? "withdrawn" : null
+  ].filter(Boolean).join(" \xB7 ");
+}
+var STAGE_STATE_WORDS = {
+  active: "in progress",
+  pending: "not started",
+  complete: "completed"
+};
+function stageStateWords(status) {
+  return STAGE_STATE_WORDS[status] ?? status.replace(/-/g, " ");
+}
+
+// src/features/review/queue.ts
+function text2(value) {
+  return typeof value === "string" ? value : "";
+}
+function hasConflictingWork(row2) {
+  return row2.reason_codes.includes("conflicting-later-work");
+}
+function categoryLabel(category) {
+  if (category === "planning") return "Planning needed";
+  const words2 = category.replace(/-/g, " ").trim();
+  return words2 ? words2.charAt(0).toUpperCase() + words2.slice(1) : "Review";
+}
+function buildReviewQueue(sources) {
+  const entries2 = [];
+  for (const draft of sources.drafts) {
+    if (draft.kind === "claim") {
+      entries2.push({
+        kind: "claim-draft",
+        key: draft.id,
+        draft,
+        title: "Worked attempt",
+        context: `${draft.abilityTitle} \xB7 draft, not recorded`
+      });
+    } else {
+      entries2.push({
+        kind: "connection-draft",
+        key: draft.id,
+        draft,
+        title: "Possible connection",
+        context: `${draft.fromTitle} ${draft.connection === "equivalence" ? "\u2194" : "\u2192"} ${draft.toTitle} \xB7 draft`
+      });
+    }
+  }
+  for (const row2 of sources.horizon?.abilities ?? []) {
+    if (!hasConflictingWork(row2)) continue;
+    entries2.push({
+      kind: "ability-conflict",
+      key: `ability-conflict:${row2.id}`,
+      row: row2,
+      title: "Conflicting attempts",
+      context: row2.title
+    });
+  }
+  sources.items.forEach((item, index) => {
+    const id = text2(item.id) || `review-item-${index}`;
+    const category = text2(item.category) || "review";
+    entries2.push({
+      kind: "core",
+      key: id,
+      item,
+      category,
+      title: text2(item.title) || id,
+      context: [categoryLabel(category), text2(item.context)].filter(Boolean).join(" \xB7 "),
+      reason: text2(item.reason)
+    });
+  });
+  return entries2;
+}
+function reviewQueueCount(sources) {
+  return buildReviewQueue(sources).length;
+}
+
+// src/infrastructure/resource-target.ts
+function isFileShapedPath(value) {
+  if (typeof value !== "string") return false;
+  const path = value.trim().split(/[?#]/, 1)[0] ?? "";
+  const name = path.replace(/\\/g, "/").split("/").pop() ?? "";
+  return /^[^./][^/]*\.[^./]+$/.test(name);
+}
+function isDirectMaterialFileTarget(record6) {
+  return record6.material_exists === true && isFileShapedPath(record6.material_path);
+}
+var QUALIFIED_PAGES = /(?:physical\s+PDF|physical|PDF)\s+(?:p{1,2}\.|pages?)\s*(\d{1,4})(?:\s*[-–—]\s*(\d{1,4}))?/i;
+function pageDestination(record6) {
+  const target = typeof record6.material_path === "string" ? record6.material_path : typeof record6.vault_path === "string" ? record6.vault_path : "";
+  if (!/\.pdf$/i.test(target.trim().split(/[?#]/, 1)[0] ?? "")) return null;
+  const locator = typeof record6.locator === "string" ? record6.locator : "";
+  const match = QUALIFIED_PAGES.exec(locator);
+  if (!match) return null;
+  const first = Number(match[1]);
+  const last = match[2] ? Number(match[2]) : null;
+  if (!Number.isInteger(first) || first < 1) return null;
+  if (last !== null && (!Number.isInteger(last) || last <= first)) {
+    return { page: first, label: `physical page ${first}` };
+  }
+  return {
+    page: first,
+    label: last === null ? `physical page ${first}` : `physical pages ${first}\u2013${last}`
+  };
+}
+function hasDirectResourceTarget(record6) {
+  if (isDirectMaterialFileTarget(record6)) return true;
+  const vaultPath = typeof record6.vault_path === "string" ? record6.vault_path.trim() : "";
+  if (vaultPath && !vaultPath.toLowerCase().startsWith("material://") && isFileShapedPath(vaultPath)) return true;
+  return safeWebUrl(record6.url) !== null;
+}
+
+// src/features/page-hint.ts
+function externalPdfPage(record6) {
+  return record6 && isDirectMaterialFileTarget(record6) ? pageDestination(record6) : null;
+}
+function openLabelFor(record6, fallback = "Open") {
+  if (!record6) return fallback;
+  if (isDirectMaterialFileTarget(record6)) {
+    const path = typeof record6.material_path === "string" ? record6.material_path : "";
+    return /\.pdf$/i.test(path.trim()) ? "Open PDF in default app" : "Open in default app";
+  }
+  const vaultPath = typeof record6.vault_path === "string" ? record6.vault_path.trim() : "";
+  if (vaultPath && !vaultPath.toLowerCase().startsWith("material://") && isFileShapedPath(vaultPath)) {
+    if (/\.md$/i.test(vaultPath)) return "Open note";
+    if (/\.pdf$/i.test(vaultPath)) return "Open PDF";
+    return fallback;
+  }
+  if (typeof record6.url === "string" && record6.url.trim()) return "Open link";
+  return fallback;
+}
+function renderPageHint(parent, record6, copy) {
+  const destination = externalPdfPage(record6);
+  if (!destination) return null;
+  const hint = parent.createDiv({ cls: "los-page-hint", attr: { role: "note" } });
+  hint.createSpan({ cls: "los-page-hint-text", text: `In your PDF app, go to ${destination.label}.` });
+  const control2 = button(hint, `Copy page ${destination.page}`, () => copy(String(destination.page)), "tertiary");
+  control2.setAttr("aria-label", `Copy page number ${destination.page}`);
+  return hint;
+}
+
+// src/features/stage-resources.ts
+var TRIAGE_HEADING = {
+  "required-now": "Do this",
+  "helpful-now": "If you get stuck",
+  deferred: "Depth \u2014 not now",
+  "reference-only": "Reference \u2014 preserved, not reading for this stage"
+};
+function triageSummary(resources) {
+  const count4 = (rank) => resources.filter(
+    (resource) => resource.scopeTriage === rank
+  ).length;
+  const required2 = count4("required-now") + resources.filter((resource) => !resource.scopeTriage).length;
+  const stuck = count4("helpful-now");
+  const preserved = count4("deferred") + count4("reference-only");
+  const parts = [];
+  if (required2) parts.push(`${required2} required now`);
+  if (stuck) parts.push(`${stuck} if stuck`);
+  if (preserved) parts.push(`${preserved} for reference`);
+  return parts.join(" \xB7 ");
+}
+function currentWorkResource(resources) {
+  return resources.find((resource) => resource.isEntry === true) ?? null;
+}
+var MATERIAL_TYPE_ICON = {
+  "course-material": "presentation",
+  exercise: "pencil-line",
+  solutions: "clipboard-check",
+  exam: "graduation-cap",
+  book: "book-open",
+  paper: "newspaper",
+  video: "play",
+  website: "globe",
+  documentation: "file-text",
+  code: "code",
+  course: "library",
+  article: "file-text"
+};
+function normaliseMaterialType(declared) {
+  switch (declared) {
+    case "course-material":
+      return "course-material";
+    case "exercise":
+    case "practice":
+    case "practise":
+    case "problem-set":
+    case "homework":
+    case "quiz":
+      return "exercise";
+    case "solutions":
+      return "solutions";
+    case "exam":
+      return "exam";
+    case "book":
+    case "textbook":
+      return "book";
+    case "paper":
+      return "paper";
+    case "video":
+      return "video";
+    case "website":
+    case "web":
+    case "web-page":
+    case "webpage":
+      return "website";
+    case "documentation":
+    case "docs":
+      return "documentation";
+    case "code":
+      return "code";
+    case "course":
+      return "course";
+    default:
+      return "article";
+  }
+}
+function materialTypeIcon(type) {
+  return MATERIAL_TYPE_ICON[normaliseMaterialType((type ?? "").toLowerCase())];
+}
+var angleDetailSequence = 0;
+function whyThisOne(copy, detailText, fillFoot) {
+  const detailId = `los-resource-angle-detail-${++angleDetailSequence}`;
+  const detail = copy.createDiv({
+    cls: "los-resource-angle-detail",
+    text: detailText,
+    attr: { hidden: "", id: detailId }
+  });
+  const foot = copy.createDiv({ cls: "los-resource-foot" });
+  fillFoot?.(foot);
+  let expanded = false;
+  const toggle = button(
+    foot,
+    "\u25B8 Why this one",
+    () => {
+      expanded = !expanded;
+      toggle.setText(`${expanded ? "\u25BE" : "\u25B8"} Why this one`);
+      toggle.setAttr("aria-expanded", String(expanded));
+      if (expanded) detail.removeAttribute("hidden");
+      else detail.setAttr("hidden", "");
+    },
+    "quiet"
+  );
+  toggle.addClass("los-resource-angle-trigger");
+  toggle.setAttrs({ "aria-controls": detailId, "aria-expanded": "false" });
+}
+function renderMaterialCautions(parent, record6) {
+  for (const asset of Array.isArray(record6.requires_assets) ? record6.requires_assets : []) {
+    if (!isRecord(asset) || typeof asset.name !== "string") continue;
+    const part2 = asText(asset.needed_for);
+    const origin = asText(asset.obtain_from);
+    parent.createDiv({ cls: "los-micro", text: `${asset.material_uri ? "Required file" : "Not registered locally"}: ${asset.name}` + (part2 ? ` \u2014 needed for ${part2}` : "") + (origin ? `. Obtain from ${origin}.` : ".") });
+  }
+  if (Array.isArray(record6.exposes_solutions_for) && record6.exposes_solutions_for.length) {
+    parent.createDiv({ cls: "los-micro", text: "Contains related task solutions. Read after your attempt, and report prior exposure before using those tasks as independent evidence." });
+  }
+}
+
 // src/features/unit/model.ts
 var ARTIFACT_LABELS = [
   [
@@ -53506,25 +53703,116 @@ function currentSemesterKey(store) {
 }
 
 // src/designs/study-desk/home.ts
+var CHECKIN_CHOICES = [
+  ["passed", "Passed"],
+  ["not-passed", "Not passed"],
+  ["did-not-sit", "Didn\u2019t sit"],
+  ["unsure", "Not sure yet"]
+];
+var deferredCheckins = /* @__PURE__ */ new WeakMap();
+function deferredSetFor(host) {
+  let set = deferredCheckins.get(host);
+  if (!set) {
+    set = /* @__PURE__ */ new Set();
+    deferredCheckins.set(host, set);
+  }
+  return set;
+}
 function start(view, unitId, stageId) {
   return view.plugin.nav.openUnit(unitId, stageId, (leaf) => setUnitMode(leaf, unitId, "session"));
 }
 function renderDeskHome(view) {
-  const { plugin: { nav, store } } = view;
+  const { plugin } = view;
+  const { nav, store } = plugin;
   const root = deskPage(view.contentEl, "home", store);
   deskHead(root, [{ label: "Home" }], view);
-  root.createEl("h1", { cls: "sd-title", text: new Intl.DateTimeFormat("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long"
-  }).format(/* @__PURE__ */ new Date()) });
+  const academic = store.openAcademicModules().filter((module2) => module2.is_actionable === true);
+  const currentSemester = store.currentSemester();
+  const header = root.createDiv({ cls: "sd-home-head" });
+  header.createEl("h1", {
+    cls: "sd-title",
+    text: new Intl.DateTimeFormat("en-GB", {
+      weekday: "long",
+      day: "numeric",
+      month: "long"
+    }).format(/* @__PURE__ */ new Date())
+  });
+  const subtitleParts = [
+    currentSemester ? asLabel(currentSemester) : null,
+    academic.length ? `${plural(academic.length, "open module")}` : null
+  ].filter(Boolean);
+  if (subtitleParts.length) {
+    header.createDiv({ cls: "sd-facts", text: subtitleParts.join(" \xB7 ") });
+  }
   const layout = root.createDiv({ cls: "sd-home-columns" });
   const main = layout.createDiv({ cls: "sd-home-main" });
   const side = layout.createDiv({ cls: "sd-side sd-home-side" });
-  const academic = store.openAcademicModules().filter((module2) => module2.is_actionable === true);
+  const todayIso = localToday();
+  const deferred = deferredSetFor(view.leaf);
+  const deadlines = store.rows("academic_deadlines");
+  const pastExamCandidate = academic.find((module2) => {
+    const id = asString(module2.id);
+    if (!id || deferred.has(id)) return false;
+    const sittings = examSittings(deadlines, id, todayIso);
+    return sittings.length > 0 && sittings.every((sitting) => sitting.past);
+  }) ?? null;
+  if (pastExamCandidate) {
+    const modId = asString(pastExamCandidate.id) ?? "";
+    const sittings = examSittings(deadlines, modId, todayIso);
+    const lastSitting = sittings[sittings.length - 1];
+    const banner = main.createDiv({ cls: "sd-checkin-card", attr: { role: "region", "aria-label": "Exam check-in" } });
+    banner.createDiv({ cls: "sd-eyebrow sd-checkin-eyebrow", text: "Check-in" });
+    banner.createEl("h2", {
+      cls: "sd-heading sd-checkin-title",
+      text: `${moduleName(pastExamCandidate)} exam sitting passed${lastSitting ? ` (${sittingText(lastSitting)})` : ""}`
+    });
+    banner.createEl("p", {
+      cls: "sd-note",
+      text: `Every announced sitting for ${moduleName(pastExamCandidate)} is in the past, and no outcome is recorded yet. Tell the agent what happened so your plan stays honest.`
+    });
+    let choice = "passed";
+    const choices = banner.createDiv({
+      cls: "sd-checkin-choices",
+      attr: { role: "radiogroup", "aria-label": `Outcome for ${moduleName(pastExamCandidate)}` }
+    });
+    const radioName = `sd-checkin-${modId}`;
+    for (const [value, label] of CHECKIN_CHOICES) {
+      const option = choices.createEl("label", { cls: "sd-checkin-option" });
+      const radio = option.createEl("input", {
+        attr: { type: "radio", name: radioName, value }
+      });
+      if (value === choice) {
+        radio.checked = true;
+        radio.setAttr("checked", "checked");
+      }
+      option.createSpan({ text: label });
+      radio.addEventListener("change", () => {
+        if (radio.checked) choice = value;
+      });
+    }
+    const actions = banner.createDiv({ cls: "sd-checkin-actions" });
+    button(actions, "Continue", () => {
+      const chosenLabel = CHECKIN_CHOICES.find(([v]) => v === choice)?.[1] ?? choice;
+      void plugin.askAiScoped(
+        `Update the exam status and study plan for ${moduleName(pastExamCandidate)} (${modId}): the learner reported "${chosenLabel}" after the past exam sittings (${sittings.map(sittingText).join("; ")}).`,
+        {
+          kind: "past-exam-checkin",
+          module_id: modId,
+          module_title: asLabel(pastExamCandidate),
+          reported_outcome: choice,
+          sittings: sittings.map(sittingText).join("; ")
+        }
+      );
+    }, "cta");
+    button(actions, "Later", () => {
+      deferred.add(modId);
+      renderDeskHome(view);
+    }, "quiet");
+  }
   const byId = new Map(academic.map((module2) => [module2.id, module2]));
   const plans = store.of("workspace").flatMap((record6) => {
-    const action = asText(record6.next_action);
+    const raw = asText(record6.next_action);
+    const action = raw ? projectedExcerpt(raw, 1600) : "";
     const module2 = asStrings(record6.module_ids).map((id) => byId.get(id)).find((row2) => row2 !== void 0);
     return action && module2 && record6.is_open === true ? [{ record: record6, module: module2, action }] : [];
   });
@@ -53539,14 +53827,31 @@ function renderDeskHome(view) {
     resumed = true;
     focusModule = resume.module;
     const position = work.map.stages.indexOf(stage);
-    const hero = main.createDiv({ cls: "sd-hero" });
+    const hero = main.createDiv({
+      cls: "sd-hero",
+      attr: focusModule ? { "data-cover": coverOf(focusModule) } : {}
+    });
     const copy = hero.createDiv({ cls: "sd-hero-copy" });
-    copy.createDiv({ cls: "sd-hero-kicker", text: "Continue where you stopped" });
+    const kickerRow = copy.createDiv({ cls: "sd-hero-top" });
+    kickerRow.createDiv({ cls: "sd-hero-kicker", text: "Continue where you stopped" });
+    if (resume.module) {
+      kickerRow.createSpan({ cls: "sd-hero-module-pill", text: moduleName(resume.module) });
+    }
     copy.createEl("h2", { cls: "sd-hero-title", text: stage.title });
-    copy.createDiv({ cls: "sd-hero-facts", text: [resume.module && moduleName(resume.module), unitLabel(resume.unit, resume.module).place, `Stage ${position + 1} of ${work.map.stages.length}`].filter(Boolean).join(" \xB7 ") });
+    copy.createDiv({
+      cls: "sd-hero-facts",
+      text: [
+        resume.module && moduleName(resume.module),
+        unitLabel(resume.unit, resume.module).place,
+        `Stage ${position + 1} of ${work.map.stages.length}`
+      ].filter(Boolean).join(" \xB7 ")
+    });
     stageBars(copy, work.map.stages.length, work.done, position);
     const action = hero.createDiv({ cls: "sd-hero-action" });
     button(action, "Continue studying", () => start(view, resumeId, stage.id), "choice").addClass("sd-hero-button");
+    if (resume.module?.id) {
+      textLink(action, "Open module", () => nav.openModule(asString(resume.module?.id) ?? ""));
+    }
     const material = currentWorkResource(stage.resources);
     if (material) action.createDiv({ cls: "sd-hero-note", text: `Starts with ${material.label}` });
   }
@@ -53595,18 +53900,799 @@ function renderDeskHome(view) {
   const upcoming = sideGroup(side, "Coming up");
   const today = todayItems(view);
   const dates = today.filter((item) => item.actionLabel !== "Open review");
-  if (!dates.length) upcoming.createEl("p", { cls: "sd-note", text: "No dates ahead." });
-  for (const item of dates) {
-    if (item.action) textLink(upcoming, item.title, item.action);
-    else upcoming.createSpan({ text: item.title });
-    upcoming.createDiv({ cls: "sd-row-facts", text: item.detail });
+  if (!dates.length) {
+    upcoming.createEl("p", { cls: "sd-note", text: "No upcoming dates recorded." });
+    if (plugin.settings.showAiRecommendation && academic.length) {
+      textLink(upcoming, "Tell the agent", () => {
+        void plugin.askAiScoped(
+          "Help record upcoming exam dates or registration deadlines for my open modules.",
+          {
+            kind: "record-upcoming-dates",
+            open_modules: academic.map((mod) => `${asLabel(mod)} (${asString(mod.id) ?? ""})`).join(", ")
+          }
+        );
+      });
+    }
+  } else {
+    for (const item of dates) {
+      if (item.action) textLink(upcoming, item.title, item.action);
+      else upcoming.createSpan({ text: item.title });
+      upcoming.createDiv({ cls: "sd-row-facts", text: item.detail });
+    }
   }
-  const waiting = today.find((item) => item.actionLabel === "Open review");
-  if (waiting?.action) {
-    const group = sideGroup(side, "Waiting for you");
-    textLink(group, waiting.title, waiting.action);
-    group.createEl("p", { cls: "sd-note", text: waiting.detail });
+  plugin.abilityHorizon.ensure();
+  const reviewEntries = buildReviewQueue({
+    items: store.reviewItems(),
+    drafts: plugin.listAbilityDrafts(),
+    horizon: plugin.abilityHorizon.current()
+  });
+  const reviewGroup = sideGroup(side, reviewEntries.length ? `Review \xB7 ${reviewEntries.length}` : "Review");
+  if (reviewEntries.length) {
+    const first = reviewEntries[0];
+    if (first) {
+      textLink(reviewGroup, first.title, () => nav.openReview(first.key));
+      reviewGroup.createDiv({ cls: "sd-row-facts", text: first.context });
+    }
+    textLink(
+      reviewGroup,
+      reviewEntries.length === 1 ? "Open Review" : `Open all ${reviewEntries.length} in Review`,
+      () => nav.openReview()
+    );
+  } else {
+    reviewGroup.createEl("p", { cls: "sd-note", text: "Nothing waiting for your decision." });
   }
+  const captureGroup = sideGroup(side, "Keep a thought");
+  const captureForm = captureGroup.createDiv({ cls: "sd-quick-capture" });
+  const captureInput = captureForm.createEl("input", {
+    cls: "sd-quick-capture-input",
+    attr: {
+      type: "text",
+      placeholder: "Drop a thought, question, or link\u2026",
+      "aria-label": "Quick capture to Inbox"
+    }
+  });
+  let capturing = false;
+  const captureBtn = button(captureForm, "Capture", async () => {
+    const text5 = captureInput.value.trim();
+    if (!text5 || capturing) return;
+    capturing = true;
+    captureBtn.disabled = true;
+    try {
+      await plugin.mutate(async () => {
+        await plugin.gateway.captureText(text5, "");
+        await plugin.gateway.call(["generate"], { expectJson: false });
+      });
+      captureInput.value = "";
+      new import_obsidian7.Notice("Captured to the LearningOS inbox.");
+    } catch (error) {
+      new import_obsidian7.Notice(errorMessage(error));
+    } finally {
+      capturing = false;
+      captureBtn.disabled = false;
+    }
+  }, "quiet");
+  captureInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && captureInput.value.trim()) {
+      event.preventDefault();
+      captureBtn.click();
+    }
+  });
+  textLink(captureGroup, "Open full Capture", () => nav.openCapture());
+  const gardenEntries = store.gardenEntries();
+  const gardenGroup = sideGroup(side, gardenEntries.length ? `Garden \xB7 ${gardenEntries.length}` : "Garden");
+  if (gardenEntries.length) {
+    for (const seed of gardenEntries.slice(0, 2)) {
+      textLink(gardenGroup, asLabel(seed, "Garden seed"), () => nav.openGarden());
+    }
+    if (gardenEntries.length > 2) {
+      gardenGroup.createDiv({ cls: "sd-row-facts", text: `+ ${gardenEntries.length - 2} more growing` });
+    }
+  } else {
+    gardenGroup.createEl("p", { cls: "sd-note", text: "A quiet holding ground for unfinished ideas." });
+    textLink(gardenGroup, "Open Garden", () => nav.openGarden());
+  }
+}
+
+// src/features/library/model.ts
+var LEGACY_SOURCE_FACETS = [
+  "all",
+  "local",
+  "online",
+  "in-unit",
+  "topic",
+  "purpose",
+  "form",
+  "use"
+];
+var SOURCE_FILTER_DIMENSIONS = [
+  ["domain", "Domain"],
+  ["topic", "Topic"],
+  ["purpose", "Purpose"],
+  ["form", "Form"],
+  ["use", "Current use"]
+];
+var LIBRARY_COLLECTIONS2 = [
+  ["sources", "Sources"],
+  ["topic-packs", "Curated packs"]
+];
+var RELATED_LABELS = {
+  unit: "Used in units",
+  concept: "Connected concepts",
+  note: "Referenced by notes",
+  source: "Related sources",
+  collection: "In catalogues",
+  "topic-pack": "In Topic Packs",
+  module: "Modules",
+  workspace: "Workspaces",
+  program: "Areas"
+};
+function isLibraryScreen(value) {
+  return value === "folder" || value === "home" || value === "group" || value === "source-detail" || value === "topic-pack-detail" || value === "catalogue-detail" || value === "legacy-list";
+}
+function isLibraryCollection2(value) {
+  return value === "sources" || value === "topic-packs";
+}
+function isSourceFacet(value) {
+  return LEGACY_SOURCE_FACETS.some(
+    (facet) => facet === value
+  );
+}
+function readLibraryViewState(value, currentCollection, currentRecordType) {
+  if (!isRecord(value)) {
+    return {
+      screen: "folder",
+      collection: currentCollection,
+      groupId: null,
+      query: "",
+      facet: "all",
+      filters: asLibrarySourceFilters(null),
+      resourceId: null,
+      topicPackId: null,
+      catalogueId: null,
+      recordType: currentRecordType,
+      domain: "",
+      // A Library leaf with no persisted state opens on the folder browser:
+      // that is the Library's front door, and `home` is now the flat
+      // all-sources list reached from the sidebar.
+      folderPath: [],
+      folderSelection: null,
+      folderLayout: "list"
+    };
+  }
+  const recordId = asString(value.recordId);
+  const screen = isLibraryScreen(
+    value.screen
+  ) ? value.screen : recordId ? "legacy-list" : "folder";
+  const collection = isLibraryCollection2(
+    value.collection
+  ) ? value.collection : currentCollection;
+  const groupId = asString(value.groupId) ?? asString(value.fromGroupId);
+  let filters = asLibrarySourceFilters(value.filters);
+  if (collection === "sources" && screen === "group" && groupId && !filters.domain) {
+    filters = {
+      ...filters,
+      domain: groupId
+    };
+  }
+  return {
+    screen,
+    collection,
+    groupId,
+    query: asString(value.query) ?? "",
+    facet: isSourceFacet(value.facet) ? value.facet : "all",
+    filters,
+    resourceId: asString(value.resourceId),
+    topicPackId: asString(value.topicPackId),
+    catalogueId: asString(value.catalogueId),
+    recordType: asString(value.recordType) ?? currentRecordType,
+    domain: asString(value.domain) ?? "",
+    folderPath: asLibraryFolderPath(value.folderPath),
+    folderSelection: asString(value.folderSelection),
+    folderLayout: asLibraryFolderLayout(value.folderLayout)
+  };
+}
+function readThematicGroup2(value) {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const id = asString(value.id);
+  if (!id) {
+    return null;
+  }
+  return {
+    id,
+    title: asString(value.title) ?? id,
+    description: asText(value.description) ?? ""
+  };
+}
+function readCollectionEntry(value) {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sourceId = asString(value.source);
+  if (!sourceId) {
+    return null;
+  }
+  return {
+    sourceId,
+    group: asText(value.group),
+    why: asText(value.why)
+  };
+}
+function readCollectionEntries(value) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map(readCollectionEntry).filter(
+    (entry) => entry !== null
+  );
+}
+function readAttachment(value) {
+  if (typeof value === "string") {
+    if (!value.length) {
+      return null;
+    }
+    return {
+      path: value,
+      label: value.split("/").pop() || value
+    };
+  }
+  if (!isRecord(value)) {
+    return null;
+  }
+  const path = asString(value.path) ?? asString(value.vault_path);
+  if (!path) {
+    return null;
+  }
+  return {
+    path,
+    label: asText(value.label) ?? path
+  };
+}
+function readAttachments(value) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map(readAttachment).filter(
+    (attachment) => attachment !== null
+  );
+}
+function readUsefulSection(value) {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const section4 = asText(value.section);
+  if (!section4) {
+    return null;
+  }
+  return {
+    section: section4,
+    note: asText(value.note)
+  };
+}
+function readEvaluation(value) {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const roles = asStrings(value.roles);
+  const level = asText(value.level);
+  const audience = asStrings(value.audience);
+  const prerequisites = asStrings(value.prerequisites);
+  const strengths = asStrings(value.strengths);
+  const weaknesses = asStrings(value.weaknesses);
+  const concepts = asStrings(value.concepts);
+  const usefulSections = Array.isArray(
+    value.useful_sections
+  ) ? value.useful_sections.map(readUsefulSection).filter(
+    (section4) => section4 !== null
+  ) : [];
+  if (!roles.length && !level && !audience.length && !prerequisites.length && !strengths.length && !weaknesses.length && !usefulSections.length) {
+    return null;
+  }
+  return {
+    roles,
+    level,
+    audience,
+    prerequisites,
+    strengths,
+    weaknesses,
+    concepts,
+    usefulSections
+  };
+}
+function readEvaluations(value) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map(readEvaluation).filter(
+    (evaluation) => evaluation !== null
+  );
+}
+function readExamination2(value) {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return {
+    evaluated: asBoolean(value.evaluated),
+    approvedAnalysisCount: asCount(value.approved_analysis_count),
+    metadataPlaced: asBoolean(value.metadata_placed)
+  };
+}
+function readLibraryRecord(value) {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const id = asString(value.id);
+  if (!id) {
+    return null;
+  }
+  return {
+    record: value,
+    id,
+    type: asString(value.type) ?? "record",
+    title: asText(value.title) ?? id,
+    summary: asText(value.summary) ?? "",
+    purpose: asText(value.purpose) ?? "",
+    sourceType: asText(value.source_type) ?? "",
+    year: asText(value.year) ?? "",
+    organization: asText(value.organization) ?? "",
+    materialExists: asBoolean(value.material_exists),
+    materialPath: asString(value.material_path),
+    url: asString(value.url),
+    path: asString(value.path),
+    role: asText(value.role) ?? "",
+    domain: asText(value.domain) ?? "",
+    state: asText(value.state) ?? "",
+    aliases: asStrings(value.aliases),
+    authors: asStrings(value.authors),
+    entries: readCollectionEntries(value.entries),
+    attachments: readAttachments(value.attachments),
+    evaluations: readEvaluations(value.evaluations),
+    examination: readExamination2(value.examination)
+  };
+}
+function readLibraryRecords(value) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map(readLibraryRecord).filter(
+    (record6) => record6 !== null
+  );
+}
+function readRelatedRecords(value) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const records = [];
+  for (const candidate2 of value) {
+    if (!isRecord(candidate2)) {
+      continue;
+    }
+    const record6 = readLibraryRecord(candidate2.rec);
+    if (record6) {
+      records.push(record6);
+    }
+  }
+  return records;
+}
+
+// src/designs/study-desk/library.ts
+var SPINE_COVERS = ["wine", "teal", "ochre", "moss", "slate", "plum", "stone"];
+var homeModeByLeaf = /* @__PURE__ */ new WeakMap();
+var shelfFilterByLeaf = /* @__PURE__ */ new WeakMap();
+function hasActiveSourceFilters(view) {
+  const f = view.filters;
+  return Boolean(view.query.trim() || f.domain || f.topic || f.purpose || f.form || f.use);
+}
+function renderDeskLibrary(view) {
+  if (view.screen === "home") {
+    renderLibraryHome(view);
+    return true;
+  }
+  if (view.screen === "group" && view.collection === "sources" && view.groupId) {
+    return renderLibraryShelf(view, view.groupId);
+  }
+  if (view.screen === "source-detail" && view.resourceId) {
+    return renderLibrarySourceDetail(view, view.resourceId);
+  }
+  return false;
+}
+function renderLibraryHome(view) {
+  const { plugin: { store, nav }, leaf } = view;
+  const root = deskPage(view.contentEl, "library", store);
+  deskHead(root, [{ label: "Library" }], view);
+  const sources = readLibraryRecords(store.sources());
+  const groups = store.thematicGroups();
+  const packs = readLibraryRecords(store.topicPacks());
+  const defaultMode = hasActiveSourceFilters(view) ? "all" : homeModeByLeaf.get(leaf) ?? "shelves";
+  const activeTab = view.collection === "topic-packs" ? "packs" : defaultMode;
+  const head = root.createDiv({ cls: "sd-title-row" });
+  const copy = head.createDiv({ cls: "sd-title-copy" });
+  copy.createEl("h1", { cls: "sd-title", text: "Library" });
+  copy.createDiv({
+    cls: "sd-facts",
+    text: [
+      plural(sources.length, "source"),
+      plural(groups.length, "shelf").replace(/shelfs$/, "shelves"),
+      packs.length ? plural(packs.length, "curated pack") : null
+    ].filter(Boolean).join(" \xB7 ")
+  });
+  const controls = root.createDiv({ cls: "sd-title-tools" });
+  filterTabs(
+    controls,
+    "Library views",
+    [
+      ["shelves", "Shelves"],
+      ["all", "All sources"],
+      ["packs", "Curated packs"],
+      ["folders", "Folders"]
+    ],
+    activeTab,
+    (next) => {
+      if (next === "folders") {
+        void nav.openLibraryFolder([]);
+      } else if (next === "packs") {
+        void nav.openLibraryHome("topic-packs");
+      } else {
+        homeModeByLeaf.set(leaf, next);
+        if (view.collection !== "sources") {
+          void nav.openLibraryHome("sources");
+        } else {
+          view.render();
+        }
+      }
+    }
+  );
+  if (activeTab === "all") {
+    const body = root.createDiv({ cls: "sd-library-all" });
+    view.renderSourceBrowser(body);
+    return;
+  }
+  const layout = root.createDiv({ cls: "sd-plan-layout sd-library-layout" });
+  const main = layout.createDiv({ cls: "sd-plan-main" });
+  const side = layout.createDiv({ cls: "sd-side sd-library-side" });
+  if (activeTab === "packs") {
+    main.createEl("h2", { cls: "sd-heading", text: "Curated packs" });
+    if (!packs.length) {
+      main.createEl("p", { cls: "sd-quiet", text: "No curated packs are projected yet." });
+    } else {
+      const sheet = main.createDiv({ cls: "sd-sheet" });
+      for (const pack of packs) {
+        const row2 = deskRow(sheet, "sd-source-row", `Open curated pack: ${pack.title}`, () => nav.openTopicPackDetail(pack.id));
+        const rowCopy = row2.createSpan({ cls: "sd-row-copy" });
+        rowCopy.createSpan({ cls: "sd-unit-title", text: pack.title });
+        if (pack.summary) rowCopy.createSpan({ cls: "sd-row-facts", text: projectedExcerpt(pack.summary, 180) });
+        row2.createSpan({ cls: "sd-row-next", text: plural(pack.entries.length, "source") });
+        chevron(row2);
+      }
+    }
+  } else {
+    if (groups.length) {
+      const grid = main.createDiv({ cls: "sd-shelf-grid" });
+      groups.forEach((group, groupIndex) => {
+        const groupId = asString(group.id) ?? "";
+        const groupSources = groupId ? store.sourcesForGroup(groupId) : [];
+        const card = grid.createEl("button", {
+          cls: "sd-shelf-card is-clickable",
+          attr: { type: "button", "aria-label": `Open shelf: ${asLabel(group)} (${plural(groupSources.length, "source")})` }
+        });
+        const spines = card.createDiv({ cls: "sd-shelf-spines", attr: { "aria-hidden": "true" } });
+        const count4 = Math.min(Math.max(groupSources.length, 2), 5);
+        for (let i = 0; i < count4; i += 1) {
+          const cover = SPINE_COVERS[(groupIndex + i) % SPINE_COVERS.length] ?? "wine";
+          spines.createSpan({ cls: "sd-shelf-spine", attr: { "data-cover": cover } });
+        }
+        card.createEl("h2", { cls: "sd-heading", text: asLabel(group) });
+        card.createDiv({ cls: "sd-row-facts", text: plural(groupSources.length, "source") });
+        if (typeof group.description === "string" && group.description.trim()) {
+          card.createEl("p", { cls: "sd-note", text: projectedExcerpt(group.description, 140) });
+        }
+        card.addEventListener("click", () => {
+          if (groupId) void nav.openLibraryGroup("sources", groupId);
+        });
+      });
+    } else {
+      main.createEl("p", { cls: "sd-quiet", text: "No shelves are projected yet. Switch to All sources or Folders to browse." });
+    }
+    if (packs.length) {
+      main.createEl("h2", { cls: "sd-heading", text: "Curated packs" });
+      const sheet = main.createDiv({ cls: "sd-sheet" });
+      for (const pack of packs.slice(0, 6)) {
+        const row2 = deskRow(sheet, "sd-source-row", `Open curated pack: ${pack.title}`, () => nav.openTopicPackDetail(pack.id));
+        const rowCopy = row2.createSpan({ cls: "sd-row-copy" });
+        rowCopy.createSpan({ cls: "sd-unit-title", text: pack.title });
+        if (pack.summary) rowCopy.createSpan({ cls: "sd-row-facts", text: projectedExcerpt(pack.summary, 140) });
+        row2.createSpan({ cls: "sd-row-next", text: plural(pack.entries.length, "source") });
+        chevron(row2);
+      }
+    }
+  }
+  const usage = sources.map((source) => {
+    const units = readRelatedRecords(store.related(source.id)).filter((rel) => rel.type === "unit").length;
+    return { source, units };
+  }).filter((entry) => entry.units > 0).sort((a, b) => b.units - a.units || compareStrings(a.source.title, b.source.title));
+  if (usage.length) {
+    const usedGroup = sideGroup(side, "Used most in your lectures");
+    for (const { source, units } of usage.slice(0, 5)) {
+      textLink(usedGroup, source.title, () => nav.openSourceDetail(source.id));
+      usedGroup.createDiv({ cls: "sd-row-facts", text: `In ${plural(units, "lecture")}` });
+    }
+  }
+  const fullText = sideGroup(side, "Search inside files");
+  if (nav.fullTextAvailable()) {
+    fullText.createEl("p", { cls: "sd-note", text: "Find words inside PDFs and authored notes with Omnisearch." });
+    button(fullText, "Open Omnisearch", () => nav.openFullTextSearch(), "quiet");
+  } else {
+    fullText.createEl("p", { cls: "sd-note", text: "Omnisearch is not enabled in this vault. Structural search still works across all titles and metadata." });
+  }
+  const foldersGroup = sideGroup(side, "Browse by folder");
+  foldersGroup.createEl("p", { cls: "sd-note", text: "Walk the projection tree by domain, module, and local file folder." });
+  textLink(foldersGroup, "Open folder browser", () => nav.openLibraryFolder([]));
+}
+function renderLibraryShelf(view, groupId) {
+  const { plugin: { store, nav }, leaf } = view;
+  const group = store.get(groupId);
+  if (!group) return false;
+  const allSources = readLibraryRecords(store.sourcesForGroup(groupId)).sort((a, b) => compareStrings(a.title, b.title));
+  const usedUnitCount = /* @__PURE__ */ new Map();
+  for (const source of allSources) {
+    usedUnitCount.set(
+      source.id,
+      readRelatedRecords(store.related(source.id)).filter((rel) => rel.type === "unit").length
+    );
+  }
+  let state = shelfFilterByLeaf.get(leaf);
+  if (!state) {
+    state = { query: view.query || "", availability: "all", type: "" };
+    shelfFilterByLeaf.set(leaf, state);
+  }
+  const currentState = state;
+  const root = deskPage(view.contentEl, "library-shelf", store);
+  deskHead(root, [
+    { label: "Library", go: () => nav.openLibraryHome("sources") },
+    { label: asLabel(group) }
+  ], view);
+  const head = root.createDiv({ cls: "sd-title-row" });
+  const copy = head.createDiv({ cls: "sd-title-copy" });
+  copy.createEl("h1", { cls: "sd-title", text: asLabel(group) });
+  const facts = copy.createDiv({ cls: "sd-facts" });
+  const searchField = head.createEl("label", { cls: "sd-search" });
+  icon(searchField.createSpan({ cls: "sd-search-glyph" }), "search");
+  const input = searchField.createEl("input", {
+    cls: "sd-search-input",
+    attr: { type: "search", placeholder: "Filter this shelf", "aria-label": "Filter this shelf" }
+  });
+  input.value = currentState.query;
+  const controls = root.createDiv({ cls: "sd-title-tools" });
+  const layout = root.createDiv({ cls: "sd-plan-layout sd-library-layout" });
+  const main = layout.createDiv({ cls: "sd-plan-main" });
+  const side = layout.createDiv({ cls: "sd-side sd-library-side" });
+  const types = [...new Set(allSources.map((s) => s.sourceType).filter(Boolean))].sort(compareStrings);
+  const typeCounts = /* @__PURE__ */ new Map();
+  for (const s of allSources) {
+    const key = s.sourceType || "other";
+    typeCounts.set(key, (typeCounts.get(key) ?? 0) + 1);
+  }
+  const drawControls = () => {
+    controls.empty();
+    filterTabs(
+      controls,
+      "Shelf filters",
+      [
+        ["all", "All"],
+        ["local", "Local copy"],
+        ["online", "Online"],
+        ["in-unit", "Used in lectures"]
+      ],
+      currentState.availability,
+      (next) => {
+        currentState.availability = next;
+        drawList();
+        drawControls();
+      }
+    );
+    if (types.length > 1) {
+      const sel = controls.createEl("select", {
+        cls: "sd-compact-stage-select",
+        attr: { "aria-label": "Filter by source type" }
+      });
+      sel.createEl("option", { text: "All types", attr: { value: "" } });
+      for (const t of types) {
+        const opt = sel.createEl("option", { text: t.replaceAll("-", " "), attr: { value: t } });
+        if (currentState.type === t) opt.selected = true;
+      }
+      sel.addEventListener("change", () => {
+        currentState.type = sel.value;
+        drawList();
+      });
+    }
+  };
+  const drawList = () => {
+    main.empty();
+    const needle = foldCase(currentState.query.trim());
+    const filtered = allSources.filter((source) => {
+      if (currentState.availability === "local" && !(source.materialPath && source.materialExists)) return false;
+      if (currentState.availability === "online" && !source.url) return false;
+      if (currentState.availability === "in-unit" && !(usedUnitCount.get(source.id) ?? 0)) return false;
+      if (currentState.type && source.sourceType !== currentState.type) return false;
+      if (!needle) return true;
+      const hay = foldCase([source.title, ...source.authors, source.organization, source.sourceType, source.summary].join(" "));
+      return hay.includes(needle);
+    });
+    facts.setText(`${filtered.length} of ${plural(allSources.length, "source")} on this shelf`);
+    if (!filtered.length) {
+      main.createEl("p", { cls: "sd-quiet", text: "No sources on this shelf match these filters." });
+      return;
+    }
+    const sheet = main.createDiv({ cls: "sd-sheet" });
+    for (const source of filtered) {
+      const units = usedUnitCount.get(source.id) ?? 0;
+      const byline = [
+        source.authors.join(", ") || source.organization,
+        source.year,
+        source.sourceType ? source.sourceType.replaceAll("-", " ") : ""
+      ].filter(Boolean).join(" \xB7 ");
+      const row2 = deskRow(sheet, "sd-source-row", `Open source: ${source.title}`, () => nav.openSourceDetail(source.id, groupId));
+      const rowCopy = row2.createSpan({ cls: "sd-row-copy" });
+      rowCopy.createSpan({ cls: "sd-unit-title", text: source.title });
+      if (byline) rowCopy.createSpan({ cls: "sd-row-facts", text: byline });
+      const statusParts = [
+        source.materialPath && source.materialExists ? "Local" : source.url ? "Online" : null,
+        units ? `${plural(units, "lecture")}` : null
+      ].filter(Boolean);
+      if (statusParts.length) row2.createSpan({ cls: "sd-row-next", text: statusParts.join(" \xB7 ") });
+      chevron(row2);
+    }
+  };
+  const breakdown = sideGroup(side, "On this shelf");
+  for (const [type, count4] of [...typeCounts.entries()].sort((a, b) => b[1] - a[1])) {
+    breakdown.createDiv({ cls: "sd-row-facts", text: `${type.replaceAll("-", " ")} \xB7 ${count4}` });
+  }
+  const otherShelves = store.thematicGroups().filter((row2) => asString(row2.id) !== groupId);
+  if (otherShelves.length) {
+    const others = sideGroup(side, "Other shelves");
+    for (const other of otherShelves.slice(0, 6)) {
+      const otherId = asString(other.id);
+      if (otherId) textLink(others, asLabel(other), () => nav.openLibraryGroup("sources", otherId));
+    }
+  }
+  input.addEventListener("input", () => {
+    currentState.query = input.value;
+    drawList();
+  });
+  drawControls();
+  drawList();
+  return true;
+}
+function renderLibrarySourceDetail(view, resourceId) {
+  const { plugin } = view;
+  const { store, nav } = plugin;
+  const raw = store.get(resourceId);
+  const record6 = readLibraryRecord(raw);
+  if (!record6) return false;
+  const fromGroup = view.groupId ? store.get(view.groupId) : null;
+  const root = deskPage(view.contentEl, "source-detail", store);
+  const actions = deskHead(root, [
+    { label: "Library", go: () => nav.openLibraryHome("sources") },
+    ...fromGroup && view.groupId ? [{ label: asLabel(fromGroup), go: () => nav.openLibraryGroup("sources", view.groupId) }] : [],
+    { label: record6.title }
+  ], view);
+  if (record6.materialPath && record6.materialExists) {
+    button(
+      actions,
+      isFileShapedPath(record6.materialPath) ? "Open local copy" : "Browse local copy",
+      () => plugin.openMaterialPath(record6.materialPath),
+      "cta"
+    );
+  } else if (record6.url) {
+    button(actions, "Open online", () => plugin.openResource({ url: record6.url }), "cta");
+  }
+  if (record6.url && record6.materialPath && record6.materialExists) {
+    button(actions, "Open online", () => plugin.openResource({ url: record6.url }), "quiet");
+  }
+  if (record6.path) {
+    button(actions, "Open authored file", () => plugin.openAuthoredPath(record6.path), "quiet");
+  }
+  const copy = root.createDiv({ cls: "sd-title-copy" });
+  copy.createEl("h1", { cls: "sd-title", text: record6.title });
+  const byline = [
+    record6.authors.join(", ") || record6.organization,
+    record6.year,
+    record6.sourceType ? record6.sourceType.replaceAll("-", " ") : ""
+  ].filter(Boolean).join(" \xB7 ");
+  if (byline) copy.createDiv({ cls: "sd-facts", text: byline });
+  const layout = root.createDiv({ cls: "sd-plan-layout sd-library-layout" });
+  const main = layout.createDiv({ cls: "sd-plan-main" });
+  const side = layout.createDiv({ cls: "sd-side sd-library-side" });
+  if (record6.summary) {
+    main.createEl("p", { cls: "sd-reading", text: projectedExcerpt(record6.summary, 600) });
+  }
+  const related = readRelatedRecords(store.related(record6.id));
+  const units = related.filter((rel) => rel.type === "unit");
+  const byModule = /* @__PURE__ */ new Map();
+  for (const unit of units) {
+    const modId = asString(unit.record.module_id) ?? "__other__";
+    const list3 = byModule.get(modId) ?? [];
+    list3.push(unit);
+    byModule.set(modId, list3);
+  }
+  main.createEl("h2", { cls: "sd-heading", text: "Where you use it" });
+  if (byModule.size) {
+    for (const [modId, modUnits] of byModule.entries()) {
+      const mod = modId !== "__other__" ? store.get(modId) : null;
+      const sheet = main.createDiv({ cls: "sd-sheet" });
+      if (mod) {
+        const modHead = sheet.createDiv({ cls: "sd-group-head sd-source-use-head" });
+        textLink(modHead, moduleName(mod), () => nav.openModule(modId));
+      }
+      for (const unit of modUnits) {
+        const row2 = deskRow(sheet, "sd-source-row", `Open lecture: ${unit.title}`, () => nav.openUnit(unit.id));
+        const rowCopy = row2.createSpan({ cls: "sd-row-copy" });
+        rowCopy.createSpan({ cls: "sd-unit-title", text: unit.title });
+        chevron(row2);
+      }
+    }
+  } else {
+    main.createEl("p", { cls: "sd-quiet", text: "Not placed on any lecture stage yet." });
+  }
+  if (record6.evaluations.length) {
+    main.createEl("h2", { cls: "sd-heading", text: "Your verdict" });
+    for (const evaluation of record6.evaluations) {
+      const card = main.createDiv({ cls: "sd-card sd-verdict-card" });
+      const tags = [...evaluation.roles, ...evaluation.level ? [evaluation.level] : []];
+      if (tags.length) {
+        const chipRow = card.createDiv({ cls: "sd-concept-chips" });
+        for (const tag2 of tags) chipRow.createSpan({ cls: "sd-chip", text: tag2.replaceAll("-", " ") });
+      }
+      if (evaluation.strengths.length) {
+        card.createDiv({ cls: "sd-eyebrow", text: "Strengths" });
+        for (const item of evaluation.strengths) card.createEl("p", { cls: "sd-note", text: item });
+      }
+      if (evaluation.weaknesses.length) {
+        card.createDiv({ cls: "sd-eyebrow", text: "Weaknesses" });
+        for (const item of evaluation.weaknesses) card.createEl("p", { cls: "sd-note", text: item });
+      }
+      if (evaluation.usefulSections.length) {
+        card.createDiv({ cls: "sd-eyebrow", text: "Useful sections" });
+        for (const item of evaluation.usefulSections) {
+          card.createEl("p", {
+            cls: "sd-note",
+            text: item.note ? `${item.section} \u2014 ${item.note}` : item.section
+          });
+        }
+      }
+    }
+  }
+  view.renderAttachments(main, record6);
+  view.renderRelated(main, record6);
+  const where = sideGroup(side, "Where it is");
+  if (record6.materialPath) {
+    where.createDiv({
+      cls: "sd-row-facts",
+      text: record6.materialExists ? `Local copy available: ${record6.materialPath}` : `Recorded local path unavailable: ${record6.materialPath}`
+    });
+  }
+  if (record6.url) {
+    textLink(where, record6.url, () => plugin.openResource({ url: record6.url }));
+  }
+  if (!record6.materialPath && !record6.url) {
+    where.createEl("p", { cls: "sd-note", text: "No local file or URL recorded." });
+  }
+  const memberships = view.shelfIndex().get(record6.id) ?? [];
+  const thematicIds = Array.isArray(record6.record.thematic_group_ids) ? record6.record.thematic_group_ids : [];
+  if (thematicIds.length || memberships.length) {
+    const shelves = sideGroup(side, "Shelves");
+    for (const id of thematicIds) {
+      if (typeof id !== "string") continue;
+      const group = store.get(id);
+      if (group) textLink(shelves, asLabel(group), () => nav.openLibraryGroup("sources", id));
+    }
+    for (const membership of memberships) {
+      textLink(shelves, membership.shelf.title, () => membership.shelf.type === "topic-pack" ? nav.openTopicPackDetail(membership.shelf.id) : nav.openCatalogueDetail(membership.shelf.id));
+    }
+  }
+  view.renderTechnical(disclosure(side, "Technical details", "sd-side-disclosure"), record6);
+  return true;
 }
 
 // src/features/module/detail.ts
@@ -53892,44 +54978,6 @@ function renderUnits(view, root, module2) {
   });
 }
 
-// src/features/module/sittings.ts
-function localToday(now2 = /* @__PURE__ */ new Date()) {
-  const pad2 = (value) => String(value).padStart(2, "0");
-  return `${now2.getFullYear()}-${pad2(now2.getMonth() + 1)}-${pad2(now2.getDate())}`;
-}
-function examSittings(rows2, moduleId, today) {
-  return rows2.filter((row2) => row2.kind === "exam" && asString(row2.module_id) === moduleId).flatMap((row2) => {
-    const date = asString(row2.end_date) ?? asString(row2.start_date);
-    if (!date) return [];
-    return [{
-      label: asString(row2.label) ?? "Exam",
-      date,
-      past: date < today,
-      withdrawn: row2.registration_state === "withdrawn"
-    }];
-  }).sort((left, right) => compareStrings(left.date, right.date));
-}
-function formatSittingDate(date) {
-  const parsed = /* @__PURE__ */ new Date(`${date}T12:00:00`);
-  return Number.isNaN(parsed.getTime()) ? date : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(parsed);
-}
-function sittingText(sitting) {
-  return [
-    sitting.label,
-    formatSittingDate(sitting.date),
-    sitting.past ? "past" : null,
-    sitting.withdrawn ? "withdrawn" : null
-  ].filter(Boolean).join(" \xB7 ");
-}
-var STAGE_STATE_WORDS = {
-  active: "in progress",
-  pending: "not started",
-  complete: "completed"
-};
-function stageStateWords(status) {
-  return STAGE_STATE_WORDS[status] ?? status.replace(/-/g, " ");
-}
-
 // src/designs/study-desk/modules.ts
 var AREAS = [
   ["all", "All"],
@@ -54087,13 +55135,29 @@ function renderDeskModuleDetail(view) {
   copy.createEl("h1", { cls: "sd-title", text: moduleLongTitle(record6) });
   const facts = view.headline(module2);
   if (facts) copy.createDiv({ cls: "sd-facts", text: facts });
+  const headControls = copy.createDiv({ cls: "sd-module-head-controls" });
   filterTabs(
-    copy,
+    headControls,
     "Module sections",
     [...MODULE_TABS].sort(([a], [b]) => a === "units" ? -1 : b === "units" ? 1 : 0),
     tab,
     (key) => view.selectTab(key)
   );
+  const orderedAll = orderModuleUnits(
+    module2,
+    plugin.store.unitsFor(module2.id, null).map((row2) => normalizeUnitRecord(row2)).filter(nonNull)
+  );
+  const nextCandidate = orderedAll.find((unit) => plugin.store.mapForUnit(unit.id)?.is_study_candidate === true);
+  if (nextCandidate && tab === "units") {
+    const nextWork = unitWork(plugin.store, nextCandidate.id);
+    const nextStage = nextWork?.next ?? null;
+    button(
+      headControls,
+      `Continue ${unitLabel(nextCandidate.record, record6).place}`,
+      () => nextStage ? plugin.nav.openUnit(nextCandidate.id, nextStage.id, (leaf) => setUnitMode(leaf, nextCandidate.id, "session")) : plugin.nav.openUnit(nextCandidate.id),
+      "cta"
+    ).addClass("sd-module-continue");
+  }
   if (tab === "overview") view.renderOverview(root, module2);
   else if (tab === "resources") view.renderSources(root, module2);
   else if (tab === "logistics") view.renderLogistics(root, module2);
@@ -54102,15 +55166,73 @@ function renderDeskModuleDetail(view) {
     const main = layout.createDiv({ cls: "sd-plan-main" });
     renderExamPreparation(main, view, record6, module2);
     renderUnitSheet(main, view, record6, module2);
-    const workspace = plugin.store.workspacesForModule(module2.id).find((row2) => row2.is_open === true && asText(row2.next_action));
-    if (workspace) {
-      const plan = sideGroup(layout.createDiv({ cls: "sd-side sd-modules-side" }), "Your plan");
-      plan.createEl("strong", { text: asLabel(workspace) });
-      plan.createEl("p", { cls: "sd-note", text: asText(workspace.next_action) ?? "" });
-      textLink(plan, "Open plan", () => view.selectTab("overview"));
-    }
+    renderModuleSide(layout, view, record6, module2);
   }
   return true;
+}
+function renderModuleSide(layout, view, _record, module2) {
+  const { plugin } = view;
+  const side = layout.createDiv({ cls: "sd-side sd-modules-side" });
+  const workspace = plugin.store.workspacesForModule(module2.id).find((row2) => row2.is_open === true && asText(row2.next_action));
+  if (workspace) {
+    const plan = sideGroup(side, "Your plan");
+    plan.createEl("strong", { text: asLabel(workspace) });
+    plan.createEl("p", { cls: "sd-note", text: projectedExcerpt(asText(workspace.next_action) ?? "", 320) });
+    textLink(plan, "Open plan", () => view.selectTab("overview"));
+  }
+  const sittings = examSittings(plugin.store.rows("academic_deadlines"), module2.id, localToday());
+  if (module2.examination.type || sittings.length) {
+    const exam = sideGroup(side, "Exam");
+    if (module2.examination.type) {
+      exam.createEl("strong", { text: examinationLabel(module2.examination.type) });
+    }
+    if (sittings.length) {
+      for (const sitting of sittings.slice(0, 2)) {
+        exam.createDiv({ cls: "sd-row-facts", text: sittingText(sitting) });
+      }
+    } else {
+      exam.createDiv({ cls: "sd-row-facts", text: "No sitting date recorded." });
+    }
+    textLink(exam, "Open logistics", () => view.selectTab("logistics"));
+  }
+  const conceptIds2 = [...new Set(
+    plugin.store.moduleConceptEdges().filter((edge) => edge.module_id === module2.id).map((edge) => edge.concept_id).filter((id) => typeof id === "string" && id.length > 0)
+  )];
+  const concepts = conceptIds2.flatMap((id) => {
+    const target = plugin.store.get(id);
+    return target ? [{ id, title: asLabel(target) }] : [];
+  });
+  const conceptGroup = sideGroup(side, concepts.length ? `Concepts \xB7 ${concepts.length}` : "Concepts");
+  if (concepts.length) {
+    const chips = conceptGroup.createDiv({ cls: "sd-concept-chips" });
+    for (const concept of concepts.slice(0, 8)) {
+      button(
+        chips,
+        concept.title,
+        () => plugin.nav.openAtlas({ concept: concept.id, module: module2.id, lens: "prerequisites" }),
+        "quiet"
+      ).addClass("sd-concept-chip");
+    }
+    if (concepts.length > 8) {
+      conceptGroup.createDiv({ cls: "sd-row-facts", text: `+ ${concepts.length - 8} more in this module` });
+    }
+  } else {
+    conceptGroup.createEl("p", { cls: "sd-note", text: "No concepts linked to this module yet." });
+  }
+  textLink(conceptGroup, "Open in Atlas", () => plugin.nav.openAtlas({ concept: null, module: module2.id, lens: "prerequisites" }));
+  const sourceMap = plugin.store.sourceMap(module2.id);
+  const sourceEntries = readSourceEntries(sourceMap?.sources);
+  if (sourceEntries.length) {
+    const byRole = /* @__PURE__ */ new Map();
+    for (const entry of sourceEntries) {
+      byRole.set(entry.role, (byRole.get(entry.role) ?? 0) + 1);
+    }
+    const materials = sideGroup(side, `Materials \xB7 ${sourceEntries.length}`);
+    for (const [role, count4] of [...byRole.entries()].slice(0, 4)) {
+      materials.createDiv({ cls: "sd-row-facts", text: `${role.replaceAll("-", " ")} \xB7 ${plural(count4, "source")}` });
+    }
+    textLink(materials, "Open all materials", () => view.selectTab("resources"));
+  }
 }
 function renderExamPreparation(root, view, record6, module2) {
   const { plugin } = view;
@@ -54199,7 +55321,9 @@ function renderUnitSheet(root, view, record6, module2) {
     });
     row2.createSpan({ cls: "sd-unit-number", text: label.number ?? "\xB7" });
     const copy = row2.createSpan({ cls: "sd-row-copy" });
-    copy.createSpan({ cls: "sd-unit-title", text: label.title });
+    const titleLine = copy.createSpan({ cls: "sd-unit-title-line" });
+    titleLine.createSpan({ cls: "sd-unit-title", text: label.title });
+    if (here) titleLine.createSpan({ cls: "sd-here-pill", text: "You are here" });
     if (stages.length) copy.createSpan({ cls: "sd-row-facts", text: `${done} of ${stages.length} stages completed` });
     if (stages.length) stageBars(row2, stages.length, done);
     row2.createSpan({
@@ -54208,68 +55332,6 @@ function renderUnitSheet(root, view, record6, module2) {
     });
     chevron(row2);
   });
-}
-
-// src/features/review/queue.ts
-function text2(value) {
-  return typeof value === "string" ? value : "";
-}
-function hasConflictingWork(row2) {
-  return row2.reason_codes.includes("conflicting-later-work");
-}
-function categoryLabel(category) {
-  if (category === "planning") return "Planning needed";
-  const words2 = category.replace(/-/g, " ").trim();
-  return words2 ? words2.charAt(0).toUpperCase() + words2.slice(1) : "Review";
-}
-function buildReviewQueue(sources) {
-  const entries2 = [];
-  for (const draft of sources.drafts) {
-    if (draft.kind === "claim") {
-      entries2.push({
-        kind: "claim-draft",
-        key: draft.id,
-        draft,
-        title: "Worked attempt",
-        context: `${draft.abilityTitle} \xB7 draft, not recorded`
-      });
-    } else {
-      entries2.push({
-        kind: "connection-draft",
-        key: draft.id,
-        draft,
-        title: "Possible connection",
-        context: `${draft.fromTitle} ${draft.connection === "equivalence" ? "\u2194" : "\u2192"} ${draft.toTitle} \xB7 draft`
-      });
-    }
-  }
-  for (const row2 of sources.horizon?.abilities ?? []) {
-    if (!hasConflictingWork(row2)) continue;
-    entries2.push({
-      kind: "ability-conflict",
-      key: `ability-conflict:${row2.id}`,
-      row: row2,
-      title: "Conflicting attempts",
-      context: row2.title
-    });
-  }
-  sources.items.forEach((item, index) => {
-    const id = text2(item.id) || `review-item-${index}`;
-    const category = text2(item.category) || "review";
-    entries2.push({
-      kind: "core",
-      key: id,
-      item,
-      category,
-      title: text2(item.title) || id,
-      context: [categoryLabel(category), text2(item.context)].filter(Boolean).join(" \xB7 "),
-      reason: text2(item.reason)
-    });
-  });
-  return entries2;
-}
-function reviewQueueCount(sources) {
-  return buildReviewQueue(sources).length;
 }
 
 // src/app/nav-shared.ts
@@ -54299,7 +55361,7 @@ function primaryNavItems(plugin, options = {}) {
   return [
     { key: "home", label: "Home", icon: "home", go: () => plugin.nav.openHome() },
     ...curriculum,
-    { key: "library", label: "Library", icon: "library", go: () => plugin.nav.openLibrary() },
+    { key: "library", label: "Library", icon: "library", go: options.openLibrary ?? (() => plugin.nav.openLibrary()) },
     {
       key: "abilities",
       label: "Atlas",
@@ -54385,7 +55447,10 @@ function renderDeskNav(view) {
   enableButtonGroupKeyboardNavigation(primary, "vertical");
   renderNavItems(
     primary,
-    primaryNavItems(plugin, { icons: { modules: "folder", garden: "leaf", review: "circle-check" } }).filter((item) => item.key !== "learn"),
+    primaryNavItems(plugin, {
+      icons: { modules: "folder", garden: "leaf", review: "circle-check" },
+      openLibrary: () => plugin.nav.openLibraryHome("sources")
+    }).filter((item) => item.key !== "learn"),
     row2
   );
   const work = inProgressUnits(plugin.store);
@@ -54422,7 +55487,7 @@ function renderDeskNav(view) {
 }
 
 // src/features/unit/material-card.ts
-var import_obsidian7 = require("obsidian");
+var import_obsidian8 = require("obsidian");
 
 // src/contracts/material-span.ts
 var import_responses_validator = __toESM(require_responses_validator());
@@ -54750,10 +55815,10 @@ function renderRouteChoiceButton(parent, plugin, unitId, option, expectedRevisio
     locked.add(key);
     syncRouteChoiceButtons(plugin, key, true);
     void toggleRouteChoice(plugin, unitId, option, expectedRevisions).then(() => {
-      new import_obsidian7.Notice(wasSelected ? "Material choice removed." : "Material chosen for this lecture.");
+      new import_obsidian8.Notice(wasSelected ? "Material choice removed." : "Material chosen for this lecture.");
       onSuccess?.();
     }).catch((error) => {
-      new import_obsidian7.Notice(errorMessage(error));
+      new import_obsidian8.Notice(errorMessage(error));
     }).finally(() => {
       locked?.delete(key);
       syncRouteChoiceButtons(plugin, key, false);
@@ -55267,7 +56332,7 @@ function renderLearningRouteRail(parent, options) {
 }
 
 // src/features/unit/map-import.ts
-var import_obsidian8 = require("obsidian");
+var import_obsidian9 = require("obsidian");
 function stageIds(value) {
   return Array.isArray(value) ? value.map((row2) => asString(row2)).filter((row2) => Boolean(row2)) : [];
 }
@@ -55348,7 +56413,7 @@ function renderImportDiff(root, answer, stageTitles = /* @__PURE__ */ new Map())
   });
   return true;
 }
-var UnitMapImportModal = class extends import_obsidian8.Modal {
+var UnitMapImportModal = class extends import_obsidian9.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -55633,7 +56698,7 @@ var UnitMapImportModal = class extends import_obsidian8.Modal {
     this.contentEl.empty();
   }
 };
-var StructuralEditModal = class extends import_obsidian8.Modal {
+var StructuralEditModal = class extends import_obsidian9.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -55827,7 +56892,7 @@ function asPlanTemplate(result) {
 }
 
 // src/features/unit/sequence.ts
-var import_obsidian9 = require("obsidian");
+var import_obsidian10 = require("obsidian");
 
 // src/time/berlin-day.ts
 function berlinStudyDay(now2 = /* @__PURE__ */ new Date()) {
@@ -55875,7 +56940,7 @@ var TemporaryStudySequence = class {
     return this.selected;
   }
 };
-var StudySequenceModal = class extends import_obsidian9.Modal {
+var StudySequenceModal = class extends import_obsidian10.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -56382,7 +57447,7 @@ function renderRail(view, layout, unit, studyMap, current) {
 }
 
 // src/features/unit/material-drawer.ts
-var import_obsidian10 = require("obsidian");
+var import_obsidian11 = require("obsidian");
 var STAGE_GROUPS = [
   { key: "required", label: "Required now", description: "What this stage needs you to work through to finish it." },
   { key: "stuck", label: "If stuck", description: "Another explanation when the required work does not land." },
@@ -56394,7 +57459,7 @@ function triageGroup(resource) {
   if (rank === "helpful-now") return "stuck";
   return "reference";
 }
-var MaterialComparisonModal = class extends import_obsidian10.Modal {
+var MaterialComparisonModal = class extends import_obsidian11.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -58271,7 +59336,7 @@ function crumbsFor(context, mode) {
   const module2 = view.plugin.store.get(unit.moduleId);
   const here = unitLabel(unit.record, module2);
   const position = context.studyMap.stages.indexOf(context.stage);
-  const page = mode === "session" ? `Stage ${position + 1}` : "Materials";
+  const page = mode === "session" ? `Stage ${position + 1}` : mode === "notes" ? "Notes" : "Materials";
   return [
     { label: "Modules", go: () => view.plugin.nav.openModules() },
     { label: moduleName(module2), go: () => view.plugin.nav.openModule(unit.moduleId) },
@@ -58332,15 +59397,21 @@ function renderPlan(context, mode) {
   const copy = head.createDiv({ cls: "sd-title-copy" });
   copy.createEl("h1", { cls: "sd-title", text: unitLabel(unit.record, module2).title });
   const allCritical = studyMap.stages.every((stage) => stage.examCritical);
-  copy.createDiv({ cls: "sd-facts", text: mode === "materials" ? lectureMaterialsFacts(context.materials(), context.durable.stages.length) : [
+  copy.createDiv({ cls: "sd-facts", text: mode === "materials" ? lectureMaterialsFacts(context.materials(), context.durable.stages.length) : mode === "notes" ? `${plural(view.plugin.store.unitNoteSections(unit.id).length, "recorded note section")} \xB7 ${plural(studyMap.stages.length, "stage")}` : [
     plural(studyMap.stages.length, "stage"),
     `${done} done`,
     allCritical ? "every stage exam-critical" : "",
     plural(context.materials().length, "material")
   ].filter(Boolean).join(" \xB7 ") });
-  filterTabs(head.createDiv({ cls: "sd-title-tools" }), "Plan view", [["plan", "Stages"], ["materials", "Materials"]], mode, (next) => {
-    showMode(context, next);
-  });
+  filterTabs(
+    head.createDiv({ cls: "sd-title-tools" }),
+    "Plan view",
+    [["plan", "Stages"], ["materials", "Materials"], ["notes", "Notes"]],
+    mode,
+    (next) => {
+      showMode(context, next);
+    }
+  );
   const layout = root.createDiv({ cls: `sd-plan-layout${mode === "materials" ? " is-materials" : ""}` });
   const main = layout.createDiv({ cls: "sd-plan-main" });
   if (context.temporary) {
@@ -58357,8 +59428,72 @@ function renderPlan(context, mode) {
     });
     return;
   }
+  if (mode === "notes") {
+    renderLectureNotes(main, layout.createDiv({ cls: "sd-side" }), context);
+    return;
+  }
   renderRoute(main, context);
   renderPlanSide(layout, context);
+}
+function renderLectureNotes(main, side, context) {
+  const { view, unit, studyMap } = context;
+  const { store, nav } = view.plugin;
+  const draft = view.plugin.getUnitNoteDraft(unit.id, studyMap.stages.map((row2) => row2.record));
+  const hasDraft = typeof draft.text === "string" && draft.text.trim().length > 0;
+  const sessionCard = main.createDiv({ cls: "sd-card sd-notes-session-card" });
+  const sessionHead = sessionCard.createDiv({ cls: "sd-section-head" });
+  sessionHead.createEl("h2", { cls: "sd-heading", text: "Session note" });
+  button(
+    sessionHead,
+    hasDraft ? "Continue draft" : "Write the note",
+    () => view.plugin.openUnitNote(unit.record, studyMap.record),
+    "cta"
+  );
+  if (hasDraft) {
+    sessionCard.createDiv({ cls: "sd-row-facts", text: "Unsaved draft kept locally until recorded." });
+    sessionCard.createEl("p", { cls: "sd-reading", text: draft.text.trim().slice(0, 360) });
+  } else {
+    sessionCard.createEl("p", {
+      cls: "sd-note",
+      text: "Keep one running session note for this lecture. Your notes stay linked to the lecture and stages."
+    });
+  }
+  const sections = store.unitNoteSections(unit.id);
+  const stageNotes = main.createDiv({ cls: "sd-notes-stages" });
+  stageNotes.createEl("h2", { cls: "sd-heading", text: "Stage notes" });
+  const sheet = stageNotes.createDiv({ cls: "sd-sheet" });
+  studyMap.stages.forEach((row2, index) => {
+    const matching = sections.filter((entry) => entry.stage_ids.includes(row2.id));
+    const noteRow = deskRow(sheet, "sd-note-stage-row", `Open stage ${index + 1}: ${row2.title}`, () => openStage(context, row2.id));
+    noteRow.createSpan({ cls: "sd-unit-number", text: String(index + 1) });
+    const copy = noteRow.createSpan({ cls: "sd-row-copy" });
+    copy.createSpan({ cls: "sd-unit-title", text: row2.title });
+    copy.createSpan({
+      cls: "sd-row-facts",
+      text: matching.length ? `${plural(matching.length, "note section")} recorded` : "No note recorded for this stage yet"
+    });
+    chevron(noteRow);
+  });
+  const artifacts = readArtifacts(unit.record.artifacts);
+  const kit = artifacts.named.flatMap(([key, id]) => {
+    const record6 = store.get(id);
+    return record6 ? [{ key, record: record6 }] : [];
+  });
+  if (kit.length) {
+    const group = sideGroup(side, "Lecture kit");
+    const glyphs = { ultimate_reference: "file-text", exercise_bank: "list-checks", mock_exam: "graduation-cap" };
+    for (const { key, record: record6 } of kit) {
+      const label = key === "ultimate_reference" ? "Reference note" : artifactLabel(key);
+      const row2 = deskRow(group, "sd-kit-card", `${label}: ${asLabel(record6)}`, () => nav.openRecord(record6));
+      icon(row2.createSpan({ cls: "sd-kit-icon" }), glyphs[key] ?? "file-text");
+      const copy = row2.createSpan({ cls: "sd-row-copy" });
+      copy.createEl("strong", { text: label });
+      copy.createSpan({ cls: "sd-row-facts", text: asLabel(record6) });
+      chevron(row2);
+    }
+  }
+  const recordsGroup = sideGroup(side, "Records & attachments");
+  view.renderArtifacts(recordsGroup, unit);
 }
 function renderRoute(parent, context) {
   const { studyMap } = context;
@@ -58437,8 +59572,9 @@ function renderPlanSide(layout, context) {
     const group = sideGroup(side, "Concepts in this lecture");
     const chips = group.createDiv({ cls: "sd-concept-chips" });
     for (const { id, title: title2 } of concepts) {
-      button(chips, title2, () => nav.openAtlas({ concept: id, lens: "prerequisites" }), "quiet").addClass("sd-concept-chip");
+      button(chips, title2, () => nav.openAtlas({ concept: id, module: unit.moduleId, lens: "prerequisites" }), "quiet").addClass("sd-concept-chip");
     }
+    textLink(group, "Open module map in Atlas", () => nav.openAtlas({ concept: null, module: unit.moduleId, lens: "prerequisites" }));
   }
   const artifacts = readArtifacts(unit.record.artifacts);
   const kit = artifacts.named.flatMap(([key, id]) => {
@@ -58500,6 +59636,24 @@ function renderSession(context) {
     tab.addEventListener("click", () => {
       void view.selectStage(row2.id);
     });
+  });
+  const compactPicker = root.createDiv({ cls: "sd-compact-stage-picker" });
+  const pickerLabel = compactPicker.createEl("label", { cls: "sd-row-facts", text: "Stage" });
+  const pickerSelect = pickerLabel.createEl("select", {
+    cls: "sd-compact-stage-select",
+    attr: { "aria-label": "Jump to stage" }
+  });
+  studyMap.stages.forEach((row2, index) => {
+    const opt = pickerSelect.createEl("option", {
+      text: `${index + 1}. ${row2.title}`,
+      attr: { value: row2.id }
+    });
+    if (row2.id === stage.id) opt.selected = true;
+  });
+  pickerSelect.addEventListener("change", () => {
+    if (pickerSelect.value && pickerSelect.value !== stage.id) {
+      void view.selectStage(pickerSelect.value);
+    }
   });
   const book = root.createDiv({ cls: "sd-book-spread" });
   const left = book.createDiv({ cls: "sd-page-left" });
@@ -58617,6 +59771,14 @@ function renderSession(context) {
       textLink(group, "Open in Atlas", () => view.plugin.nav.openAtlas({ concept: concept.id, lens: "prerequisites" }));
     }
   }
+  const sessionDraft = view.plugin.getUnitNoteDraft(unit.id, studyMap.stages.map((row2) => row2.record));
+  const stageNoteGroup = sideGroup(right, "Stage note");
+  if (typeof sessionDraft.text === "string" && sessionDraft.text.trim()) {
+    stageNoteGroup.createEl("p", { cls: "sd-note", text: sessionDraft.text.trim().slice(0, 180) });
+  } else {
+    stageNoteGroup.createEl("p", { cls: "sd-note", text: "Keep a brief proof or takeaway while working this stage." });
+  }
+  textLink(stageNoteGroup, "Open note composer", () => view.plugin.openUnitNote(unit.record, studyMap.record));
   view.renderStageContext(disclosure(right, "Stage notes and history", "sd-side-disclosure"), unit, studyMap, stage);
   const foot = book.createDiv({ cls: "sd-spread-foot" });
   foot.createSpan({ cls: "sd-row-facts", text: done ? `Stage ${position + 1} is complete.` : "Tick each one only when it is honestly true. Completing records progress, not a learner attempt." });
@@ -58642,9 +59804,10 @@ var studyDeskScreens = {
   learn: renderDeskLearn,
   moduleList: renderDeskModuleList,
   moduleDetail: renderDeskModuleDetail,
-  unit: renderDeskUnit
-  // Atlas is the shared list/inspector renderer in every design (P4 step 29):
-  // no design-owned graph screen, so the base view draws it, restyled.
+  unit: renderDeskUnit,
+  library: renderDeskLibrary,
+  garden: renderDeskGarden
+  // Atlas will be wired in Stage E (v3 Atlas walkthrough).
 };
 
 // src/designs/registry.ts
@@ -58658,8 +59821,8 @@ function drawDesignScreen(plugin, key, host) {
 }
 
 // src/features/atlas/board-preview.ts
-var import_obsidian11 = require("obsidian");
-var BoardRefreshModal = class extends import_obsidian11.Modal {
+var import_obsidian12 = require("obsidian");
+var BoardRefreshModal = class extends import_obsidian12.Modal {
   constructor(app, title2, preview, apply) {
     super(app);
     this.title = title2;
@@ -58705,7 +59868,7 @@ var BoardRefreshModal = class extends import_obsidian11.Modal {
     this.contentEl.empty();
   }
 };
-var BoardReconcileModal = class extends import_obsidian11.Modal {
+var BoardReconcileModal = class extends import_obsidian12.Modal {
   constructor(app, title2, preview, apply) {
     super(app);
     this.title = title2;
@@ -58778,7 +59941,7 @@ var BoardReconcileModal = class extends import_obsidian11.Modal {
 };
 
 // src/features/claims/passage-modal.ts
-var import_obsidian12 = require("obsidian");
+var import_obsidian13 = require("obsidian");
 var isRecord3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function readPassage(value, anchor) {
   const spans2 = isRecord3(value) && Array.isArray(value.spans) ? value.spans : [];
@@ -58796,7 +59959,7 @@ function readPassage(value, anchor) {
     truncated: span.excerpt_truncated === true || span.layout_truncated === true
   };
 }
-var EvidencePassageModal = class extends import_obsidian12.Modal {
+var EvidencePassageModal = class extends import_obsidian13.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -58876,7 +60039,7 @@ var EvidencePassageModal = class extends import_obsidian12.Modal {
 
 // src/views/atlas-view.ts
 var RELATION_REGISTRY = "registry-concept-relations";
-var AtlasView = class extends import_obsidian13.ItemView {
+var AtlasView = class extends import_obsidian14.ItemView {
   plugin;
   concept = null;
   module = null;
@@ -58914,7 +60077,7 @@ var AtlasView = class extends import_obsidian13.ItemView {
           ".obsidian/plugins/advanced-canvas/manifest.json"
         );
         if (!advancedBoardAvailable(this.plugin.settings.atlasAdvancedCanvas, installed)) {
-          new import_obsidian13.Notice("Advanced board needs the atlasAdvancedCanvas setting and the pinned Advanced Canvas plugin.");
+          new import_obsidian14.Notice("Advanced board needs the atlasAdvancedCanvas setting and the pinned Advanced Canvas plugin.");
           return;
         }
       }
@@ -58929,19 +60092,19 @@ var AtlasView = class extends import_obsidian13.ItemView {
             const decision = { approvedAdoptionIds: selectedAdoptionIds };
             const proposalResult = controller.prepareReconciliationProposal(preview, decision);
             if (!proposalResult.ok) {
-              new import_obsidian13.Notice(proposalResult.reason);
+              new import_obsidian14.Notice(proposalResult.reason);
               return;
             }
-            void controller.applyReconciliation(preview, decision, proposalResult.proposal).then((settled) => new import_obsidian13.Notice(settled.ok ? "Board reconciled. You can open it again." : settled.reason)).catch((error) => new import_obsidian13.Notice(errorMessage(error)));
+            void controller.applyReconciliation(preview, decision, proposalResult.proposal).then((settled) => new import_obsidian14.Notice(settled.ok ? "Board reconciled. You can open it again." : settled.reason)).catch((error) => new import_obsidian14.Notice(errorMessage(error)));
           }).open();
           return;
         }
-        new import_obsidian13.Notice(preview.reason);
+        new import_obsidian14.Notice(preview.reason);
         return;
       }
-      if (!result.ok) new import_obsidian13.Notice(result.reason);
+      if (!result.ok) new import_obsidian14.Notice(result.reason);
     } catch (error) {
-      new import_obsidian13.Notice(errorMessage(error));
+      new import_obsidian14.Notice(errorMessage(error));
     }
   }
   async usePortalChild(child) {
@@ -58949,15 +60112,15 @@ var AtlasView = class extends import_obsidian13.ItemView {
       (entry) => entry.kind === child.parent_kind && entry.id === child.parent_id
     );
     if (!parent) {
-      new import_obsidian13.Notice("This scope has no parent board to point at it.");
+      new import_obsidian14.Notice("This scope has no parent board to point at it.");
       return;
     }
     try {
       const result = await atlasBoardController(this.app).useEditableChild(parent, child);
-      new import_obsidian13.Notice(result.ok ? "Portals on the parent board now open the editable child." : result.reason);
+      new import_obsidian14.Notice(result.ok ? "Portals on the parent board now open the editable child." : result.reason);
       this.render();
     } catch (error) {
-      new import_obsidian13.Notice(errorMessage(error));
+      new import_obsidian14.Notice(errorMessage(error));
     }
   }
   async refreshAtlasBoard(entry) {
@@ -58972,24 +60135,24 @@ var AtlasView = class extends import_obsidian13.ItemView {
               const decision = { approvedAdoptionIds: selectedAdoptionIds };
               const proposalResult = controller.prepareReconciliationProposal(reconciliation, decision);
               if (!proposalResult.ok) {
-                new import_obsidian13.Notice(proposalResult.reason);
+                new import_obsidian14.Notice(proposalResult.reason);
                 return;
               }
-              void controller.applyReconciliation(reconciliation, decision, proposalResult.proposal).then((settled) => new import_obsidian13.Notice(settled.ok ? "Board reconciled. Refresh again to review the update." : settled.reason)).catch((error) => new import_obsidian13.Notice(errorMessage(error)));
+              void controller.applyReconciliation(reconciliation, decision, proposalResult.proposal).then((settled) => new import_obsidian14.Notice(settled.ok ? "Board reconciled. Refresh again to review the update." : settled.reason)).catch((error) => new import_obsidian14.Notice(errorMessage(error)));
             }).open();
             return;
           }
-          new import_obsidian13.Notice(reconciliation.reason);
+          new import_obsidian14.Notice(reconciliation.reason);
           return;
         }
-        new import_obsidian13.Notice(preview.reason);
+        new import_obsidian14.Notice(preview.reason);
         return;
       }
       new BoardRefreshModal(this.app, entry.title ?? entry.id, preview, () => {
-        void controller.refreshBoard(entry, preview.templateText, preview.workingText, preview.ownershipText).then((result) => new import_obsidian13.Notice(result.ok ? "Board refreshed." : result.reason)).catch((error) => new import_obsidian13.Notice(errorMessage(error)));
+        void controller.refreshBoard(entry, preview.templateText, preview.workingText, preview.ownershipText).then((result) => new import_obsidian14.Notice(result.ok ? "Board refreshed." : result.reason)).catch((error) => new import_obsidian14.Notice(errorMessage(error)));
       }).open();
     } catch (error) {
-      new import_obsidian13.Notice(errorMessage(error));
+      new import_obsidian14.Notice(errorMessage(error));
     }
   }
   tab = "summary";
@@ -59052,7 +60215,7 @@ var AtlasView = class extends import_obsidian13.ItemView {
     openEvidenceBinding({
       store: this.plugin.store,
       openMaterialReferencePath: (path, destination) => this.plugin.openMaterialReferencePath(path, destination),
-      notify: (message2) => new import_obsidian13.Notice(message2)
+      notify: (message2) => new import_obsidian14.Notice(message2)
     }, relationId, ordinal);
   }
   inspectClaimPassage(claim, anchor) {
@@ -59112,12 +60275,12 @@ var AtlasView = class extends import_obsidian13.ItemView {
       const lookup = await this.exactRow(edge);
       if (!this.ownsContext(epoch) || edit !== this.editGeneration) return;
       if (!lookup.ok) {
-        new import_obsidian13.Notice(`The exact stored connection could not be read (${lookup.error}), so it was not opened for editing.`);
+        new import_obsidian14.Notice(`The exact stored connection could not be read (${lookup.error}), so it was not opened for editing.`);
         return;
       }
       const exact = lookup.row;
       if (!exact && isDecorated(edge)) {
-        new import_obsidian13.Notice("The exact stored connection could not be read, so it was not opened for editing.");
+        new import_obsidian14.Notice("The exact stored connection could not be read, so it was not opened for editing.");
         return;
       }
       this.editor = editDraft(edge, exact ?? void 0);
@@ -59129,12 +60292,12 @@ var AtlasView = class extends import_obsidian13.ItemView {
     const lookup = await this.exactRow(edge);
     if (!this.ownsContext(epoch)) return;
     if (!lookup.ok) {
-      new import_obsidian13.Notice(`The exact stored connection could not be read (${lookup.error}), so nothing was pinned or unpinned.`);
+      new import_obsidian14.Notice(`The exact stored connection could not be read (${lookup.error}), so nothing was pinned or unpinned.`);
       return;
     }
     const exact = lookup.row;
     if (!exact && isDecorated(edge)) {
-      new import_obsidian13.Notice("The exact stored connection could not be read, so nothing was pinned or unpinned.");
+      new import_obsidian14.Notice("The exact stored connection could not be read, so nothing was pinned or unpinned.");
       return;
     }
     const old = exact ?? rowOf(edge);
@@ -59312,7 +60475,7 @@ var AtlasView = class extends import_obsidian13.ItemView {
       if (!leaf) retire?.();
     }).catch((error) => {
       retire?.();
-      if (!this.viewClosed) new import_obsidian13.Notice(errorMessage(error));
+      if (!this.viewClosed) new import_obsidian14.Notice(errorMessage(error));
     });
   }
   openConceptBrowser() {
@@ -59545,11 +60708,11 @@ var AtlasView = class extends import_obsidian13.ItemView {
    */
   async write(action, ownsPresentation, onRefusal) {
     if (this.mutationPending) {
-      new import_obsidian13.Notice("A LearningOS write is already running.");
+      new import_obsidian14.Notice("A LearningOS write is already running.");
       return false;
     }
     if (this.plugin.gateway.isBusy) {
-      new import_obsidian13.Notice("Queued behind the running LearningOS write.");
+      new import_obsidian14.Notice("Queued behind the running LearningOS write.");
     }
     this.mutationPending = true;
     try {
@@ -59559,7 +60722,7 @@ var AtlasView = class extends import_obsidian13.ItemView {
       if (ownsPresentation()) {
         const message2 = errorMessage(error);
         onRefusal?.(message2);
-        new import_obsidian13.Notice(message2);
+        new import_obsidian14.Notice(message2);
         this.render();
       }
       return false;
@@ -59622,7 +60785,7 @@ var AtlasView = class extends import_obsidian13.ItemView {
 };
 
 // src/views/boundary-view.ts
-var import_obsidian14 = require("obsidian");
+var import_obsidian15 = require("obsidian");
 
 // src/contracts/masters-planning.ts
 var import_responses_validator2 = __toESM(require_responses_validator());
@@ -59667,7 +60830,7 @@ function sourceLists(source) {
     return key ? [MASTER_LIST_LABELS[key] ?? key] : [];
   }))];
 }
-var BoundaryView = class extends import_obsidian14.ItemView {
+var BoundaryView = class extends import_obsidian15.ItemView {
   plugin;
   boundaryId = null;
   mastersDashboard = null;
@@ -59945,10 +61108,10 @@ var BoundaryView = class extends import_obsidian14.ItemView {
 };
 
 // src/views/garden-view.ts
-var import_obsidian16 = require("obsidian");
+var import_obsidian17 = require("obsidian");
 
 // src/features/ai-actions/action-button.ts
-var import_obsidian15 = require("obsidian");
+var import_obsidian16 = require("obsidian");
 function renderGardenShelveAction(parent, plugin, target, onChanged = null) {
   const wrap = parent.createDiv({ cls: "los-ai-action-row" });
   const providers = plugin.aiActions.providers();
@@ -59965,7 +61128,7 @@ function renderGardenShelveAction(parent, plugin, target, onChanged = null) {
   const targetId = target.id;
   const launch = button(wrap, "Refine with AI", async () => {
     if (!targetId) {
-      new import_obsidian15.Notice("This Garden item has no projected identity. Refresh LearningOS and try again.");
+      new import_obsidian16.Notice("This Garden item has no projected identity. Refresh LearningOS and try again.");
       return;
     }
     launch.setAttr("disabled", "disabled");
@@ -59976,10 +61139,10 @@ function renderGardenShelveAction(parent, plugin, target, onChanged = null) {
         provider
       );
       const bundlePath = result.bundle_path || result.request?.bundle_path;
-      new import_obsidian15.Notice(bundlePath ? `AI request prepared: ${bundlePath}` : "AI request prepared.");
+      new import_obsidian16.Notice(bundlePath ? `AI request prepared: ${bundlePath}` : "AI request prepared.");
       onChanged?.(result);
     } catch (error) {
-      new import_obsidian15.Notice(errorMessage(error));
+      new import_obsidian16.Notice(errorMessage(error));
       launch.removeAttribute?.("disabled");
       launch.setText("Refine with AI");
     }
@@ -59990,7 +61153,7 @@ function renderGardenShelveAction(parent, plugin, target, onChanged = null) {
 }
 
 // src/views/garden-view.ts
-var GARDEN_FILTERS = [
+var GARDEN_FILTERS2 = [
   ["all", "All"],
   ["seed", "Growing"],
   ["review-due", "Review due"],
@@ -60001,12 +61164,16 @@ var GARDEN_STATE_LABEL = {
   "review-due": "Review due",
   "harvest-candidate": "Harvest candidate"
 };
-var GardenView = class extends import_obsidian16.ItemView {
+var GardenView = class extends import_obsidian17.ItemView {
   plugin;
   /** Deliveries whose application is in flight, across every redraw. */
   applyingDeliveries = /* @__PURE__ */ new Set();
   planting = false;
   filter = "all";
+  setFilter(next) {
+    this.filter = next;
+    this.render();
+  }
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -60040,6 +61207,7 @@ var GardenView = class extends import_obsidian16.ItemView {
     withRenderFocus(this.contentEl, () => this.renderContent());
   }
   renderContent() {
+    if (this.plugin.store.ready && drawDesignScreen(this.plugin, "garden", this)) return;
     const root = this.contentEl;
     root.empty();
     manifestFreshness(root, this.plugin.store);
@@ -60073,7 +61241,7 @@ var GardenView = class extends import_obsidian16.ItemView {
     filterTabs(
       root,
       "Garden filters",
-      GARDEN_FILTERS,
+      GARDEN_FILTERS2,
       this.filter,
       (value) => {
         this.filter = value;
@@ -60206,7 +61374,7 @@ var GardenView = class extends import_obsidian16.ItemView {
     const text5 = this.seedText;
     const title2 = this.seedTitle.trim();
     if (!text5.trim()) {
-      new import_obsidian16.Notice(
+      new import_obsidian17.Notice(
         "Write something before adding the seed."
       );
       return;
@@ -60221,9 +61389,9 @@ var GardenView = class extends import_obsidian16.ItemView {
         )
       );
       this.plugin.clearGardenDraft({ title: title2, text: text5 });
-      new import_obsidian16.Notice("Garden seed added.");
+      new import_obsidian17.Notice("Garden seed added.");
     } catch (error) {
-      new import_obsidian16.Notice(errorMessage(error));
+      new import_obsidian17.Notice(errorMessage(error));
     } finally {
       this.planting = false;
       this.render();
@@ -60309,11 +61477,11 @@ var GardenView = class extends import_obsidian16.ItemView {
               await this.plugin.aiActions.applyApprovedDelivery(
                 deliveryId
               );
-              new import_obsidian16.Notice(
+              new import_obsidian17.Notice(
                 "Approved AI delivery applied and projection refreshed."
               );
             } catch (error) {
-              new import_obsidian16.Notice(
+              new import_obsidian17.Notice(
                 errorMessage(error)
               );
             } finally {
@@ -60525,8 +61693,8 @@ function moduleNextAction(view, module2) {
 }
 
 // src/views/home-view.ts
-var import_obsidian17 = require("obsidian");
-var HomeView = class extends import_obsidian17.ItemView {
+var import_obsidian18 = require("obsidian");
+var HomeView = class extends import_obsidian18.ItemView {
   plugin;
   constructor(leaf, plugin) {
     super(leaf);
@@ -60638,289 +61806,6 @@ var HomeView = class extends import_obsidian17.ItemView {
     return moduleNextAction(this, module2);
   }
 };
-
-// src/features/library/model.ts
-var LEGACY_SOURCE_FACETS = [
-  "all",
-  "local",
-  "online",
-  "in-unit",
-  "topic",
-  "purpose",
-  "form",
-  "use"
-];
-var SOURCE_FILTER_DIMENSIONS = [
-  ["domain", "Domain"],
-  ["topic", "Topic"],
-  ["purpose", "Purpose"],
-  ["form", "Form"],
-  ["use", "Current use"]
-];
-var LIBRARY_COLLECTIONS2 = [
-  ["sources", "Sources"],
-  ["topic-packs", "Curated packs"]
-];
-var RELATED_LABELS = {
-  unit: "Used in units",
-  concept: "Connected concepts",
-  note: "Referenced by notes",
-  source: "Related sources",
-  collection: "In catalogues",
-  "topic-pack": "In Topic Packs",
-  module: "Modules",
-  workspace: "Workspaces",
-  program: "Areas"
-};
-function isLibraryScreen(value) {
-  return value === "folder" || value === "home" || value === "group" || value === "source-detail" || value === "topic-pack-detail" || value === "catalogue-detail" || value === "legacy-list";
-}
-function isLibraryCollection2(value) {
-  return value === "sources" || value === "topic-packs";
-}
-function isSourceFacet(value) {
-  return LEGACY_SOURCE_FACETS.some(
-    (facet) => facet === value
-  );
-}
-function readLibraryViewState(value, currentCollection, currentRecordType) {
-  if (!isRecord(value)) {
-    return {
-      screen: "folder",
-      collection: currentCollection,
-      groupId: null,
-      query: "",
-      facet: "all",
-      filters: asLibrarySourceFilters(null),
-      resourceId: null,
-      topicPackId: null,
-      catalogueId: null,
-      recordType: currentRecordType,
-      domain: "",
-      // A Library leaf with no persisted state opens on the folder browser:
-      // that is the Library's front door, and `home` is now the flat
-      // all-sources list reached from the sidebar.
-      folderPath: [],
-      folderSelection: null,
-      folderLayout: "list"
-    };
-  }
-  const recordId = asString(value.recordId);
-  const screen = isLibraryScreen(
-    value.screen
-  ) ? value.screen : recordId ? "legacy-list" : "folder";
-  const collection = isLibraryCollection2(
-    value.collection
-  ) ? value.collection : currentCollection;
-  const groupId = asString(value.groupId) ?? asString(value.fromGroupId);
-  let filters = asLibrarySourceFilters(value.filters);
-  if (collection === "sources" && screen === "group" && groupId && !filters.domain) {
-    filters = {
-      ...filters,
-      domain: groupId
-    };
-  }
-  return {
-    screen,
-    collection,
-    groupId,
-    query: asString(value.query) ?? "",
-    facet: isSourceFacet(value.facet) ? value.facet : "all",
-    filters,
-    resourceId: asString(value.resourceId),
-    topicPackId: asString(value.topicPackId),
-    catalogueId: asString(value.catalogueId),
-    recordType: asString(value.recordType) ?? currentRecordType,
-    domain: asString(value.domain) ?? "",
-    folderPath: asLibraryFolderPath(value.folderPath),
-    folderSelection: asString(value.folderSelection),
-    folderLayout: asLibraryFolderLayout(value.folderLayout)
-  };
-}
-function readThematicGroup2(value) {
-  if (!isRecord(value)) {
-    return null;
-  }
-  const id = asString(value.id);
-  if (!id) {
-    return null;
-  }
-  return {
-    id,
-    title: asString(value.title) ?? id,
-    description: asText(value.description) ?? ""
-  };
-}
-function readCollectionEntry(value) {
-  if (!isRecord(value)) {
-    return null;
-  }
-  const sourceId = asString(value.source);
-  if (!sourceId) {
-    return null;
-  }
-  return {
-    sourceId,
-    group: asText(value.group),
-    why: asText(value.why)
-  };
-}
-function readCollectionEntries(value) {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.map(readCollectionEntry).filter(
-    (entry) => entry !== null
-  );
-}
-function readAttachment(value) {
-  if (typeof value === "string") {
-    if (!value.length) {
-      return null;
-    }
-    return {
-      path: value,
-      label: value.split("/").pop() || value
-    };
-  }
-  if (!isRecord(value)) {
-    return null;
-  }
-  const path = asString(value.path) ?? asString(value.vault_path);
-  if (!path) {
-    return null;
-  }
-  return {
-    path,
-    label: asText(value.label) ?? path
-  };
-}
-function readAttachments(value) {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.map(readAttachment).filter(
-    (attachment) => attachment !== null
-  );
-}
-function readUsefulSection(value) {
-  if (!isRecord(value)) {
-    return null;
-  }
-  const section4 = asText(value.section);
-  if (!section4) {
-    return null;
-  }
-  return {
-    section: section4,
-    note: asText(value.note)
-  };
-}
-function readEvaluation(value) {
-  if (!isRecord(value)) {
-    return null;
-  }
-  const roles = asStrings(value.roles);
-  const level = asText(value.level);
-  const audience = asStrings(value.audience);
-  const prerequisites = asStrings(value.prerequisites);
-  const strengths = asStrings(value.strengths);
-  const weaknesses = asStrings(value.weaknesses);
-  const concepts = asStrings(value.concepts);
-  const usefulSections = Array.isArray(
-    value.useful_sections
-  ) ? value.useful_sections.map(readUsefulSection).filter(
-    (section4) => section4 !== null
-  ) : [];
-  if (!roles.length && !level && !audience.length && !prerequisites.length && !strengths.length && !weaknesses.length && !usefulSections.length) {
-    return null;
-  }
-  return {
-    roles,
-    level,
-    audience,
-    prerequisites,
-    strengths,
-    weaknesses,
-    concepts,
-    usefulSections
-  };
-}
-function readEvaluations(value) {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.map(readEvaluation).filter(
-    (evaluation) => evaluation !== null
-  );
-}
-function readExamination2(value) {
-  if (!isRecord(value)) {
-    return null;
-  }
-  return {
-    evaluated: asBoolean(value.evaluated),
-    approvedAnalysisCount: asCount(value.approved_analysis_count),
-    metadataPlaced: asBoolean(value.metadata_placed)
-  };
-}
-function readLibraryRecord(value) {
-  if (!isRecord(value)) {
-    return null;
-  }
-  const id = asString(value.id);
-  if (!id) {
-    return null;
-  }
-  return {
-    record: value,
-    id,
-    type: asString(value.type) ?? "record",
-    title: asText(value.title) ?? id,
-    summary: asText(value.summary) ?? "",
-    purpose: asText(value.purpose) ?? "",
-    sourceType: asText(value.source_type) ?? "",
-    year: asText(value.year) ?? "",
-    organization: asText(value.organization) ?? "",
-    materialExists: asBoolean(value.material_exists),
-    materialPath: asString(value.material_path),
-    url: asString(value.url),
-    path: asString(value.path),
-    role: asText(value.role) ?? "",
-    domain: asText(value.domain) ?? "",
-    state: asText(value.state) ?? "",
-    aliases: asStrings(value.aliases),
-    authors: asStrings(value.authors),
-    entries: readCollectionEntries(value.entries),
-    attachments: readAttachments(value.attachments),
-    evaluations: readEvaluations(value.evaluations),
-    examination: readExamination2(value.examination)
-  };
-}
-function readLibraryRecords(value) {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.map(readLibraryRecord).filter(
-    (record6) => record6 !== null
-  );
-}
-function readRelatedRecords(value) {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  const records = [];
-  for (const candidate2 of value) {
-    if (!isRecord(candidate2)) {
-      continue;
-    }
-    const record6 = readLibraryRecord(candidate2.rec);
-    if (record6) {
-      records.push(record6);
-    }
-  }
-  return records;
-}
 
 // src/features/library/detail.ts
 function renderRecordActions(view, detail, record6) {
@@ -63759,8 +64644,8 @@ function renderSourceBrowser(view, root) {
 }
 
 // src/views/library-view.ts
-var import_obsidian18 = require("obsidian");
-var LibraryView = class extends import_obsidian18.ItemView {
+var import_obsidian19 = require("obsidian");
+var LibraryView = class extends import_obsidian19.ItemView {
   plugin;
   screen = "home";
   collection = "sources";
@@ -63935,6 +64820,7 @@ var LibraryView = class extends import_obsidian18.ItemView {
       }
       return;
     }
+    if (drawDesignScreen(this.plugin, "library", this)) return;
     if (this.screen === "group") {
       if (this.collection === "sources") {
         this.renderSourceBrowser(root);
@@ -64302,9 +65188,10 @@ function renderSources(view, root, module2) {
         text: entry.why
       });
       if (entry.unitRouteCount) {
+        const countText = entry.distinctUnitCount > 0 && entry.distinctUnitCount < entry.unitRouteCount ? `${entry.distinctUnitCount} unit${entry.distinctUnitCount === 1 ? "" : "s"} \xB7 ${entry.unitRouteCount} route${entry.unitRouteCount === 1 ? "" : "s"}` : entry.distinctUnitCount > 0 ? `${entry.distinctUnitCount} unit${entry.distinctUnitCount === 1 ? "" : "s"}` : `${entry.unitRouteCount} stage route${entry.unitRouteCount === 1 ? "" : "s"}`;
         row2.createDiv({
           cls: "los-micro",
-          text: `${entry.unitRouteCount} routed unit(s)`
+          text: countText
         });
       }
     }
@@ -64527,8 +65414,8 @@ function renderGroupList(view, root) {
 }
 
 // src/views/module-view.ts
-var import_obsidian19 = require("obsidian");
-var ModuleView = class extends import_obsidian19.ItemView {
+var import_obsidian20 = require("obsidian");
+var ModuleView = class extends import_obsidian20.ItemView {
   plugin;
   screen;
   groupId;
@@ -64657,8 +65544,8 @@ var ModuleView = class extends import_obsidian19.ItemView {
 };
 
 // src/views/nav-view.ts
-var import_obsidian20 = require("obsidian");
-var NavView = class extends import_obsidian20.ItemView {
+var import_obsidian21 = require("obsidian");
+var NavView = class extends import_obsidian21.ItemView {
   plugin;
   constructor(leaf, plugin) {
     super(leaf);
@@ -64721,7 +65608,7 @@ var NavView = class extends import_obsidian20.ItemView {
 };
 
 // src/views/program-view.ts
-var import_obsidian21 = require("obsidian");
+var import_obsidian22 = require("obsidian");
 var COORDINATION_HEADINGS = [
   "Priorities",
   "Commitments",
@@ -64744,7 +65631,7 @@ function readProgramSemesters(value) {
   }
   return semesters;
 }
-var ProgramView = class extends import_obsidian21.ItemView {
+var ProgramView = class extends import_obsidian22.ItemView {
   plugin;
   programId = null;
   captureFeedback = "";
@@ -65074,7 +65961,7 @@ var ProgramView = class extends import_obsidian21.ItemView {
         if (this.capturing) return;
         const text5 = editor.value.trim();
         if (!text5) {
-          new import_obsidian21.Notice(
+          new import_obsidian22.Notice(
             "Enter some text before capturing."
           );
           editor.focus();
@@ -65164,7 +66051,7 @@ var ProgramView = class extends import_obsidian21.ItemView {
         if (this.capturing) return;
         const localPath = localFilePath(picker.files?.[0]);
         if (!localPath) {
-          new import_obsidian21.Notice(
+          new import_obsidian22.Notice(
             "Choose a local file first."
           );
           return;
@@ -65201,7 +66088,7 @@ var ProgramView = class extends import_obsidian21.ItemView {
   async capture(action, clear = null, feedback = "Captured to Inbox. It is awaiting routing.") {
     if (this.capturing) return;
     if (this.plugin.gateway.isBusy) {
-      new import_obsidian21.Notice(
+      new import_obsidian22.Notice(
         "Queued behind the running LearningOS write."
       );
     }
@@ -65221,13 +66108,13 @@ var ProgramView = class extends import_obsidian21.ItemView {
       );
       clear?.();
       this.captureFeedback = feedback;
-      new import_obsidian21.Notice(
+      new import_obsidian22.Notice(
         "Captured to the LearningOS inbox."
       );
       this.capturing = false;
       this.render();
     } catch (error) {
-      new import_obsidian21.Notice(errorMessage(error));
+      new import_obsidian22.Notice(errorMessage(error));
     } finally {
       this.capturing = false;
       this.syncCaptureControls?.();
@@ -65236,10 +66123,10 @@ var ProgramView = class extends import_obsidian21.ItemView {
 };
 
 // src/views/review-view.ts
-var import_obsidian23 = require("obsidian");
+var import_obsidian24 = require("obsidian");
 
 // src/features/review/detail.ts
-var import_obsidian22 = require("obsidian");
+var import_obsidian23 = require("obsidian");
 
 // src/gateway-client.ts
 var import_responses_validator4 = __toESM(require_responses_validator());
@@ -66972,7 +67859,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:e859093de14367c11bff05c25c99821b3f6cb181a8dff33a8d55dbe33bd5ffcb" : "unavailable";
+  return true ? "sha256:d0e27f345cbd5c4b066bde74149b2392acd0cf7be2c40102123ba88846a5db39" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
@@ -68462,10 +69349,10 @@ async function send(host, draftId, action, done) {
   try {
     const confirmed = await host.plugin.confirmAbilityDraft(draftId, action);
     if (!confirmed) return false;
-    new import_obsidian22.Notice(done);
+    new import_obsidian23.Notice(done);
     return true;
   } catch (error) {
-    new import_obsidian22.Notice(errorMessage(error));
+    new import_obsidian23.Notice(errorMessage(error));
     return false;
   } finally {
     host.sending = false;
@@ -68502,7 +69389,7 @@ function editConnection(host, draft) {
   const brief = host.plugin.abilityHorizon.current();
   const from = brief?.abilities.find((row2) => row2.id === draft.fromAbility);
   if (!brief || !from) {
-    new import_obsidian22.Notice("The ability map is not loaded, so this connection cannot be edited yet.");
+    new import_obsidian23.Notice("The ability map is not loaded, so this connection cannot be edited yet.");
     return;
   }
   new AbilityConnectionDraftModal(host.app, {
@@ -68517,7 +69404,7 @@ function drop(host, id) {
   if (host.sending || host.plugin.isAbilityDraftConfirming(id)) return;
   host.plugin.discardAbilityDraft(id);
   host.select(null);
-  new import_obsidian22.Notice("Draft dropped. Nothing was recorded.");
+  new import_obsidian23.Notice("Draft dropped. Nothing was recorded.");
 }
 function renderClaimDraft(parent, host, draft) {
   ensureAbility(host, draft.abilityId);
@@ -68603,7 +69490,7 @@ function renderClaimDraft(parent, host, draft) {
     if (host.sending || host.plugin.isAbilityDraftConfirming(draft.id)) return;
     const current = host.plugin.listAbilityDrafts().find((row22) => row22.id === draft.id);
     if (!current || current.kind !== "claim" || current.updatedAt !== draft.updatedAt) {
-      new import_obsidian22.Notice("The draft changed; review it again before confirming.");
+      new import_obsidian23.Notice("The draft changed; review it again before confirming.");
       host.render();
       return;
     }
@@ -68668,7 +69555,7 @@ function renderConnectionDraft(parent, host, draft) {
     if (host.sending || host.plugin.isAbilityDraftConfirming(draft.id)) return;
     const current = host.plugin.listAbilityDrafts().find((row2) => row2.id === draft.id);
     if (!current || current.kind !== "connection" || current.updatedAt !== draft.updatedAt) {
-      new import_obsidian22.Notice("The draft changed; review it again before confirming.");
+      new import_obsidian23.Notice("The draft changed; review it again before confirming.");
       host.render();
       return;
     }
@@ -68814,7 +69701,7 @@ var HEALTH_STATUS_LABEL = {
   warning: "advisory",
   unknown: "not checked"
 };
-var ReviewView = class extends import_obsidian23.ItemView {
+var ReviewView = class extends import_obsidian24.ItemView {
   plugin;
   selectedKey = null;
   sending = false;
@@ -68952,7 +69839,7 @@ var OPERATIONS_FILTERS = [
   ["attention", "Needs attention"],
   ["recoveries", "Recoveries"]
 ];
-var DiagnosticsView = class extends import_obsidian23.ItemView {
+var DiagnosticsView = class extends import_obsidian24.ItemView {
   plugin;
   report = "";
   screen = "health";
@@ -69704,7 +70591,7 @@ Tried: ${resolved.attempted.join(", ")}`;
     this.render();
   }
 };
-var StaleRecoveryArchiveModal = class extends import_obsidian23.Modal {
+var StaleRecoveryArchiveModal = class extends import_obsidian24.Modal {
   constructor(app, plugin, state, onDone) {
     super(app);
     this.plugin = plugin;
@@ -69752,7 +70639,7 @@ var StaleRecoveryArchiveModal = class extends import_obsidian23.Modal {
         this.archiving = false;
         confirmBtn.disabled = false;
         confirmBtn.setText("Confirm & archive stale intent");
-        new import_obsidian23.Notice(errorMessage(error));
+        new import_obsidian24.Notice(errorMessage(error));
       }
     }, "cta");
     const cancelBtn = button(actions, "Cancel", () => this.close(), "quiet");
@@ -69771,7 +70658,7 @@ var StaleRecoveryArchiveModal = class extends import_obsidian23.Modal {
 };
 
 // src/views/shelving-view.ts
-var import_obsidian24 = require("obsidian");
+var import_obsidian25 = require("obsidian");
 
 // src/features/shelving/proposal.ts
 var SHELVING_ITEM_FIELDS = [
@@ -69920,7 +70807,7 @@ function reconciliationSummary({ kept, changed, added }) {
 // src/views/shelving-view.ts
 var CONTENT_PREVIEW_LINES = 12;
 var PROPOSAL_MOVED = "The proposal changed before your approval was sent. Nothing was written; review the current proposal and approve again.";
-var ShelvingView = class extends import_obsidian24.ItemView {
+var ShelvingView = class extends import_obsidian25.ItemView {
   plugin;
   unitId = null;
   constructor(leaf, plugin) {
@@ -70108,7 +70995,7 @@ var ShelvingView = class extends import_obsidian24.ItemView {
       );
       this.render();
     } catch (error) {
-      new import_obsidian24.Notice(errorMessage(error));
+      new import_obsidian25.Notice(errorMessage(error));
     }
   }
   /**
@@ -70125,7 +71012,7 @@ var ShelvingView = class extends import_obsidian24.ItemView {
     if (control2.disabled) return;
     const selected = this.currentSelection(shown);
     if (!selected.length) {
-      new import_obsidian24.Notice("Select at least one proposal.");
+      new import_obsidian25.Notice("Select at least one proposal.");
       return;
     }
     control2.disabled = true;
@@ -70138,7 +71025,7 @@ var ShelvingView = class extends import_obsidian24.ItemView {
       this.render();
     } catch (error) {
       control2.disabled = false;
-      new import_obsidian24.Notice(errorMessage(error));
+      new import_obsidian25.Notice(errorMessage(error));
     }
   }
 };
@@ -70268,8 +71155,8 @@ function renderArtifacts(view, root, unit) {
 }
 
 // src/views/unit-view.ts
-var import_obsidian25 = require("obsidian");
-var UnitView = class extends import_obsidian25.ItemView {
+var import_obsidian26 = require("obsidian");
+var UnitView = class extends import_obsidian26.ItemView {
   plugin;
   unitId;
   stageId;
@@ -70355,13 +71242,13 @@ var UnitView = class extends import_obsidian25.ItemView {
    */
   async mutate(action, onConfirmed = null) {
     if (this.mutationPending) {
-      new import_obsidian25.Notice(
+      new import_obsidian26.Notice(
         "A LearningOS write is already running."
       );
       return;
     }
     if (this.plugin.gateway.isBusy) {
-      new import_obsidian25.Notice(
+      new import_obsidian26.Notice(
         "Queued behind the running LearningOS write."
       );
     }
@@ -70373,7 +71260,7 @@ var UnitView = class extends import_obsidian25.ItemView {
       onConfirmed?.();
       this.render();
     } catch (error) {
-      new import_obsidian25.Notice(
+      new import_obsidian26.Notice(
         errorMessage3(error)
       );
     } finally {
@@ -70383,7 +71270,7 @@ var UnitView = class extends import_obsidian25.ItemView {
   async selectStage(stageId) {
     const unitId = this.unitId;
     if (!unitId) {
-      new import_obsidian25.Notice(
+      new import_obsidian26.Notice(
         "This unit is no longer available."
       );
       return;
@@ -70527,16 +71414,16 @@ function detachApplication(plugin) {
 }
 
 // src/app/navigator.ts
-var import_obsidian27 = require("obsidian");
+var import_obsidian28 = require("obsidian");
 
 // src/app/global-search.ts
-var import_obsidian26 = require("obsidian");
+var import_obsidian27 = require("obsidian");
 var GROUP_META = [
   ["concepts", "Concepts"],
   ["learning", "Modules & units"],
   ["sources", "Learning sources"]
 ];
-var GlobalSearchModal = class extends import_obsidian26.Modal {
+var GlobalSearchModal = class extends import_obsidian27.Modal {
   plugin;
   query;
   filter;
@@ -71135,7 +72022,7 @@ var AppNavigator = class {
   }
   openFullTextSearch() {
     const ok = this.app.commands?.executeCommandById?.(FULL_TEXT_COMMAND);
-    if (!ok) new import_obsidian27.Notice("Omnisearch is unavailable; structural Library search still works.");
+    if (!ok) new import_obsidian28.Notice("Omnisearch is unavailable; structural Library search still works.");
   }
 };
 
@@ -71808,8 +72695,8 @@ var ApplicationRouter = class {
 };
 
 // src/app/unit-note-modal.ts
-var import_obsidian28 = require("obsidian");
-var UnitNoteModal = class extends import_obsidian28.Modal {
+var import_obsidian29 = require("obsidian");
+var UnitNoteModal = class extends import_obsidian29.Modal {
   plugin;
   unit;
   studyMap;
@@ -71874,7 +72761,7 @@ var UnitNoteModal = class extends import_obsidian28.Modal {
         this.expectedRevisions,
         this.recoveredStages
       );
-      new import_obsidian28.Notice(`Removed retired stage reference(s) from this note draft: ${droppedStageIds.join(", ")}.`);
+      new import_obsidian29.Notice(`Removed retired stage reference(s) from this note draft: ${droppedStageIds.join(", ")}.`);
     }
     this.referencedStageIds = [
       .../* @__PURE__ */ new Set([
@@ -71979,25 +72866,25 @@ var UnitNoteModal = class extends import_obsidian28.Modal {
   async save() {
     const text5 = String(this.editor?.value || "");
     if (!text5.trim()) {
-      new import_obsidian28.Notice("Write a note before saving.");
+      new import_obsidian29.Notice("Write a note before saving.");
       this.editor?.focus();
       return;
     }
     if (this.saving) {
-      new import_obsidian28.Notice("This note is already being saved.");
+      new import_obsidian29.Notice("This note is already being saved.");
       return;
     }
     if (this.plugin.gateway.isBusy) {
-      new import_obsidian28.Notice("Queued behind the running LearningOS write.");
+      new import_obsidian29.Notice("Queued behind the running LearningOS write.");
     }
     const unitId = this.unit.id;
     if (!unitId) {
-      new import_obsidian28.Notice("The unit identity is unavailable. Reload LearningOS and try again.");
+      new import_obsidian29.Notice("The unit identity is unavailable. Reload LearningOS and try again.");
       return;
     }
     const filePaths = this.files.map((file) => localFilePath(file)).filter((value) => Boolean(value));
     if (filePaths.length !== this.files.length) {
-      new import_obsidian28.Notice("One selected attachment has no readable local path. Remove it and choose the file again.");
+      new import_obsidian29.Notice("One selected attachment has no readable local path. Remove it and choose the file again.");
       return;
     }
     this.expectedRevisions = this.plugin.store.artifactGuard(unitId);
@@ -72015,7 +72902,7 @@ var UnitNoteModal = class extends import_obsidian28.Modal {
       }
       this.recoveredStages = nextRecovered;
       this.renderStageSummary(liveStages);
-      new import_obsidian28.Notice(`Removed retired stage reference(s) before saving: ${dropped.join(", ")}.`);
+      new import_obsidian29.Notice(`Removed retired stage reference(s) before saving: ${dropped.join(", ")}.`);
     }
     this.saving = true;
     try {
@@ -72026,10 +72913,10 @@ var UnitNoteModal = class extends import_obsidian28.Modal {
         filePaths
       }, this.expectedRevisions));
       this.plugin.clearUnitNoteDraft(unitId, this.recoveredStages, sent);
-      new import_obsidian28.Notice("Learning-session note saved.");
+      new import_obsidian29.Notice("Learning-session note saved.");
       this.close();
     } catch (error) {
-      new import_obsidian28.Notice(errorMessage(error));
+      new import_obsidian29.Notice(errorMessage(error));
     } finally {
       this.saving = false;
     }
@@ -72983,7 +73870,7 @@ function vaultIdentity(basePath, setting) {
 var import_electron2 = require("electron");
 var fs7 = __toESM(require("node:fs"));
 var nodePath8 = __toESM(require("node:path"));
-var import_obsidian29 = require("obsidian");
+var import_obsidian30 = require("obsidian");
 function pageState(destination) {
   return { page: destination.page, subpath: `#page=${destination.page}` };
 }
@@ -73074,7 +73961,7 @@ var ResourceOpener = class {
   async openVaultPath(path, destination = null, noteView = null) {
     const target = normalizedVaultPath(path);
     if (!target || target.startsWith("/") || target.split("/").includes("..")) {
-      new import_obsidian29.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
+      new import_obsidian30.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
       return void 0;
     }
     const candidate2 = nodePath8.resolve(this.app.vault.adapter.getBasePath(), target);
@@ -73082,7 +73969,7 @@ var ResourceOpener = class {
       try {
         fs7.realpathSync(candidate2);
       } catch (_) {
-        new import_obsidian29.Notice(`File unavailable: ${target}`);
+        new import_obsidian30.Notice(`File unavailable: ${target}`);
         return void 0;
       }
       const realPath = resolvedWithin(
@@ -73090,13 +73977,13 @@ var ResourceOpener = class {
         candidate2
       );
       if (!realPath) {
-        new import_obsidian29.Notice(`Unsafe vault symlink refused: ${target}`);
+        new import_obsidian30.Notice(`Unsafe vault symlink refused: ${target}`);
         return void 0;
       }
     }
     const file = this.app.vault.getAbstractFileByPath(target);
     if (!file) {
-      new import_obsidian29.Notice(`File unavailable: ${target}`);
+      new import_obsidian30.Notice(`File unavailable: ${target}`);
       return void 0;
     }
     let existing = null;
@@ -73231,16 +74118,16 @@ var ResourceOpener = class {
       try {
         view.setEphemeralState(pageState(destination));
       } catch (_) {
-        new import_obsidian29.Notice(`Go to ${destination.label}.`);
+        new import_obsidian30.Notice(`Go to ${destination.label}.`);
         return;
       }
-      new import_obsidian29.Notice(`Page requested \u2014 go to ${destination.label} if the viewer did not move.`);
+      new import_obsidian30.Notice(`Page requested \u2014 go to ${destination.label} if the viewer did not move.`);
       return;
     }
     try {
       await leaf.openFile(file, { eState: pageState(destination) });
     } catch (_) {
-      new import_obsidian29.Notice(`Go to ${destination.label}.`);
+      new import_obsidian30.Notice(`Go to ${destination.label}.`);
       return;
     }
     this.announceDestination(leaf, destination);
@@ -73248,7 +74135,7 @@ var ResourceOpener = class {
   /** Only a viewer that can be positioned is told it landed there. */
   announceDestination(leaf, destination) {
     void leaf;
-    new import_obsidian29.Notice(`Opened \u2014 go to ${destination.label}.`);
+    new import_obsidian30.Notice(`Opened \u2014 go to ${destination.label}.`);
   }
   isCodePath(path) {
     if (!fs7.existsSync(path)) return false;
@@ -73258,19 +74145,19 @@ var ResourceOpener = class {
   async openSystemPath(path, successMessage) {
     const error = await import_electron2.shell.openPath(path);
     if (error) {
-      new import_obsidian29.Notice(`Could not open file: ${error}`);
+      new import_obsidian30.Notice(`Could not open file: ${error}`);
       return false;
     }
-    new import_obsidian29.Notice(successMessage);
+    new import_obsidian30.Notice(successMessage);
     return true;
   }
   async openCodePath(path) {
     try {
       await import_electron2.shell.openExternal(visualStudioCodeUrl(path));
-      new import_obsidian29.Notice("Opened in Visual Studio Code.");
+      new import_obsidian30.Notice("Opened in Visual Studio Code.");
       return true;
     } catch (_) {
-      new import_obsidian29.Notice("Visual Studio Code was unavailable; opening in the system app instead.");
+      new import_obsidian30.Notice("Visual Studio Code was unavailable; opening in the system app instead.");
       return this.openSystemPath(path, "Opened in the system app.");
     }
   }
@@ -73279,21 +74166,21 @@ var ResourceOpener = class {
     try {
       realPath = fs7.realpathSync(path);
     } catch (_) {
-      new import_obsidian29.Notice(`File unavailable: ${path || "unknown path"}`);
+      new import_obsidian30.Notice(`File unavailable: ${path || "unknown path"}`);
       return Promise.resolve(false);
     }
     return this.isCodePath(realPath) ? this.openCodePath(realPath) : this.openSystemPath(realPath, systemMessage);
   }
   async openExternalPath(path, successMessage = "Opened in the default app.") {
     if (!path || !fs7.existsSync(path)) {
-      new import_obsidian29.Notice(`File unavailable: ${path || "unknown path"}`);
+      new import_obsidian30.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
     }
     let realPath = "";
     try {
       realPath = fs7.realpathSync(path);
     } catch (_) {
-      new import_obsidian29.Notice(`File unavailable: ${path || "unknown path"}`);
+      new import_obsidian30.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
     }
     return this.openSystemPath(realPath, successMessage);
@@ -73301,7 +74188,7 @@ var ResourceOpener = class {
   /** Evidence records carry a path relative to Core's material lookup root. */
   openMaterialReferencePath(path, destination) {
     if (!path || path.startsWith("/") || path.includes("\\") || path.split("/").includes("..")) {
-      new import_obsidian29.Notice(`Unsafe material reference refused: ${path || "unknown path"}`);
+      new import_obsidian30.Notice(`Unsafe material reference refused: ${path || "unknown path"}`);
       return false;
     }
     const vault = this.app.vault.adapter.getBasePath();
@@ -73310,7 +74197,7 @@ var ResourceOpener = class {
     try {
       hasAliases = fs7.lstatSync(aliases, { throwIfNoEntry: false })?.isDirectory() === true;
     } catch (_) {
-      new import_obsidian29.Notice(`Material reference unavailable: ${path}`);
+      new import_obsidian30.Notice(`Material reference unavailable: ${path}`);
       return false;
     }
     return this.openMaterialPath(nodePath8.join(hasAliases ? "materials/.flat" : "materials", path), destination);
@@ -73340,12 +74227,12 @@ var ResourceOpener = class {
     const fullPath = nodePath8.resolve(learningRoot, path || "");
     const relative4 = nodePath8.relative(materialsRoot, fullPath);
     if (!path || relative4.startsWith("..") || nodePath8.isAbsolute(relative4)) {
-      new import_obsidian29.Notice(`Unsafe material path refused: ${path || "unknown path"}`);
+      new import_obsidian30.Notice(`Unsafe material path refused: ${path || "unknown path"}`);
       return false;
     }
     const realPath = resolvedWithin(materialsRoot, fullPath);
     if (!realPath) {
-      new import_obsidian29.Notice(`Unsafe material symlink refused: ${path || "unknown path"}`);
+      new import_obsidian30.Notice(`Unsafe material symlink refused: ${path || "unknown path"}`);
       return false;
     }
     return this.openExternalPath(
@@ -73360,16 +74247,16 @@ var ResourceOpener = class {
     const fullPath = nodePath8.resolve(base, path || "");
     const relative4 = nodePath8.relative(base, fullPath);
     if (!path || relative4.startsWith("..") || nodePath8.isAbsolute(relative4)) {
-      new import_obsidian29.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
+      new import_obsidian30.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
       return false;
     }
     if (!fs7.existsSync(fullPath)) {
-      new import_obsidian29.Notice(`File unavailable: ${path || "unknown path"}`);
+      new import_obsidian30.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
     }
     const realPath = resolvedWithin(base, fullPath);
     if (!realPath) {
-      new import_obsidian29.Notice(`Unsafe vault symlink refused: ${path || "unknown path"}`);
+      new import_obsidian30.Notice(`Unsafe vault symlink refused: ${path || "unknown path"}`);
       return false;
     }
     return this.openPreferredLocalPath(
@@ -73393,29 +74280,29 @@ var ResourceOpener = class {
     if (resource.url) {
       const url = safeWebUrl(resource.url);
       if (!url) {
-        new import_obsidian29.Notice(`Refused an unsupported link: ${String(resource.url).slice(0, 80)}`);
+        new import_obsidian30.Notice(`Refused an unsupported link: ${String(resource.url).slice(0, 80)}`);
         return false;
       }
       return Promise.resolve(import_electron2.shell.openExternal(url.href)).catch(() => {
-        new import_obsidian29.Notice("Could not open the link in your browser.");
+        new import_obsidian30.Notice("Could not open the link in your browser.");
         return false;
       });
     }
     if (materialPath.trim()) {
-      new import_obsidian29.Notice(resource.material_exists === false ? `File unavailable: ${materialPath.trim()}` : "Choose an exact file from this material collection.");
+      new import_obsidian30.Notice(resource.material_exists === false ? `File unavailable: ${materialPath.trim()}` : "Choose an exact file from this material collection.");
     } else if (vaultPath.trim().toLowerCase().startsWith("material://")) {
-      new import_obsidian29.Notice(`Refused an unresolved material link: ${vaultPath.trim().slice(0, 80)}`);
+      new import_obsidian30.Notice(`Refused an unresolved material link: ${vaultPath.trim().slice(0, 80)}`);
     } else if (vaultPath.trim()) {
-      new import_obsidian29.Notice("Choose an exact file from this vault collection.");
+      new import_obsidian30.Notice("Choose an exact file from this vault collection.");
     }
     return false;
   }
   copyText(value) {
     try {
       void navigator.clipboard.writeText(value);
-      new import_obsidian29.Notice(`Copied ${value}`);
+      new import_obsidian30.Notice(`Copied ${value}`);
     } catch (_) {
-      new import_obsidian29.Notice(value);
+      new import_obsidian30.Notice(value);
     }
   }
 };
@@ -74012,7 +74899,7 @@ function restoreBlockedNotice(classification) {
       return "LearningOS found an unreadable record of an unfinished write and will not send anything until it is reviewed. Open Diagnostics \u2192 Gateway recovery.";
   }
 }
-var LearningOSUI = class extends import_obsidian30.Plugin {
+var LearningOSUI = class extends import_obsidian31.Plugin {
   lastAiPrompt = "";
   /** Set when startup found an unusable record; the app registers read-only. */
   recoveryBlocked = false;
@@ -74646,7 +75533,7 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
   /** Every Notice the gateway and recovery paths raise goes through here. */
   notify(message2) {
     if (!this.isLifecycleActive()) return;
-    new import_obsidian30.Notice(message2);
+    new import_obsidian31.Notice(message2);
   }
   /**
    * Finish, or refuse to finish, whatever the last session left in flight.
@@ -74906,7 +75793,7 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
   async archiveStaleRecovery() {
     const state = this.recovery.state;
     if (!canArchiveStaleRecovery(state)) {
-      new import_obsidian30.Notice("Only a verified stale unconfirmed request can be archived.");
+      new import_obsidian31.Notice("Only a verified stale unconfirmed request can be archived.");
       return;
     }
     const { evidence: evidence2, validatedEntry, validatedPrepare, error: storedReason } = state;
@@ -75015,7 +75902,7 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
     });
     this.refreshRecoveryBlocked();
     this.redrawApplicationViews();
-    new import_obsidian30.Notice(
+    new import_obsidian31.Notice(
       this.recovery.unresolved ? "Recovery state updated; open Diagnostics \u2192 Gateway recovery for details." : "Stale unresolved request archived as non-executable evidence; canonical writes are unblocked."
     );
   }
@@ -75027,30 +75914,30 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
   async retryRecoveredWrite() {
     if (this.settingsCoordinator?.startupFault) {
       this.recoveryBlocked = true;
-      new import_obsidian30.Notice(startupIntegrityNotice(this.settingsCoordinator.startupFault));
+      new import_obsidian31.Notice(startupIntegrityNotice(this.settingsCoordinator.startupFault));
       return;
     }
     if (this.settingsCoordinator?.uncertainty) {
       this.recoveryBlocked = true;
-      new import_obsidian30.Notice("LearningOS cannot replay or settle recovery while a prior plugin settings publication is unverified. Restart Obsidian to re-verify settings from disk.");
+      new import_obsidian31.Notice("LearningOS cannot replay or settle recovery while a prior plugin settings publication is unverified. Restart Obsidian to re-verify settings from disk.");
       return;
     }
     if (!this.recovery.unresolved) {
-      new import_obsidian30.Notice("There is no unresolved Gateway write.");
+      new import_obsidian31.Notice("There is no unresolved Gateway write.");
       return;
     }
     const state = this.recovery.state;
     if (state.kind === "archive-corrupt") {
       this.recoveryBlocked = true;
-      new import_obsidian30.Notice(state.error);
+      new import_obsidian31.Notice(state.error);
       return;
     }
     if (state.kind === "malformed") {
-      new import_obsidian30.Notice("The stored record is unreadable, so LearningOS cannot replay it. It is kept exactly as written.");
+      new import_obsidian31.Notice("The stored record is unreadable, so LearningOS cannot replay it. It is kept exactly as written.");
       return;
     }
     if (state.kind === "restore-blocked") {
-      new import_obsidian30.Notice(state.error);
+      new import_obsidian31.Notice(state.error);
       return;
     }
     if (state.kind === "ai-prepare") {
@@ -75108,7 +75995,7 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
       });
       this.refreshRecoveryBlocked();
       if (!this.recovery.unresolved) this.redrawApplicationViews();
-      new import_obsidian30.Notice("The recovered Gateway write is settled.");
+      new import_obsidian31.Notice("The recovered Gateway write is settled.");
     } catch (error) {
       this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
@@ -75118,19 +76005,19 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
           message: errorMessage4(error)
         });
       }
-      new import_obsidian30.Notice(errorMessage4(error));
+      new import_obsidian31.Notice(errorMessage4(error));
     }
   }
   /** Re-check Core read-only evidence for `unavailable` or `inconsistent-confirmation` restore blocks. */
   async recheckRestoredEvidence() {
     const state = this.recovery.state;
     if (state.kind !== "restore-blocked" || state.classification !== "unavailable" && state.classification !== "inconsistent-confirmation") {
-      new import_obsidian30.Notice("No re-checkable restore evidence is pending.");
+      new import_obsidian31.Notice("No re-checkable restore evidence is pending.");
       return;
     }
     const { classification, evidence: evidence2, validatedEntry, validatedPrepare } = state;
     if (!validatedEntry && !validatedPrepare) {
-      new import_obsidian30.Notice("The stored restore evidence could not be validated locally and cannot be queried.");
+      new import_obsidian31.Notice("The stored restore evidence could not be validated locally and cannot be queried.");
       return;
     }
     try {
@@ -75203,13 +76090,13 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
       });
       this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
-      new import_obsidian30.Notice(
+      new import_obsidian31.Notice(
         this.recovery.unresolved ? "Core evidence was updated; open Diagnostics \u2192 Gateway recovery for next steps." : "Core confirmed the prior write and LearningOS settled recovery."
       );
     } catch (error) {
       this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
-      new import_obsidian30.Notice(errorMessage4(error));
+      new import_obsidian31.Notice(errorMessage4(error));
     }
   }
   /**
@@ -75357,7 +76244,7 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
     this.gateway.assertLifecycleActive();
     let rebuildError = null;
     if (observed !== confirmation.snapshot_after) {
-      new import_obsidian30.Notice("LearningOS is rebuilding the projection so the confirmed write becomes visible.");
+      new import_obsidian31.Notice("LearningOS is rebuilding the projection so the confirmed write becomes visible.");
       try {
         await this.gateway.call(["generate"], { expectJson: false });
       } catch (error) {
@@ -75401,7 +76288,7 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
       );
     }
     if (observed !== confirmation.snapshot_after) {
-      new import_obsidian30.Notice("Recovered the prior write; newer canonical changes are also present.");
+      new import_obsidian31.Notice("Recovered the prior write; newer canonical changes are also present.");
     }
     await this.recovery.settleConfirmed(owner);
     this.refreshRecoveryBlocked();
@@ -75491,7 +76378,7 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
    * draft stays intact for one deliberate reconciliation and retry.
    */
   async refreshAfterConflict() {
-    new import_obsidian30.Notice("Canonical files changed since this view loaded \u2014 refreshing them. Your draft was kept; review it before retrying.");
+    new import_obsidian31.Notice("Canonical files changed since this view loaded \u2014 refreshing them. Your draft was kept; review it before retrying.");
     await this.gateway.call(["generate"], { expectJson: false });
     await this.reloadStore();
   }
@@ -75503,9 +76390,9 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
         await this.gateway.call(["generate"], { expectJson: false });
         await this.reloadStore();
       });
-      new import_obsidian30.Notice("LearningOS projection rebuilt.");
+      new import_obsidian31.Notice("LearningOS projection rebuilt.");
     } catch (error) {
-      new import_obsidian30.Notice(errorMessage4(error));
+      new import_obsidian31.Notice(errorMessage4(error));
     }
   }
   async reviewSessionEnd() {
@@ -75520,7 +76407,7 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
       }).open();
       return review2;
     } catch (error) {
-      new import_obsidian30.Notice(errorMessage4(error));
+      new import_obsidian31.Notice(errorMessage4(error));
       return null;
     }
   }
@@ -75538,7 +76425,7 @@ var LearningOSUI = class extends import_obsidian30.Plugin {
     if (leaf && originLeaf) {
       this.resources.returnWhenClosed(leaf, originLeaf, focusId);
       if (returnLabel) {
-        new import_obsidian30.Notice(`Opened ${view.mode === "preview" ? "read-only" : "for editing"} \u2014 close this tab to return to ${returnLabel}.`);
+        new import_obsidian31.Notice(`Opened ${view.mode === "preview" ? "read-only" : "for editing"} \u2014 close this tab to return to ${returnLabel}.`);
       }
     }
     return leaf;
@@ -75632,7 +76519,7 @@ The active file is supplementary context only. Use only action-specific Learning
     if (agent?.sendToChat) await agent.sendToChat(prompt);
     else {
       this.copyText(prompt);
-      new import_obsidian30.Notice("Scoped prompt copied. Open Agentic Copilot to continue.");
+      new import_obsidian31.Notice("Scoped prompt copied. Open Agentic Copilot to continue.");
     }
     return prompt;
   }

@@ -30,14 +30,21 @@ export interface HomeResumePointer {
 
 export type HomePlugin = Pick<
   AppSurface,
+  | 'abilityHorizon'
+  | 'askAiScoped'
+  | 'gateway'
   | 'generate'
+  | 'listAbilityDrafts'
+  | 'mutate'
   | 'settings'
   | 'router'
   | 'store'
 > & {
   readonly nav: Pick<
     AppNavigator,
+    | 'openAtlas'
     | 'openCapture'
+    | 'openGarden'
     | 'openGlobalSearch'
     | 'openLearn'
     | 'openModule'

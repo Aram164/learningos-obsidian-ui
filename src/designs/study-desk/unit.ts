@@ -37,17 +37,17 @@ function materialsLine(stage: StageRecordView): string {
   return [plural(stage.resources.length, 'material'), need ? `${need} required` : ''].filter(Boolean).join(' · ');
 }
 
-function showMode(context: UnitContext, mode: 'plan' | 'materials') {
+function showMode(context: UnitContext, mode: 'plan' | 'materials' | 'notes') {
   setUnitMode(context.view.leaf, context.unit.id, mode);
   context.view.render();
 }
 
-function crumbsFor(context: UnitContext, mode: 'plan' | 'materials' | 'session') {
+function crumbsFor(context: UnitContext, mode: 'plan' | 'materials' | 'notes' | 'session') {
   const { view, unit } = context;
   const module = view.plugin.store.get(unit.moduleId);
   const here = unitLabel(unit.record, module);
   const position = context.studyMap.stages.indexOf(context.stage);
-  const page = mode === 'session' ? `Stage ${position + 1}` : 'Materials';
+  const page = mode === 'session' ? `Stage ${position + 1}` : mode === 'notes' ? 'Notes' : 'Materials';
   return [
     { label: 'Modules', go: () => view.plugin.nav.openModules() },
     { label: moduleName(module), go: () => view.plugin.nav.openModule(unit.moduleId) },
@@ -99,29 +99,35 @@ function openStage(context: UnitContext, stageId: string): void {
   else void context.view.selectStage(stageId);
 }
 
-function renderPlan(context: UnitContext, mode: 'plan' | 'materials'): void {
+function renderPlan(context: UnitContext, mode: 'plan' | 'materials' | 'notes'): void {
   const { view, unit, studyMap } = context;
   const root = deskPage(view.contentEl, 'plan', view.plugin.store);
   const actions = deskHead(root, crumbsFor(context, mode), view);
   button(actions, 'End session', () => view.plugin.reviewSessionEnd(), 'quiet');
   const module = view.plugin.store.get(unit.moduleId);
   const { done } = stageProgress(studyMap.stages);
-  // Title on the left, the lecture's views on the right (Figma C1, C2).
+  // Title on the left, the lecture's views on the right (Figma C1, C2, C5).
   const head = root.createDiv({ cls: 'sd-title-row sd-plan-head' });
   const copy = head.createDiv({ cls: 'sd-title-copy' });
   copy.createEl('h1', { cls: 'sd-title', text: unitLabel(unit.record, module).title });
   const allCritical = studyMap.stages.every((stage) => stage.examCritical);
   copy.createDiv({ cls: 'sd-facts', text: mode === 'materials'
     ? lectureMaterialsFacts(context.materials(), context.durable.stages.length)
-    : [
-      plural(studyMap.stages.length, 'stage'),
-      `${done} done`,
-      allCritical ? 'every stage exam-critical' : '',
-      plural(context.materials().length, 'material'),
-    ].filter(Boolean).join(' · ') });
-  filterTabs(head.createDiv({ cls: 'sd-title-tools' }), 'Plan view', [['plan', 'Stages'], ['materials', 'Materials']] as const, mode, (next) => {
-    showMode(context, next);
-  });
+    : mode === 'notes'
+      ? `${plural(view.plugin.store.unitNoteSections(unit.id).length, 'recorded note section')} · ${plural(studyMap.stages.length, 'stage')}`
+      : [
+        plural(studyMap.stages.length, 'stage'),
+        `${done} done`,
+        allCritical ? 'every stage exam-critical' : '',
+        plural(context.materials().length, 'material'),
+      ].filter(Boolean).join(' · ') });
+  filterTabs(
+    head.createDiv({ cls: 'sd-title-tools' }),
+    'Plan view',
+    [['plan', 'Stages'], ['materials', 'Materials'], ['notes', 'Notes']] as const,
+    mode,
+    (next) => { showMode(context, next); },
+  );
   const layout = root.createDiv({ cls: `sd-plan-layout${mode === 'materials' ? ' is-materials' : ''}` });
   const main = layout.createDiv({ cls: 'sd-plan-main' });
   if (context.temporary) {
@@ -134,8 +140,79 @@ function renderPlan(context: UnitContext, mode: 'plan' | 'materials'): void {
     });
     return;
   }
+  if (mode === 'notes') {
+    renderLectureNotes(main, layout.createDiv({ cls: 'sd-side' }), context);
+    return;
+  }
   renderRoute(main, context);
   renderPlanSide(layout, context);
+}
+
+/** Figma C5: Notes tab for the lecture — session note, stage notes, kit & records. */
+function renderLectureNotes(main: HTMLElement, side: HTMLElement, context: UnitContext): void {
+  const { view, unit, studyMap } = context;
+  const { store, nav } = view.plugin;
+
+  const draft = view.plugin.getUnitNoteDraft(unit.id, studyMap.stages.map((row) => row.record));
+  const hasDraft = typeof draft.text === 'string' && draft.text.trim().length > 0;
+  const sessionCard = main.createDiv({ cls: 'sd-card sd-notes-session-card' });
+  const sessionHead = sessionCard.createDiv({ cls: 'sd-section-head' });
+  sessionHead.createEl('h2', { cls: 'sd-heading', text: 'Session note' });
+  button(
+    sessionHead,
+    hasDraft ? 'Continue draft' : 'Write the note',
+    () => view.plugin.openUnitNote(unit.record, studyMap.record),
+    'cta',
+  );
+  if (hasDraft) {
+    sessionCard.createDiv({ cls: 'sd-row-facts', text: 'Unsaved draft kept locally until recorded.' });
+    sessionCard.createEl('p', { cls: 'sd-reading', text: draft.text.trim().slice(0, 360) });
+  } else {
+    sessionCard.createEl('p', {
+      cls: 'sd-note',
+      text: 'Keep one running session note for this lecture. Your notes stay linked to the lecture and stages.',
+    });
+  }
+
+  const sections = store.unitNoteSections(unit.id);
+  const stageNotes = main.createDiv({ cls: 'sd-notes-stages' });
+  stageNotes.createEl('h2', { cls: 'sd-heading', text: 'Stage notes' });
+  const sheet = stageNotes.createDiv({ cls: 'sd-sheet' });
+  studyMap.stages.forEach((row, index) => {
+    const matching = sections.filter((entry) => entry.stage_ids.includes(row.id));
+    const noteRow = deskRow(sheet, 'sd-note-stage-row', `Open stage ${index + 1}: ${row.title}`, () => openStage(context, row.id));
+    noteRow.createSpan({ cls: 'sd-unit-number', text: String(index + 1) });
+    const copy = noteRow.createSpan({ cls: 'sd-row-copy' });
+    copy.createSpan({ cls: 'sd-unit-title', text: row.title });
+    copy.createSpan({
+      cls: 'sd-row-facts',
+      text: matching.length
+        ? `${plural(matching.length, 'note section')} recorded`
+        : 'No note recorded for this stage yet',
+    });
+    chevron(noteRow);
+  });
+
+  const artifacts = readArtifacts(unit.record.artifacts);
+  const kit = artifacts.named.flatMap(([key, id]) => {
+    const record = store.get(id);
+    return record ? [{ key, record }] : [];
+  });
+  if (kit.length) {
+    const group = sideGroup(side, 'Lecture kit');
+    const glyphs: Record<string, string> = { ultimate_reference: 'file-text', exercise_bank: 'list-checks', mock_exam: 'graduation-cap' };
+    for (const { key, record } of kit) {
+      const label = key === 'ultimate_reference' ? 'Reference note' : artifactLabel(key);
+      const row = deskRow(group, 'sd-kit-card', `${label}: ${asLabel(record)}`, () => nav.openRecord(record));
+      icon(row.createSpan({ cls: 'sd-kit-icon' }), glyphs[key] ?? 'file-text');
+      const copy = row.createSpan({ cls: 'sd-row-copy' });
+      copy.createEl('strong', { text: label });
+      copy.createSpan({ cls: 'sd-row-facts', text: asLabel(record) });
+      chevron(row);
+    }
+  }
+  const recordsGroup = sideGroup(side, 'Records & attachments');
+  view.renderArtifacts(recordsGroup, unit);
 }
 
 function renderRoute(parent: HTMLElement, context: UnitContext): void {
@@ -220,8 +297,9 @@ function renderPlanSide(layout: HTMLElement, context: UnitContext): void {
     const group = sideGroup(side, 'Concepts in this lecture');
     const chips = group.createDiv({ cls: 'sd-concept-chips' });
     for (const { id, title } of concepts) {
-      button(chips, title, () => nav.openAtlas({ concept: id, lens: 'prerequisites' }), 'quiet').addClass('sd-concept-chip');
+      button(chips, title, () => nav.openAtlas({ concept: id, module: unit.moduleId, lens: 'prerequisites' }), 'quiet').addClass('sd-concept-chip');
     }
+    textLink(group, 'Open module map in Atlas', () => nav.openAtlas({ concept: null, module: unit.moduleId, lens: 'prerequisites' }));
   }
 
   const artifacts = readArtifacts(unit.record.artifacts);
@@ -291,6 +369,26 @@ function renderSession(context: UnitContext): void {
     else label.createSpan({ cls: 'sd-strip-number', text: String(index + 1) });
     label.createSpan({ cls: 'sd-strip-title', text: row.title });
     tab.addEventListener('click', () => { void view.selectStage(row.id); });
+  });
+
+  // Compact stage picker for narrow Obsidian panes (<760px, Figma D4).
+  const compactPicker = root.createDiv({ cls: 'sd-compact-stage-picker' });
+  const pickerLabel = compactPicker.createEl('label', { cls: 'sd-row-facts', text: 'Stage' });
+  const pickerSelect = pickerLabel.createEl('select', {
+    cls: 'sd-compact-stage-select',
+    attr: { 'aria-label': 'Jump to stage' },
+  });
+  studyMap.stages.forEach((row, index) => {
+    const opt = pickerSelect.createEl('option', {
+      text: `${index + 1}. ${row.title}`,
+      attr: { value: row.id },
+    });
+    if (row.id === stage.id) opt.selected = true;
+  });
+  pickerSelect.addEventListener('change', () => {
+    if (pickerSelect.value && pickerSelect.value !== stage.id) {
+      void view.selectStage(pickerSelect.value);
+    }
   });
 
   const book = root.createDiv({ cls: 'sd-book-spread' });
@@ -419,6 +517,14 @@ function renderSession(context: UnitContext): void {
       textLink(group, 'Open in Atlas', () => view.plugin.nav.openAtlas({ concept: concept.id, lens: 'prerequisites' }));
     }
   }
+  const sessionDraft = view.plugin.getUnitNoteDraft(unit.id, studyMap.stages.map((row) => row.record));
+  const stageNoteGroup = sideGroup(right, 'Stage note');
+  if (typeof sessionDraft.text === 'string' && sessionDraft.text.trim()) {
+    stageNoteGroup.createEl('p', { cls: 'sd-note', text: sessionDraft.text.trim().slice(0, 180) });
+  } else {
+    stageNoteGroup.createEl('p', { cls: 'sd-note', text: 'Keep a brief proof or takeaway while working this stage.' });
+  }
+  textLink(stageNoteGroup, 'Open note composer', () => view.plugin.openUnitNote(unit.record, studyMap.record));
   view.renderStageContext(disclosure(right, 'Stage notes and history', 'sd-side-disclosure'), unit, studyMap, stage);
 
   const foot = book.createDiv({ cls: 'sd-spread-foot' });
