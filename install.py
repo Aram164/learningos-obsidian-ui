@@ -1333,6 +1333,54 @@ def _hosted_run(repository: str, run_id: str, expected_sha: str | None,
     return data
 
 
+def _grouped_pair_proof(job: dict, receipt: dict, rows: list[str]) -> dict[str, list[str]]:
+    """gh can label the entire job UNKNOWN STEP when the archive has no per-step files.
+
+    Recover only the two pinned checkout groups and the receipt verification command.
+    Require the named hosted steps, their time windows and the exact action inputs.
+    The caller still checks each git result and the complete verification object.
+    """
+    checkout = "##[group]Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
+    verify = "##[group]Run .venv/bin/python tools/release_pair_receipt.py verify " + chr(92)
+    expected = [
+        (checkout, "Check out Core at the exact SHA", "Aram164/LearningOS", "repository", receipt["core_sha"]),
+        (checkout, "Check out UI at the exact SHA", "Aram164/learningos-obsidian-ui", "obsidian-ui", receipt["ui_sha"]),
+    ]
+    if job["name"] == "gate":
+        expected.append((verify, "Verify the assembled artifact against its own receipt", "", "", ""))
+    groups: list[list[tuple[str, str]]] = []
+    for row in rows:
+        stamp, _, line = row.partition(" ")
+        if line.startswith("##[group]Run "):
+            groups.append([])
+        if groups:
+            groups[-1].append((stamp, line))
+    selected = [group for group in groups if group[0][1].startswith((
+        "##[group]Run actions/checkout@", "##[group]Run .venv/bin/python tools/release_pair_receipt.py verify",
+    ))]
+    if len(selected) != len(expected):
+        raise PluginAssetsError("hosted checkout or receipt group missing or ambiguous")
+    proof = {}
+    for group, (command, name, repo, path, sha) in zip(selected, expected):
+        steps = [s for s in job["steps"] if s["name"] == name]
+        if len(steps) != 1 or group[0][1] != command:
+            raise PluginAssetsError("hosted checkout or receipt step mismatch")
+        start, end = steps[0].get("startedAt"), steps[0].get("completedAt")
+        if not start or not end or any(
+            not re.fullmatch(r"[0-9-]{10}T[0-9:]{8}(?:[.][0-9]+)?Z", stamp)
+            or not start <= stamp[:19] + "Z" <= end for stamp, _ in group
+        ):
+            raise PluginAssetsError("hosted checkout or receipt outside the named step")
+        lines = [line for _, line in group]
+        if repo:
+            for field, value in (("  repository: ", repo), ("  path: ", path), ("  ref: ", sha),
+                                 ("Syncing repository: ", repo)):
+                if [line for line in lines if line.startswith(field)] != [field + value]:
+                    raise PluginAssetsError("hosted checkout inputs do not match the receipt")
+        proof[name] = lines
+    return proof
+
+
 def _pair_job_proof(run: dict, receipt: dict, job_name: str,
                     required_steps: set[str], extra_steps: set[str]) -> dict[str, list[str]]:
     jobs = [job for job in run["jobs"] if job.get("name") == job_name]
@@ -1353,11 +1401,16 @@ def _pair_job_proof(run: dict, receipt: dict, job_name: str,
         raise PluginAssetsError(f"hosted release-pair {job_name} logs could not be read")
     proof: dict[str, list[str]] = {}
     selected = {*checkout_steps, *extra_steps}
+    unlabelled = []
     for line in logs.stdout.splitlines():
         # gh identifies the workflow job and step before the timestamp.
         fields = line.split("\t", 2)
         if len(fields) == 3 and fields[0] == job_name and fields[1] in selected:
             proof.setdefault(fields[1], []).append(fields[2].partition(" ")[2])
+        if len(fields) == 3 and fields[:2] == [job_name, "UNKNOWN STEP"]:
+            unlabelled.append(fields[2])
+    if unlabelled and len(unlabelled) == len(logs.stdout.splitlines()):
+        proof = _grouped_pair_proof(jobs[0], receipt, unlabelled)
     for step, expected in checkout_steps.items():
         lines = proof.get(step, [])
         observed = [result for command, result in zip(lines, lines[1:])

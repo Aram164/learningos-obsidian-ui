@@ -1368,12 +1368,36 @@ class AcceptedArtifactTests(unittest.TestCase):
             ))
 
         metadata = {"path": ".github/workflows/release-pair.yml"}
+        # Job-only archives expose no labelled steps through gh. Require exact
+        # action inputs, actual git observations and the receipt in its own group.
+        timed_jobs = [{**hosted["jobs"][0], "steps": [
+            {**step, "startedAt": "2026-12-14T04:21:47Z", "completedAt": "2026-12-14T04:21:49Z"}
+            for step in hosted["jobs"][0]["steps"]
+        ]}]
+        checkout = "##[group]Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
+        git = "[command]/usr/bin/git log -1 --format=%H"
+        unlabelled = "\n".join(f"gate\tUNKNOWN STEP\t2026-12-14T04:21:48.120Z {line}" for line in [
+            checkout, "  path: repository", "  repository: Aram164/LearningOS", f"  ref: {core}",
+            "Syncing repository: Aram164/LearningOS", git, core,
+            checkout, "  path: obsidian-ui", "  repository: Aram164/learningos-obsidian-ui", f"  ref: {ui}",
+            "Syncing repository: Aram164/learningos-obsidian-ui", git, ui,
+            "##[group]Run .venv/bin/python tools/release_pair_receipt.py verify " + chr(92), verified,
+        ])
         failed_gate = [{**hosted["jobs"][0], "conclusion": "failure"}]
         skipped_step = [{**hosted["jobs"][0], "steps": [
             {"name": step, "conclusion": "skipped" if step == receipt_step else "success"} for step in steps
         ]}]
         for attempt, gate_log, refusal, overrides, other_path in (
             (1, logs(core, ui, verified), None, {}, None),
+            (1, unlabelled, None, {"jobs": timed_jobs}, None),
+            (1, unlabelled, "outside", {}, None),
+            (1, unlabelled.replace("04:21:48", "04:21:50"), "outside", {"jobs": timed_jobs}, None),
+            (1, unlabelled.replace("path: repository", "path: other"), "checkout", {"jobs": timed_jobs}, None),
+            (1, unlabelled.replace(f"ref: {core}", f"ref: {ui}"), "checkout", {"jobs": timed_jobs}, None),
+            (1, unlabelled.replace("Z " + ui, "Z " + core), "checkout", {"jobs": timed_jobs}, None),
+            (1, unlabelled.replace(verified, "{}"), "receipt verification", {"jobs": timed_jobs}, None),
+            (1, unlabelled + "\n" + unlabelled, "ambiguous", {"jobs": timed_jobs}, None),
+            (1, unlabelled.replace("UNKNOWN STEP", "other", 1), "checkout", {"jobs": timed_jobs}, None),
             (2, logs(core, ui, verified), "attempt", {}, None),
             (1, logs("c" * 40, ui, verified), "checkout", {}, None),
             (1, logs(core, "c" * 40, verified), "checkout", {}, None),
