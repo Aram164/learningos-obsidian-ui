@@ -40345,6 +40345,24 @@ var import_obsidian2 = require("obsidian");
 
 // src/components.ts
 var import_obsidian = require("obsidian");
+
+// src/sorting.ts
+var collator = new Intl.Collator("en", {
+  numeric: true,
+  sensitivity: "variant",
+  caseFirst: "lower"
+});
+function compareStrings(left, right) {
+  return collator.compare(left, right) || (left < right ? -1 : left > right ? 1 : 0);
+}
+function foldCase(value) {
+  return value.toLocaleLowerCase("en");
+}
+function upperCase(value) {
+  return value.toLocaleUpperCase("en");
+}
+
+// src/components.ts
 var import_electron = require("electron");
 
 // src/projection/readers.ts
@@ -40626,7 +40644,7 @@ function workspaceCard(parent, plugin, workspace, moduleContext = null) {
   const units = (workspace.unit_ids || []).map((id) => ({ id, unit: plugin.store.get(id) })).filter((entry) => Boolean(entry.unit)).sort((left, right) => {
     const lo = typeof left.unit.order === "number" ? left.unit.order : Number.MAX_SAFE_INTEGER;
     const ro = typeof right.unit.order === "number" ? right.unit.order : Number.MAX_SAFE_INTEGER;
-    return lo - ro || String(left.unit.title || left.id).localeCompare(String(right.unit.title || right.id), void 0, { numeric: true, sensitivity: "base" });
+    return lo - ro || compareStrings(String(left.unit.title || left.id), String(right.unit.title || right.id));
   });
   for (const { id, unit } of units.slice(0, 3)) {
     button(actions, `Open ${unit.title}`, () => plugin.nav.openUnit(id), "quiet");
@@ -40996,22 +41014,6 @@ var SessionEndModal = class extends import_obsidian2.Modal {
     this.contentEl.empty();
   }
 };
-
-// src/sorting.ts
-var collator = new Intl.Collator("en", {
-  numeric: true,
-  sensitivity: "variant",
-  caseFirst: "lower"
-});
-function compareStrings(left, right) {
-  return collator.compare(left, right) || (left < right ? -1 : left > right ? 1 : 0);
-}
-function foldCase(value) {
-  return value.toLocaleLowerCase("en");
-}
-function upperCase(value) {
-  return value.toLocaleUpperCase("en");
-}
 
 // src/labels/module-short.ts
 var SHORT_LABEL = /^[\p{L}\p{N}][\p{L}\p{N}&.+\- ]{0,9}$/u;
@@ -52389,7 +52391,7 @@ function orderModuleUnits(module2, units) {
       if (leftRank !== void 0 || rightRank !== void 0) {
         return (leftRank ?? Number.MAX_SAFE_INTEGER) - (rightRank ?? Number.MAX_SAFE_INTEGER);
       }
-      return left.order - right.order || left.title.localeCompare(right.title, void 0, { numeric: true, sensitivity: "base" }) || compareStrings(left.title, right.title);
+      return left.order - right.order || compareStrings(left.title, right.title);
     }
   );
 }
@@ -53128,7 +53130,7 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
   let hasStudyEvidence = false;
   for (const modId of conceptModules) {
     const rows2 = [...evidenceFor(graph, modId, conceptId)].sort(
-      (a, b) => evidenceSortKey(a).localeCompare(evidenceSortKey(b))
+      (a, b) => compareStrings(evidenceSortKey(a), evidenceSortKey(b))
     );
     if (!rows2.length) continue;
     hasStudyEvidence = true;
@@ -53265,8 +53267,8 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
     }
   }
   const gardenSeeds = store.gardenEntries().filter((entry) => {
-    const text5 = `${asLabel(entry)} ${asString(entry.summary) ?? ""}`.toLowerCase();
-    return text5.includes(title2.toLowerCase());
+    const text5 = foldCase(`${asLabel(entry)} ${asString(entry.summary) ?? ""}`);
+    return text5.includes(foldCase(title2));
   });
   const gardenGroup = sideGroup(side, "Garden");
   if (gardenSeeds.length) {
@@ -69171,7 +69173,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:d0929506ebb5be44ec03cc206a4f76de5b6241d4e0cdba2f75891ef60c4972be" : "unavailable";
+  return true ? "sha256:affcc59e765ebb0eeb5fc65a55bf103464c6f54849e851018cf64e01725f524f" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;

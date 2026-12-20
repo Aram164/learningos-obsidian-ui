@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { compareStrings } from './sorting';
 import { webUtils } from 'electron';
 import { ICONS } from './constants';
 import type { ProjectionRecord } from './contracts/manifest';
@@ -345,7 +346,7 @@ export function workspaceCard(
     .sort((left, right) => {
       const lo = typeof left.unit.order === 'number' ? left.unit.order : Number.MAX_SAFE_INTEGER;
       const ro = typeof right.unit.order === 'number' ? right.unit.order : Number.MAX_SAFE_INTEGER;
-      return lo - ro || String(left.unit.title || left.id).localeCompare(String(right.unit.title || right.id), undefined, { numeric: true, sensitivity: 'base' });
+      return lo - ro || compareStrings(String(left.unit.title || left.id), String(right.unit.title || right.id));
     });
   for (const { id, unit } of units.slice(0, 3)) {
     button(actions, `Open ${unit.title}`, () => plugin.nav.openUnit(id), 'quiet');

@@ -16,6 +16,7 @@ import { renderPracticeReview } from '../../features/atlas/practice';
 import { newDraft, renderRelationEditor } from '../../features/atlas/relation-editor';
 import type { ModuleConceptEvidence, ProjectionRecord } from '../../contracts/manifest';
 import { asLabel, asString, asText, isRecord } from '../../projection/readers';
+import { compareStrings, foldCase } from '../../sorting';
 import type { AtlasScreenHost } from '../screens';
 import { coverOf, deskHead, deskPage, moduleName, sideGroup, textLink } from './parts';
 import { setUnitMode } from './unit-mode';
@@ -423,7 +424,7 @@ export function renderDeskAtlasConcept(
   let hasStudyEvidence = false;
   for (const modId of conceptModules) {
     const rows = [...evidenceFor(graph, modId, conceptId)].sort((a, b) =>
-      evidenceSortKey(a).localeCompare(evidenceSortKey(b)),
+      compareStrings(evidenceSortKey(a), evidenceSortKey(b)),
     );
     if (!rows.length) continue;
     hasStudyEvidence = true;
@@ -579,8 +580,8 @@ export function renderDeskAtlasConcept(
   }
 
   const gardenSeeds = store.gardenEntries().filter((entry: ProjectionRecord) => {
-    const text = `${asLabel(entry)} ${asString(entry.summary) ?? ''}`.toLowerCase();
-    return text.includes(title.toLowerCase());
+    const text = foldCase(`${asLabel(entry)} ${asString(entry.summary) ?? ''}`);
+    return text.includes(foldCase(title));
   });
   const gardenGroup = sideGroup(side, 'Garden');
   if (gardenSeeds.length) {

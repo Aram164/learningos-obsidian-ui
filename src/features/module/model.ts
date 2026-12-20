@@ -413,7 +413,6 @@ export function orderModuleUnits(
 
       return (
         left.order - right.order
-        || left.title.localeCompare(right.title, undefined, { numeric: true, sensitivity: 'base' })
         || compareStrings(left.title, right.title)
       );
     },
