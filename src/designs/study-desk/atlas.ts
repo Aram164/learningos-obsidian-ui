@@ -290,7 +290,10 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
   const bridgeList = bridges(graph);
   const connGroup = sideGroup(side, 'See connections');
   if (bridgeList.length) {
-    connGroup.createDiv({ cls: 'sd-row-facts', text: `${plural(bridgeList.length, 'concept')} appear across multiple modules.` });
+    connGroup.createDiv({
+      cls: 'sd-row-facts',
+      text: `${bridgeList.length} ${bridgeList.length === 1 ? 'concept appears' : 'concepts appear'} across multiple modules.`,
+    });
     const chips = connGroup.createDiv({ cls: 'sd-concept-chips' });
     for (const item of bridgeList.slice(0, 5)) {
       button(chips, item.concept.label, () => view.go({ concept: item.concept.id, module: null, lens: 'prerequisites' }), 'quiet')
@@ -341,7 +344,7 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
   abGroup.createEl('p', {
     cls: 'sd-note',
     text: brief
-      ? `${plural(brief.abilities.length, 'ability')} tracked in your horizon.`
+      ? `${brief.abilities.length} ${brief.abilities.length === 1 ? 'ability' : 'abilities'} tracked in your horizon.`
       : 'See what your concepts prepare you to do.',
   });
   textLink(abGroup, 'Open Ability map', () => nav.openAbilities());

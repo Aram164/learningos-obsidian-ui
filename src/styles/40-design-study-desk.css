@@ -187,6 +187,7 @@ body.los-ui-study-desk {
   }
   .sd-toolbar {
     display: flex;
+    flex: none;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
@@ -337,36 +338,39 @@ body.los-ui-study-desk {
   }
   .sd-search-none { padding: 8px; }
 
-  /* ── The hero: one filled block ───────────────────────────────────────── */
+  /* ── The hero: Figma V3-D raised warm card ────────────────────────────── */
   .sd-hero {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
     justify-content: space-between;
     gap: 16px 32px;
-    padding: 36px 34px 32px 38px;
-    border-radius: 20px;
-    background: var(--los-accent);
-    box-shadow: 0 14px 36px var(--los-shadow-soft);
-    color: var(--los-on-accent);
+    padding: 26px 28px 24px 28px;
+    border: 1px solid var(--los-rule);
+    border-left: 4px solid var(--sd-cover, var(--los-accent));
+    border-radius: 16px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--los-shadow-raised);
+    color: var(--los-ink);
   }
   .sd-hero-copy { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-  .sd-hero-kicker { font-size: 13px; font-weight: 600; }
-  .sd-hero-title { margin: 4px 0 0; color: inherit; font-family: var(--sd-serif); font-size: 40px; font-weight: 500; line-height: 48px; letter-spacing: 0; }
-  .sd-hero-facts { font-size: 13px; opacity: .9; }
+  .sd-hero-kicker { color: var(--los-ink-soft); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+  .sd-hero-title { margin: 2px 0 0; color: var(--los-ink); font-family: var(--sd-serif); font-size: 34px; font-weight: 500; line-height: 42px; letter-spacing: 0; }
+  .sd-hero-facts { color: var(--los-ink-soft); font-size: 13px; }
   .sd-hero-action { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 8px; }
-  .sd-hero-note { max-width: 260px; font-size: 12px; text-align: right; opacity: .9; }
+  .sd-hero-note { max-width: 260px; color: var(--los-ink-soft); font-size: 12px; text-align: right; }
   .los-root .sd-hero-button, .los-root .sd-hero-button:hover {
-    background: var(--los-on-accent);
+    background: var(--los-accent);
     box-shadow: 0 1px 2px var(--los-shadow-soft);
-    color: var(--los-accent);
+    color: var(--los-on-accent);
     font-weight: 600;
   }
-  .sd-hero .sd-bars { margin-top: 12px; width: min(420px, 100%); gap: 5px; }
-  .sd-hero .sd-bar { flex: 1 1 0; width: auto; height: 3px; background: color-mix(in srgb, var(--los-on-accent) 28%, transparent); }
-  .sd-hero .sd-bar.is-done { background: color-mix(in srgb, var(--los-on-accent) 72%, transparent); }
-  .sd-hero .sd-bar.is-current { background: var(--los-on-accent); }
-  .sd-hero.is-empty { align-items: center; background: var(--los-paper-2); box-shadow: 0 2px 14px var(--los-shadow-soft); color: var(--los-ink); }
+  .los-root .sd-hero-button:hover { background: var(--los-accent-strong); }
+  .sd-hero .sd-bars { margin-top: 10px; width: min(420px, 100%); gap: 5px; }
+  .sd-hero .sd-bar { flex: 1 1 0; width: auto; height: 4px; background: var(--los-paper-3); }
+  .sd-hero .sd-bar.is-done { background: var(--los-success); }
+  .sd-hero .sd-bar.is-current { background: var(--los-accent); }
+  .sd-hero.is-empty { align-items: center; background: var(--los-paper-2); box-shadow: var(--los-shadow-raised); color: var(--los-ink); }
   .sd-hero.is-empty .sd-hero-facts { color: var(--los-ink-soft); opacity: 1; }
   .sd-hero.is-empty .sd-hero-kicker { color: var(--los-accent); }
 
@@ -579,8 +583,8 @@ body.los-ui-study-desk {
   .sd-grid-mark.is-required { background: var(--los-accent); box-shadow: none; }
 
   /* ── Session: an open book ────────────────────────────────────────────── */
-  .sd-session { gap: 8px; padding-bottom: 14px; }
-  .sd-strip { display: flex; gap: 12px; padding: 4px 4px 8px; overflow-x: auto; }
+  .sd-session { gap: 10px; padding-bottom: 14px; }
+  .sd-strip { display: flex; flex: none; gap: 12px; padding: 4px 4px 8px; overflow-x: auto; }
   .sd-strip-tab {
     display: flex;
     flex: 1 1 0;
@@ -1461,7 +1465,8 @@ body.los-ui-study-desk {
   .sd-notes-stages { display: flex; flex-direction: column; gap: 10px; }
   .sd-note-stage-row { align-items: center; }
 
-  .sd-compact-stage-picker { display: none; }
+  .sd-compact-stage-picker { display: none; flex: none; }
+  .sd-page .los-section { margin: 0; max-width: none; width: 100%; }
   .sd-compact-stage-select {
     height: 28px;
     padding: 0 10px;

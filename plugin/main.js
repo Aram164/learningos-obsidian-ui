@@ -52977,9 +52977,10 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
     }
     jump.addEventListener("click", () => view.go({ concept: targetId }));
     const foot = card.createDiv({ cls: "sd-atlas-rel-foot" });
+    const evLabel = edge.evidenceState === "verified" ? "Verified" : edge.evidenceState === "stale" ? "Stale citation" : edge.evidenceState === "disputed" ? "Disputed" : "Uncited";
     foot.createSpan({
       cls: `sd-chip${edge.evidenceState === "verified" ? " is-success" : ""}`,
-      text: edge.evidenceState === "verified" ? "Verified" : edge.evidenceState
+      text: evLabel
     });
     const inspectBtn = textLink(foot, "Inspect", () => {
       view.inspectorOrigin = `relation:${edge.id}`;
@@ -54051,7 +54052,10 @@ function renderDeskAtlasHome(view, graph) {
   const bridgeList = bridges(graph);
   const connGroup = sideGroup(side, "See connections");
   if (bridgeList.length) {
-    connGroup.createDiv({ cls: "sd-row-facts", text: `${plural(bridgeList.length, "concept")} appear across multiple modules.` });
+    connGroup.createDiv({
+      cls: "sd-row-facts",
+      text: `${bridgeList.length} ${bridgeList.length === 1 ? "concept appears" : "concepts appear"} across multiple modules.`
+    });
     const chips = connGroup.createDiv({ cls: "sd-concept-chips" });
     for (const item of bridgeList.slice(0, 5)) {
       button(chips, item.concept.label, () => view.go({ concept: item.concept.id, module: null, lens: "prerequisites" }), "quiet").addClass("sd-concept-chip");
@@ -54094,7 +54098,7 @@ function renderDeskAtlasHome(view, graph) {
   const abGroup = sideGroup(side, "Abilities");
   abGroup.createEl("p", {
     cls: "sd-note",
-    text: brief ? `${plural(brief.abilities.length, "ability")} tracked in your horizon.` : "See what your concepts prepare you to do."
+    text: brief ? `${brief.abilities.length} ${brief.abilities.length === 1 ? "ability" : "abilities"} tracked in your horizon.` : "See what your concepts prepare you to do."
   });
   textLink(abGroup, "Open Ability map", () => nav.openAbilities());
 }
@@ -69167,7 +69171,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:42b5b480804c7b1a91fbcc4489609e55adc0a8b5031788f62da60d5e705d43a7" : "unavailable";
+  return true ? "sha256:d0929506ebb5be44ec03cc206a4f76de5b6241d4e0cdba2f75891ef60c4972be" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;

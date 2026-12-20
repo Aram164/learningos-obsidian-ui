@@ -35,8 +35,22 @@ plugin.runLos = (args, callback) => {
   if (result) callback(null, JSON.stringify(result), '');
   else callback(new Error('This read-only design preview has no Core connection for that action.'), '', 'Preview action unavailable');
 };
-// The preview has no materials folder to browse.
-Object.assign(plugin, { listMaterialFolder: () => [], isMaterialFolder: () => false, materialFolderCount: () => 0 });
+// The preview has no materials folder or host filesystem to inspect.
+Object.assign(plugin, {
+  listMaterialFolder: () => [],
+  isMaterialFolder: () => false,
+  materialFolderCount: () => 0,
+  readBuildInfo: () => ({
+    source_fingerprint: 'preview',
+    manifest_contract_version: 24,
+    ui_version: 'preview',
+    built_at: 'preview',
+    core_revision: 'preview',
+    core_dirty: false,
+    source_dirty: false,
+  }),
+  resolvePython: () => ({ command: 'python3', source: 'preview', exists: true }),
+});
 globalThis.__plugin = plugin;
 globalThis.__notices = [];
 await plugin.onload();

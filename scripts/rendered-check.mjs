@@ -344,9 +344,10 @@ const INVARIANTS = [
     id: 'INV-1', catching: 'F1, F2', optional: false,
     title: 'Atlas relation card lays its stacked children out in one grid track',
     async run(ctx) {
+      // Classic shared Atlas shell; Study Desk renders v3 Atlas (INV-19, INV-20).
       const parts = [];
       let pass = true;
-      for (const design of ctx.designs) {
+      for (const design of [BASE_VIEWS]) {
         const page = await ctx.load(design, 1200);
         await ctx.surface(page, design, 1200, 'atlas-concept-bayes', OPEN_ATLAS_CONCEPT,
           "document.querySelectorAll('#main .los-atlas-connection').length > 0", '#main .los-atlas-connection');
@@ -375,10 +376,11 @@ const INVARIANTS = [
     id: 'INV-2', catching: 'F1', optional: false,
     title: 'Atlas relation cards never clip their children and the inspector keeps its 280px floor',
     async run(ctx) {
+      // Classic shared Atlas shell; Study Desk renders v3 Atlas (INV-19, INV-20).
       const widths = [981, 1100, 1200, 1440];
       const parts = [];
       let pass = true;
-      for (const design of ctx.designs) {
+      for (const design of [BASE_VIEWS]) {
         const facts = [];
         for (const width of widths) {
           const page = await ctx.load(design, width);
@@ -407,9 +409,10 @@ const INVARIANTS = [
     id: 'INV-3', catching: 'F7', optional: false,
     title: 'Compact Atlas keeps Recently visited reachable (place rail hidden, select offers it)',
     async run(ctx) {
+      // Classic shared Atlas shell; Study Desk renders v3 Atlas (INV-19, INV-20).
       const parts = [];
       let pass = true;
-      for (const design of ctx.designs) {
+      for (const design of [BASE_VIEWS]) {
         const facts = [];
         const rail = {};
         const optionsAt = {};
@@ -836,6 +839,172 @@ const INVARIANTS = [
     },
   },
   ...headingGuards(),
+  {
+    id: 'INV-18', catching: 'X-02 Lamplight dark palette', optional: false, onlyDesigns: DESIGNS,
+    title: 'Lamplight dark mode renders true warm dark paper (#1a1411) and readable cream ink (#f4eadf)',
+    async run(ctx) {
+      const parts = []; let pass = true;
+      for (const design of ctx.designs) {
+        const page = await ctx.load(design, 1200, 1416, 900, '&theme=dark', false);
+        await ctx.surface(page, design, 1200, 'home-dark', OPEN_HOME, "document.querySelector('#main .sd-page')");
+        const m = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+          const root = document.querySelector('#main .sd-page');
+          const cs = getComputedStyle(root);
+          const el = document.documentElement;
+          return { bg: cs.backgroundColor, color: cs.color, sw: el.scrollWidth, cw: el.clientWidth };
+        })())`));
+        await ctx.surface(page, design, 1200, 'atlas-home-dark', OPEN_ATLAS_ENTRY, "document.querySelector('#main .sd-atlas-mod-card')");
+        const ok = m.bg === 'rgb(26, 20, 17)' && m.color === 'rgb(244, 234, 223)' && m.sw <= m.cw + TOLERANCE;
+        if (!ok) pass = false;
+        parts.push(`${design}: bg=${m.bg} color=${m.color} overflow=${m.sw}/${m.cw}`);
+      }
+      return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
+    },
+  },
+  {
+    id: 'INV-19', catching: 'V3-A/V3-B/V3-B’ Atlas Home, SVG DAG Map, and List view', optional: false, onlyDesigns: DESIGNS,
+    title: 'Study Desk v3 Atlas renders module revision cards, interactive SVG DAG map, and grouped list without overflow',
+    async run(ctx) {
+      const parts = []; let pass = true;
+      for (const design of ctx.designs) {
+        const page = await ctx.load(design, 1200, 1416, 900, '', false);
+        await ctx.surface(page, design, 1200, 'atlas-v3-home', OPEN_ATLAS_ENTRY, "document.querySelector('#main .sd-atlas-mod-card')");
+        await ctx.surface(page, design, 1200, 'atlas-v3-map',
+          "await globalThis.__plugin.nav.openAtlas({ concept: null, module: 'module-fixture-m2', lens: 'prerequisites' });",
+          "document.querySelector('#main .sd-atlas-dag-stage .sd-atlas-node-card')");
+        await sleep(120);
+        await page.screenshot(ctx.file(design, 1200, 'atlas-v3-map'));
+        const mapM = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+          const nodes = document.querySelectorAll('#main .sd-atlas-node-card').length;
+          const svg = Boolean(document.querySelector('#main .sd-atlas-dag-svg'));
+          const edges = document.querySelectorAll('#main .sd-atlas-dag-edge').length;
+          const root = document.querySelector('#main .sd-page');
+          return { nodes, svg, edges, sw: root?.scrollWidth ?? -1, cw: root?.clientWidth ?? -1 };
+        })())`));
+        await page.evaluate(`(() => {
+          const tab = [...document.querySelectorAll('#main .los-filter-tab')].find((el) => el.textContent.trim() === 'List');
+          tab?.click(); return Boolean(tab);
+        })()`);
+        await page.poll("document.querySelector('#main .sd-atlas-list-row')", 10_000, 'atlas list rows');
+        await sleep(80);
+        await page.screenshot(ctx.file(design, 1200, 'atlas-v3-list'));
+        const listRows = await page.evaluate("document.querySelectorAll('#main .sd-atlas-list-row').length");
+        const ok = mapM.nodes >= 2 && mapM.svg && mapM.edges >= 1 && listRows >= 2 && mapM.sw <= mapM.cw + TOLERANCE;
+        if (!ok) pass = false;
+        parts.push(`${design}: dag nodes=${mapM.nodes} edges=${mapM.edges} listRows=${listRows} page=${mapM.sw}/${mapM.cw}`);
+      }
+      return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
+    },
+  },
+  {
+    id: 'INV-20', catching: 'V3-C Concept Page neighborhood and narrow collapse', optional: false, onlyDesigns: DESIGNS,
+    title: 'Study Desk v3 Concept Page shows 3-col neighborhood at 1200px and collapses cleanly at 640px',
+    async run(ctx) {
+      const parts = []; let pass = true;
+      for (const design of ctx.designs) {
+        const page = await ctx.load(design, 1200, 1416, 900, '', false);
+        await ctx.surface(page, design, 1200, 'atlas-v3-concept', OPEN_ATLAS_CONCEPT,
+          "document.querySelector('#main .sd-atlas-def-card') && document.querySelector('#main .sd-atlas-hood')");
+        const wide = await ctx.measure(page, {
+          hood: { sel: '#main .sd-atlas-hood', props: ['gridTemplateColumns'] },
+          def: { sel: '#main .sd-atlas-def-card' },
+          menu: { sel: '#main .sd-agent-menu-trigger' },
+        });
+        const wideTracks = wide.hood[0] ? tracksOf(wide.hood[0].gridTemplateColumns).length : 0;
+
+        await ctx.load(design, 640);
+        await ctx.surface(page, design, 640, 'atlas-v3-concept-narrow', OPEN_ATLAS_CONCEPT,
+          "document.querySelector('#main .sd-atlas-hood')");
+        const narrow = await ctx.measure(page, {
+          hood: { sel: '#main .sd-atlas-hood', props: ['gridTemplateColumns'] },
+        });
+        const narrowTracks = narrow.hood[0] ? tracksOf(narrow.hood[0].gridTemplateColumns).length : 0;
+        const ov = JSON.parse(await page.evaluate('JSON.stringify({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth })'));
+        const ok = wideTracks === 3 && narrowTracks === 1 && Boolean(wide.def[0]) && Boolean(wide.menu[0]) && ov.sw <= ov.cw + TOLERANCE;
+        if (!ok) pass = false;
+        parts.push(`${design}: 1200px=${wideTracks} cols, 640px=${narrowTracks} col, overflow=${ov.sw}/${ov.cw}`);
+      }
+      return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
+    },
+  },
+  {
+    id: 'INV-21', catching: 'Stage D full Study Desk screen matrix + compact 520px', optional: false, onlyDesigns: DESIGNS,
+    title: 'All redesigned Study Desk screens (Home, Modules, Module Detail, Unit, Library, Garden, Diagnostics, Capture) render with zero horizontal overflow',
+    async run(ctx) {
+      const parts = []; let pass = true;
+      for (const design of ctx.designs) {
+        const page = await ctx.load(design, 1200, 1416, 900, '', false);
+        const surfaces = [
+          ['home-full', OPEN_HOME, "document.querySelector('#main .sd-hero')"],
+          ['modules', 'await globalThis.__plugin.nav.openModules();', "document.querySelector('#main .sd-module-row')"],
+          ['module-detail', "await globalThis.__plugin.nav.openModule('module-fixture-m2');", "document.querySelector('#main .sd-unit-sheet')"],
+          ['unit-plan', openUnit(RESUME_UNIT), "document.querySelector('#main .sd-route')"],
+          ['library-shelves', "await globalThis.__plugin.nav.openLibraryHome('sources');", "document.querySelector('#main .sd-shelf-card')"],
+          ['library-source', "await globalThis.__plugin.nav.openSourceDetail('source-fixture-book');", "document.querySelector('#main .sd-page')"],
+          ['garden', 'await globalThis.__plugin.nav.openGarden();', "document.querySelector('#main .sd-garden-grid')"],
+          ['diagnostics', 'await globalThis.__plugin.nav.openDiagnostics();', "document.querySelector('#main .los-diagnostic-pages')"],
+          ['capture', 'await globalThis.__plugin.nav.openCapture();', "document.querySelector('#main .los-capture-panel')"],
+        ];
+        const bad = [];
+        for (const [name, nav, ready] of surfaces) {
+          await ctx.surface(page, design, 1200, name, nav, ready);
+          const ov = JSON.parse(await page.evaluate('JSON.stringify({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth })'));
+          if (ov.sw > ov.cw + TOLERANCE) bad.push(`${name}:${ov.sw}/${ov.cw}`);
+        }
+        // Also capture C5 Notes tab & D1' Session at 1200px + D4 Compact 520px Session
+        await ctx.surface(page, design, 1200, 'unit-notes', openUnit(RESUME_UNIT), "document.querySelector('#main .sd-route')");
+        await page.evaluate("([...document.querySelectorAll('#main .los-filter-tab')].find((el) => el.textContent.trim() === 'Notes'))?.click(); true");
+        await page.poll("document.querySelector('#main .sd-notes-session-card')", 10_000, 'unit notes tab');
+        await sleep(80);
+        await page.screenshot(ctx.file(design, 1200, 'unit-notes'));
+
+        await page.evaluate("([...document.querySelectorAll('#main .los-filter-tab')].find((el) => el.textContent.trim() === 'Stages'))?.click(); true");
+        await page.poll("document.querySelector('#main .sd-route')", 10_000, 'unit stages tab');
+        await page.evaluate("([...document.querySelectorAll('#main button')].find((el) => el.textContent.trim() === 'Continue stage'))?.click(); true");
+        await page.poll("document.querySelector('#main .sd-book-spread')", 10_000, 'unit session spread');
+        await sleep(80);
+        await page.screenshot(ctx.file(design, 1200, 'unit-session'));
+
+        await ctx.load(design, 520);
+        await ctx.surface(page, design, 520, 'unit-session-520', openUnit(RESUME_UNIT), "document.querySelector('#main .sd-route')");
+        await page.evaluate("([...document.querySelectorAll('#main button')].find((el) => el.textContent.trim() === 'Continue stage'))?.click(); true");
+        await page.poll("document.querySelector('#main .sd-book-spread')", 10_000, 'compact session spread');
+        await sleep(80);
+        await page.screenshot(ctx.file(design, 520, 'unit-session-520'));
+        const compactOv = JSON.parse(await page.evaluate('JSON.stringify({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, picker: getComputedStyle(document.querySelector("#main .sd-compact-stage-picker")).display })'));
+        if (compactOv.sw > compactOv.cw + TOLERANCE || compactOv.picker === 'none') {
+          bad.push(`compact-520:${compactOv.sw}/${compactOv.cw}/picker=${compactOv.picker}`);
+        }
+        if (bad.length) pass = false;
+        parts.push(`${design}: ${surfaces.length + 3} screens checked, issues=${bad.length ? bad.join(', ') : 'none'}`);
+      }
+      return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
+    },
+  },
+  {
+    id: 'INV-22', catching: 'V3-F Global Search concepts & alias scope', optional: false, onlyDesigns: DESIGNS,
+    title: 'Global Search modal renders Concepts tab and returns concept results cleanly without overflow',
+    async run(ctx) {
+      const parts = []; let pass = true;
+      for (const design of ctx.designs) {
+        const page = await ctx.load(design, 960);
+        await page.evaluate("(() => { globalThis.__plugin.nav.openGlobalSearch('Bayes'); return true; })()");
+        await page.poll("document.querySelector('.modal .los-search-result[data-kind=\"concepts\"]')", 10_000, 'concept search result');
+        await sleep(80);
+        await page.screenshot(ctx.file(design, 960, 'search-v3-concepts'));
+        const m = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+          const modal = document.querySelector('.modal-container .modal');
+          const tabs = modal?.querySelectorAll('.los-search-tab').length ?? 0;
+          const concepts = modal?.querySelectorAll('.los-search-result[data-kind="concepts"]').length ?? 0;
+          return { tabs, concepts, sw: modal?.scrollWidth ?? -1, cw: modal?.clientWidth ?? -1 };
+        })())`));
+        const ok = m.tabs === 4 && m.concepts >= 1 && m.sw <= m.cw + TOLERANCE;
+        if (!ok) pass = false;
+        parts.push(`${design}: tabs=${m.tabs} concepts=${m.concepts} modal=${m.sw}/${m.cw}`);
+      }
+      return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
+    },
+  },
 ];
 
 /* ─────────────────── heading-size guards (F8) ───────────────────
@@ -948,8 +1117,8 @@ async function main() {
       designs,
       file,
       page,
-      load: async (design, width, viewport = width, height = 900) => {
-        await page.load(`${preview.base}/?nav=0&width=${width}&design=${design}`, viewport, height);
+      load: async (design, width, viewport = width, height = 900, extra = '', hideNav = true) => {
+        await page.load(`${preview.base}/?${hideNav ? 'nav=0&' : ''}width=${width}&design=${design}${extra}`, viewport, height);
         return page;
       },
       measure: async (target, specs) => JSON.parse(await target.evaluate(measureExpression(specs))),

@@ -248,9 +248,16 @@ export function renderDeskAtlasConcept(
     jump.addEventListener('click', () => view.go({ concept: targetId }));
 
     const foot = card.createDiv({ cls: 'sd-atlas-rel-foot' });
+    const evLabel = edge.evidenceState === 'verified'
+      ? 'Verified'
+      : edge.evidenceState === 'stale'
+        ? 'Stale citation'
+        : edge.evidenceState === 'disputed'
+          ? 'Disputed'
+          : 'Uncited';
     foot.createSpan({
       cls: `sd-chip${edge.evidenceState === 'verified' ? ' is-success' : ''}`,
-      text: edge.evidenceState === 'verified' ? 'Verified' : edge.evidenceState,
+      text: evLabel,
     });
     const inspectBtn = textLink(foot, 'Inspect', () => {
       view.inspectorOrigin = `relation:${edge.id}`;
