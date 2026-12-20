@@ -41,34 +41,64 @@
 .los-root .los-search-header h2 { margin: 2px 0 0; font-size: 20px; }
 .los-root .los-global-search-input { min-height: 42px; padding: var(--los-2) var(--los-3); }
 .los-search-tabs {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--los-1);
+  gap: 4px;
   margin: var(--los-3) 0;
-  padding-bottom: var(--los-2);
-  border-bottom: 1px solid var(--los-line);
+  padding: 3px;
+  border-radius: 99px;
+  background: var(--los-paper-2);
+}
+.los-root .los-search-tab {
+  min-height: 26px;
+  padding: 3px 12px;
+  border: 0;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--los-ink-soft);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.los-root .los-search-tab:hover {
+  color: var(--los-ink);
+  background: var(--los-paper-3);
 }
 .los-root .los-search-tab.is-active {
-  border-color: var(--los-accent);
-  background: var(--los-paper-3);
+  background: var(--los-surface-raised);
+  box-shadow: 0 1px 2px var(--los-shadow-soft);
   color: var(--los-ink);
   font-weight: 650;
 }
-.los-search-results { min-width: 0; max-height: min(520px, 58vh); overflow-y: auto; }
+.los-search-results { min-width: 0; max-height: min(460px, 52vh); overflow-y: auto; }
 .los-search-summary {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--los-3);
+  gap: var(--los-2) var(--los-3);
   align-items: baseline;
   padding: 0 0 var(--los-2);
   color: var(--los-ink-soft);
   font-size: 12px;
 }
+.los-search-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--los-2);
+  padding: var(--los-3) var(--los-2) var(--los-1);
+  color: var(--los-ink-soft);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.los-search-group-head:first-child { padding-top: var(--los-1); }
+.los-search-group-count { font-variant-numeric: tabular-nums; }
 .los-search-result-list { display: grid; }
 .los-root .los-search-result {
   display: grid;
   width: 100%;
-  min-height: 58px;
+  min-height: 52px;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--los-3);
   align-items: center;
@@ -79,10 +109,52 @@
   background: transparent;
   text-align: left;
 }
-.los-root .los-search-result:hover, .los-root .los-search-result:focus-visible { background: var(--los-paper-3); }
-.los-search-result-copy { min-width: 0; }
+.los-root .los-search-result:hover,
+.los-root .los-search-result:focus-visible,
+.los-root .los-search-result.is-focused { background: var(--los-paper-3); }
+.los-search-result-copy { min-width: 0; display: grid; gap: 2px; }
 .los-search-result-copy strong { display: block; overflow-wrap: break-word; }
+.los-search-result-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.los-search-alias {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--los-accent-wash);
+  color: var(--los-accent);
+  font-size: 11px;
+  font-weight: 600;
+}
 .los-search-open { color: var(--los-accent); font-size: 12px; font-weight: 650; white-space: nowrap; }
+.los-search-more { padding: var(--los-2) var(--los-3) 0; }
+.los-search-atlas {
+  margin-top: var(--los-3);
+  padding-top: var(--los-3);
+  border-top: 1px solid var(--los-line);
+  display: grid;
+  gap: var(--los-2);
+}
+.los-search-elsewhere-head {
+  color: var(--los-ink-soft);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.los-search-atlas p { margin: 0; font-size: 12.5px; }
+.los-diagnostic-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--los-3);
+  margin: var(--los-3) 0;
+  padding: var(--los-3) var(--los-4);
+  border: 1px solid var(--los-line);
+  border-radius: var(--los-r-lg, 12px);
+  background: var(--los-surface-raised);
+}
+.los-diagnostic-pages-copy { display: grid; gap: 4px; flex: 1 1 280px; min-width: 0; }
 
 @media (max-width: 720px) {
   .los-home-header { padding-right: 0; }

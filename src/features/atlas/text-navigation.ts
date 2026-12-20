@@ -230,7 +230,7 @@ export function renderPath(
         cls: 'los-micro',
         text: incoming
           ? `evidence: ${incoming.evidenceState}`
-          : 'the concept itself',
+          : (concept.id === focusId ? 'the concept itself' : 'starting prerequisite'),
       });
       control.addEventListener('click', () => {
         host.inspectorOrigin = `concept:${concept.id}`;

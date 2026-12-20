@@ -740,7 +740,7 @@ module.exports = async function run() {
     /* A design may restate its schemes for Obsidian's own frame, in Obsidian's
      * variable names. Those blocks are palette blocks too, and nothing else is. */
     const frameBlocks = css.match(
-      /(?:^|\n)body\.los-ui-[a-z-]+(?:\.los-palette-[a-z]+)? :is\([^)]*\) \{[\s\S]*?\n\}/g) || [];
+      /(?:^|\n)body\.los-ui-[a-z-]+(?:\.theme-dark)?(?:\.los-palette-[a-z]+)? :is\([^)]*\) \{[\s\S]*?\n\}/g) || [];
     const cssOutsideTokens = [...tokenBlocks, ...frameBlocks].reduce(
       (rest, block) => rest.replace(block, ''), css);
     const tokenNames = tokenBlocks.map((block) =>

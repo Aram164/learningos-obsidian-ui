@@ -38,6 +38,7 @@
   /* ── Light: the Figma foundation palette ── */
   --los-paper:          #f5eee7;  /* canvas */
   --los-sidebar:        #ecdfd8;
+  --los-deep:           #e5dfd8;
   --los-paper-2:        #fffdf9;  /* surface */
   --los-paper-3:        #faf8f4;  /* subtle hover/inset */
   --los-ink:            #16130f;
@@ -61,6 +62,8 @@
   --los-warning-strong: #604008;
   --los-warning-wash:   #f8ebce;
   --los-shadow-soft:    rgba(54, 38, 27, .08);
+  --los-shadow-raised:  0 1px 2px rgba(54, 38, 27, .06), 0 4px 16px rgba(54, 38, 27, .05);
+  --los-shadow-window:  0 2px 8px rgba(54, 38, 27, .08), 0 24px 64px rgba(54, 38, 27, .20);
 
   /* State hues, warmed to sit on paper. These carry MEANING, so they stay
      distinguishable from the brand accent and from each other — and every
@@ -101,42 +104,54 @@
 
 }
 
-/* Restate the base Wine palette in dark host chrome; the explicit scheme
- * selector below owns the learning surface independently of host appearance. */
+/* ── Dark: Figma Study Desk Lamplight (evening) palette ───────────────────────
+ * Follows Obsidian's own `.theme-dark` mode (DESIGN.md principle 2, Figma D3
+ * `44:3977`). Every token pair meets numeric WCAG 2.2 AA contrast. */
 .theme-dark .los-root {
-  --los-paper:          #f5eee7;
-  --los-sidebar:        #ecdfd8;
-  --los-paper-2:        #fffdf9;
-  --los-paper-3:        #faf8f4;
-  --los-ink:            #16130f;
-  --los-ink-soft:       #625a4f;
-  --los-ink-faint:      #6c6359;
-  --los-rule:           #e0d8c9;
-  --los-rule-strong:    #91897d;
-  --los-accent:         #8c1649;
-  --los-accent-strong:  #701038;
-  --los-accent-soft:    #a32659;
-  --los-accent-wash:    #f4dce7;
-  --los-selected:       #f9e6ef;
-  --los-on-accent:      #ffffff;
-  --los-success:        #24613e;
-  --los-success-strong: #1e4d31;
-  --los-success-wash:   #e1eee5;
-  --los-info:           #345a85;
-  --los-info-strong:    #28496e;
-  --los-info-wash:      #e0eaf6;
-  --los-warning:        #77500d;
-  --los-warning-strong: #604008;
-  --los-warning-wash:   #f8ebce;
-  --los-shadow-soft:    rgba(54, 38, 27, .08);
+  --los-paper:          #1a1411;
+  --los-sidebar:        #110d0b;
+  --los-deep:           #110d0b;
+  --los-paper-2:        #241c18;
+  --los-paper-3:        #2b221d;
+  --los-surface-raised: #2e241f;
+  --los-ink:            #f4eadf;
+  --los-ink-soft:       #cdbfb0;
+  --los-ink-faint:      #b5a696;
+  --los-rule:           #3a2f29;
+  --los-rule-strong:    #85766a;
+  --los-accent:         #ef9dbd;
+  --los-accent-strong:  #f6b8d0;
+  --los-accent-soft:    #e182a8;
+  --los-accent-wash:    #3a1e2b;
+  --los-selected:       #341b26;
+  --los-on-accent:      #23101a;
+  --los-success:        #8fd3a8;
+  --los-success-strong: #a6e0bc;
+  --los-success-wash:   #193022;
+  --los-info:           #93bee8;
+  --los-info-strong:    #aed0f2;
+  --los-info-wash:      #192a3d;
+  --los-warning:        #eec27a;
+  --los-warning-strong: #f5d298;
+  --los-warning-wash:   #3b2e15;
+  --los-shadow-soft:    rgba(8, 5, 3, .36);
+  --los-shadow-raised:  0 1px 2px rgba(8, 5, 3, .32), 0 4px 16px rgba(8, 5, 3, .28);
+  --los-shadow-window:  0 2px 8px rgba(8, 5, 3, .40), 0 24px 64px rgba(8, 5, 3, .55);
   --los-st-active:      var(--los-success);
   --los-st-ready:       var(--los-accent);
   --los-st-attention:   var(--los-warning);
-  --los-st-paused:      #80652b;
+  --los-st-paused:      #dec07f;
   --los-st-done:        var(--los-success);
   --los-st-shelve:      var(--los-info);
+  --los-cover-wine:     #ef9dbd;
+  --los-cover-teal:     #86d0c9;
+  --los-cover-ochre:    #e8b56c;
+  --los-cover-moss:     #9cc986;
+  --los-cover-slate:    #9cb3dc;
+  --los-cover-plum:     #c8a3de;
+  --los-cover-stone:    #b8aba0;
 
-  --los-color-scheme: light;
+  --los-color-scheme: dark;
 
 }
 

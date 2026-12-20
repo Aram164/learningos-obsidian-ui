@@ -594,7 +594,9 @@ function renderPathSection(
       const incoming = path.edges.find((edge) => edge.dependentId === concept.id);
       item.createDiv({
         cls: 'los-micro',
-        text: incoming ? `evidence: ${incoming.evidenceState}` : 'the concept itself',
+        text: incoming
+          ? `evidence: ${incoming.evidenceState}`
+          : (concept.id === conceptId ? 'the concept itself' : 'starting prerequisite'),
       });
       control.addEventListener('click', () => {
         host.inspectorOrigin = `concept:${concept.id}`;

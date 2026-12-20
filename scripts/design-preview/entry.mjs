@@ -3,6 +3,9 @@ import { LearningOSUI } from '../../src/main';
 import { answerAbilityRead } from '../../tests/ability-fixtures.js';
 
 const params = new URLSearchParams(location.search);
+const darkTheme = params.get('theme') === 'dark';
+document.body.classList.toggle('theme-dark', darkTheme);
+document.body.classList.toggle('theme-light', !darkTheme);
 // Pane geometry for the rendered layout witness (scripts/rendered-check.mjs).
 // `nav=0` drops the 216px nav column; `width=<px>` fixes the main pane's width
 // (clamped to 280–2400, non-numeric ignored). With neither, the preview is

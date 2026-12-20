@@ -224,10 +224,15 @@ module.exports = async function run() {
       !body().hasAttribute('data-los-palette'));
     check('no design switch is drawn under More',
       nav().find('los-design-switch').length === 0 && nav().find('los-design-switch-option').length === 0);
-    check('More keeps its secondary destinations without the switch',
+    check('More keeps its secondary destinations without the switch or sidebar Rebuild (V3-E)',
       nav().find('sd-nav-more').length === 1 && nav().find('sd-nav-secondary').length === 1
       && nav().findText('sd-nav-item', 'Diagnostics') !== null
-      && nav().findText('sd-nav-item', 'Rebuild projection') !== null);
+      && nav().findText('sd-nav-item', 'Future Master’s Planning') !== null
+      && nav().findText('sd-nav-item', 'Rebuild projection') === null);
+    await plugin.nav.openDiagnostics();
+    const diagRoot = app.workspace.getLeavesOfType(VIEW.diagnostics)[0]?.view?.contentEl;
+    check('Diagnostics exposes Refresh pages in plain words (V3-E’)',
+      diagRoot?.findText('los-btn', 'Refresh pages') !== null);
     check('no design command is registered',
       !plugin.commands.some((command) => /interface-design/.test(command.id)));
     plugin.onunload();
@@ -722,7 +727,7 @@ module.exports = async function run() {
   }
 
   {
-    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk', pinHome: true } });
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk', pinHome: true, reuseReadingTab: false } });
     const home = app.workspace.getLeavesOfType(VIEW.home)[0];
     await plugin.nav.openUnit('unit-fixture-sad-l04', 'stage-fixture-foundations');
     const readingPane = app.workspace.getLeavesOfType(VIEW.unit)[0];
@@ -731,7 +736,7 @@ module.exports = async function run() {
     await plugin.nav.openHome();
     await plugin.nav.openUnit('unit-fixture-analysis');
     const secondReadingPane = app.workspace.getLeavesOfType(VIEW.unit)[0];
-    check('pinned Home opens a separate reading pane with empty history',
+    check('pinned Home opens a separate reading pane with empty history when reuseReadingTab is false',
       home.pinned && home.getViewState().type === VIEW.home
       && secondReadingPane !== readingPane
       && !plugin.router.paneHistoryAvailable(secondReadingPane, 'back'));
@@ -740,6 +745,21 @@ module.exports = async function run() {
       readingPane.view.unitId === 'unit-fixture-sad-l04'
       && readingPane.view.contentEl.scrollTop === 240
       && secondReadingPane.view.unitId === 'unit-fixture-analysis');
+    plugin.onunload();
+  }
+  {
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk', pinHome: true } });
+    const home = app.workspace.getLeavesOfType(VIEW.home)[0];
+    await plugin.nav.openUnit('unit-fixture-sad-l04', 'stage-fixture-foundations');
+    const readingPane = app.workspace.getLeavesOfType(VIEW.unit)[0];
+    await plugin.nav.openHome();
+    await plugin.nav.openUnit('unit-fixture-analysis');
+    const reusedPane = app.workspace.getLeavesOfType(VIEW.unit)[0];
+    check('X-01: navigating from pinned Home reuses the unpinned reading pane by default while keeping Home pinned',
+      home.pinned && home.getViewState().type === VIEW.home
+      && reusedPane === readingPane
+      && app.workspace.getLeavesOfType(VIEW.unit).length === 1
+      && plugin.router.paneHistoryAvailable(reusedPane, 'back'));
     plugin.onunload();
   }
 

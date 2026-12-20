@@ -1331,4 +1331,58 @@ body.los-ui-study-desk {
     .sd-strip .sd-strip-tab:not(.is-near) { display: none; }
     .sd-toolbar-actions { flex-wrap: wrap; margin-left: 0; }
   }
+
+  /* ── v3 Sidebar shortcut, Search modal, Diagnostics Pages & Capture (V3-E/E'/F, A4) ── */
+  .sd-nav-search-label { flex: 1 1 auto; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--los-ink-soft); }
+  .sd-nav-search-kbd {
+    flex: none;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--los-paper-3);
+    color: var(--los-ink-soft);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 16px;
+  }
+  .modal.los-modal--global-search {
+    border-radius: 14px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--los-shadow-window);
+    border: 1px solid var(--los-rule);
+  }
+  .los-global-search { background: var(--los-surface-raised); border-radius: 14px; padding: 20px 22px; }
+  .los-global-search .los-global-search-input {
+    border-radius: 10px;
+    border: 1px solid var(--los-rule);
+    background: var(--los-paper-2);
+    color: var(--los-ink);
+  }
+  .los-global-search .los-search-tabs {
+    background: color-mix(in srgb, var(--los-ink) 8%, transparent);
+    padding: 2px;
+    gap: 2px;
+  }
+  .los-global-search .los-search-tab {
+    padding: 3px 13px;
+    border-radius: 99px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--los-ink-soft);
+  }
+  .los-global-search .los-search-tab.is-active {
+    background: var(--los-surface-raised);
+    box-shadow: 0 1px 2px var(--los-shadow-soft);
+    color: var(--los-ink);
+  }
+  .los-diagnostic-pages {
+    background: var(--los-surface-raised);
+    border-color: var(--los-rule);
+    box-shadow: var(--los-shadow-raised);
+  }
+  .los-capture-panel {
+    border-radius: 12px;
+    border: 1px solid var(--los-rule);
+    background: var(--los-surface-raised);
+    box-shadow: var(--los-shadow-raised);
+  }
 }

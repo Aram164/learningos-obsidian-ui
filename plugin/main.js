@@ -40159,6 +40159,13 @@ var LEGACY_VIEW_TYPES = [
 var DEFAULT_SETTINGS = {
   openHomeOnStartup: true,
   pinHome: true,
+  /**
+   * When navigating away from a pinned Home tab, reuse an existing unpinned
+   * LearningOS reading tab rather than spawning a new tab on every click
+   * (UX walkthrough X-01). Can be turned off in Settings when a learner
+   * prefers each Home click to open a fresh tab.
+   */
+  reuseReadingTab: true,
   collapseSidebars: true,
   /**
    * Collapse the left sidebar (the navigator) when the window becomes narrower
@@ -40859,6 +40866,7 @@ var LearningOSSettingsTab = class extends import_obsidian2.PluginSettingTab {
     const toggles = [
       ["openHomeOnStartup", "Open Home on startup", "Open the module-first Home view when the vault becomes ready."],
       ["pinHome", "Pin Home", "Keep the Home leaf available while opening units."],
+      ["reuseReadingTab", "Reuse reading tab from pinned Home", "When navigating from a pinned Home tab, reuse your existing unpinned LearningOS tab instead of opening a new tab each time."],
       ["collapseSidebars", "Collapse the right sidebar", "Keep the learning workspace visually focused."],
       ["collapseNavigatorWhenNarrow", "Collapse the navigator in narrow windows", "When the window becomes narrower than a half-screen, collapse the left sidebar so the work keeps its width. Reopening it by hand is respected."],
       ["showAiRecommendation", "Show scoped AI action", "Display AI buttons that always include explicit curriculum context."]
@@ -46797,7 +46805,7 @@ function renderPath(parent, host, graph, focusId) {
       const incoming = path.edges.find((edge) => edge.dependentId === concept.id && edge.prerequisiteId !== concept.id);
       control2.createDiv({
         cls: "los-micro",
-        text: incoming ? `evidence: ${incoming.evidenceState}` : "the concept itself"
+        text: incoming ? `evidence: ${incoming.evidenceState}` : concept.id === focusId ? "the concept itself" : "starting prerequisite"
       });
       control2.addEventListener("click", () => {
         host.inspectorOrigin = `concept:${concept.id}`;
@@ -47671,7 +47679,7 @@ function renderPathSection(parent, host, graph, conceptId) {
       const incoming = path.edges.find((edge) => edge.dependentId === concept.id);
       item.createDiv({
         cls: "los-micro",
-        text: incoming ? `evidence: ${incoming.evidenceState}` : "the concept itself"
+        text: incoming ? `evidence: ${incoming.evidenceState}` : concept.id === conceptId ? "the concept itself" : "starting prerequisite"
       });
       control2.addEventListener("click", () => {
         host.inspectorOrigin = `concept:${concept.id}`;
@@ -54308,7 +54316,7 @@ function primaryNavItems(plugin, options = {}) {
     }
   ];
 }
-function secondaryNavItems(plugin, includeCapture = true) {
+function secondaryNavItems(plugin, includeCapture = true, includeRebuild = true) {
   const capture = { key: "capture", label: "Capture", icon: "plus", go: () => plugin.nav.openCapture() };
   const rest = [
     {
@@ -54318,7 +54326,7 @@ function secondaryNavItems(plugin, includeCapture = true) {
       go: () => plugin.nav.openBoundary("program-masters-planning")
     },
     { key: "diagnostics", label: "Diagnostics", icon: "activity", go: () => plugin.nav.openDiagnostics() },
-    { key: "rebuild", label: "Rebuild projection", icon: "refresh-cw", go: () => plugin.generate() }
+    ...includeRebuild ? [{ key: "rebuild", label: "Rebuild projection", icon: "refresh-cw", go: () => plugin.generate() }] : []
   ];
   return includeCapture ? [capture, ...rest] : rest;
 }
@@ -54337,7 +54345,11 @@ function mountNavMore(parent, plugin, options) {
   });
   const secondary = more.createDiv({ cls: options.secondaryCls });
   if (options.keyboardGroup) enableButtonGroupKeyboardNavigation(secondary, "vertical");
-  renderNavItems(secondary, secondaryNavItems(plugin, options.includeCapture ?? true), options.draw);
+  renderNavItems(
+    secondary,
+    secondaryNavItems(plugin, options.includeCapture ?? true, options.includeRebuild ?? true),
+    options.draw
+  );
   return secondary;
 }
 
@@ -54366,7 +54378,8 @@ function renderDeskNav(view) {
     attr: { type: "button", "aria-label": "Search LearningOS" }
   });
   icon(search.createSpan({ cls: "sd-nav-search-glyph" }), "search");
-  search.createSpan({ text: "Search LearningOS" });
+  search.createSpan({ cls: "sd-nav-search-label", text: "Search" });
+  search.createSpan({ cls: "sd-nav-search-kbd", text: "\u2318K", attr: { "aria-hidden": "true" } });
   search.addEventListener("click", () => plugin.nav.openGlobalSearch());
   const primary = root.createDiv({ cls: "sd-nav-primary" });
   enableButtonGroupKeyboardNavigation(primary, "vertical");
@@ -54398,6 +54411,7 @@ function renderDeskNav(view) {
     secondaryCls: "sd-nav-secondary",
     keyboardGroup: true,
     includeCapture: false,
+    includeRebuild: false,
     buildSummary: (more) => {
       const summary = more.createEl("summary", { cls: "sd-nav-item is-clickable" });
       icon(summary.createSpan({ cls: "sd-nav-glyph" }), "ellipsis");
@@ -64744,13 +64758,15 @@ var ProgramView = class extends import_obsidian21.ItemView {
     return VIEW_PROGRAM;
   }
   getDisplayText() {
-    if (this.programId === "inbox") {
+    const rawStateId = this.leaf?.getViewState?.().state?.programId;
+    const id = this.programId ?? (typeof rawStateId === "string" ? rawStateId : null);
+    if (id === "inbox") {
       return "LearningOS \xB7 Capture";
     }
-    if (this.programId === "queue-needs-map") {
+    if (id === "queue-needs-map") {
       return "LearningOS \xB7 Planning";
     }
-    const program = this.programId ? this.plugin.store.get(this.programId) : null;
+    const program = id ? this.plugin.store.get(id) : null;
     const title2 = typeof program?.title === "string" ? program.title : "Learn";
     return `LearningOS \xB7 ${title2}`;
   }
@@ -66956,7 +66972,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:072f37b2688a5e0b7e24eace3568be476c879c19e7016308572664c41fc2bf8e" : "unavailable";
+  return true ? "sha256:e859093de14367c11bff05c25c99821b3f6cb181a8dff33a8d55dbe33bd5ffcb" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
@@ -69322,10 +69338,24 @@ var DiagnosticsView = class extends import_obsidian23.ItemView {
     copy.createEl("strong", { text: title2 });
     copy.createDiv({ cls: "los-micro", text: detail });
     this.renderGatewayRecovery(root);
+    const pagesCard = root.createDiv({ cls: "los-diagnostic-pages" });
+    const pagesCopy = pagesCard.createDiv({ cls: "los-diagnostic-pages-copy" });
+    pagesCopy.createEl("strong", { text: "Pages" });
+    pagesCopy.createDiv({
+      cls: "los-micro",
+      text: "Refresh the generated pages after editing files outside LearningOS. Usually automatic; run this if a recent edit has not appeared yet."
+    });
+    if (generated.generated_at) {
+      pagesCopy.createDiv({
+        cls: "los-micro",
+        text: `Last built ${generated.generated_at}`
+      });
+    }
+    const pagesActions = pagesCard.createDiv({ cls: "los-actions" });
+    button(pagesActions, "Refresh pages", () => this.plugin.generate(), "cta");
     const actions = root.createDiv({ cls: "los-actions los-diagnostic-actions" });
-    const refresh = button(actions, "Refresh health", () => void this.loadHealth(), "cta");
+    const refresh = button(actions, "Refresh health", () => void this.loadHealth(), "quiet");
     refresh.disabled = this.healthLoading;
-    button(actions, "Validate and rebuild", () => this.plugin.generate());
     if (this.health) {
       const checks = section(root, "Health checks", `Generated ${this.health.generated_at}`);
       for (const check of this.health.checks) {
@@ -70501,6 +70531,11 @@ var import_obsidian27 = require("obsidian");
 
 // src/app/global-search.ts
 var import_obsidian26 = require("obsidian");
+var GROUP_META = [
+  ["concepts", "Concepts"],
+  ["learning", "Modules & units"],
+  ["sources", "Learning sources"]
+];
 var GlobalSearchModal = class extends import_obsidian26.Modal {
   plugin;
   query;
@@ -70508,6 +70543,8 @@ var GlobalSearchModal = class extends import_obsidian26.Modal {
   input;
   tabButtons = [];
   results;
+  resultButtons = [];
+  activeResultIndex = -1;
   restoreAccessibility = null;
   constructor(app, plugin, initialQuery = "") {
     super(app);
@@ -70538,7 +70575,7 @@ var GlobalSearchModal = class extends import_obsidian26.Modal {
       cls: "los-search los-global-search-input",
       attr: {
         type: "search",
-        placeholder: "Search titles, aliases, authors, and IDs",
+        placeholder: "Search concepts, modules, units, or sources",
         "aria-label": "Search LearningOS",
         autocomplete: "off"
       }
@@ -70546,19 +70583,40 @@ var GlobalSearchModal = class extends import_obsidian26.Modal {
     this.input.value = this.query;
     this.input.addEventListener("input", () => {
       this.query = this.input.value;
+      this.activeResultIndex = -1;
       this.plugin.router.updateOverlay({ query: this.query });
       this.renderResults();
+    });
+    this.input.addEventListener("keydown", (event) => {
+      if (!this.resultButtons.length) return;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        this.setActiveResult((this.activeResultIndex + 1) % this.resultButtons.length);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        const next = this.activeResultIndex <= 0 ? this.resultButtons.length - 1 : this.activeResultIndex - 1;
+        this.setActiveResult(next);
+      } else if (event.key === "Enter") {
+        const index = this.activeResultIndex >= 0 ? this.activeResultIndex : this.query.trim() ? 0 : -1;
+        const chosen = index >= 0 ? this.resultButtons[index] : null;
+        if (chosen) {
+          event.preventDefault();
+          chosen.click();
+        }
+      }
     });
     const tabs = root.createDiv({ cls: "los-search-tabs", attr: { role: "group", "aria-label": "Search result type" } });
     enableButtonGroupKeyboardNavigation(tabs);
     this.tabButtons = [];
     for (const [id, label] of [
       ["all", "All"],
+      ["concepts", "Concepts"],
       ["learning", "Modules & units"],
       ["sources", "Learning sources"]
     ]) {
       const tab = button(tabs, label, () => {
         this.filter = id;
+        this.activeResultIndex = -1;
         this.plugin.router.updateOverlay({ filter: id });
         this.renderTabs();
         this.renderResults();
@@ -70569,19 +70627,28 @@ var GlobalSearchModal = class extends import_obsidian26.Modal {
     }
     this.results = root.createDiv({ cls: "los-search-results", attr: { "aria-live": "polite" } });
     const atlas = root.createDiv({ cls: "los-search-atlas" });
+    atlas.createDiv({ cls: "los-search-elsewhere-head", text: "Elsewhere" });
     atlas.createEl("p", {
       cls: "los-muted",
-      text: "Looking for an idea or a capability? Concepts and abilities have their own search in Atlas."
+      text: "Abilities have their own map in Atlas; full text inside PDFs and notes uses Omnisearch."
     });
     const destinations = atlas.createDiv({ cls: "los-actions" });
     button(destinations, "Find concepts in Atlas", () => {
+      const text5 = this.query.trim();
       this.close();
-      this.plugin.openAtlas();
+      if (text5) void this.plugin.openAtlasSearch(text5);
+      else void this.plugin.openAtlas({ concept: null, lens: "prerequisites" });
     }, "quiet");
     button(destinations, "Find abilities in Atlas", () => {
       this.close();
-      this.plugin.openAbilities();
+      void this.plugin.openAbilities();
     }, "quiet");
+    if (this.plugin.fullTextAvailable()) {
+      button(destinations, "Open Omnisearch", () => {
+        this.close();
+        this.plugin.openFullTextSearch();
+      }, "quiet");
+    }
     this.renderTabs();
     this.renderResults();
   }
@@ -70589,7 +70656,19 @@ var GlobalSearchModal = class extends import_obsidian26.Modal {
     this.plugin.router.clearOverlay();
     this.restoreAccessibility?.();
     this.restoreAccessibility = null;
+    this.resultButtons = [];
+    this.activeResultIndex = -1;
     this.contentEl.empty();
+  }
+  setActiveResult(index) {
+    this.activeResultIndex = index;
+    this.resultButtons.forEach((row2, current) => {
+      row2.toggleClass("is-focused", current === index);
+    });
+    const focused = this.resultButtons[index];
+    if (focused && typeof focused.scrollIntoView === "function") {
+      focused.scrollIntoView({ block: "nearest" });
+    }
   }
   renderTabs() {
     for (const tab of this.tabButtons || []) {
@@ -70597,6 +70676,17 @@ var GlobalSearchModal = class extends import_obsidian26.Modal {
       tab.toggleClass("is-active", active);
       tab.setAttribute("aria-pressed", String(active));
     }
+  }
+  matchedAlias(candidate2) {
+    const words2 = foldCase(this.query).trim().split(/\s+/).filter(Boolean);
+    if (!words2.length || !candidate2.aliases.length) return null;
+    const title2 = foldCase(candidate2.title);
+    if (words2.every((word) => title2.includes(word))) return null;
+    for (const alias of candidate2.aliases) {
+      const folded = foldCase(alias);
+      if (words2.some((word) => folded.includes(word))) return alias;
+    }
+    return null;
   }
   candidates() {
     const rows2 = [];
@@ -70618,6 +70708,24 @@ var GlobalSearchModal = class extends import_obsidian26.Modal {
       const aliases = aliasesByTarget.get(alias.target_id) || [];
       aliases.push(alias.id);
       aliasesByTarget.set(alias.target_id, aliases);
+    }
+    const conceptModules = /* @__PURE__ */ new Map();
+    for (const edge of this.plugin.store.moduleConceptEdges()) {
+      const conceptId = typeof edge.concept_id === "string" ? edge.concept_id : "";
+      const moduleId = typeof edge.module_id === "string" ? edge.module_id : "";
+      if (!conceptId || !moduleId) continue;
+      const module2 = this.plugin.store.get(moduleId);
+      const label = typeof module2?.code === "string" && module2.code ? module2.code : typeof module2?.title === "string" && module2.title ? module2.title : moduleId;
+      const list3 = conceptModules.get(conceptId) || [];
+      if (!list3.includes(label)) list3.push(label);
+      conceptModules.set(conceptId, list3);
+    }
+    for (const concept of this.plugin.store.of("concept")) {
+      if (!concept.id) continue;
+      const mods = conceptModules.get(concept.id) || [];
+      const domain = typeof concept.domain_bucket === "string" && concept.domain_bucket ? concept.domain_bucket.replace(/-/g, " ") : "";
+      const place = mods.length ? mods.slice(0, 3).join(" \xB7 ") : domain || "Atlas";
+      add(concept, "concepts", `Concept \xB7 ${place}`, () => this.plugin.openAtlas({ concept: concept.id, lens: "prerequisites" }));
     }
     for (const module2 of this.plugin.store.modules()) {
       if (!module2.id) continue;
@@ -70671,30 +70779,63 @@ var GlobalSearchModal = class extends import_obsidian26.Modal {
   }
   rankedCandidates() {
     const needle = foldCase(this.query).trim();
-    return this.candidates().filter((candidate2) => this.filter === "all" || candidate2.kind === this.filter).filter((candidate2) => this.matches(candidate2)).sort((left, right) => {
-      const leftTitle = foldCase(left.title);
-      const rightTitle = foldCase(right.title);
-      const leftRank = !needle ? 2 : leftTitle === needle ? 0 : leftTitle.startsWith(needle) ? 1 : 2;
-      const rightRank = !needle ? 2 : rightTitle === needle ? 0 : rightTitle.startsWith(needle) ? 1 : 2;
-      return leftRank - rightRank || compareStrings(left.title, right.title);
+    const rankOf = (candidate2) => {
+      if (!needle) return 3;
+      const title2 = foldCase(candidate2.title);
+      if (title2 === needle) return 0;
+      if (title2.startsWith(needle)) return 1;
+      if (candidate2.aliases.some((alias) => foldCase(alias) === needle)) return 1;
+      if (title2.includes(needle)) return 2;
+      return 3;
+    };
+    return this.candidates().filter((candidate2) => this.filter === "all" || candidate2.kind === this.filter).filter((candidate2) => this.matches(candidate2)).sort((left, right) => rankOf(left) - rankOf(right) || compareStrings(left.title, right.title));
+  }
+  renderRow(list3, row2) {
+    const aliasMatch = this.matchedAlias(row2);
+    const result = list3.createEl("button", {
+      cls: "los-search-result is-clickable",
+      attr: {
+        type: "button",
+        "data-kind": row2.kind,
+        "aria-label": `Open ${row2.title}, ${row2.subtitle}`
+      }
     });
+    const copy = result.createDiv({ cls: "los-search-result-copy" });
+    copy.createEl("strong", { text: row2.title });
+    const meta = copy.createDiv({ cls: "los-micro los-search-result-meta" });
+    meta.createSpan({ text: row2.subtitle });
+    if (aliasMatch) {
+      meta.createSpan({ cls: "los-search-alias", text: `matched ${aliasMatch}` });
+    }
+    result.createSpan({ cls: "los-search-open", text: "Open \u2192" });
+    result.addEventListener("click", () => {
+      this.close();
+      row2.open();
+    });
+    this.resultButtons.push(result);
   }
   renderResults() {
     if (!this.results) return;
     this.results.empty();
+    this.resultButtons = [];
     const rows2 = this.rankedCandidates();
+    const trimmed = this.query.trim();
     const summary = this.results.createDiv({ cls: "los-search-summary" });
-    summary.createSpan({ text: this.query.trim() ? `${rows2.length} result${rows2.length === 1 ? "" : "s"}` : "Browse learning records" });
-    summary.createSpan({ cls: "los-micro", text: "Modules, units, sources, topic packs and linked workspaces \xB7 Titles, aliases and authors" });
+    summary.createSpan({ text: trimmed ? `${rows2.length} result${rows2.length === 1 ? "" : "s"}` : "Browse learning records" });
+    summary.createSpan({
+      cls: "los-micro",
+      text: "Concepts, modules, units, sources, topic packs and linked workspaces \xB7 Titles, aliases and authors"
+    });
     if (!rows2.length) {
       empty(
         this.results,
         "No matching learning records",
-        `No module, unit, source, topic pack or linked workspace matches \u201C${this.query.trim()}\u201D. Try fewer words or use Atlas for concepts and abilities.`,
+        `No concept, module, unit, source, topic pack or linked workspace matches \u201C${trimmed}\u201D. Try fewer words, search Atlas, or use Omnisearch for full text inside files.`,
         "Clear search",
         () => {
           this.query = "";
           this.input.value = "";
+          this.activeResultIndex = -1;
           this.plugin.router.updateOverlay({ query: "" });
           this.renderResults();
           this.input.focus();
@@ -70703,22 +70844,36 @@ var GlobalSearchModal = class extends import_obsidian26.Modal {
       return;
     }
     const list3 = this.results.createDiv({ cls: "los-search-result-list" });
-    for (const row2 of rows2.slice(0, 24)) {
-      const result = list3.createEl("button", {
-        cls: "los-search-result is-clickable",
-        attr: { type: "button", "aria-label": `Open ${row2.title}, ${row2.subtitle}` }
-      });
-      const copy = result.createDiv({ cls: "los-search-result-copy" });
-      copy.createEl("strong", { text: row2.title });
-      copy.createDiv({ cls: "los-micro", text: row2.subtitle });
-      result.createSpan({ cls: "los-search-open", text: "Open \u2192" });
-      result.addEventListener("click", () => {
-        this.close();
-        row2.open();
-      });
-    }
-    if (rows2.length > 24) {
-      this.results.createDiv({ cls: "los-micro", text: `${rows2.length - 24} more results. Refine the query to narrow the list.` });
+    if (this.filter === "all") {
+      let shown = 0;
+      for (const [kind, label] of GROUP_META) {
+        const groupRows = rows2.filter((row2) => row2.kind === kind);
+        if (!groupRows.length) continue;
+        const limit = trimmed ? Math.min(groupRows.length, 10) : Math.min(groupRows.length, 6);
+        const head = list3.createDiv({ cls: "los-search-group-head" });
+        head.createSpan({ text: label });
+        head.createSpan({ cls: "los-search-group-count", text: String(groupRows.length) });
+        for (const row2 of groupRows.slice(0, limit)) {
+          this.renderRow(list3, row2);
+          shown += 1;
+        }
+      }
+      if (rows2.length > shown) {
+        this.results.createDiv({
+          cls: "los-micro los-search-more",
+          text: `${rows2.length - shown} more results. Choose a tab or refine the query to see more.`
+        });
+      }
+    } else {
+      for (const row2 of rows2.slice(0, 24)) {
+        this.renderRow(list3, row2);
+      }
+      if (rows2.length > 24) {
+        this.results.createDiv({
+          cls: "los-micro los-search-more",
+          text: `${rows2.length - 24} more results. Refine the query to narrow the list.`
+        });
+      }
     }
   }
 };
@@ -71009,6 +71164,7 @@ var ApplicationRouter = class {
   paneHistories = /* @__PURE__ */ new WeakMap();
   paneRevisions = /* @__PURE__ */ new WeakMap();
   studyDeskAttention = null;
+  lastReadingPane = null;
   navigation;
   overlay;
   constructor(plugin) {
@@ -71349,7 +71505,27 @@ var ApplicationRouter = class {
   }
   /** Sidebar focus leaves the last reading pane available to the sidebar buttons. */
   noteAttention(leaf) {
-    if (leaf && this.paneEntry(leaf)) this.studyDeskAttention = leaf;
+    const entry = leaf ? this.paneEntry(leaf) : null;
+    if (leaf && entry) {
+      this.studyDeskAttention = leaf;
+      if (!leaf.pinned && entry.route.name !== "home") {
+        this.lastReadingPane = leaf;
+      }
+    }
+  }
+  reusableReadingPane() {
+    const isReusable = (leaf) => {
+      if (!leaf || leaf.pinned || !this.leafAttached(leaf)) return false;
+      const entry = this.paneEntry(leaf);
+      return Boolean(entry && entry.route.name !== "home");
+    };
+    if (isReusable(this.lastReadingPane)) return this.lastReadingPane;
+    const workspace = this.plugin.app.workspace;
+    let fallback = null;
+    workspace.iterateAllLeaves?.((candidate2) => {
+      if (isReusable(candidate2)) fallback = candidate2;
+    });
+    return fallback;
   }
   studyDeskPane() {
     const workspace = this.plugin.app.workspace;
@@ -71473,7 +71649,7 @@ var ApplicationRouter = class {
         const homes = workspace.getLeavesOfType(VIEW_HOME);
         pane = homes.find((leaf2) => leaf2.pinned) ?? homes[0] ?? null;
       } else if (pane?.pinned && this.paneEntry(pane)?.route.name === "home") {
-        pane = null;
+        pane = this.plugin.settings.reuseReadingTab !== false ? this.reusableReadingPane() : null;
       }
     }
     const leaf = pane ?? workspace.getLeaf(true);

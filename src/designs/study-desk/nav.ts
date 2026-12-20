@@ -40,7 +40,8 @@ export function renderDeskNav(view: NavScreenHost): void {
     attr: { type: 'button', 'aria-label': 'Search LearningOS' },
   });
   icon(search.createSpan({ cls: 'sd-nav-search-glyph' }), 'search');
-  search.createSpan({ text: 'Search LearningOS' });
+  search.createSpan({ cls: 'sd-nav-search-label', text: 'Search' });
+  search.createSpan({ cls: 'sd-nav-search-kbd', text: '⌘K', attr: { 'aria-hidden': 'true' } });
   search.addEventListener('click', () => plugin.nav.openGlobalSearch());
 
   const primary = root.createDiv({ cls: 'sd-nav-primary' });
@@ -76,6 +77,7 @@ export function renderDeskNav(view: NavScreenHost): void {
     secondaryCls: 'sd-nav-secondary',
     keyboardGroup: true,
     includeCapture: false,
+    includeRebuild: false,
     buildSummary: (more) => {
       const summary = more.createEl('summary', { cls: 'sd-nav-item is-clickable' });
       icon(summary.createSpan({ cls: 'sd-nav-glyph' }), 'ellipsis');

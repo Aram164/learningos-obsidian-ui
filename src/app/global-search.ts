@@ -4,21 +4,25 @@ import { button, empty } from '../components';
 import type { ProjectionRecord } from '../contracts/manifest';
 import type { ManifestStore } from '../manifest-store';
 import type { ApplicationRouter } from './router';
+import type { AtlasLensV1 } from '../contracts/route-v1';
 import { makeModalAccessible } from '../accessibility/modal';
 import { enableButtonGroupKeyboardNavigation } from '../accessibility/button-group';
+
+type SearchCandidateKind = 'concepts' | 'learning' | 'sources';
 
 interface SearchCandidate {
   id: string;
   title: string;
   aliases: string[];
   authors: string[];
-  kind: string;
+  kind: SearchCandidateKind;
   subtitle: string;
   open: () => unknown;
 }
 
 type SearchFilter =
   | 'all'
+  | 'concepts'
   | 'learning'
   | 'sources';
 
@@ -28,6 +32,7 @@ type SearchStore = Pick<
   | 'units'
   | 'sources'
   | 'topicPacks'
+  | 'moduleConceptEdges'
   | 'of'
   | 'get'
   | 'resolveProjectAlias'
@@ -49,17 +54,26 @@ interface GlobalSearchPlugin {
   openUnit(id: string): unknown;
   openLibrary(id: string, recordType: string): unknown;
   openTopicPackDetail(id: string): unknown;
-  openAtlas(): unknown;
+  openAtlas(target?: { readonly concept?: string | null; readonly lens?: AtlasLensV1 }): unknown;
+  openAtlasSearch(query: string): unknown;
   openAbilities(): unknown;
+  openFullTextSearch(): unknown;
+  fullTextAvailable(): boolean;
 }
 
+const GROUP_META: ReadonlyArray<readonly [SearchCandidateKind, string]> = [
+  ['concepts', 'Concepts'],
+  ['learning', 'Modules & units'],
+  ['sources', 'Learning sources'],
+];
+
 /**
- * Structural LearningOS search.
+ * Structural LearningOS search (Figma V3-F).
  *
- * This is intentionally manifest-only. It searches projected identities and
- * routes to the owning product screen; it does not index canonical files and
- * does not depend on Omnisearch. Full-text/OCR search remains an optional,
- * separate integration.
+ * Searches projected concepts (and aliases), modules, units, sources, topic
+ * packs and linked workspaces, routing directly to the owning product screen.
+ * It does not index canonical files and does not replace Omnisearch full-text
+ * or OCR search.
  */
 export class GlobalSearchModal extends Modal {
   private readonly plugin: GlobalSearchPlugin;
@@ -68,6 +82,8 @@ export class GlobalSearchModal extends Modal {
   private input!: HTMLInputElement;
   private tabButtons: HTMLElement[] = [];
   private results!: HTMLDivElement;
+  private resultButtons: HTMLButtonElement[] = [];
+  private activeResultIndex = -1;
   private restoreAccessibility: (() => void) | null = null;
 
   constructor(
@@ -106,7 +122,7 @@ export class GlobalSearchModal extends Modal {
       cls: 'los-search los-global-search-input',
       attr: {
         type: 'search',
-        placeholder: 'Search titles, aliases, authors, and IDs',
+        placeholder: 'Search concepts, modules, units, or sources',
         'aria-label': 'Search LearningOS',
         autocomplete: 'off',
       },
@@ -114,8 +130,29 @@ export class GlobalSearchModal extends Modal {
     this.input.value = this.query;
     this.input.addEventListener('input', () => {
       this.query = this.input.value;
+      this.activeResultIndex = -1;
       this.plugin.router.updateOverlay({ query: this.query });
       this.renderResults();
+    });
+    this.input.addEventListener('keydown', (event: KeyboardEvent) => {
+      if (!this.resultButtons.length) return;
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        this.setActiveResult((this.activeResultIndex + 1) % this.resultButtons.length);
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        const next = this.activeResultIndex <= 0
+          ? this.resultButtons.length - 1
+          : this.activeResultIndex - 1;
+        this.setActiveResult(next);
+      } else if (event.key === 'Enter') {
+        const index = this.activeResultIndex >= 0 ? this.activeResultIndex : (this.query.trim() ? 0 : -1);
+        const chosen = index >= 0 ? this.resultButtons[index] : null;
+        if (chosen) {
+          event.preventDefault();
+          chosen.click();
+        }
+      }
     });
 
     const tabs = root.createDiv({ cls: 'los-search-tabs', attr: { role: 'group', 'aria-label': 'Search result type' } });
@@ -123,11 +160,13 @@ export class GlobalSearchModal extends Modal {
     this.tabButtons = [];
     for (const [id, label] of [
       ['all', 'All'],
+      ['concepts', 'Concepts'],
       ['learning', 'Modules & units'],
       ['sources', 'Learning sources'],
     ] as const) {
       const tab = button(tabs, label, () => {
         this.filter = id;
+        this.activeResultIndex = -1;
         this.plugin.router.updateOverlay({ filter: id });
         this.renderTabs();
         this.renderResults();
@@ -139,19 +178,28 @@ export class GlobalSearchModal extends Modal {
 
     this.results = root.createDiv({ cls: 'los-search-results', attr: { 'aria-live': 'polite' } });
     const atlas = root.createDiv({ cls: 'los-search-atlas' });
+    atlas.createDiv({ cls: 'los-search-elsewhere-head', text: 'Elsewhere' });
     atlas.createEl('p', {
       cls: 'los-muted',
-      text: 'Looking for an idea or a capability? Concepts and abilities have their own search in Atlas.',
+      text: 'Abilities have their own map in Atlas; full text inside PDFs and notes uses Omnisearch.',
     });
     const destinations = atlas.createDiv({ cls: 'los-actions' });
     button(destinations, 'Find concepts in Atlas', () => {
+      const text = this.query.trim();
       this.close();
-      this.plugin.openAtlas();
+      if (text) void this.plugin.openAtlasSearch(text);
+      else void this.plugin.openAtlas({ concept: null, lens: 'prerequisites' });
     }, 'quiet');
     button(destinations, 'Find abilities in Atlas', () => {
       this.close();
-      this.plugin.openAbilities();
+      void this.plugin.openAbilities();
     }, 'quiet');
+    if (this.plugin.fullTextAvailable()) {
+      button(destinations, 'Open Omnisearch', () => {
+        this.close();
+        this.plugin.openFullTextSearch();
+      }, 'quiet');
+    }
     this.renderTabs();
     this.renderResults();
   }
@@ -160,7 +208,20 @@ export class GlobalSearchModal extends Modal {
     this.plugin.router.clearOverlay();
     this.restoreAccessibility?.();
     this.restoreAccessibility = null;
+    this.resultButtons = [];
+    this.activeResultIndex = -1;
     this.contentEl.empty();
+  }
+
+  private setActiveResult(index: number) {
+    this.activeResultIndex = index;
+    this.resultButtons.forEach((row, current) => {
+      row.toggleClass('is-focused', current === index);
+    });
+    const focused = this.resultButtons[index];
+    if (focused && typeof focused.scrollIntoView === 'function') {
+      focused.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   renderTabs() {
@@ -171,11 +232,23 @@ export class GlobalSearchModal extends Modal {
     }
   }
 
+  private matchedAlias(candidate: SearchCandidate): string | null {
+    const words = foldCase(this.query).trim().split(/\s+/).filter(Boolean);
+    if (!words.length || !candidate.aliases.length) return null;
+    const title = foldCase(candidate.title);
+    if (words.every((word) => title.includes(word))) return null;
+    for (const alias of candidate.aliases) {
+      const folded = foldCase(alias);
+      if (words.some((word) => folded.includes(word))) return alias;
+    }
+    return null;
+  }
+
   candidates(): SearchCandidate[] {
     const rows: SearchCandidate[] = [];
     const add = (
       record: ProjectionRecord,
-      kind: SearchCandidate['kind'],
+      kind: SearchCandidateKind,
       subtitle: string,
       open: () => unknown,
     ): void => {
@@ -197,6 +270,33 @@ export class GlobalSearchModal extends Modal {
       const aliases = aliasesByTarget.get(alias.target_id) || [];
       aliases.push(alias.id);
       aliasesByTarget.set(alias.target_id, aliases);
+    }
+
+    const conceptModules = new Map<string, string[]>();
+    for (const edge of this.plugin.store.moduleConceptEdges()) {
+      const conceptId = typeof edge.concept_id === 'string' ? edge.concept_id : '';
+      const moduleId = typeof edge.module_id === 'string' ? edge.module_id : '';
+      if (!conceptId || !moduleId) continue;
+      const module = this.plugin.store.get(moduleId);
+      const label = typeof module?.code === 'string' && module.code
+        ? module.code
+        : (typeof module?.title === 'string' && module.title ? module.title : moduleId);
+      const list = conceptModules.get(conceptId) || [];
+      if (!list.includes(label)) list.push(label);
+      conceptModules.set(conceptId, list);
+    }
+
+    for (const concept of this.plugin.store.of('concept')) {
+      if (!concept.id) continue;
+      const mods = conceptModules.get(concept.id) || [];
+      const domain = typeof concept.domain_bucket === 'string' && concept.domain_bucket
+        ? concept.domain_bucket.replace(/-/g, ' ')
+        : '';
+      const place = mods.length
+        ? mods.slice(0, 3).join(' · ')
+        : (domain || 'Atlas');
+      add(concept, 'concepts', `Concept · ${place}`, () =>
+        this.plugin.openAtlas({ concept: concept.id!, lens: 'prerequisites' }));
     }
 
     for (const module of this.plugin.store.modules()) {
@@ -247,32 +347,66 @@ export class GlobalSearchModal extends Modal {
 
   rankedCandidates(): SearchCandidate[] {
     const needle = foldCase(this.query).trim();
+    const rankOf = (candidate: SearchCandidate): number => {
+      if (!needle) return 3;
+      const title = foldCase(candidate.title);
+      if (title === needle) return 0;
+      if (title.startsWith(needle)) return 1;
+      if (candidate.aliases.some((alias) => foldCase(alias) === needle)) return 1;
+      if (title.includes(needle)) return 2;
+      return 3;
+    };
     return this.candidates()
       .filter((candidate) => this.filter === 'all' || candidate.kind === this.filter)
       .filter((candidate) => this.matches(candidate))
-      .sort((left, right) => {
-        const leftTitle = foldCase(left.title);
-        const rightTitle = foldCase(right.title);
-        const leftRank = !needle ? 2 : leftTitle === needle ? 0 : leftTitle.startsWith(needle) ? 1 : 2;
-        const rightRank = !needle ? 2 : rightTitle === needle ? 0 : rightTitle.startsWith(needle) ? 1 : 2;
-        return leftRank - rightRank || compareStrings(left.title, right.title);
-      });
+      .sort((left, right) => rankOf(left) - rankOf(right) || compareStrings(left.title, right.title));
+  }
+
+  private renderRow(list: HTMLElement, row: SearchCandidate): void {
+    const aliasMatch = this.matchedAlias(row);
+    const result = list.createEl('button', {
+      cls: 'los-search-result is-clickable',
+      attr: {
+        type: 'button',
+        'data-kind': row.kind,
+        'aria-label': `Open ${row.title}, ${row.subtitle}`,
+      },
+    });
+    const copy = result.createDiv({ cls: 'los-search-result-copy' });
+    copy.createEl('strong', { text: row.title });
+    const meta = copy.createDiv({ cls: 'los-micro los-search-result-meta' });
+    meta.createSpan({ text: row.subtitle });
+    if (aliasMatch) {
+      meta.createSpan({ cls: 'los-search-alias', text: `matched ${aliasMatch}` });
+    }
+    result.createSpan({ cls: 'los-search-open', text: 'Open →' });
+    result.addEventListener('click', () => {
+      this.close();
+      row.open();
+    });
+    this.resultButtons.push(result);
   }
 
   renderResults() {
     if (!this.results) return;
     this.results.empty();
+    this.resultButtons = [];
     const rows = this.rankedCandidates();
+    const trimmed = this.query.trim();
     const summary = this.results.createDiv({ cls: 'los-search-summary' });
-    summary.createSpan({ text: this.query.trim() ? `${rows.length} result${rows.length === 1 ? '' : 's'}` : 'Browse learning records' });
-    summary.createSpan({ cls: 'los-micro', text: 'Modules, units, sources, topic packs and linked workspaces · Titles, aliases and authors' });
+    summary.createSpan({ text: trimmed ? `${rows.length} result${rows.length === 1 ? '' : 's'}` : 'Browse learning records' });
+    summary.createSpan({
+      cls: 'los-micro',
+      text: 'Concepts, modules, units, sources, topic packs and linked workspaces · Titles, aliases and authors',
+    });
 
     if (!rows.length) {
       empty(this.results, 'No matching learning records',
-        `No module, unit, source, topic pack or linked workspace matches “${this.query.trim()}”. Try fewer words or use Atlas for concepts and abilities.`,
+        `No concept, module, unit, source, topic pack or linked workspace matches “${trimmed}”. Try fewer words, search Atlas, or use Omnisearch for full text inside files.`,
         'Clear search', () => {
           this.query = '';
           this.input.value = '';
+          this.activeResultIndex = -1;
           this.plugin.router.updateOverlay({ query: '' });
           this.renderResults();
           this.input.focus();
@@ -281,22 +415,36 @@ export class GlobalSearchModal extends Modal {
     }
 
     const list = this.results.createDiv({ cls: 'los-search-result-list' });
-    for (const row of rows.slice(0, 24)) {
-      const result = list.createEl('button', {
-        cls: 'los-search-result is-clickable',
-        attr: { type: 'button', 'aria-label': `Open ${row.title}, ${row.subtitle}` },
-      });
-      const copy = result.createDiv({ cls: 'los-search-result-copy' });
-      copy.createEl('strong', { text: row.title });
-      copy.createDiv({ cls: 'los-micro', text: row.subtitle });
-      result.createSpan({ cls: 'los-search-open', text: 'Open →' });
-      result.addEventListener('click', () => {
-        this.close();
-        row.open();
-      });
-    }
-    if (rows.length > 24) {
-      this.results.createDiv({ cls: 'los-micro', text: `${rows.length - 24} more results. Refine the query to narrow the list.` });
+    if (this.filter === 'all') {
+      let shown = 0;
+      for (const [kind, label] of GROUP_META) {
+        const groupRows = rows.filter((row) => row.kind === kind);
+        if (!groupRows.length) continue;
+        const limit = trimmed ? Math.min(groupRows.length, 10) : Math.min(groupRows.length, 6);
+        const head = list.createDiv({ cls: 'los-search-group-head' });
+        head.createSpan({ text: label });
+        head.createSpan({ cls: 'los-search-group-count', text: String(groupRows.length) });
+        for (const row of groupRows.slice(0, limit)) {
+          this.renderRow(list, row);
+          shown += 1;
+        }
+      }
+      if (rows.length > shown) {
+        this.results.createDiv({
+          cls: 'los-micro los-search-more',
+          text: `${rows.length - shown} more results. Choose a tab or refine the query to see more.`,
+        });
+      }
+    } else {
+      for (const row of rows.slice(0, 24)) {
+        this.renderRow(list, row);
+      }
+      if (rows.length > 24) {
+        this.results.createDiv({
+          cls: 'los-micro los-search-more',
+          text: `${rows.length - 24} more results. Refine the query to narrow the list.`,
+        });
+      }
     }
   }
 }

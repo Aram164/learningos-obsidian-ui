@@ -724,10 +724,26 @@ export class DiagnosticsView extends ItemView {
 
     this.renderGatewayRecovery(root);
 
+    // V3-E' (D-02): Rebuild lives here in plain words rather than in the sidebar.
+    const pagesCard = root.createDiv({ cls: 'los-diagnostic-pages' });
+    const pagesCopy = pagesCard.createDiv({ cls: 'los-diagnostic-pages-copy' });
+    pagesCopy.createEl('strong', { text: 'Pages' });
+    pagesCopy.createDiv({
+      cls: 'los-micro',
+      text: 'Refresh the generated pages after editing files outside LearningOS. Usually automatic; run this if a recent edit has not appeared yet.',
+    });
+    if (generated.generated_at) {
+      pagesCopy.createDiv({
+        cls: 'los-micro',
+        text: `Last built ${generated.generated_at}`,
+      });
+    }
+    const pagesActions = pagesCard.createDiv({ cls: 'los-actions' });
+    button(pagesActions, 'Refresh pages', () => this.plugin.generate(), 'cta');
+
     const actions = root.createDiv({ cls: 'los-actions los-diagnostic-actions' });
-    const refresh = button(actions, 'Refresh health', () => void this.loadHealth(), 'cta');
+    const refresh = button(actions, 'Refresh health', () => void this.loadHealth(), 'quiet');
     refresh.disabled = this.healthLoading;
-    button(actions, 'Validate and rebuild', () => this.plugin.generate());
 
     if (this.health) {
       const checks = section(root, 'Health checks', `Generated ${this.health.generated_at}`);

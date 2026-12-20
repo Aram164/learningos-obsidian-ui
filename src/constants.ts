@@ -34,6 +34,13 @@ export const LEGACY_VIEW_TYPES = [
 export const DEFAULT_SETTINGS = {
   openHomeOnStartup: true,
   pinHome: true,
+  /**
+   * When navigating away from a pinned Home tab, reuse an existing unpinned
+   * LearningOS reading tab rather than spawning a new tab on every click
+   * (UX walkthrough X-01). Can be turned off in Settings when a learner
+   * prefers each Home click to open a fresh tab.
+   */
+  reuseReadingTab: true,
   collapseSidebars: true,
   /**
    * Collapse the left sidebar (the navigator) when the window becomes narrower

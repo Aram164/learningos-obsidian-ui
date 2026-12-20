@@ -55,3 +55,42 @@ body.los-ui-study-desk :is(.titlebar, .workspace-ribbon, .workspace-tab-header-c
   background-color: #ecdfd8;
   color-scheme: light;
 }
+
+/* ── Lamplight dark counterpart for Obsidian's own frame ─────────────────── */
+body.los-ui-study-desk.theme-dark :is(.titlebar, .workspace-ribbon, .workspace-tab-header-container, .workspace-sidedock-vault-profile, .status-bar) {
+  --titlebar-background: #110d0b;
+  --titlebar-background-focused: #110d0b;
+  --titlebar-text-color: #cdbfb0;
+  --titlebar-text-color-focused: #f4eadf;
+  --tab-container-background: #110d0b;
+  --tab-background-active: #1a1411;
+  --tab-text-color: #cdbfb0;
+  --tab-text-color-active: #f4eadf;
+  --tab-text-color-focused: #cdbfb0;
+  --tab-text-color-focused-active: #f4eadf;
+  --tab-text-color-focused-active-current: #f4eadf;
+  --tab-divider-color: #3a2f29;
+  --tab-outline-color: #3a2f29;
+  --ribbon-background: #110d0b;
+  --ribbon-background-collapsed: #110d0b;
+  --background-primary: #1a1411;
+  --background-secondary: #110d0b;
+  --background-secondary-alt: #110d0b;
+  --background-modifier-border: #3a2f29;
+  --background-modifier-hover: #241c18;
+  --divider-color: #3a2f29;
+  --status-bar-background: #110d0b;
+  --status-bar-text-color: #cdbfb0;
+  --status-bar-border-color: #3a2f29;
+  --text-normal: #f4eadf;
+  --text-muted: #cdbfb0;
+  --text-faint: #b5a696;
+  --icon-color: #cdbfb0;
+  --icon-color-hover: #f4eadf;
+  --icon-color-active: #ef9dbd;
+  --icon-color-focused: #f4eadf;
+  --vault-profile-color: #f4eadf;
+  --vault-profile-color-hover: #f4eadf;
+  background-color: #110d0b;
+  color-scheme: dark;
+}

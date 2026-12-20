@@ -102,7 +102,11 @@ export function primaryNavItems(
   ];
 }
 
-export function secondaryNavItems(plugin: NavSharedPlugin, includeCapture = true): NavItem[] {
+export function secondaryNavItems(
+  plugin: NavSharedPlugin,
+  includeCapture = true,
+  includeRebuild = true,
+): NavItem[] {
   const capture: NavItem = { key: 'capture', label: 'Capture', icon: 'plus', go: () => plugin.nav.openCapture() };
   const rest: NavItem[] = [
     {
@@ -112,7 +116,9 @@ export function secondaryNavItems(plugin: NavSharedPlugin, includeCapture = true
       go: () => plugin.nav.openBoundary('program-masters-planning'),
     },
     { key: 'diagnostics', label: 'Diagnostics', icon: 'activity', go: () => plugin.nav.openDiagnostics() },
-    { key: 'rebuild', label: 'Rebuild projection', icon: 'refresh-cw', go: () => plugin.generate() },
+    ...(includeRebuild
+      ? [{ key: 'rebuild', label: 'Rebuild projection', icon: 'refresh-cw', go: () => plugin.generate() }]
+      : []),
   ];
   return includeCapture ? [capture, ...rest] : rest;
 }
@@ -131,6 +137,7 @@ export function mountNavMore(
     readonly detailsCls: string;
     readonly secondaryCls: string;
     readonly includeCapture?: boolean;
+    readonly includeRebuild?: boolean;
     readonly keyboardGroup?: boolean;
     readonly buildSummary: (details: HTMLElement) => void;
     readonly draw: NavRenderer;
@@ -145,6 +152,10 @@ export function mountNavMore(
   });
   const secondary = more.createDiv({ cls: options.secondaryCls });
   if (options.keyboardGroup) enableButtonGroupKeyboardNavigation(secondary, 'vertical');
-  renderNavItems(secondary, secondaryNavItems(plugin, options.includeCapture ?? true), options.draw);
+  renderNavItems(
+    secondary,
+    secondaryNavItems(plugin, options.includeCapture ?? true, options.includeRebuild ?? true),
+    options.draw,
+  );
   return secondary;
 }

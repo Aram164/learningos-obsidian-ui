@@ -107,16 +107,18 @@ export class ProgramView extends ItemView {
   }
 
   getDisplayText() {
-    if (this.programId === 'inbox') {
+    const rawStateId = this.leaf?.getViewState?.().state?.programId;
+    const id = this.programId ?? (typeof rawStateId === 'string' ? rawStateId : null);
+    if (id === 'inbox') {
       return 'LearningOS · Capture';
     }
 
-    if (this.programId === 'queue-needs-map') {
+    if (id === 'queue-needs-map') {
       return 'LearningOS · Planning';
     }
 
-    const program = this.programId
-      ? this.plugin.store.get(this.programId)
+    const program = id
+      ? this.plugin.store.get(id)
       : null;
     const title = typeof program?.title === 'string'
       ? program.title

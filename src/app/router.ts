@@ -121,6 +121,7 @@ interface RouterHost {
     navigation?: NavigationStateV1;
     lastView?: unknown;
     pinHome?: boolean;
+    reuseReadingTab?: boolean;
     uiDesign?: string;
   };
   store?: {
@@ -158,6 +159,7 @@ export class ApplicationRouter {
   private readonly paneHistories = new WeakMap<RouterLeaf, { back: NavigationEntryV1[]; forward: NavigationEntryV1[] }>();
   private readonly paneRevisions = new WeakMap<RouterLeaf, number>();
   private studyDeskAttention: RouterLeaf | null = null;
+  private lastReadingPane: RouterLeaf | null = null;
   navigation: NavigationStateV1;
   overlay: OverlayStateV1;
   constructor(plugin: RouterHost) {
@@ -488,7 +490,28 @@ export class ApplicationRouter {
 
   /** Sidebar focus leaves the last reading pane available to the sidebar buttons. */
   noteAttention(leaf: RouterLeaf | null | undefined): void {
-    if (leaf && this.paneEntry(leaf)) this.studyDeskAttention = leaf;
+    const entry = leaf ? this.paneEntry(leaf) : null;
+    if (leaf && entry) {
+      this.studyDeskAttention = leaf;
+      if (!leaf.pinned && entry.route.name !== 'home') {
+        this.lastReadingPane = leaf;
+      }
+    }
+  }
+
+  private reusableReadingPane(): RouterLeaf | null {
+    const isReusable = (leaf: RouterLeaf | null | undefined): leaf is RouterLeaf => {
+      if (!leaf || leaf.pinned || !this.leafAttached(leaf)) return false;
+      const entry = this.paneEntry(leaf);
+      return Boolean(entry && entry.route.name !== 'home');
+    };
+    if (isReusable(this.lastReadingPane)) return this.lastReadingPane;
+    const workspace = this.plugin.app.workspace;
+    let fallback: RouterLeaf | null = null;
+    workspace.iterateAllLeaves?.((candidate) => {
+      if (isReusable(candidate)) fallback = candidate;
+    });
+    return fallback;
   }
 
   private studyDeskPane(): RouterLeaf | null {
@@ -637,7 +660,9 @@ export class ApplicationRouter {
         const homes = workspace.getLeavesOfType(VIEW_HOME);
         pane = homes.find((leaf) => leaf.pinned) ?? homes[0] ?? null;
       } else if (pane?.pinned && this.paneEntry(pane)?.route.name === 'home') {
-        pane = null;
+        pane = this.plugin.settings.reuseReadingTab !== false
+          ? this.reusableReadingPane()
+          : null;
       }
     }
     const leaf = pane ?? workspace.getLeaf(true);

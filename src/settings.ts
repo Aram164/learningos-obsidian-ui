@@ -19,6 +19,7 @@ import { makeModalAccessible } from './accessibility/modal';
 type ToggleSettingKey =
   | 'openHomeOnStartup'
   | 'pinHome'
+  | 'reuseReadingTab'
   | 'collapseSidebars'
   | 'collapseNavigatorWhenNarrow'
   | 'showAiRecommendation';
@@ -74,6 +75,7 @@ export class LearningOSSettingsTab extends PluginSettingTab {
       > = [
       ['openHomeOnStartup', 'Open Home on startup', 'Open the module-first Home view when the vault becomes ready.'],
       ['pinHome', 'Pin Home', 'Keep the Home leaf available while opening units.'],
+      ['reuseReadingTab', 'Reuse reading tab from pinned Home', 'When navigating from a pinned Home tab, reuse your existing unpinned LearningOS tab instead of opening a new tab each time.'],
       ['collapseSidebars', 'Collapse the right sidebar', 'Keep the learning workspace visually focused.'],
       ['collapseNavigatorWhenNarrow', 'Collapse the navigator in narrow windows', 'When the window becomes narrower than a half-screen, collapse the left sidebar so the work keeps its width. Reopening it by hand is respected.'],
       ['showAiRecommendation', 'Show scoped AI action', 'Display AI buttons that always include explicit curriculum context.'],

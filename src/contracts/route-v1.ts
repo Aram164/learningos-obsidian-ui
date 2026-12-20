@@ -138,7 +138,7 @@ export interface NavigationEntryV1 {
 export interface GlobalSearchOverlayV1 {
   kind: "global-search";
   query: string;
-  filter: "all" | "learning" | "sources" | "projects";
+  filter: "all" | "concepts" | "learning" | "sources" | "projects";
 }
 
 export type OverlayStateV1 =

@@ -309,9 +309,10 @@ module.exports = async function run() {
     check('search returns projected module identities',
       modal.contentEl.allText().includes('Fixture Advanced ML')
       && modal.contentEl.find('los-search-result').length >= 1);
-    check('search names its actual object scope without claiming concept or full-text coverage',
-      modal.contentEl.allText().includes('Modules, units, sources, topic packs and linked workspaces')
-      && modal.contentEl.allText().includes('Concepts and abilities have their own search in Atlas')
+    check('search names its actual object scope without claiming full-text coverage',
+      modal.contentEl.allText().includes('Concepts, modules, units, sources, topic packs and linked workspaces')
+      && modal.contentEl.allText().includes('Abilities have their own map in Atlas')
+      && modal.contentEl.allText().includes('full text inside PDFs and notes uses Omnisearch')
       && !modal.contentEl.allText().includes('Manifest identities only'));
     const moduleResult = modal.contentEl.find('los-search-result')
       .find((row) => row.children[0]?.children[0]?.text === 'Fixture Advanced ML');
@@ -321,6 +322,18 @@ module.exports = async function run() {
     check('choosing a result closes the overlay and opens the owning route',
       opened.overlay === null && opened.current.name === 'module-detail'
       && opened.current.moduleId === 'module-fixture-aml');
+
+    const bayesSearch = plugin.nav.openGlobalSearch('Bayes');
+    const conceptResult = bayesSearch.contentEl.find('los-search-result')
+      .find((row) => row.getAttribute('data-kind') === 'concepts' && row.allText().includes('Bayes'));
+    check('V3-F: global search finds projected concepts directly and routes to Atlas',
+      Boolean(conceptResult) && bayesSearch.contentEl.find('los-search-tab')
+        .some((tab) => tab.getAttribute('data-filter') === 'concepts'));
+    conceptResult.fire('click'); await tick(); await tick();
+    check('choosing a concept result opens its Atlas concept page',
+      plugin.router.snapshot().overlay === null
+      && plugin.router.snapshot().current.name === 'atlas'
+      && plugin.router.snapshot().current.concept === 'concept-bayes');
 
     const projectSearch = plugin.nav.openGlobalSearch('Bachelor thesis');
     const projectResult = projectSearch.contentEl.find('los-search-result')
@@ -353,10 +366,12 @@ module.exports = async function run() {
     const conceptSearch = plugin.nav.openGlobalSearch('entropy');
     conceptSearch.contentEl.findText('los-btn', 'Find concepts in Atlas').fire('click');
     await tick(); await tick();
-    check('concept search handoff closes the overlay and opens the owning Atlas browser',
+    const atlasLeaf = app.workspace.getLeavesOfType(VIEW.atlas)[0];
+    check('concept search handoff closes the overlay, opens Atlas, and carries the typed query',
       plugin.router.snapshot().overlay === null
       && plugin.router.snapshot().current.name === 'atlas'
-      && !plugin.router.snapshot().current.concept);
+      && !plugin.router.snapshot().current.concept
+      && atlasLeaf?.view?.query === 'entropy');
     await plugin.nav.back();
     check('Back from the Atlas search handoff restores the source application route',
       plugin.router.snapshot().current.name === 'module-detail'
