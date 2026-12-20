@@ -1,6 +1,8 @@
 import { button, filterTabs, icon, plural, projectedExcerpt } from '../../components';
 import {
   conceptLabel,
+  EMPTY_FILTERS,
+  filterRelations,
   evidenceFor,
   type AtlasEdge,
   type AtlasGraph,
@@ -160,8 +162,7 @@ export function renderDeskAtlasModule(
   const strictParticipants = new Set<string>();
   const externalStrict = new Set<string>();
 
-  for (const edge of graph.edges) {
-    if (edge.status !== 'active') continue;
+  for (const edge of filterRelations(graph, '', EMPTY_FILTERS)) {
     if (edge.layer === 'strict' && edge.prerequisiteId && edge.dependentId) {
       const preIn = modSet.has(edge.prerequisiteId);
       const depIn = modSet.has(edge.dependentId);

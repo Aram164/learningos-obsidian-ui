@@ -53418,8 +53418,7 @@ function renderDeskAtlasModule(view, graph, moduleId) {
   const leadsToOther = [];
   const strictParticipants = /* @__PURE__ */ new Set();
   const externalStrict = /* @__PURE__ */ new Set();
-  for (const edge of graph.edges) {
-    if (edge.status !== "active") continue;
+  for (const edge of filterRelations(graph, "", EMPTY_FILTERS)) {
     if (edge.layer === "strict" && edge.prerequisiteId && edge.dependentId) {
       const preIn = modSet.has(edge.prerequisiteId);
       const depIn = modSet.has(edge.dependentId);
@@ -53875,7 +53874,7 @@ function renderDeskAtlasHome(view, graph) {
     text: [
       plural(graph.concepts.length, "concept"),
       plural(graph.modules.filter((m) => m.conceptCount > 0).length, "module"),
-      plural(graph.edges.filter((edge) => edge.status === "active").length, "connection")
+      plural(filterRelations(graph, "", EMPTY_FILTERS).length, "connection")
     ].join(" \xB7 ")
   });
   const headTools = head.createDiv({ cls: "sd-title-tools" });
@@ -69177,7 +69176,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:ed24bc3e6da2e80aaed933002de5a955696ea5e99c4c938f2065a482a2c89501" : "unavailable";
+  return true ? "sha256:3e87b212f08f3817336203845d630471ca8c5ae2aac8fb430fc52170ef5954d1" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;

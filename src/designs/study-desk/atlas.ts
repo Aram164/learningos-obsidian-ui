@@ -3,6 +3,8 @@ import {
   bridges,
   buildAtlasGraph,
   conceptLabel,
+  EMPTY_FILTERS,
+  filterRelations,
   filterConcepts,
   type AtlasGraph,
 } from '../../features/atlas/graph';
@@ -91,7 +93,7 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
     text: [
       plural(graph.concepts.length, 'concept'),
       plural(graph.modules.filter((m) => m.conceptCount > 0).length, 'module'),
-      plural(graph.edges.filter((edge) => edge.status === 'active').length, 'connection'),
+      plural(filterRelations(graph, '', EMPTY_FILTERS).length, 'connection'),
     ].join(' · '),
   });
   const headTools = head.createDiv({ cls: 'sd-title-tools' });
