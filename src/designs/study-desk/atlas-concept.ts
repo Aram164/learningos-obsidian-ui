@@ -5,7 +5,7 @@ import {
   filtersActive,
   modulesFor,
   neighbourhood,
-  relationPhrase,
+  canonicalSentence,
   strictPath,
   type AtlasEdge,
   type AtlasGraph,
@@ -21,7 +21,6 @@ import type { AtlasScreenHost } from '../screens';
 import { coverOf, deskHead, deskPage, moduleName, sideGroup, textLink } from './parts';
 import { setUnitMode } from './unit-mode';
 
-const pathOpenByLeaf = new WeakMap<object, boolean>();
 
 function evidenceUnitId(row: ModuleConceptEvidence): string | null {
   return 'unit_id' in row && typeof row.unit_id === 'string' && row.unit_id ? row.unit_id : null;
@@ -225,10 +224,9 @@ export function renderDeskAtlasConcept(
     view.go({ depth: twoStepsBox.checked ? 2 : 1 });
   });
 
-  const pathOpen = view.state.lens === 'path' || (pathOpenByLeaf.get(view.leaf) ?? false);
+  const pathOpen = view.state.lens === 'path';
   const pathBtn = button(sitsControls, pathOpen ? 'Hide learning path' : 'Learning path', () => {
-    pathOpenByLeaf.set(view.leaf, !pathOpen);
-    view.render();
+    view.go({ lens: pathOpen ? 'prerequisites' : 'path' });
   }, 'quiet');
   pathBtn.setAttr('aria-pressed', String(pathOpen));
 
@@ -241,7 +239,7 @@ export function renderDeskAtlasConcept(
       attr: { type: 'button', 'aria-label': `Open concept: ${conceptLabel(graph, targetId)}` },
     });
     jump.createEl('strong', { text: conceptLabel(graph, targetId) });
-    jump.createSpan({ cls: 'sd-row-facts', text: relationPhrase(edge.type) });
+    jump.createSpan({ cls: 'sd-row-facts', text: canonicalSentence(graph, edge) });
     // D15: authored rationale verbatim.
     if (edge.context) {
       jump.createDiv({ cls: 'sd-note sd-atlas-rel-why', text: edge.context });
@@ -249,15 +247,16 @@ export function renderDeskAtlasConcept(
     jump.addEventListener('click', () => view.go({ concept: targetId }));
 
     const foot = card.createDiv({ cls: 'sd-atlas-rel-foot' });
-    const evLabel = edge.evidenceState === 'verified'
+    const state = edge.evidenceDisputed ? 'disputed' : edge.evidenceState;
+    const evLabel = state === 'verified'
       ? 'Verified'
-      : edge.evidenceState === 'stale'
+      : state === 'stale'
         ? 'Stale citation'
-        : edge.evidenceState === 'disputed'
+        : state === 'disputed'
           ? 'Disputed'
           : 'Uncited';
     foot.createSpan({
-      cls: `sd-chip${edge.evidenceState === 'verified' ? ' is-success' : ''}`,
+      cls: `sd-chip${state === 'verified' ? ' is-success' : ''}`,
       text: evLabel,
     });
     const inspectBtn = textLink(foot, 'Inspect', () => {
@@ -349,13 +348,15 @@ export function renderDeskAtlasConcept(
             attr: { type: 'button' },
           });
           btn.createSpan({ text: stepConcept.label });
-          const incoming = path.edges.find((e) => e.dependentId === stepConcept.id);
-          btn.createDiv({
-            cls: 'sd-row-facts',
-            text: incoming
-              ? `evidence: ${incoming.evidenceState}`
-              : (stepConcept.id === conceptId ? 'the concept itself' : 'starting prerequisite'),
-          });
+          const incoming = graph.prerequisiteEdges.get(stepConcept.id) ?? [];
+          if (!incoming.length) btn.createDiv({ cls: 'sd-row-facts', text: 'Starting prerequisite' });
+          for (const edge of incoming) {
+            const evidence = edge.evidenceDisputed ? 'disputed' : edge.evidenceState;
+            btn.createDiv({
+              cls: 'sd-row-facts',
+              text: `${canonicalSentence(graph, edge)} · evidence ${evidence}`,
+            });
+          }
           btn.addEventListener('click', () => view.go({ concept: stepConcept.id }));
         }
       }
@@ -375,7 +376,7 @@ export function renderDeskAtlasConcept(
     tray.createDiv({ cls: 'sd-eyebrow', text: `Related, no learning order · ${relByNeighbor.size}` });
     const list = tray.createDiv({ cls: 'sd-atlas-sem-list' });
     for (const [neighborId, edges] of relByNeighbor.entries()) {
-      const phrases = [...new Set(edges.map((e) => relationPhrase(e.type)))].join(', ');
+      const phrases = edges.map((e) => canonicalSentence(graph, e)).join(' · ');
       const why = edges.find((e) => e.context)?.context ?? '';
       const row = list.createEl('button', {
         cls: 'sd-atlas-sem-row is-clickable',
@@ -399,7 +400,9 @@ export function renderDeskAtlasConcept(
   const sameLectureIds = new Set<string>();
   for (const modId of conceptModules) {
     for (const otherId of graph.conceptsByModule.get(modId) ?? []) {
-      if (otherId === conceptId) continue;
+      if (otherId === conceptId || prereqEdges.some((edge) => edge.to === otherId)
+          || depEdges.some((edge) => edge.from === otherId)
+          || semanticEdges.some((edge) => edge.from === otherId || edge.to === otherId)) continue;
       if (evidenceFor(graph, modId, otherId).some((row) => {
         const uid = evidenceUnitId(row);
         return Boolean(uid && teachingUnits.has(uid));

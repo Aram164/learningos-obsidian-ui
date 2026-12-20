@@ -434,6 +434,44 @@ module.exports = async function run() {
     plugin.onunload();
   }
 
+  for (const status of ['vetoed', 'retracted']) {
+    const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest(manifest) {
+      const row = manifest.relations.find((r) => r.from === 'concept-bayes' && r.type === 'requires');
+      row.status = status;
+      row.status_reason = 'History only';
+    } });
+    const before = calls.envelopes.length;
+    await plugin.nav.openAtlas({ module: 'module-fixture-m2', concept: null, lens: 'prerequisites' });
+    const root = () => app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl;
+    check(status + ' links cannot create learning order or mark external-only concepts isolated',
+      root().find('sd-atlas-node-card').length === 0 && !root().allText().includes('Not connected yet')
+      && root().allText().includes('2 connected') && root().allText().includes('0 prerequisite links')
+      && root().findText('sd-concept-chip', 'Conditional probability') !== null);
+    root().findText('los-filter-tab', 'List').fire('click');
+    check(status + ' module list agrees with active cross-module links',
+      Boolean(root().findText('los-filter-tab', 'Not connected · 0')));
+    check(status + ' navigation leaves the history unchanged', calls.envelopes.length === before);
+    plugin.onunload();
+  }
+  {
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' } });
+    await plugin.nav.openAtlas({ concept: 'concept-logistic-regression', lens: 'path' });
+    const root = () => app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl;
+    const steps = root().find('sd-atlas-path-box')[0]?.find('los-atlas-path-step') ?? [];
+    check('a path names every incoming prerequisite with its own evidence, in learning order',
+      steps.length === 4 && steps[0].allText().includes('Probability')
+      && steps[3].allText().includes('Bayes theorem') && steps[3].allText().includes('Conditional probability')
+      && steps[3].allText().split('missing').length === 3);
+    root().findText('los-btn', 'Hide learning path').fire('click');
+    await tick();
+    check('the path deep link can be closed', root().find('sd-atlas-path-box').length === 0);
+    await plugin.nav.openAtlas({ concept: 'concept-bayes', lens: 'prerequisites' });
+    const hood = root().find('sd-atlas-hood')[0].allText();
+    check('authored subjects are explicit for prerequisites and dependents',
+      hood.includes('Bayes theorem requires Conditional probability') && hood.includes('Logistic regression builds on Bayes theorem'));
+    plugin.onunload();
+  }
+
   heading('interface designs: the model and the stylesheet');
   {
     // The Study Desk atlas model was deleted with its screen (P4 step 29);
@@ -727,10 +765,27 @@ module.exports = async function run() {
     check('V3-D: past exam sittings surface an honest check-in banner with Later dismissal',
       home().find('sd-checkin-card').length === 1
       && home().find('sd-checkin-card')[0].allText().includes('exam sitting passed'));
+    const sent = [];
+    plugin.askAiScoped = async (request, context) => { sent.push({ request, context }); return request; };
+    const banner = home().find('sd-checkin-card')[0];
+    const proceed = banner.findText('los-btn', 'Continue');
+    const choices = banner.find('sd-checkin-option').map((label) => label.children[0]);
+    proceed.fire('click');
+    check('the agent never receives a default exam result', proceed.disabled && !sent.length && !choices.some((r) => r.checked));
+    choices[1].checked = true;
+    choices[1].fire('change');
+    proceed.fire('click');
+    check('only the selected outcome and module reach the chat proposal request',
+      sent.length === 1 && sent[0].context.reported_outcome === 'not-passed'
+      && sent[0].context.module_id === 'module-fixture-aml' && sent[0].request.includes('Not passed'));
+    const quick = home().find('sd-quick-capture-input')[0];
+    quick.value = 'Unsaved thought';
+    quick.fire('input');
     home().find('sd-checkin-card')[0].findText('los-btn', 'Later').fire('click');
     check('V3-D: clicking Later defers the check-in banner for this session',
       home().find('sd-checkin-card').length === 0);
 
+    check('quick capture survives a Home redraw', home().find('sd-quick-capture-input')[0].value === 'Unsaved thought');
     await plugin.nav.openUnit('unit-fixture-sad-l04');
     const unitEl = () => app.workspace.getLeavesOfType(VIEW.unit)[0].view.contentEl;
     check('C5: lecture view offers Stages, Materials, and Notes tabs',

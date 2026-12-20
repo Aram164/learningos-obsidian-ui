@@ -125,6 +125,16 @@ async function createSession(repo, settingsFile, { wrapRunLos } = {}) {
   const notices = [];
   let reloading = Promise.resolve();
   const plugin = {
+    // The isolated Garden leaf has no navigation history. Drive the real
+    // Study Desk renderer and reject any unexpected navigation during a write.
+    router: {
+      paneHistoryAvailable: () => false,
+      movePaneHistory: () => assert.fail('Unexpected history traversal'),
+    },
+    nav: {
+      openCapture: () => assert.fail('Unexpected Capture navigation'),
+      openReview: () => assert.fail('Unexpected Review navigation'),
+    },
     store,
     settings,
     recovery,
@@ -968,6 +978,8 @@ async function runDeliveryApplyScenarios(repos, deliveryId) {
     const s = await createSession(repo, settings);
     const view = new GardenView({ _viewType: 'learningos-garden', app: { workspace: {} } }, s.plugin);
     view.render();
+    assert.equal(view.contentEl.find('sd-history-button').length, 2);
+    assert.ok(view.contentEl.find('sd-history-button').every((button) => button.disabled));
     const applyBtn = view.contentEl.findText('los-btn', 'Apply approved delivery');
     assert.ok(applyBtn, 'GardenView must render Apply approved delivery button');
     clickButtonAsync(applyBtn);

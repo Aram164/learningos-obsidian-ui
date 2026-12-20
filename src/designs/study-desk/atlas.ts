@@ -91,7 +91,7 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
     text: [
       plural(graph.concepts.length, 'concept'),
       plural(graph.modules.filter((m) => m.conceptCount > 0).length, 'module'),
-      plural(graph.edges.length, 'connection'),
+      plural(graph.edges.filter((edge) => edge.status === 'active').length, 'connection'),
     ].join(' · '),
   });
   const headTools = head.createDiv({ cls: 'sd-title-tools' });
@@ -279,7 +279,7 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
   if (boards.length) {
     const boardList = tools.createDiv({ cls: 'sd-atlas-board-links' });
     boardList.createDiv({ cls: 'sd-eyebrow', text: `Canvas boards · ${boards.length}` });
-    for (const board of boards.slice(0, 6)) {
+    for (const board of boards) {
       textLink(boardList, `${board.title || board.id} (${plural(board.concept_count ?? 0, 'concept')})`, () =>
         void view.openAtlasBoard(board));
     }

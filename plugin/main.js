@@ -52794,7 +52794,6 @@ function sideGroup(parent, title2) {
 }
 
 // src/designs/study-desk/atlas-concept.ts
-var pathOpenByLeaf = /* @__PURE__ */ new WeakMap();
 function evidenceUnitId(row2) {
   return "unit_id" in row2 && typeof row2.unit_id === "string" && row2.unit_id ? row2.unit_id : null;
 }
@@ -52959,10 +52958,9 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
   twoStepsBox.addEventListener("change", () => {
     view.go({ depth: twoStepsBox.checked ? 2 : 1 });
   });
-  const pathOpen = view.state.lens === "path" || (pathOpenByLeaf.get(view.leaf) ?? false);
+  const pathOpen = view.state.lens === "path";
   const pathBtn = button(sitsControls, pathOpen ? "Hide learning path" : "Learning path", () => {
-    pathOpenByLeaf.set(view.leaf, !pathOpen);
-    view.render();
+    view.go({ lens: pathOpen ? "prerequisites" : "path" });
   }, "quiet");
   pathBtn.setAttr("aria-pressed", String(pathOpen));
   const grid = sits.createDiv({ cls: "sd-atlas-hood" });
@@ -52973,15 +52971,16 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
       attr: { type: "button", "aria-label": `Open concept: ${conceptLabel(graph, targetId)}` }
     });
     jump.createEl("strong", { text: conceptLabel(graph, targetId) });
-    jump.createSpan({ cls: "sd-row-facts", text: relationPhrase(edge.type) });
+    jump.createSpan({ cls: "sd-row-facts", text: canonicalSentence(graph, edge) });
     if (edge.context) {
       jump.createDiv({ cls: "sd-note sd-atlas-rel-why", text: edge.context });
     }
     jump.addEventListener("click", () => view.go({ concept: targetId }));
     const foot = card.createDiv({ cls: "sd-atlas-rel-foot" });
-    const evLabel = edge.evidenceState === "verified" ? "Verified" : edge.evidenceState === "stale" ? "Stale citation" : edge.evidenceState === "disputed" ? "Disputed" : "Uncited";
+    const state = edge.evidenceDisputed ? "disputed" : edge.evidenceState;
+    const evLabel = state === "verified" ? "Verified" : state === "stale" ? "Stale citation" : state === "disputed" ? "Disputed" : "Uncited";
     foot.createSpan({
-      cls: `sd-chip${edge.evidenceState === "verified" ? " is-success" : ""}`,
+      cls: `sd-chip${state === "verified" ? " is-success" : ""}`,
       text: evLabel
     });
     const inspectBtn = textLink(foot, "Inspect", () => {
@@ -53063,11 +53062,15 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
             attr: { type: "button" }
           });
           btn.createSpan({ text: stepConcept.label });
-          const incoming = path.edges.find((e) => e.dependentId === stepConcept.id);
-          btn.createDiv({
-            cls: "sd-row-facts",
-            text: incoming ? `evidence: ${incoming.evidenceState}` : stepConcept.id === conceptId ? "the concept itself" : "starting prerequisite"
-          });
+          const incoming = graph.prerequisiteEdges.get(stepConcept.id) ?? [];
+          if (!incoming.length) btn.createDiv({ cls: "sd-row-facts", text: "Starting prerequisite" });
+          for (const edge of incoming) {
+            const evidence2 = edge.evidenceDisputed ? "disputed" : edge.evidenceState;
+            btn.createDiv({
+              cls: "sd-row-facts",
+              text: `${canonicalSentence(graph, edge)} \xB7 evidence ${evidence2}`
+            });
+          }
           btn.addEventListener("click", () => view.go({ concept: stepConcept.id }));
         }
       }
@@ -53085,7 +53088,7 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
     tray.createDiv({ cls: "sd-eyebrow", text: `Related, no learning order \xB7 ${relByNeighbor.size}` });
     const list3 = tray.createDiv({ cls: "sd-atlas-sem-list" });
     for (const [neighborId, edges] of relByNeighbor.entries()) {
-      const phrases = [...new Set(edges.map((e) => relationPhrase(e.type)))].join(", ");
+      const phrases = edges.map((e) => canonicalSentence(graph, e)).join(" \xB7 ");
       const why = edges.find((e) => e.context)?.context ?? "";
       const row2 = list3.createEl("button", {
         cls: "sd-atlas-sem-row is-clickable",
@@ -53107,7 +53110,7 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
   const sameLectureIds = /* @__PURE__ */ new Set();
   for (const modId of conceptModules) {
     for (const otherId of graph.conceptsByModule.get(modId) ?? []) {
-      if (otherId === conceptId) continue;
+      if (otherId === conceptId || prereqEdges.some((edge) => edge.to === otherId) || depEdges.some((edge) => edge.from === otherId) || semanticEdges.some((edge) => edge.from === otherId || edge.to === otherId)) continue;
       if (evidenceFor(graph, modId, otherId).some((row2) => {
         const uid = evidenceUnitId(row2);
         return Boolean(uid && teachingUnits.has(uid));
@@ -53411,12 +53414,12 @@ function renderDeskAtlasModule(view, graph, moduleId) {
   const modConceptIds = [...graph.conceptsByModule.get(moduleId) ?? []];
   const modSet = new Set(modConceptIds);
   const intraStrict = [];
-  const intraSemantic = [];
   const fromOther = [];
   const leadsToOther = [];
   const strictParticipants = /* @__PURE__ */ new Set();
-  const semanticParticipants = /* @__PURE__ */ new Set();
+  const externalStrict = /* @__PURE__ */ new Set();
   for (const edge of graph.edges) {
+    if (edge.status !== "active") continue;
     if (edge.layer === "strict" && edge.prerequisiteId && edge.dependentId) {
       const preIn = modSet.has(edge.prerequisiteId);
       const depIn = modSet.has(edge.dependentId);
@@ -53426,27 +53429,18 @@ function renderDeskAtlasModule(view, graph, moduleId) {
         strictParticipants.add(edge.dependentId);
       } else if (!preIn && depIn) {
         fromOther.push(edge);
+        externalStrict.add(edge.dependentId);
       } else if (preIn && !depIn) {
         leadsToOther.push(edge);
-      }
-    } else if (edge.layer === "semantic") {
-      const fromIn = modSet.has(edge.from);
-      const toIn = modSet.has(edge.to);
-      if (fromIn && toIn) {
-        intraSemantic.push(edge);
-        semanticParticipants.add(edge.from);
-        semanticParticipants.add(edge.to);
-      } else if (fromIn) {
-        semanticParticipants.add(edge.from);
-      } else if (toIn) {
-        semanticParticipants.add(edge.to);
+        externalStrict.add(edge.prerequisiteId);
       }
     }
   }
   const definedCount = modConceptIds.filter((id) => isDefinedConcept(graph, id)).length;
-  const connectedCount = modConceptIds.filter(
-    (id) => strictParticipants.has(id) || semanticParticipants.has(id) || fromOther.some((e) => e.dependentId === id) || leadsToOther.some((e) => e.prerequisiteId === id)
-  ).length;
+  const connected = new Set(modConceptIds.filter(
+    (id) => strictParticipants.has(id) || externalStrict.has(id) || graph.semanticEdges.has(id)
+  ));
+  const connectedCount = connected.size;
   const head = root.createDiv({
     cls: "sd-title-row sd-atlas-mod-head",
     attr: modRecord ? { "data-cover": coverOf(modRecord) } : {}
@@ -53493,15 +53487,15 @@ function renderDeskAtlasModule(view, graph, moduleId) {
     return true;
   }
   if (mode === "list") {
-    renderModuleListView(root, view, graph, moduleId, modConceptIds, strictParticipants, semanticParticipants);
+    renderModuleListView(root, view, graph, moduleId, modConceptIds, connected);
     return true;
   }
   const layout = root.createDiv({ cls: "sd-plan-layout sd-atlas-map-layout" });
   const main = layout.createDiv({ cls: "sd-plan-main sd-atlas-map-main" });
   const side = layout.createDiv({ cls: "sd-side sd-atlas-map-side" });
   const strictIds = modConceptIds.filter((id) => strictParticipants.has(id));
-  const semanticOnlyIds = modConceptIds.filter((id) => !strictParticipants.has(id) && semanticParticipants.has(id));
-  const unconnectedIds = modConceptIds.filter((id) => !strictParticipants.has(id) && !semanticParticipants.has(id));
+  const semanticOnlyIds = modConceptIds.filter((id) => !strictParticipants.has(id) && !externalStrict.has(id) && connected.has(id));
+  const unconnectedIds = modConceptIds.filter((id) => !connected.has(id));
   if (strictIds.length) {
     const { tiers, hasCycle } = assignDagColumns(strictIds, intraStrict);
     const tierTitles = tiers.length === 1 ? ["Module concepts"] : tiers.length === 2 ? ["Learn first", "Builds to"] : ["Learn first", "Then", "Builds to"];
@@ -53655,19 +53649,17 @@ function renderDeskAtlasModule(view, graph, moduleId) {
       view.render();
     }, "quiet");
   }
-  if (semanticOnlyIds.length) {
+  const externalOnlyIds = modConceptIds.filter((id) => !strictParticipants.has(id) && externalStrict.has(id));
+  for (const [label, ids] of [
+    ["Learning links outside this module", externalOnlyIds],
+    ["Related, no learning order", semanticOnlyIds],
+    ["Not connected yet", unconnectedIds]
+  ]) {
+    if (!ids.length) continue;
     const tray = main.createDiv({ cls: "sd-atlas-tray" });
-    tray.createDiv({ cls: "sd-eyebrow", text: `Related, no learning order \xB7 ${semanticOnlyIds.length}` });
+    tray.createDiv({ cls: "sd-eyebrow", text: `${label} \xB7 ${ids.length}` });
     const chips = tray.createDiv({ cls: "sd-concept-chips" });
-    for (const id of semanticOnlyIds) {
-      button(chips, conceptLabel(graph, id), () => view.go({ concept: id, module: moduleId, lens: "prerequisites" }), "quiet").addClass("sd-concept-chip");
-    }
-  }
-  if (unconnectedIds.length) {
-    const tray = main.createDiv({ cls: "sd-atlas-tray" });
-    tray.createDiv({ cls: "sd-eyebrow", text: `Not connected yet \xB7 ${unconnectedIds.length}` });
-    const chips = tray.createDiv({ cls: "sd-concept-chips" });
-    for (const id of unconnectedIds) {
+    for (const id of ids) {
       button(chips, conceptLabel(graph, id), () => view.go({ concept: id, module: moduleId, lens: "prerequisites" }), "quiet").addClass("sd-concept-chip");
     }
   }
@@ -53676,7 +53668,7 @@ function renderDeskAtlasModule(view, graph, moduleId) {
   const incomingGroup = sideGroup(side, `From other modules \xB7 ${incomingIds.length}`);
   if (incomingIds.length) {
     const chips = incomingGroup.createDiv({ cls: "sd-concept-chips" });
-    for (const id of incomingIds.slice(0, 8)) {
+    for (const id of incomingIds) {
       button(chips, conceptLabel(graph, id), () => view.go({ concept: id, module: null, lens: "prerequisites" }), "quiet").addClass("sd-concept-chip");
     }
   } else {
@@ -53686,7 +53678,7 @@ function renderDeskAtlasModule(view, graph, moduleId) {
   const outgoingGroup = sideGroup(side, `Leads to other modules \xB7 ${outgoingIds.length}`);
   if (outgoingIds.length) {
     const chips = outgoingGroup.createDiv({ cls: "sd-concept-chips" });
-    for (const id of outgoingIds.slice(0, 8)) {
+    for (const id of outgoingIds) {
       button(chips, conceptLabel(graph, id), () => view.go({ concept: id, module: null, lens: "prerequisites" }), "quiet").addClass("sd-concept-chip");
     }
   } else {
@@ -53695,7 +53687,7 @@ function renderDeskAtlasModule(view, graph, moduleId) {
   const unitBoards = view.boardCatalog().filter((entry) => entry.kind === "unit" && entry.parent_id === moduleId);
   if (unitBoards.length) {
     const boardsGroup = sideGroup(side, `Lecture boards \xB7 ${unitBoards.length}`);
-    for (const board of unitBoards.slice(0, 8)) {
+    for (const board of unitBoards) {
       textLink(boardsGroup, board.title || board.id, () => void view.openAtlasBoard(board));
     }
   }
@@ -53706,11 +53698,11 @@ function renderDeskAtlasModule(view, graph, moduleId) {
   legend.createDiv({ cls: "sd-row-facts", text: "Hover or focus a card to highlight its direct links." });
   return true;
 }
-function renderModuleListView(root, view, graph, moduleId, modConceptIds, strictParticipants, semanticParticipants) {
+function renderModuleListView(root, view, graph, moduleId, modConceptIds, connected) {
   const { store } = view.plugin;
   let state = listStateByLeaf.get(view.leaf);
-  if (!state) {
-    state = { query: "", filter: "all" };
+  if (state?.moduleId !== moduleId) {
+    state = { moduleId, query: "", filter: "all" };
     listStateByLeaf.set(view.leaf, state);
   }
   const current = state;
@@ -53735,7 +53727,7 @@ function renderModuleListView(root, view, graph, moduleId, modConceptIds, strict
       [
         ["all", `All \xB7 ${modConceptIds.length}`],
         ["no-def", `No definition \xB7 ${modConceptIds.filter((id) => !isDefinedConcept(graph, id)).length}`],
-        ["unconnected", `Not connected \xB7 ${modConceptIds.filter((id) => !strictParticipants.has(id) && !semanticParticipants.has(id)).length}`]
+        ["unconnected", `Not connected \xB7 ${modConceptIds.filter((id) => !connected.has(id)).length}`]
       ],
       current.filter,
       (next) => {
@@ -53750,7 +53742,7 @@ function renderModuleListView(root, view, graph, moduleId, modConceptIds, strict
     const needle = foldCase(current.query.trim());
     const shown = modConceptIds.filter((id) => {
       if (current.filter === "no-def" && isDefinedConcept(graph, id)) return false;
-      if (current.filter === "unconnected" && (strictParticipants.has(id) || semanticParticipants.has(id))) return false;
+      if (current.filter === "unconnected" && connected.has(id)) return false;
       if (!needle) return true;
       const concept = graph.conceptById.get(id);
       const hay = foldCase([id, conceptLabel(graph, id), ...concept?.aliases ?? []].join(" "));
@@ -53883,7 +53875,7 @@ function renderDeskAtlasHome(view, graph) {
     text: [
       plural(graph.concepts.length, "concept"),
       plural(graph.modules.filter((m) => m.conceptCount > 0).length, "module"),
-      plural(graph.edges.length, "connection")
+      plural(graph.edges.filter((edge) => edge.status === "active").length, "connection")
     ].join(" \xB7 ")
   });
   const headTools = head.createDiv({ cls: "sd-title-tools" });
@@ -54047,7 +54039,7 @@ function renderDeskAtlasHome(view, graph) {
   if (boards.length) {
     const boardList = tools.createDiv({ cls: "sd-atlas-board-links" });
     boardList.createDiv({ cls: "sd-eyebrow", text: `Canvas boards \xB7 ${boards.length}` });
-    for (const board of boards.slice(0, 6)) {
+    for (const board of boards) {
       textLink(boardList, `${board.title || board.id} (${plural(board.concept_count ?? 0, "concept")})`, () => void view.openAtlasBoard(board));
     }
   }
@@ -55023,6 +55015,7 @@ var CHECKIN_CHOICES = [
   ["did-not-sit", "Didn\u2019t sit"],
   ["unsure", "Not sure yet"]
 ];
+var quickCaptures = /* @__PURE__ */ new WeakMap();
 var deferredCheckins = /* @__PURE__ */ new WeakMap();
 function deferredSetFor(host) {
   let set = deferredCheckins.get(host);
@@ -55068,12 +55061,12 @@ function renderDeskHome(view) {
     const id = asString(module2.id);
     if (!id || deferred.has(id)) return false;
     const sittings = examSittings(deadlines, id, todayIso);
-    return sittings.length > 0 && sittings.every((sitting) => sitting.past);
+    return sittings.some((sitting) => !sitting.withdrawn) && sittings.every((sitting) => sitting.past);
   }) ?? null;
   if (pastExamCandidate) {
     const modId = asString(pastExamCandidate.id) ?? "";
     const sittings = examSittings(deadlines, modId, todayIso);
-    const lastSitting = sittings[sittings.length - 1];
+    const lastSitting = sittings.filter((sitting) => !sitting.withdrawn).at(-1);
     const banner = main.createDiv({ cls: "sd-checkin-card", attr: { role: "region", "aria-label": "Exam check-in" } });
     banner.createDiv({ cls: "sd-eyebrow sd-checkin-eyebrow", text: "Check-in" });
     banner.createEl("h2", {
@@ -55082,9 +55075,9 @@ function renderDeskHome(view) {
     });
     banner.createEl("p", {
       cls: "sd-note",
-      text: `Every announced sitting for ${moduleName(pastExamCandidate)} is in the past, and no outcome is recorded yet. Tell the agent what happened so your plan stays honest.`
+      text: `Every announced sitting for ${moduleName(pastExamCandidate)} is in the past, and the module is still open. Choose what to discuss with the agent.`
     });
-    let choice = "passed";
+    let choice = null;
     const choices = banner.createDiv({
       cls: "sd-checkin-choices",
       attr: { role: "radiogroup", "aria-label": `Outcome for ${moduleName(pastExamCandidate)}` }
@@ -55095,20 +55088,20 @@ function renderDeskHome(view) {
       const radio = option.createEl("input", {
         attr: { type: "radio", name: radioName, value }
       });
-      if (value === choice) {
-        radio.checked = true;
-        radio.setAttr("checked", "checked");
-      }
       option.createSpan({ text: label });
       radio.addEventListener("change", () => {
-        if (radio.checked) choice = value;
+        if (radio.checked) {
+          choice = value;
+          proceed.disabled = false;
+        }
       });
     }
     const actions = banner.createDiv({ cls: "sd-checkin-actions" });
-    button(actions, "Continue", () => {
+    const proceed = button(actions, "Continue", () => {
+      if (!choice) return;
       const chosenLabel = CHECKIN_CHOICES.find(([v]) => v === choice)?.[1] ?? choice;
       void plugin.askAiScoped(
-        `Update the exam status and study plan for ${moduleName(pastExamCandidate)} (${modId}): the learner reported "${chosenLabel}" after the past exam sittings (${sittings.map(sittingText).join("; ")}).`,
+        `Review existing attempts before proposing any exam or plan change for ${moduleName(pastExamCandidate)} (${modId}): the learner reported "${chosenLabel}" after the past exam sittings (${sittings.map(sittingText).join("; ")}).`,
         {
           kind: "past-exam-checkin",
           module_id: modId,
@@ -55118,6 +55111,7 @@ function renderDeskHome(view) {
         }
       );
     }, "cta");
+    proceed.disabled = true;
     button(actions, "Later", () => {
       deferred.add(modId);
       renderDeskHome(view);
@@ -55265,26 +55259,36 @@ function renderDeskHome(view) {
       "aria-label": "Quick capture to Inbox"
     }
   });
-  let capturing = false;
+  const previous = quickCaptures.get(view.leaf);
+  captureInput.value = previous?.text ?? "";
+  captureInput.addEventListener("input", () => {
+    draft.text = captureInput.value;
+  });
   const captureBtn = button(captureForm, "Capture", async () => {
     const text5 = captureInput.value.trim();
-    if (!text5 || capturing) return;
-    capturing = true;
+    if (!text5 || draft.pending) return;
+    draft.text = captureInput.value;
+    draft.pending = true;
     captureBtn.disabled = true;
     try {
       await plugin.mutate(async () => {
         await plugin.gateway.captureText(text5, "");
         await plugin.gateway.call(["generate"], { expectJson: false });
       });
-      captureInput.value = "";
+      if (draft.input.value.trim() === text5) draft.text = draft.input.value = "";
       new import_obsidian7.Notice("Captured to the LearningOS inbox.");
     } catch (error) {
       new import_obsidian7.Notice(errorMessage(error));
     } finally {
-      capturing = false;
-      captureBtn.disabled = false;
+      draft.pending = false;
+      draft.button.disabled = false;
     }
   }, "quiet");
+  const draft = previous ?? { text: "", pending: false, input: captureInput, button: captureBtn };
+  draft.input = captureInput;
+  draft.button = captureBtn;
+  captureBtn.disabled = draft.pending;
+  quickCaptures.set(view.leaf, draft);
   captureInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && captureInput.value.trim()) {
       event.preventDefault();
@@ -69173,7 +69177,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:affcc59e765ebb0eeb5fc65a55bf103464c6f54849e851018cf64e01725f524f" : "unavailable";
+  return true ? "sha256:ed24bc3e6da2e80aaed933002de5a955696ea5e99c4c938f2065a482a2c89501" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;

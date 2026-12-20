@@ -33,6 +33,7 @@ const CHECKIN_CHOICES = [
 type CheckinChoice = typeof CHECKIN_CHOICES[number][0];
 
 /** Session-only dismissal state for past-exam check-in banners (never written to Core). */
+const quickCaptures = new WeakMap<object, { text: string; pending: boolean; input: HTMLInputElement; button: HTMLButtonElement }>();
 const deferredCheckins = new WeakMap<object, Set<string>>();
 
 function deferredSetFor(host: object): Set<string> {
@@ -84,13 +85,13 @@ export function renderDeskHome(view: HomeScreenHost): void {
     const id = asString(module.id);
     if (!id || deferred.has(id)) return false;
     const sittings = examSittings(deadlines, id, todayIso);
-    return sittings.length > 0 && sittings.every((sitting) => sitting.past);
+    return sittings.some((sitting) => !sitting.withdrawn) && sittings.every((sitting) => sitting.past);
   }) ?? null;
 
   if (pastExamCandidate) {
     const modId = asString(pastExamCandidate.id) ?? '';
     const sittings = examSittings(deadlines, modId, todayIso);
-    const lastSitting = sittings[sittings.length - 1];
+    const lastSitting = sittings.filter((sitting) => !sitting.withdrawn).at(-1);
     const banner = main.createDiv({ cls: 'sd-checkin-card', attr: { role: 'region', 'aria-label': 'Exam check-in' } });
     banner.createDiv({ cls: 'sd-eyebrow sd-checkin-eyebrow', text: 'Check-in' });
     banner.createEl('h2', {
@@ -99,10 +100,10 @@ export function renderDeskHome(view: HomeScreenHost): void {
     });
     banner.createEl('p', {
       cls: 'sd-note',
-      text: `Every announced sitting for ${moduleName(pastExamCandidate)} is in the past, and no outcome is recorded yet. Tell the agent what happened so your plan stays honest.`,
+      text: `Every announced sitting for ${moduleName(pastExamCandidate)} is in the past, and the module is still open. Choose what to discuss with the agent.`,
     });
 
-    let choice: CheckinChoice = 'passed';
+    let choice: CheckinChoice | null = null;
     const choices = banner.createDiv({
       cls: 'sd-checkin-choices',
       attr: { role: 'radiogroup', 'aria-label': `Outcome for ${moduleName(pastExamCandidate)}` },
@@ -113,21 +114,21 @@ export function renderDeskHome(view: HomeScreenHost): void {
       const radio = option.createEl('input', {
         attr: { type: 'radio', name: radioName, value },
       });
-      if (value === choice) {
-        radio.checked = true;
-        radio.setAttr('checked', 'checked');
-      }
       option.createSpan({ text: label });
       radio.addEventListener('change', () => {
-        if (radio.checked) choice = value;
+        if (radio.checked) {
+          choice = value;
+          proceed.disabled = false;
+        }
       });
     }
 
     const actions = banner.createDiv({ cls: 'sd-checkin-actions' });
-    button(actions, 'Continue', () => {
+    const proceed = button(actions, 'Continue', () => {
+      if (!choice) return;
       const chosenLabel = CHECKIN_CHOICES.find(([v]) => v === choice)?.[1] ?? choice;
       void plugin.askAiScoped(
-        `Update the exam status and study plan for ${moduleName(pastExamCandidate)} (${modId}): the learner reported "${chosenLabel}" after the past exam sittings (${sittings.map(sittingText).join('; ')}).`,
+        `Review existing attempts before proposing any exam or plan change for ${moduleName(pastExamCandidate)} (${modId}): the learner reported "${chosenLabel}" after the past exam sittings (${sittings.map(sittingText).join('; ')}).`,
         {
           kind: 'past-exam-checkin',
           module_id: modId,
@@ -137,6 +138,7 @@ export function renderDeskHome(view: HomeScreenHost): void {
         },
       );
     }, 'cta');
+    proceed.disabled = true;
     button(actions, 'Later', () => {
       deferred.add(modId);
       renderDeskHome(view);
@@ -294,26 +296,34 @@ export function renderDeskHome(view: HomeScreenHost): void {
       'aria-label': 'Quick capture to Inbox',
     },
   });
-  let capturing = false;
+  const previous = quickCaptures.get(view.leaf);
+  captureInput.value = previous?.text ?? '';
+  captureInput.addEventListener('input', () => { draft.text = captureInput.value; });
   const captureBtn = button(captureForm, 'Capture', async () => {
     const text = captureInput.value.trim();
-    if (!text || capturing) return;
-    capturing = true;
+    if (!text || draft.pending) return;
+    draft.text = captureInput.value;
+    draft.pending = true;
     captureBtn.disabled = true;
     try {
       await plugin.mutate(async () => {
         await plugin.gateway.captureText(text, '');
         await plugin.gateway.call(['generate'], { expectJson: false });
       });
-      captureInput.value = '';
+      if (draft.input.value.trim() === text) draft.text = draft.input.value = '';
       new Notice('Captured to the LearningOS inbox.');
     } catch (error: unknown) {
       new Notice(errorMessage(error));
     } finally {
-      capturing = false;
-      captureBtn.disabled = false;
+      draft.pending = false;
+      draft.button.disabled = false;
     }
   }, 'quiet');
+  const draft = previous ?? { text: '', pending: false, input: captureInput, button: captureBtn };
+  draft.input = captureInput;
+  draft.button = captureBtn;
+  captureBtn.disabled = draft.pending;
+  quickCaptures.set(view.leaf, draft);
   captureInput.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.key === 'Enter' && captureInput.value.trim()) {
       event.preventDefault();

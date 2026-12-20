@@ -16,7 +16,7 @@ export type AtlasModuleViewMode = 'map' | 'list';
 type ListFilter = 'all' | 'no-def' | 'unconnected';
 
 const moduleModeByLeaf = new WeakMap<object, Map<string, AtlasModuleViewMode>>();
-const listStateByLeaf = new WeakMap<object, { query: string; filter: ListFilter }>();
+const listStateByLeaf = new WeakMap<object, { moduleId: string; query: string; filter: ListFilter }>();
 
 export function setAtlasModuleMode(leaf: object, moduleId: string, mode: AtlasModuleViewMode): void {
   let map = moduleModeByLeaf.get(leaf);
@@ -155,13 +155,13 @@ export function renderDeskAtlasModule(
   const modSet = new Set(modConceptIds);
 
   const intraStrict: AtlasEdge[] = [];
-  const intraSemantic: AtlasEdge[] = [];
   const fromOther: AtlasEdge[] = [];
   const leadsToOther: AtlasEdge[] = [];
   const strictParticipants = new Set<string>();
-  const semanticParticipants = new Set<string>();
+  const externalStrict = new Set<string>();
 
   for (const edge of graph.edges) {
+    if (edge.status !== 'active') continue;
     if (edge.layer === 'strict' && edge.prerequisiteId && edge.dependentId) {
       const preIn = modSet.has(edge.prerequisiteId);
       const depIn = modSet.has(edge.dependentId);
@@ -171,31 +171,19 @@ export function renderDeskAtlasModule(
         strictParticipants.add(edge.dependentId);
       } else if (!preIn && depIn) {
         fromOther.push(edge);
+        externalStrict.add(edge.dependentId);
       } else if (preIn && !depIn) {
         leadsToOther.push(edge);
-      }
-    } else if (edge.layer === 'semantic') {
-      const fromIn = modSet.has(edge.from);
-      const toIn = modSet.has(edge.to);
-      if (fromIn && toIn) {
-        intraSemantic.push(edge);
-        semanticParticipants.add(edge.from);
-        semanticParticipants.add(edge.to);
-      } else if (fromIn) {
-        semanticParticipants.add(edge.from);
-      } else if (toIn) {
-        semanticParticipants.add(edge.to);
+        externalStrict.add(edge.prerequisiteId);
       }
     }
   }
 
   const definedCount = modConceptIds.filter((id) => isDefinedConcept(graph, id)).length;
-  const connectedCount = modConceptIds.filter((id) =>
-    strictParticipants.has(id)
-    || semanticParticipants.has(id)
-    || fromOther.some((e) => e.dependentId === id)
-    || leadsToOther.some((e) => e.prerequisiteId === id),
-  ).length;
+  const connected = new Set(modConceptIds.filter((id) =>
+    strictParticipants.has(id) || externalStrict.has(id) || graph.semanticEdges.has(id),
+  ));
+  const connectedCount = connected.size;
 
   const head = root.createDiv({
     cls: 'sd-title-row sd-atlas-mod-head',
@@ -246,7 +234,7 @@ export function renderDeskAtlasModule(
   }
 
   if (mode === 'list') {
-    renderModuleListView(root, view, graph, moduleId, modConceptIds, strictParticipants, semanticParticipants);
+    renderModuleListView(root, view, graph, moduleId, modConceptIds, connected);
     return true;
   }
 
@@ -256,8 +244,8 @@ export function renderDeskAtlasModule(
   const side = layout.createDiv({ cls: 'sd-side sd-atlas-map-side' });
 
   const strictIds = modConceptIds.filter((id) => strictParticipants.has(id));
-  const semanticOnlyIds = modConceptIds.filter((id) => !strictParticipants.has(id) && semanticParticipants.has(id));
-  const unconnectedIds = modConceptIds.filter((id) => !strictParticipants.has(id) && !semanticParticipants.has(id));
+  const semanticOnlyIds = modConceptIds.filter((id) => !strictParticipants.has(id) && !externalStrict.has(id) && connected.has(id));
+  const unconnectedIds = modConceptIds.filter((id) => !connected.has(id));
 
   if (strictIds.length) {
     const { tiers, hasCycle } = assignDagColumns(strictIds, intraStrict);
@@ -427,21 +415,17 @@ export function renderDeskAtlasModule(
   }
 
   // Bottom trays: Related (no order) + Not connected yet
-  if (semanticOnlyIds.length) {
+  const externalOnlyIds = modConceptIds.filter((id) => !strictParticipants.has(id) && externalStrict.has(id));
+  for (const [label, ids] of [
+    ['Learning links outside this module', externalOnlyIds],
+    ['Related, no learning order', semanticOnlyIds],
+    ['Not connected yet', unconnectedIds],
+  ] as const) {
+    if (!ids.length) continue;
     const tray = main.createDiv({ cls: 'sd-atlas-tray' });
-    tray.createDiv({ cls: 'sd-eyebrow', text: `Related, no learning order · ${semanticOnlyIds.length}` });
+    tray.createDiv({ cls: 'sd-eyebrow', text: `${label} · ${ids.length}` });
     const chips = tray.createDiv({ cls: 'sd-concept-chips' });
-    for (const id of semanticOnlyIds) {
-      button(chips, conceptLabel(graph, id), () => view.go({ concept: id, module: moduleId, lens: 'prerequisites' }), 'quiet')
-        .addClass('sd-concept-chip');
-    }
-  }
-
-  if (unconnectedIds.length) {
-    const tray = main.createDiv({ cls: 'sd-atlas-tray' });
-    tray.createDiv({ cls: 'sd-eyebrow', text: `Not connected yet · ${unconnectedIds.length}` });
-    const chips = tray.createDiv({ cls: 'sd-concept-chips' });
-    for (const id of unconnectedIds) {
+    for (const id of ids) {
       button(chips, conceptLabel(graph, id), () => view.go({ concept: id, module: moduleId, lens: 'prerequisites' }), 'quiet')
         .addClass('sd-concept-chip');
     }
@@ -455,7 +439,7 @@ export function renderDeskAtlasModule(
   const incomingGroup = sideGroup(side, `From other modules · ${incomingIds.length}`);
   if (incomingIds.length) {
     const chips = incomingGroup.createDiv({ cls: 'sd-concept-chips' });
-    for (const id of incomingIds.slice(0, 8)) {
+    for (const id of incomingIds) {
       button(chips, conceptLabel(graph, id), () => view.go({ concept: id, module: null, lens: 'prerequisites' }), 'quiet')
         .addClass('sd-concept-chip');
     }
@@ -467,7 +451,7 @@ export function renderDeskAtlasModule(
   const outgoingGroup = sideGroup(side, `Leads to other modules · ${outgoingIds.length}`);
   if (outgoingIds.length) {
     const chips = outgoingGroup.createDiv({ cls: 'sd-concept-chips' });
-    for (const id of outgoingIds.slice(0, 8)) {
+    for (const id of outgoingIds) {
       button(chips, conceptLabel(graph, id), () => view.go({ concept: id, module: null, lens: 'prerequisites' }), 'quiet')
         .addClass('sd-concept-chip');
     }
@@ -478,7 +462,7 @@ export function renderDeskAtlasModule(
   const unitBoards = view.boardCatalog().filter((entry) => entry.kind === 'unit' && entry.parent_id === moduleId);
   if (unitBoards.length) {
     const boardsGroup = sideGroup(side, `Lecture boards · ${unitBoards.length}`);
-    for (const board of unitBoards.slice(0, 8)) {
+    for (const board of unitBoards) {
       textLink(boardsGroup, board.title || board.id, () => void view.openAtlasBoard(board));
     }
   }
@@ -498,13 +482,12 @@ function renderModuleListView(
   graph: AtlasGraph,
   moduleId: string,
   modConceptIds: readonly string[],
-  strictParticipants: ReadonlySet<string>,
-  semanticParticipants: ReadonlySet<string>,
+  connected: ReadonlySet<string>,
 ): void {
   const { store } = view.plugin;
   let state = listStateByLeaf.get(view.leaf);
-  if (!state) {
-    state = { query: '', filter: 'all' };
+  if (state?.moduleId !== moduleId) {
+    state = { moduleId, query: '', filter: 'all' };
     listStateByLeaf.set(view.leaf, state);
   }
   const current = state;
@@ -534,7 +517,7 @@ function renderModuleListView(
       [
         ['all', `All · ${modConceptIds.length}`],
         ['no-def', `No definition · ${modConceptIds.filter((id) => !isDefinedConcept(graph, id)).length}`],
-        ['unconnected', `Not connected · ${modConceptIds.filter((id) => !strictParticipants.has(id) && !semanticParticipants.has(id)).length}`],
+        ['unconnected', `Not connected · ${modConceptIds.filter((id) => !connected.has(id)).length}`],
       ],
       current.filter,
       (next) => {
@@ -550,7 +533,7 @@ function renderModuleListView(
     const needle = foldCase(current.query.trim());
     const shown = modConceptIds.filter((id) => {
       if (current.filter === 'no-def' && isDefinedConcept(graph, id)) return false;
-      if (current.filter === 'unconnected' && (strictParticipants.has(id) || semanticParticipants.has(id))) return false;
+      if (current.filter === 'unconnected' && connected.has(id)) return false;
       if (!needle) return true;
       const concept = graph.conceptById.get(id);
       const hay = foldCase([id, conceptLabel(graph, id), ...(concept?.aliases ?? [])].join(' '));
