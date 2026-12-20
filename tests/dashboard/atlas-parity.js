@@ -43,10 +43,13 @@ async function runDesign(design) {
   check(`${design}: inspector sections render in the specified order`,
     JSON.stringify(titles) === JSON.stringify(SECTIONS), titles.join('|'));
 
+  const findRelationTrigger = (relationId) => (
+    root().find('los-atlas-outline-row').find((row) => row.getAttribute('data-relation-id') === relationId)
+    ?? root().find('sd-atlas-rel-inspect').find((row) => row.getAttribute('data-relation-id') === relationId)
+  );
+
   // Relation inspector + cross-module endpoint navigation.
-  root().find('los-atlas-outline-row')
-    .find((row) => row.getAttribute('data-relation-id')
-      === 'concept-bayes--requires--concept-bedingte-wahrscheinlichkeit').fire('click');
+  findRelationTrigger('concept-bayes--requires--concept-bedingte-wahrscheinlichkeit').fire('click');
   await tick();
   check(`${design}: a relation row opens the relation inspector`,
     inspectorText().includes('Selected connection')
@@ -61,9 +64,7 @@ async function runDesign(design) {
   // Escape closes the connection inspector and focus returns to the row.
   await plugin.nav.openAtlas({ concept: 'concept-bayes', lens: 'prerequisites' });
   await waitFor(() => root().find('los-atlas-inspector').length === 1);
-  root().find('los-atlas-outline-row')
-    .find((row) => row.getAttribute('data-relation-id')
-      === 'concept-bayes--requires--concept-bedingte-wahrscheinlichkeit').fire('click');
+  findRelationTrigger('concept-bayes--requires--concept-bedingte-wahrscheinlichkeit').fire('click');
   await tick();
   root().find('los-atlas-inspector')[0].fire('keydown', { key: 'Escape' });
   await tick();
@@ -119,12 +120,16 @@ async function runDesign(design) {
   await tick();
   check(`${design}: one filter reset clears the connection filters and leaves the search alone (ATL-02)`,
     root().find('los-atlas-filter-select').every((select) => select.value === 'all'));
-  const search = root().find('los-atlas-search-input')[0];
+  if (design === 'study-desk') {
+    await plugin.nav.openAtlas({ concept: null, module: null, lens: 'prerequisites' });
+    await waitFor(() => root().find('sd-atlas-search-input').length === 1);
+  }
+  const search = root().find('los-atlas-search-input')[0] ?? root().find('sd-atlas-search-input')[0];
   search.value = 'bedingte';
   search.fire('input');
   await tick();
   check(`${design}: alias search finds the concept as a keyboard row`,
-    Boolean(root().find('los-btn')
+    Boolean([...root().find('los-btn'), ...root().find('sd-atlas-list-row')]
       .find((row) => row.getAttribute('data-preview-concept') === 'concept-bedingte-wahrscheinlichkeit')));
 
   // Path lens is an ordered text list.
@@ -136,9 +141,7 @@ async function runDesign(design) {
   // Authoring surface: pinning sends exactly one guarded replace.
   await plugin.nav.openAtlas({ concept: 'concept-bayes', lens: 'prerequisites' });
   await waitFor(() => root().find('los-atlas-inspector').length === 1);
-  root().find('los-atlas-outline-row')
-    .find((row) => row.getAttribute('data-relation-id')
-      === 'concept-bayes--requires--concept-bedingte-wahrscheinlichkeit').fire('click');
+  findRelationTrigger('concept-bayes--requires--concept-bedingte-wahrscheinlichkeit').fire('click');
   await tick();
   root().findText('los-btn', 'Pin').fire('click');
   await waitFor(() => Boolean(calls.envelope('concept.relations.change')));

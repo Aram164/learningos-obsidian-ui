@@ -355,7 +355,7 @@ function renderBoardControls(root: HTMLElement, host: AtlasHost): void {
  * AND-composed over the graph read model; the count states concepts and
  * relations separately so a learner can tell which kind matched.
  */
-function renderFilters(parent: HTMLElement, host: AtlasHost, graph: AtlasGraph): void {
+export function renderFilters(parent: HTMLElement, host: AtlasHost, graph: AtlasGraph): void {
   const wrap = parent.createDiv({ cls: 'los-atlas-filters' });
   wrap.setAttrs({ role: 'group', 'aria-label': 'Filter concepts and connections' });
 
@@ -451,7 +451,7 @@ function renderQuickLinks(parent: HTMLElement, root: HTMLElement): void {
 }
 
 /** The filtered concept/relation results list (P4 steps 24–25). */
-function renderResultsInto(
+export function renderResultsInto(
   container: HTMLElement,
   host: AtlasHost,
   graph: AtlasGraph,

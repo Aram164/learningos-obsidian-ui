@@ -28,6 +28,8 @@ import type { AtlasFilters, EvidenceBinding } from './graph';
  */
 export type AtlasPlugin = Pick<
   AppSurface,
+  | 'abilityHorizon'
+  | 'askAiScoped'
   | 'gateway'
   | 'gatewayRecoveryState'
   | 'generate'
@@ -39,6 +41,7 @@ export type AtlasPlugin = Pick<
   | 'practiceState'
   | 'recoveryBlocked'
   | 'revealLeafFocus'
+  | 'router'
   | 'listMaterialFolder'
   | 'isMaterialFolder'
   | 'settings'
@@ -51,6 +54,7 @@ export type AtlasPlugin = Pick<
     | 'openLibraryHome'
     | 'openAtlas'
     | 'openDiagnostics'
+    | 'openGarden'
     | 'openModule'
     | 'openRecord'
     | 'openSourceDetail'

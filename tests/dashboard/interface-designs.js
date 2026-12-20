@@ -380,20 +380,23 @@ module.exports = async function run() {
     plugin.onunload();
   }
 
-  heading('interface designs: the Atlas as the shared list');
+  heading('interface designs: Study Desk v3 Atlas (V3-A Home, V3-B Map/List, V3-C Concept)');
   {
     const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' } });
     await plugin.nav.openAtlas({ concept: null, lens: 'prerequisites' });
     const view = app.workspace.getLeavesOfType(VIEW.atlas)[0].view;
-    check('Study Desk Atlas is the shared list/inspector, restyled not redrawn',
-      view.contentEl.find('los-atlas-search-input').length === 1
-      && view.contentEl.allText().includes('Explore by domain')
-      && view.contentEl.find('sd-map-canvas').length === 0
-      && view.contentEl.find('los-atlas-filter-select').length === 3);
+    check('V3-A: Study Desk Atlas opens on module-first revision cards with live search',
+      view.contentEl.find('sd-atlas-search-input').length === 1
+      && view.contentEl.allText().includes('Revise a module')
+      && view.contentEl.find('sd-atlas-mod-card').length > 0);
     await plugin.nav.openAtlas({ concept: 'concept-bayes', lens: 'prerequisites' });
-    await waitFor(() => view.contentEl.find('los-atlas-inspector').length === 1);
-    check('the same inspector renders under Study Desk',
-      view.contentEl.find('los-atlas-inspector')[0].allText().includes('Prerequisites'));
+    await waitFor(() => view.contentEl.find('sd-atlas-def-card').length === 1);
+    check('V3-C: concept page leads with Definition, Where it sits, Study it, and Ask the agent',
+      view.contentEl.allText().includes('Definition')
+      && view.contentEl.allText().includes('Where it sits')
+      && view.contentEl.allText().includes('Learn first')
+      && view.contentEl.allText().includes('Ask the agent')
+      && view.contentEl.find('los-atlas-inspector').length === 1);
     await plugin.nav.openAtlas({ concept: null, lens: 'domains' });
     await waitFor(() => view.contentEl.allText().includes('Notes & shelves'));
     check('Notes & shelves keeps its complete classic screen',
@@ -401,38 +404,33 @@ module.exports = async function run() {
     plugin.onunload();
   }
 
-  heading('interface designs: a module at a glance, and why a prerequisite comes first (F5, F1)');
+  heading('interface designs: Study Desk v3 module map, list view, and prerequisite reasons (V3-B, D15)');
   {
-    const lectureMaps = (manifest) => {
-      const unit = (id) => manifest.units.find((row) => row.id === id);
-      const node = (id, title, ...builds) => ({ id, title, summary: `${title}: one sentence.`, ...(builds.length ? { builds_on: builds } : {}) });
-      unit('unit-fixture-sad-l02').knowledge_map = { summary: 'Probability from first principles.', nodes: [
-        node('knowledge-fx-l02-space', 'Sample spaces'), node('knowledge-fx-l02-axioms', 'Probability axioms', 'knowledge-fx-l02-space')] };
-      unit('unit-fixture-sad-l04').knowledge_map = { summary: 'Bayes from conditioning.', nodes: [
-        node('knowledge-fx-l04-cond', 'Conditioning'), node('knowledge-fx-l04-total', 'Total probability', 'knowledge-fx-l04-cond'),
-        node('knowledge-fx-l04-bayes', 'Bayes theorem', 'knowledge-fx-l04-cond', 'knowledge-fx-l04-total'), node('knowledge-fx-l04-update', 'Updating beliefs', 'knowledge-fx-l04-bayes', 'knowledge-fx-l04-cond')] };
-      unit('unit-fixture-analysis').kind = 'exam-block';
-      unit('unit-fixture-analysis').knowledge_map = { summary: 'Exam practice.', nodes: [node('knowledge-fx-an-mock', 'Mixed mocks')] };
-    };
-    const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest: lectureMaps });
+    const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk' } });
     const before = calls.envelopes.length;
     await plugin.nav.openAtlas({ concept: null, module: 'module-fixture-m2', lens: 'prerequisites' });
     const view = app.workspace.getLeavesOfType(VIEW.atlas)[0].view;
     const root = () => view.contentEl;
-    check('the shared browser is filtered by the route module field',
+    check('V3-B: opening Atlas for a module draws its module concept map and Map/List toggle',
       view.state.module === 'module-fixture-m2' && view.state.concept === null
-      && root().find('los-atlas-module-filter')[0].value === 'module-fixture-m2');
+      && root().find('sd-atlas-dag-stage').length === 1
+      && root().findText('los-filter-tab', 'List') !== null);
+    root().findText('los-filter-tab', 'List').fire('click');
+    await waitFor(() => root().find('sd-atlas-list-row').length > 0);
+    check('V3-B’: switching to List groups module concepts with filter pills',
+      root().find('sd-atlas-list-row').length > 0
+      && root().allText().includes('No definition'));
 
     await plugin.nav.openAtlas({ concept: 'concept-bayes', lens: 'prerequisites' });
-    await waitFor(() => root().find('los-atlas-inspector').length === 1);
+    await waitFor(() => root().find('sd-atlas-hood').length === 1);
     check('each prerequisite says why it comes first, in its relation’s own words (D15)',
-      root().find('los-atlas-inspector')[0].allText()
+      root().find('sd-atlas-hood')[0].allText()
         .includes('Bayes rewrites a conditional, so the conditional comes first.'));
     await plugin.nav.openAtlas({ concept: 'concept-frequentist-inference', lens: 'prerequisites' });
-    await waitFor(() => root().find('los-atlas-inspector').length === 1);
+    await waitFor(() => root().find('sd-atlas-hood').length === 1);
     check('a concept with no authored prerequisites shows that absence, never an invented reason',
-      root().find('los-atlas-inspector')[0].allText().includes('No authored prerequisites'));
-    check('reading lists and reasons writes nothing to Core', calls.envelopes.length === before);
+      root().find('sd-atlas-hood')[0].allText().includes('No authored prerequisites'));
+    check('reading v3 Atlas maps, lists, and reasons writes nothing to Core', calls.envelopes.length === before);
     plugin.onunload();
   }
 
@@ -665,49 +663,38 @@ module.exports = async function run() {
 
   heading('study desk: one validated study marker and browse-context navigation');
   {
-    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest(manifest) {
-      const note = manifest.records.find((row) => row.id === 'note-fixture-probability');
-      manifest.records.push({ ...note, id: 'note-fixture-cross-domain', title: 'Systems cross note',
-        path: 'knowledge/notes/systems/note-fixture-cross-domain.md', concepts: ['concept-bayes'],
-        domain_bucket: 'systems' });
-      manifest.counts.notes += 1;
-    } });
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' } });
     await plugin.nav.openAtlas({ lens: 'prerequisites' });
     const atlas = () => app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl;
-    check('the shared browser carries both published domains, with no drawing marker',
-      atlas().find('los-atlas-place').some((card) => card.getAttribute('data-domain') === 'mathematics')
-      && atlas().find('los-atlas-place').some((card) => card.getAttribute('data-domain') === 'systems')
+    check('V3-A Atlas home draws no fabricated study marker',
+      atlas().find('sd-atlas-mod-card').length > 0
       && !atlas().allText().includes('You are here'));
-    atlas().find('los-atlas-place').find((card) => card.getAttribute('data-domain') === 'systems').fire('click');
-    await waitFor(() => atlas().find('los-atlas-concept-seed')
-      .some((row) => row.getAttribute('data-concept-id') === 'concept-bayes'));
-    atlas().find('los-atlas-concept-seed')
-      .find((row) => row.getAttribute('data-concept-id') === 'concept-bayes').fire('click');
+    const m2Card = atlas().find('sd-atlas-mod-card').find((card) => card.getAttribute('data-module-id') === 'module-fixture-m2');
+    m2Card.findText('los-btn', 'Open map').fire('click');
+    await waitFor(() => app.workspace.getLeavesOfType(VIEW.atlas)[0].view.state.module === 'module-fixture-m2');
+    const bayesNode = atlas().find('sd-atlas-node-card').find((node) => node.getAttribute('data-concept-id') === 'concept-bayes');
+    bayesNode.fire('click');
     await waitFor(() => app.workspace.getLeavesOfType(VIEW.atlas)[0].view.state.concept === 'concept-bayes');
-    const crumbs = atlas().find('los-atlas-breadcrumb')[0]?.allText() ?? '';
-    check('opened from Systems, the breadcrumb keeps the browsed domain',
-      crumbs.includes('Systems'), crumbs);
+    const crumbs = atlas().find('sd-crumbs')[0]?.allText() ?? '';
+    check('opened from a module map, the V3-C breadcrumb keeps the browsed module',
+      crumbs.includes('M2F'), crumbs);
     await plugin.nav.openModule('module-fixture-m2');
     await waitFor(() => app.workspace.getLeavesOfType(VIEW.module)[0]?.view.contentEl.find('sd-unit-sheet').length === 1);
     const sheet = app.workspace.getLeavesOfType(VIEW.module)[0].view.contentEl;
     check('the validated pointer marks exactly its own unit row in the module sheet',
       sheet.find('sd-unit-row').filter((row) => row.classes.has('is-here')).length === 1);
+    check('M-02: Module Detail sidebar surfaces linked concepts and Atlas link',
+      sheet.allText().includes('Concepts') && sheet.findText('sd-link', 'Open in Atlas') !== null);
     plugin.onunload();
   }
   {
-    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest(manifest) {
-      const note = manifest.records.find((row) => row.id === 'note-fixture-probability');
-      manifest.records.push({ ...note, id: 'note-fixture-cross-domain', title: 'Systems cross note',
-        path: 'knowledge/notes/systems/note-fixture-cross-domain.md', concepts: ['concept-bayes'],
-        domain_bucket: 'systems' });
-      manifest.counts.notes += 1;
-    } });
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' } });
     await plugin.nav.openAtlas({ concept: 'concept-bayes', lens: 'prerequisites' });
-    await waitFor(() => app.workspace.getLeavesOfType(VIEW.atlas)[0]?.view.contentEl.find('los-atlas-inspector').length > 0);
-    const crumbs = app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl.find('los-atlas-breadcrumb')[0]?.allText() ?? '';
-    check('a deep link without a browse context opens the concept with no invented domain',
+    await waitFor(() => app.workspace.getLeavesOfType(VIEW.atlas)[0]?.view.contentEl.find('sd-atlas-def-card').length > 0);
+    const crumbs = app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl.find('sd-crumbs')[0]?.allText() ?? '';
+    check('a deep link without a module context opens the concept with no invented module crumb',
       app.workspace.getLeavesOfType(VIEW.atlas)[0].view.state.concept === 'concept-bayes'
-      && !crumbs.includes('Systems'), crumbs);
+      && !crumbs.includes('M2F'), crumbs);
     plugin.onunload();
   }
   {
@@ -723,6 +710,47 @@ module.exports = async function run() {
     const sheet = app.workspace.getLeavesOfType(VIEW.module)[0].view.contentEl;
     check('an incoherent pointer marks no unit row as here',
       sheet.find('sd-unit-row').every((row) => !row.classes.has('is-here')));
+    plugin.onunload();
+  }
+
+  heading('study desk: V3-D Home check-in, C5 Notes tab, E1 Library shelves, F2 Garden');
+  {
+    const { app, plugin } = await boot({
+      settings: { uiDesign: 'study-desk' },
+      patchManifest(manifest) {
+        manifest.academic_deadlines.push(
+          { kind: 'exam', module_id: 'module-fixture-aml', label: '1. Termin', start_date: '2020-02-01', end_date: '2020-02-01', registration_state: 'unrecorded' },
+        );
+      },
+    });
+    const home = () => app.workspace.getLeavesOfType(VIEW.home)[0].view.contentEl;
+    check('V3-D: past exam sittings surface an honest check-in banner with Later dismissal',
+      home().find('sd-checkin-card').length === 1
+      && home().find('sd-checkin-card')[0].allText().includes('exam sitting passed'));
+    home().find('sd-checkin-card')[0].findText('los-btn', 'Later').fire('click');
+    check('V3-D: clicking Later defers the check-in banner for this session',
+      home().find('sd-checkin-card').length === 0);
+
+    await plugin.nav.openUnit('unit-fixture-sad-l04');
+    const unitEl = () => app.workspace.getLeavesOfType(VIEW.unit)[0].view.contentEl;
+    check('C5: lecture view offers Stages, Materials, and Notes tabs',
+      unitEl().findText('los-filter-tab', 'Notes') !== null);
+    unitEl().findText('los-filter-tab', 'Notes').fire('click');
+    check('C5: Notes tab renders session note card and stage notes list',
+      unitEl().find('sd-notes-session-card').length === 1 && unitEl().find('sd-note-stage-row').length > 0);
+
+    await plugin.nav.openLibraryHome('sources');
+    const libEl = () => app.workspace.getLeavesOfType(VIEW.library)[0].view.contentEl;
+    check('E1: Study Desk Library opens on Shelves with Folders reachable',
+      libEl().find('sd-shelf-card').length > 0 && libEl().findText('los-filter-tab', 'Folders') !== null);
+    libEl().find('sd-shelf-card')[0].fire('click');
+    await waitFor(() => libEl().find('sd-source-row').length > 0);
+    check('E2: opening a shelf shows faceted source rows',
+      libEl().find('sd-source-row').length > 0);
+    libEl().find('sd-source-row')[0].fire('click');
+    await waitFor(() => libEl().allText().includes('Where you use it'));
+    check('E3: source detail shows Where you use it and Where it is',
+      libEl().allText().includes('Where you use it') && libEl().allText().includes('Where it is'));
     plugin.onunload();
   }
 
