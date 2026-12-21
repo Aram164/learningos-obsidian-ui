@@ -141,6 +141,39 @@ module.exports = async function run() {
     }
   }
 
+  heading('#23 a shared deck shows each stage its own pages and instruction');
+  {
+    const at = (locator, angle) => resource('Deck', 'src-course', 'read', 'required-now', { locator, route_id: 'route-deck', angle });
+    const stages = [
+      stage('s1', [at('3–8', 'Read the definitions')]),
+      stage('s2', [at('4–6', 'Work the two examples')]),
+      stage('s3', []), stage('s4', []), stage('s5', []),
+      stage('s6', [at('12–18', 'Prove the bound'), at('23–24', 'Check the appendix')]),
+      stage('s7', []),
+    ];
+    const materials = mp.buildLectureMaterials({
+      stages, options: [], routeOf: () => null, roleOf: () => 'course-material', sourceTypeOf: () => 'lecture',
+    });
+    const deck = materials[0];
+    check('one deck, four placements across three stages', materials.length === 1 && deck.placements.length === 4);
+    const s1 = mp.materialAtStage(deck, 's1');
+    const s2 = mp.materialAtStage(deck, 's2');
+    const s6 = mp.materialAtStage(deck, 's6');
+    check('stage 1 shows its own pages and instruction', s1.locator === '3–8' && s1.why === 'Read the definitions');
+    check('stage 2 shows 4–6 and its own task, not the first stage’s 3–8',
+      s2.locator === '4–6' && s2.why === 'Work the two examples' && s2.resource.locator === '4–6');
+    check('stage 6 keeps both noncontiguous ranges and its own first instruction',
+      s6.locator === '12–18 · 23–24' && s6.why === 'Prove the bound');
+    check('every placement stays on the stage view for dots and rating guards', s6.placements.length === 4);
+    check('a stage without a placement keeps the aggregate', mp.materialAtStage(deck, 's3') === deck);
+    check('the unfiltered aggregate does not speak with the first stage’s pages or task',
+      deck.locator === null && deck.why === null);
+    const variants = mp.placementVariants(deck);
+    check('the aggregate lists every distinct assignment by stage',
+      variants.length === 4 && variants.map((v) => v.locator).join() === '3–8,4–6,12–18,23–24'
+      && variants[3].stageIds.join() === 's6');
+  }
+
   heading('Study Desk materials: one lecture, best first (D13)');
   {
     // Stage-by-stage triage as AML L02 has it: R required, H helps, F reference.

@@ -59751,14 +59751,17 @@ function buildLectureMaterials(inputs) {
       hasSource: Boolean(draft.sourceId),
       target: first && targetOf(first.record) !== "none" ? targetOf(first.record) : targetOf(route2?.record)
     };
-    const why = asText(first?.record.angle) ?? route2?.angle ?? null;
+    const locators = new Set(draft.placements.map((placement) => placement.resource.locator ?? ""));
+    const whys = new Set(draft.placements.map((placement) => asText(placement.resource.record.angle) ?? ""));
+    const varies = locators.size > 1 || whys.size > 1;
+    const why = varies ? route2?.angle ?? null : asText(first?.record.angle) ?? route2?.angle ?? null;
     return {
       key: draft.key,
       title: first?.label ?? route2?.title ?? "Untitled material",
       resource: first,
       route: route2,
       sourceId: draft.sourceId,
-      locator: first?.locator ?? route2?.locator ?? null,
+      locator: varies && locators.size > 1 ? null : first?.locator ?? route2?.locator ?? null,
       purpose: resolvePurpose(facts),
       type: resolveType(facts),
       course: isCourseMaterial(facts),
@@ -59766,10 +59769,37 @@ function buildLectureMaterials(inputs) {
       uses: draft.uses,
       order: draft.order,
       why,
-      detail: asText(first?.record.angle_detail) ?? asText(route2?.record.angle_detail) ?? why,
+      detail: varies ? asText(route2?.record.angle_detail) ?? why : asText(first?.record.angle_detail) ?? asText(route2?.record.angle_detail) ?? why,
       placements: draft.placements
     };
   });
+}
+function materialAtStage(material, stageId) {
+  const own = material.placements.filter((placement) => placement.stageId === stageId);
+  const first = own[0]?.resource;
+  if (!first) return material;
+  const locators = [...new Set(own.map((placement) => placement.resource.locator).filter((l) => Boolean(l)))];
+  const why = asText(first.record.angle) ?? material.route?.angle ?? null;
+  return {
+    ...material,
+    title: first.label || material.title,
+    resource: first,
+    locator: locators.length ? locators.join(" \xB7 ") : material.route?.locator ?? null,
+    why,
+    detail: asText(first.record.angle_detail) ?? asText(material.route?.record.angle_detail) ?? why
+  };
+}
+function placementVariants(material) {
+  const variants = /* @__PURE__ */ new Map();
+  for (const placement of material.placements) {
+    const locator = placement.resource.locator ?? null;
+    const why = asText(placement.resource.record.angle) ?? null;
+    const key = `${locator ?? ""}\0${why ?? ""}`;
+    const variant = variants.get(key) ?? { stageIds: [], locator, why };
+    if (!variant.stageIds.includes(placement.stageId)) variant.stageIds.push(placement.stageId);
+    variants.set(key, variant);
+  }
+  return [...variants.values()];
 }
 var USE_STRENGTH = {
   required: 0,
@@ -60060,6 +60090,7 @@ function detailsIdFor(context, key) {
   return id;
 }
 function renderMaterialRow(parent, material, context, marks = {}) {
+  if (context.stage) material = materialAtStage(material, context.stage.id);
   const type = materialTypeDef(material.type);
   const availability = availabilityOf(context, material);
   const opener2 = openerOf(context, material);
@@ -60115,7 +60146,7 @@ function renderMaterialRow(parent, material, context, marks = {}) {
   if (material.course) tag(titleLine, "Course");
   if (availability.kind === "local-missing") tag(titleLine, "Copy missing", "warning");
   if (material.why && !marks.compact) body.createSpan({ cls: "sd-mrow-why", text: material.why });
-  const meta = [marks.purpose, type.singular, originOf(context, material), shortLocator(material.locator), whereLabel(availability)];
+  const meta = [marks.purpose, type.singular, originOf(context, material), shortLocator(material.locator) ?? (!context.stage && placementVariants(material).length > 1 ? "pages vary by stage" : null), whereLabel(availability)];
   body.createSpan({ cls: "sd-mrow-meta", text: meta.filter(Boolean).join(" \xB7 ") });
   const named = opener2 ? [] : namedNotes(material.locator, (id) => context.view.plugin.store.get(id));
   if (named.length) {
@@ -60181,6 +60212,17 @@ function renderDetails(details, material, context, availability, opener2, compac
   renderMaterialCautions(details, material.route?.record ?? material.resource?.record ?? {});
   const facts = details.createDiv({ cls: "sd-mrow-facts" });
   fact(facts, "Pages", material.locator);
+  const variants = stage ? [] : placementVariants(material);
+  if (variants.length > 1) {
+    const byStage = details.createDiv({ cls: "sd-mrow-variants", attr: { role: "group", "aria-label": `${material.title} by stage` } });
+    byStage.createDiv({ cls: "sd-mrow-fact-label", text: "By stage" });
+    const list3 = byStage.createEl("ul");
+    for (const variant of variants) {
+      const names = variant.stageIds.map((id) => context.stages.findIndex((s) => s.id === id)).filter((index) => index >= 0).map((index) => `Stage ${index + 1}`);
+      const parts = [names.join(", "), variant.locator ? `pp. ${variant.locator}` : null, variant.why].filter(Boolean);
+      list3.createEl("li", { text: parts.join(" \u2014 ") });
+    }
+  }
   const url = safeWebUrl(material.resource?.record.url ?? material.route?.record.url);
   fact(facts, "Where", [whereLabel(availability), url?.hostname.replace(/^www\./, "")].filter(Boolean).join(" \xB7 "));
   const source = sourceOf(context, material);
@@ -69241,7 +69283,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:c6afb4f83eed071a3d47f9cf1433ac958e86b34a23852d4e9f80b52f524d8b5c" : "unavailable";
+  return true ? "sha256:c0cdb81cf67dc69dec3579d3ad6dc095456fe588236fcfcd1b4ee03a34dacde6" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;

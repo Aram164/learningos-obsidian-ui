@@ -37,7 +37,9 @@ import {
   type MaterialCardDeps,
 } from '../../features/unit/material-card';
 import {
+  materialAtStage,
   materialTypeDef,
+  placementVariants,
   stageRuns,
   type LectureMaterial,
   type StageUse,
@@ -147,6 +149,8 @@ export function renderMaterialRow(
   context: MaterialRowContext,
   marks: MaterialRowMarks = {},
 ): HTMLElement {
+  // #23: against one stage, speak with that stage's own placement.
+  if (context.stage) material = materialAtStage(material, context.stage.id);
   const type = materialTypeDef(material.type);
   const availability = availabilityOf(context, material);
   const opener = openerOf(context, material);
@@ -200,7 +204,7 @@ export function renderMaterialRow(
   if (material.course) tag(titleLine, 'Course');
   if (availability.kind === 'local-missing') tag(titleLine, 'Copy missing', 'warning');
   if (material.why && !marks.compact) body.createSpan({ cls: 'sd-mrow-why', text: material.why });
-  const meta = [marks.purpose, type.singular, originOf(context, material), shortLocator(material.locator), whereLabel(availability)];
+  const meta = [marks.purpose, type.singular, originOf(context, material), shortLocator(material.locator) ?? (!context.stage && placementVariants(material).length > 1 ? 'pages vary by stage' : null), whereLabel(availability)];
   body.createSpan({ cls: 'sd-mrow-meta', text: meta.filter(Boolean).join(' · ') });
 
   // Practice that lives in named notes gets those notes as links, so nobody
@@ -285,6 +289,22 @@ function renderDetails(
 
   const facts = details.createDiv({ cls: 'sd-mrow-facts' });
   fact(facts, 'Pages', material.locator);
+  // #23: in the unfiltered list a deck assigned differently per stage lists
+  // every assignment, so no stage's pages or instruction stand for the rest.
+  const variants = stage ? [] : placementVariants(material);
+  if (variants.length > 1) {
+    const byStage = details.createDiv({ cls: 'sd-mrow-variants', attr: { role: 'group', 'aria-label': `${material.title} by stage` } });
+    byStage.createDiv({ cls: 'sd-mrow-fact-label', text: 'By stage' });
+    const list = byStage.createEl('ul');
+    for (const variant of variants) {
+      const names = variant.stageIds
+        .map((id) => context.stages.findIndex((s) => s.id === id))
+        .filter((index) => index >= 0)
+        .map((index) => `Stage ${index + 1}`);
+      const parts = [names.join(', '), variant.locator ? `pp. ${variant.locator}` : null, variant.why].filter(Boolean);
+      list.createEl('li', { text: parts.join(' — ') });
+    }
+  }
   const url = safeWebUrl(material.resource?.record.url ?? material.route?.record.url);
   fact(facts, 'Where', [whereLabel(availability), url?.hostname.replace(/^www\./, '')].filter(Boolean).join(' · '));
   const source = sourceOf(context, material);

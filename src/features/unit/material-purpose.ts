@@ -357,14 +357,21 @@ export function buildLectureMaterials(inputs: LectureMaterialInputs): LectureMat
       hasSource: Boolean(draft.sourceId),
       target: first && targetOf(first.record) !== 'none' ? targetOf(first.record) : targetOf(route?.record),
     };
-    const why = asText(first?.record.angle) ?? route?.angle ?? null;
+    // #23: when stages assign different pages or instructions, the aggregate
+    // row must not speak with the first stage's voice; details list them all.
+    const locators = new Set(draft.placements.map((placement) => placement.resource.locator ?? ''));
+    const whys = new Set(draft.placements.map((placement) => asText(placement.resource.record.angle) ?? ''));
+    const varies = locators.size > 1 || whys.size > 1;
+    const why = varies
+      ? route?.angle ?? null
+      : asText(first?.record.angle) ?? route?.angle ?? null;
     return {
       key: draft.key,
       title: first?.label ?? route?.title ?? 'Untitled material',
       resource: first,
       route,
       sourceId: draft.sourceId,
-      locator: first?.locator ?? route?.locator ?? null,
+      locator: varies && locators.size > 1 ? null : first?.locator ?? route?.locator ?? null,
       purpose: resolvePurpose(facts),
       type: resolveType(facts),
       course: isCourseMaterial(facts),
@@ -372,10 +379,59 @@ export function buildLectureMaterials(inputs: LectureMaterialInputs): LectureMat
       uses: draft.uses,
       order: draft.order,
       why,
-      detail: asText(first?.record.angle_detail) ?? asText(route?.record.angle_detail) ?? why,
+      detail: varies
+        ? asText(route?.record.angle_detail) ?? why
+        : asText(first?.record.angle_detail) ?? asText(route?.record.angle_detail) ?? why,
       placements: draft.placements,
     };
   });
+}
+
+/**
+ * #23: one material seen from one stage. A shared deck can carry a different
+ * page range, rationale and instruction in every stage, so a stage-scoped
+ * surface shows that stage's own placement — never the first stage's. Several
+ * placements of the deck in the same stage keep all their page ranges.
+ * Every placement stays on the result for the stage dots and rating guards.
+ */
+export function materialAtStage(material: LectureMaterial, stageId: string): LectureMaterial {
+  const own = material.placements.filter((placement) => placement.stageId === stageId);
+  const first = own[0]?.resource;
+  if (!first) return material;
+  const locators = [...new Set(own.map((placement) => placement.resource.locator).filter((l): l is string => Boolean(l)))];
+  const why = asText(first.record.angle) ?? material.route?.angle ?? null;
+  return {
+    ...material,
+    title: first.label || material.title,
+    resource: first,
+    locator: locators.length ? locators.join(' · ') : (material.route?.locator ?? null),
+    why,
+    detail: asText(first.record.angle_detail) ?? asText(material.route?.record.angle_detail) ?? why,
+  };
+}
+
+export interface PlacementVariant {
+  readonly stageIds: readonly string[];
+  readonly locator: string | null;
+  readonly why: string | null;
+}
+
+/**
+ * #23: the distinct assignments of one material across the plan (page range +
+ * instruction), in plan order. More than one means an unfiltered aggregate must
+ * say the pages vary by stage instead of showing the first stage's.
+ */
+export function placementVariants(material: LectureMaterial): PlacementVariant[] {
+  const variants = new Map<string, { stageIds: string[]; locator: string | null; why: string | null }>();
+  for (const placement of material.placements) {
+    const locator = placement.resource.locator ?? null;
+    const why = asText(placement.resource.record.angle) ?? null;
+    const key = `${locator ?? ''}\u0000${why ?? ''}`;
+    const variant = variants.get(key) ?? { stageIds: [], locator, why };
+    if (!variant.stageIds.includes(placement.stageId)) variant.stageIds.push(placement.stageId);
+    variants.set(key, variant);
+  }
+  return [...variants.values()];
 }
 
 const USE_STRENGTH: Readonly<Record<Exclude<StageUse, null>, number>> = {
