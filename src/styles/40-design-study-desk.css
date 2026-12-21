@@ -1579,11 +1579,76 @@ body.los-ui-study-desk {
   }
   .los-session-modal { background: var(--los-surface-raised); border-radius: 14px; }
 
-  /* ── Stage E: Study Desk v3 Atlas (V3-A Home, V3-B/B' Map & List, V3-C/C' Concept) ── */
+  /* ── Stage E: Study Desk v4 Atlas (V4-A Topics-first Home, V3-B/B' Map & List, V4-B Concept) ── */
   .sd-atlas-search-wrap { display: flex; }
   .sd-atlas-search { width: 100%; max-width: 640px; }
   .sd-atlas-search-results { display: flex; flex-direction: column; gap: 8px; }
   .sd-atlas-recents { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .sd-atlas-topic-group { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+  .sd-atlas-topic-group:first-of-type { margin-top: 6px; }
+  .sd-atlas-topic-group-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--los-rule);
+  }
+  .sd-atlas-group-label { margin: 0; }
+  .sd-atlas-topic-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 12px;
+  }
+  .sd-atlas-topic-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--los-rule);
+    border-radius: 12px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--los-shadow-raised);
+  }
+  .sd-atlas-topic-card.is-highlighted {
+    border-color: var(--los-accent);
+  }
+  .sd-atlas-topic-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .sd-atlas-topic-title { margin: 0; font-size: 16px; line-height: 22px; }
+  .sd-atlas-topic-chips { gap: 6px; }
+  .sd-atlas-multi-dot {
+    margin-left: 5px;
+    padding: 0 5px;
+    border-radius: 99px;
+    background: var(--los-paper-3);
+    color: var(--los-ink-soft);
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .sd-atlas-topic-unassigned {
+    padding: 12px 14px;
+    border: 1px dashed var(--los-rule-strong);
+    border-radius: 12px;
+    background: var(--los-paper-2);
+  }
+  .sd-atlas-topic-focus { display: flex; flex-direction: column; gap: 10px; }
+  .sd-atlas-topic-kicker { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+  .sd-atlas-primary-topic { letter-spacing: 0.06em; text-transform: uppercase; }
+  .sd-atlas-also-in {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin-top: 6px;
+  }
+  .sd-atlas-def-card.is-compact { padding: 10px 14px; }
+  .sd-atlas-def-compact-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+  }
   .sd-atlas-module-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));

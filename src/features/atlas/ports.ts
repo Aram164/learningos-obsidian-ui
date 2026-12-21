@@ -153,6 +153,8 @@ export interface DomainAtlasState {
 
 /** Concept browsing and disclosures change attention, never route history. */
 export interface ConceptAtlasState {
+  homeAxis: 'topics' | 'courses';
+  selectedTopic: string | null;
   browseAll: boolean;
   visibleLimit: number;
   domain: string | null;

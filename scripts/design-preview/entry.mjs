@@ -42,7 +42,7 @@ Object.assign(plugin, {
   materialFolderCount: () => 0,
   readBuildInfo: () => ({
     source_fingerprint: 'preview',
-    manifest_contract_version: 24,
+    manifest_contract_version: 25,
     ui_version: 'preview',
     built_at: 'preview',
     core_revision: 'preview',

@@ -380,14 +380,18 @@ module.exports = async function run() {
     plugin.onunload();
   }
 
-  heading('interface designs: Study Desk v3 Atlas (V3-A Home, V3-B Map/List, V3-C Concept)');
+  heading('interface designs: Study Desk v4 Atlas (V4-A Topics/Courses Home, V3-B Map/List, V4-B Concept)');
   {
     const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' } });
     await plugin.nav.openAtlas({ concept: null, lens: 'prerequisites' });
     const view = app.workspace.getLeavesOfType(VIEW.atlas)[0].view;
-    check('V3-A: Study Desk Atlas opens on module-first revision cards with live search',
+    check('V4-A: Study Desk Atlas lands on Topics with live search and a Courses switch',
       view.contentEl.find('sd-atlas-search-input').length === 1
-      && view.contentEl.allText().includes('Revise a module')
+      && view.contentEl.find('sd-atlas-topic-card').length > 0
+      && view.contentEl.findText('los-filter-tab', 'Courses') !== null);
+    view.contentEl.findText('los-filter-tab', 'Courses').fire('click');
+    check('V4-A: Courses switch shows module revision cards',
+      view.contentEl.allText().includes('Revise a module')
       && view.contentEl.find('sd-atlas-mod-card').length > 0);
     await plugin.nav.openAtlas({ concept: 'concept-bayes', lens: 'prerequisites' });
     await waitFor(() => view.contentEl.find('sd-atlas-def-card').length === 1);
@@ -428,8 +432,8 @@ module.exports = async function run() {
         .includes('Bayes rewrites a conditional, so the conditional comes first.'));
     await plugin.nav.openAtlas({ concept: 'concept-frequentist-inference', lens: 'prerequisites' });
     await waitFor(() => root().find('sd-atlas-hood').length === 1);
-    check('a concept with no authored prerequisites shows that absence, never an invented reason',
-      root().find('sd-atlas-hood')[0].allText().includes('No authored prerequisites'));
+    check('a concept with no authored prerequisites shows that absence, never an invented reason (D10)',
+      root().find('sd-atlas-hood')[0].allText().includes('No prerequisite recorded'));
     check('reading v3 Atlas maps, lists, and reasons writes nothing to Core', calls.envelopes.length === before);
     plugin.onunload();
   }
@@ -704,7 +708,8 @@ module.exports = async function run() {
     const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' } });
     await plugin.nav.openAtlas({ lens: 'prerequisites' });
     const atlas = () => app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl;
-    check('V3-A Atlas home draws no fabricated study marker',
+    atlas().findText('los-filter-tab', 'Courses').fire('click');
+    check('V4-A Atlas Courses home draws no fabricated study marker',
       atlas().find('sd-atlas-mod-card').length > 0
       && !atlas().allText().includes('You are here'));
     const m2Card = atlas().find('sd-atlas-mod-card').find((card) => card.getAttribute('data-module-id') === 'module-fixture-m2');

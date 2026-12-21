@@ -14,6 +14,7 @@ import { renderInspector } from '../../features/atlas/inspector';
 import { renderFilters, renderResultsInto } from '../../features/atlas/shell';
 import { renderPracticeReview } from '../../features/atlas/practice';
 import { newDraft, renderRelationEditor } from '../../features/atlas/relation-editor';
+import { buildAtlasTopics } from '../../features/atlas/topics';
 import type { ModuleConceptEvidence, ProjectionRecord } from '../../contracts/manifest';
 import { asLabel, asString, asText, isRecord } from '../../projection/readers';
 import { compareStrings, foldCase } from '../../sorting';
@@ -146,19 +147,48 @@ export function renderDeskAtlasConcept(
     },
   );
 
-  // Page Title & Facts
+  // Page Title & Facts (Figma V4-B: primary topic kicker + "Also in" secondary topics)
+  const topicsModel = buildAtlasTopics(store, graph);
+  const conceptTopics = topicsModel.topicsByConcept.get(conceptId) ?? [];
+  const primaryTopic = conceptTopics[0] ?? null;
+  const secondaryTopics = conceptTopics.slice(1);
+  const openTopic = (topicId: string) => {
+    view.concepts.homeAxis = 'topics';
+    view.concepts.selectedTopic = topicId;
+    view.go({ concept: null, module: null, lens: 'prerequisites' });
+  };
+
   const head = root.createDiv({ cls: 'sd-title-copy' });
+  if (primaryTopic) {
+    const kicker = head.createDiv({ cls: 'sd-atlas-topic-kicker' });
+    const primaryBtn = textLink(kicker, primaryTopic.title, () => openTopic(primaryTopic.id));
+    primaryBtn.addClass('sd-eyebrow', 'sd-atlas-primary-topic');
+    primaryBtn.setAttr('data-primary-topic', primaryTopic.id);
+    if (primaryTopic.domainTitle) {
+      kicker.createSpan({ cls: 'sd-row-facts', text: `· ${primaryTopic.domainTitle}` });
+    }
+  }
   const heading = head.createEl('h1', { cls: 'sd-title', text: title });
   heading.setAttr('data-atlas-focus-heading', 'true');
   head.createDiv({
     cls: 'sd-facts',
     text: [
+      !primaryTopic ? 'Unassigned topic' : null,
       plural(conceptModules.length, 'module'),
       plural(prereqEdges.length, 'prerequisite'),
       plural(depEdges.length, 'dependent'),
       semanticEdges.length ? `${plural(semanticEdges.length, 'related link')}` : null,
     ].filter(Boolean).join(' · '),
   });
+  if (secondaryTopics.length) {
+    const alsoIn = head.createDiv({ cls: 'sd-atlas-also-in' });
+    alsoIn.createSpan({ cls: 'sd-row-facts', text: 'Also in' });
+    for (const topic of secondaryTopics) {
+      const tag = button(alsoIn, topic.title, () => openTopic(topic.id), 'quiet');
+      tag.addClass('sd-concept-chip', 'sd-atlas-topic-tag');
+      tag.setAttr('data-secondary-topic', topic.id);
+    }
+  }
 
   if (concept?.deprecatedRecord) {
     const repId = asString(concept.deprecatedRecord.replaced_by);
@@ -177,11 +207,11 @@ export function renderDeskAtlasConcept(
   const main = layout.createDiv({ cls: 'sd-plan-main' });
   const side = layout.createDiv({ cls: 'sd-side sd-atlas-concept-side' });
 
-  // 1. DEFINITION (leads the Concept Page, V3-C)
-  const defCard = main.createDiv({ cls: 'sd-card sd-atlas-def-card' });
-  defCard.createDiv({ cls: 'sd-eyebrow', text: 'Definition' });
+  // 1. DEFINITION (leads the Concept Page; compact 1-line bar when missing per Figma V4-B)
   const description = asText(record?.description);
+  const defCard = main.createDiv({ cls: `sd-card sd-atlas-def-card${description ? '' : ' is-compact'}` });
   if (description) {
+    defCard.createDiv({ cls: 'sd-eyebrow', text: 'Definition' });
     defCard.createEl('p', { cls: 'sd-reading', text: description });
     const bindings = Array.isArray(record?.description_evidence)
       ? record.description_evidence.filter(isRecord)
@@ -202,10 +232,12 @@ export function renderDeskAtlasConcept(
       }
     }
   } else {
-    defCard.createEl('p', { cls: 'sd-note', text: 'No definition is written for this concept yet.' });
+    const compact = defCard.createDiv({ cls: 'sd-atlas-def-compact-row' });
+    const copy = compact.createDiv({ cls: 'sd-row-copy' });
+    copy.createSpan({ cls: 'sd-eyebrow', text: 'Definition' });
+    copy.createSpan({ cls: 'sd-note', text: 'No definition is written for this concept yet.' });
     if (plugin.settings.showAiRecommendation) {
-      const rowActions = defCard.createDiv({ cls: 'sd-checkin-actions' });
-      button(rowActions, 'Ask the agent to draft it', () => {
+      button(compact, 'Ask the agent to draft it', () => {
         closeAndAsk(`Draft a concise, cited definition for "${title}" (${conceptId}) using my linked materials.`, 'atlas-draft-definition');
       }, 'quiet');
     }
@@ -274,7 +306,7 @@ export function renderDeskAtlasConcept(
     });
   };
 
-  // Column 1: LEARN FIRST (prerequisites)
+  // Column 1: LEARN FIRST (recorded prerequisites only — D10 never infers)
   const colPre = grid.createDiv({ cls: 'sd-atlas-hood-col' });
   colPre.createDiv({ cls: 'sd-eyebrow', text: `Learn first · ${prereqEdges.length}` });
   if (prereqEdges.length) {
@@ -283,7 +315,7 @@ export function renderDeskAtlasConcept(
       drawRelationCard(colPre, edge, targetId);
     }
   } else {
-    colPre.createEl('p', { cls: 'sd-note', text: 'No authored prerequisites.' });
+    colPre.createEl('p', { cls: 'sd-note', text: 'No prerequisite recorded.' });
   }
 
   // Column 2: THIS CONCEPT (center)
@@ -544,9 +576,22 @@ export function renderDeskAtlasConcept(
     hasStudyEvidence = true;
     const notesCard = studySection.createDiv({ cls: 'sd-card sd-atlas-study-group' });
     notesCard.createDiv({ cls: 'sd-eyebrow', text: `Linked notes · ${linkedNotes.length}` });
-    for (const note of linkedNotes.slice(0, 8)) {
+    const authorshipLabel = (raw: string | null): string | null => {
+      if (raw === 'user') return 'Mine';
+      if (raw === 'mixed') return 'Mixed';
+      if (raw === 'operator-drafted') return 'Draft';
+      if (raw === 'external') return 'External';
+      return null;
+    };
+    const sortedNotes = [...linkedNotes].sort((left, right) => {
+      const rank = (n: ProjectionRecord) => (n.authorship === 'user' ? 0 : n.authorship === 'mixed' ? 1 : 2);
+      return rank(left) - rank(right) || compareStrings(asLabel(left), asLabel(right));
+    });
+    for (const note of sortedNotes) {
       const noteRow = notesCard.createDiv({ cls: 'sd-atlas-linked-note-row' });
       textLink(noteRow, asLabel(note), () => nav.openRecord(note));
+      const badge = authorshipLabel(asString(note.authorship));
+      if (badge) noteRow.createSpan({ cls: 'sd-chip', text: badge });
       if (practiceNotes.includes(note)) {
         renderPracticeReview(noteRow, plugin, note);
       }
@@ -594,6 +639,18 @@ export function renderDeskAtlasConcept(
   }
 
   // RIGHT SIDEBAR
+  const topicGroup = sideGroup(side, `Topics · ${conceptTopics.length}`);
+  if (conceptTopics.length) {
+    const chips = topicGroup.createDiv({ cls: 'sd-concept-chips' });
+    for (const topic of conceptTopics) {
+      const chip = button(chips, topic.title, () => openTopic(topic.id), 'quiet');
+      chip.addClass('sd-concept-chip');
+      chip.setAttr('data-side-topic', topic.id);
+    }
+  } else {
+    topicGroup.createEl('p', { cls: 'sd-note', text: 'Unassigned — no topic recorded yet.' });
+  }
+
   const modGroup = sideGroup(side, `In your modules · ${conceptModules.length}`);
   if (conceptModules.length) {
     for (const modId of conceptModules) {

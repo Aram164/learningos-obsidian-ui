@@ -139,8 +139,10 @@ module.exports = async function run() {
       const leaf = () => app.workspace.getLeavesOfType(VIEW.atlas)[0];
       const view = () => leaf().view;
       const root = () => browserDom(view().contentEl);
+      // Switch to Courses axis (D7: Atlas lands on Topics by default).
+      root().findText('los-filter-tab', 'Courses').fire('click');
       const cards = () => root().find('sd-atlas-mod-card');
-      check('Atlas home renders module cards', cards().length > 0);
+      check('Atlas Courses home renders module cards', cards().length > 0);
       const modId = cards().at(-1).getAttribute('data-module-id');
 
       // Low card: scrolled deep in Atlas home before pressing Open map.

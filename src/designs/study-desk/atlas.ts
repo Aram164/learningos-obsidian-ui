@@ -5,23 +5,32 @@ import {
   conceptLabel,
   EMPTY_FILTERS,
   filterRelations,
-  filterConcepts,
+  type AtlasConcept,
   type AtlasGraph,
 } from '../../features/atlas/graph';
 import { collectQuestions, openQuestions } from '../../features/atlas/questions';
 import { newDraft, renderRelationEditor } from '../../features/atlas/relation-editor';
+import {
+  buildAtlasTopics,
+  searchAtlasConceptsWithTopics,
+  type AtlasTopic,
+  type AtlasTopicsModel,
+} from '../../features/atlas/topics';
 import { asLabel, asString, asText } from '../../projection/readers';
-import { compareStrings, foldCase } from '../../sorting';
+import { compareStrings } from '../../sorting';
 import type { AtlasScreenHost } from '../screens';
 import { renderDeskAtlasConcept } from './atlas-concept';
 import { renderDeskAtlasModule, setAtlasModuleMode } from './atlas-map';
 import { chevron, coverOf, deskHead, deskPage, deskRow, moduleName, sideGroup, textLink } from './parts';
 
 const SEARCH_PAGE_SIZE = 12;
+const TOPIC_INITIAL_CONCEPTS = 8;
+const UNASSIGNED_INITIAL_CONCEPTS = 12;
 const searchLimitByLeaf = new WeakMap<object, { query: string; limit: number }>();
+const expandedTopicsByLeaf = new WeakMap<object, Set<string>>();
 
 /**
- * Study Desk v3 Atlas router (Dec 19 walkthrough: V3-A Home, V3-B/B' Module Map & List, V3-C/C' Concept Page).
+ * Study Desk v4 Atlas router (Figma V4-A Topics-first Home, V3-B/B' Module Map & List, V4-B Concept Page).
  *
  * Corpus lenses (`domains`, `bridges`, `diagnostics`) fall through (`false`) so
  * their full classic screens stay reachable and restyled under Study Desk.
@@ -67,9 +76,286 @@ function renderCoverageBar(parent: HTMLElement, label: string, count: number, to
   row.createSpan({ cls: 'sd-row-facts sd-atlas-cov-num', text: `${count}/${total}` });
 }
 
+function expandedSetFor(leaf: object): Set<string> {
+  let set = expandedTopicsByLeaf.get(leaf);
+  if (!set) {
+    set = new Set();
+    expandedTopicsByLeaf.set(leaf, set);
+  }
+  return set;
+}
+
+function renderTopicConceptChips(
+  parent: HTMLElement,
+  view: AtlasScreenHost,
+  topicsModel: AtlasTopicsModel,
+  bucketKey: string,
+  concepts: readonly AtlasConcept[],
+  initialLimit: number,
+  currentTopicId: string | null,
+): void {
+  const expandedSet = expandedSetFor(view.leaf);
+  const chips = parent.createDiv({ cls: 'sd-concept-chips sd-atlas-topic-chips' });
+
+  const draw = (focusTarget?: 'first-new' | 'toggle') => {
+    chips.empty();
+    const expanded = expandedSet.has(bucketKey) || concepts.length <= initialLimit;
+    const visible = expanded ? concepts : concepts.slice(0, initialLimit);
+    const rendered: HTMLButtonElement[] = [];
+
+    for (const concept of visible) {
+      const otherTopics = (topicsModel.topicsByConcept.get(concept.id) ?? [])
+        .filter((topic) => topic.id !== currentTopicId);
+      const chip = button(
+        chips,
+        concept.label,
+        () => view.go({ concept: concept.id, module: null, lens: 'prerequisites' }),
+        'quiet',
+      );
+      chip.addClass('sd-concept-chip');
+      chip.setAttr('data-topic-concept', concept.id);
+      if (otherTopics.length > 0) {
+        chip.createSpan({
+          cls: 'sd-atlas-multi-dot',
+          text: `+${otherTopics.length}`,
+          attr: { 'aria-hidden': 'true' },
+        });
+        chip.setAttr(
+          'title',
+          `${concept.label} — also in ${otherTopics.map((topic) => topic.title).join(', ')}`,
+        );
+        chip.setAttr(
+          'aria-label',
+          `${concept.label} (also in ${otherTopics.map((topic) => topic.title).join(', ')})`,
+        );
+      }
+      rendered.push(chip);
+    }
+
+    if (concepts.length > initialLimit) {
+      const remaining = concepts.length - initialLimit;
+      const toggle = button(
+        chips,
+        expanded ? 'Show fewer' : `Show ${remaining} more`,
+        () => {
+          if (expanded) {
+            expandedSet.delete(bucketKey);
+            draw('toggle');
+          } else {
+            expandedSet.add(bucketKey);
+            draw('first-new');
+          }
+        },
+        'quiet',
+      );
+      toggle.addClass('sd-concept-chip', 'sd-concept-chip-more');
+      toggle.setAttr('aria-expanded', String(expanded));
+      if (focusTarget === 'toggle') toggle.focus({ preventScroll: true });
+    }
+    if (focusTarget === 'first-new') {
+      rendered[initialLimit]?.focus({ preventScroll: true });
+    }
+  };
+
+  draw();
+}
+
+function renderTopicCard(
+  parent: HTMLElement,
+  view: AtlasScreenHost,
+  topicsModel: AtlasTopicsModel,
+  topic: AtlasTopic,
+  highlighted: boolean,
+): void {
+  const card = parent.createDiv({
+    cls: `sd-atlas-topic-card${highlighted ? ' is-highlighted' : ''}`,
+    attr: { 'data-topic-id': topic.id },
+  });
+  const top = card.createDiv({ cls: 'sd-atlas-topic-top' });
+  top.createEl('h3', { cls: 'sd-heading sd-atlas-topic-title', text: topic.title });
+  top.createSpan({ cls: 'sd-chip', text: plural(topic.conceptCount, 'concept') });
+  renderTopicConceptChips(
+    card,
+    view,
+    topicsModel,
+    topic.id,
+    topic.concepts,
+    highlighted ? topic.concepts.length : TOPIC_INITIAL_CONCEPTS,
+    topic.id,
+  );
+}
+
+function renderTopicsAxis(
+  main: HTMLElement,
+  view: AtlasScreenHost,
+  topicsModel: AtlasTopicsModel,
+): void {
+  const selectedId = view.concepts.selectedTopic;
+  const selectedTopic = selectedId ? topicsModel.topicById.get(selectedId) ?? null : null;
+
+  if (selectedTopic) {
+    const focusBar = main.createDiv({ cls: 'sd-atlas-topic-focus' });
+    const focusHead = focusBar.createDiv({ cls: 'sd-section-head' });
+    const copy = focusHead.createDiv({ cls: 'sd-row-copy' });
+    copy.createSpan({ cls: 'sd-eyebrow', text: selectedTopic.domainTitle });
+    copy.createEl('h2', { cls: 'sd-heading', text: selectedTopic.title });
+    button(focusHead, 'All topics', () => {
+      view.concepts.selectedTopic = null;
+      view.render();
+    }, 'quiet');
+    renderTopicCard(focusBar, view, topicsModel, selectedTopic, true);
+    return;
+  }
+
+  const headRow = main.createDiv({ cls: 'sd-section-head' });
+  headRow.createEl('h2', { cls: 'sd-heading', text: 'Topics' });
+  if (topicsModel.multiTopicCount > 0) {
+    headRow.createSpan({
+      cls: 'sd-row-facts',
+      text: `${plural(topicsModel.multiTopicCount, 'concept')} appear across multiple topics`,
+    });
+  }
+
+  if (topicsModel.groups.length) {
+    for (const group of topicsModel.groups) {
+      const section = main.createDiv({
+        cls: 'sd-atlas-topic-group',
+        attr: { 'data-thematic-group': group.id },
+      });
+      const gHead = section.createDiv({ cls: 'sd-atlas-topic-group-head' });
+      gHead.createEl('h3', { cls: 'sd-eyebrow sd-atlas-group-label', text: group.title });
+      gHead.createSpan({
+        cls: 'sd-row-facts',
+        text: `${plural(group.topics.length, 'topic')} · ${plural(group.conceptCount, 'concept')}`,
+      });
+      const grid = section.createDiv({ cls: 'sd-atlas-topic-grid' });
+      for (const topic of group.topics) {
+        renderTopicCard(grid, view, topicsModel, topic, false);
+      }
+    }
+  } else if (!topicsModel.unassigned.length) {
+    main.createEl('p', { cls: 'sd-quiet', text: 'No concepts are registered in the Atlas yet.' });
+  }
+
+  // D6: unassigned concepts always stay explicit and reachable, never hidden.
+  if (topicsModel.unassigned.length) {
+    const unassignedSection = main.createDiv({
+      cls: 'sd-atlas-topic-group sd-atlas-topic-unassigned',
+      attr: { 'data-thematic-group': 'unassigned' },
+    });
+    const uHead = unassignedSection.createDiv({ cls: 'sd-atlas-topic-group-head' });
+    uHead.createEl('h3', { cls: 'sd-eyebrow sd-atlas-group-label', text: 'Unassigned' });
+    uHead.createSpan({ cls: 'sd-row-facts', text: plural(topicsModel.unassigned.length, 'concept') });
+    unassignedSection.createEl('p', {
+      cls: 'sd-note',
+      text: 'Concepts without a recorded topic yet — listed here so nothing is hidden.',
+    });
+    renderTopicConceptChips(
+      unassignedSection,
+      view,
+      topicsModel,
+      '__unassigned__',
+      topicsModel.unassigned,
+      UNASSIGNED_INITIAL_CONCEPTS,
+      null,
+    );
+  }
+}
+
+function renderCoursesAxis(
+  main: HTMLElement,
+  view: AtlasScreenHost,
+  graph: AtlasGraph,
+): void {
+  const { plugin } = view;
+  const { store } = plugin;
+  const openModules = store.modules()
+    .filter((mod) => !mod.compatibility_only && mod.is_actionable === true)
+    .sort((a, b) => compareStrings(asLabel(a), asLabel(b)));
+  const otherModules = store.modules()
+    .filter((mod) => !mod.compatibility_only && mod.is_actionable !== true && (graph.conceptsByModule.get(asString(mod.id) ?? '')?.length ?? 0) > 0)
+    .sort((a, b) => compareStrings(asLabel(a), asLabel(b)));
+
+  main.createEl('h2', { cls: 'sd-heading', text: 'Revise a module' });
+  const boards = view.boardCatalog();
+  if (openModules.length) {
+    const grid = main.createDiv({ cls: 'sd-atlas-module-grid' });
+    for (const mod of openModules) {
+      const modId = asString(mod.id) ?? '';
+      if (!modId) continue;
+      const stats = moduleAtlasStats(graph, modId);
+      const card = grid.createDiv({
+        cls: 'sd-atlas-mod-card',
+        attr: { 'data-cover': coverOf(mod), 'data-module-id': modId },
+      });
+      card.createDiv({ cls: 'sd-atlas-mod-stripe', attr: { 'aria-hidden': 'true' } });
+      const cardTop = card.createDiv({ cls: 'sd-atlas-mod-top' });
+      cardTop.createEl('h3', { cls: 'sd-heading', text: moduleName(mod) });
+      cardTop.createSpan({ cls: 'sd-chip', text: plural(stats.total, 'concept') });
+
+      if (stats.total > 0) {
+        const bars = card.createDiv({ cls: 'sd-atlas-cov-bars' });
+        renderCoverageBar(bars, 'Defined', stats.defined, stats.total);
+        renderCoverageBar(bars, 'Connected', stats.connected, stats.total);
+      } else {
+        card.createEl('p', { cls: 'sd-note', text: 'No concepts linked to this module yet.' });
+      }
+
+      const cardActions = card.createDiv({ cls: 'sd-atlas-mod-actions' });
+      button(cardActions, 'Open map', () => {
+        setAtlasModuleMode(view.leaf, modId, 'map');
+        view.go({ concept: null, module: modId, lens: 'prerequisites' });
+      }, stats.total > 0 ? 'cta' : 'quiet');
+      button(cardActions, 'Open list', () => {
+        setAtlasModuleMode(view.leaf, modId, 'list');
+        view.go({ concept: null, module: modId, lens: 'prerequisites' });
+      }, 'quiet');
+      const board = boards.find((entry) => entry.kind === 'module' && entry.id === modId);
+      if (board) {
+        textLink(cardActions, 'Open board', () => void view.openAtlasBoard(board));
+      }
+      if (plugin.settings.showAiRecommendation && (stats.total === 0 || stats.defined < stats.total || stats.connected < stats.total)) {
+        textLink(cardActions, 'Ask agent to map', () => {
+          void plugin.askAiScoped(
+            `Help map concepts, definitions, and prerequisite links for ${moduleName(mod)} (${modId}). Currently ${stats.total} concepts (${stats.defined} defined, ${stats.connected} connected).`,
+            {
+              kind: 'atlas-map-module',
+              module_id: modId,
+              module_title: moduleName(mod),
+              concept_count: String(stats.total),
+              defined_count: String(stats.defined),
+              connected_count: String(stats.connected),
+            },
+          );
+        });
+      }
+    }
+  } else {
+    main.createEl('p', { cls: 'sd-quiet', text: 'No open modules with concepts yet.' });
+  }
+
+  if (otherModules.length) {
+    const earlier = disclosure(main, `Earlier and other modules · ${otherModules.length}`, 'sd-side-disclosure');
+    const sheet = earlier.createDiv({ cls: 'sd-sheet' });
+    for (const mod of otherModules) {
+      const modId = asString(mod.id) ?? '';
+      const count = graph.conceptsByModule.get(modId)?.length ?? 0;
+      const row = deskRow(sheet, 'sd-atlas-list-row', `Open module map: ${moduleName(mod)}`, () =>
+        view.go({ concept: null, module: modId, lens: 'prerequisites' }));
+      const rowCopy = row.createSpan({ cls: 'sd-row-copy' });
+      rowCopy.createSpan({ cls: 'sd-unit-title', text: moduleName(mod) });
+      row.createSpan({ cls: 'sd-row-next', text: plural(count, 'concept') });
+      chevron(row);
+    }
+  }
+}
+
 function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
   const { plugin } = view;
   const { store, nav } = plugin;
+  const topicsModel = buildAtlasTopics(store, graph);
+  const axis: 'topics' | 'courses' = view.concepts.homeAxis === 'courses' ? 'courses' : 'topics';
+
   const root = deskPage(view.contentEl, 'atlas-home', store);
   const actions = deskHead(root, [{ label: 'Atlas' }], view);
 
@@ -93,13 +379,36 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
   copy.createEl('h1', { cls: 'sd-title', text: 'Atlas' });
   copy.createDiv({
     cls: 'sd-facts',
-    text: [
-      plural(graph.concepts.length, 'concept'),
-      plural(graph.modules.filter((m) => m.conceptCount > 0).length, 'module'),
-      plural(filterRelations(graph, '', EMPTY_FILTERS).length, 'connection'),
-    ].join(' · '),
+    text: (axis === 'topics'
+      ? [
+        plural(graph.concepts.length, 'concept'),
+        plural(topicsModel.populatedTopicCount, 'topic'),
+        topicsModel.unassigned.length ? `${topicsModel.unassigned.length} unassigned` : null,
+        plural(filterRelations(graph, '', EMPTY_FILTERS).length, 'connection'),
+      ]
+      : [
+        plural(graph.concepts.length, 'concept'),
+        plural(graph.modules.filter((m) => m.conceptCount > 0).length, 'module'),
+        plural(filterRelations(graph, '', EMPTY_FILTERS).length, 'connection'),
+      ]
+    ).filter(Boolean).join(' · '),
   });
   const headTools = head.createDiv({ cls: 'sd-title-tools' });
+  filterTabs<'topics' | 'courses'>(
+    headTools,
+    'Browse Atlas by',
+    [
+      ['topics', 'Topics'],
+      ['courses', 'Courses'],
+    ],
+    axis,
+    (next) => {
+      if (next === axis) return;
+      view.concepts.homeAxis = next;
+      if (next === 'courses') view.concepts.selectedTopic = null;
+      view.render();
+    },
+  );
   button(headTools, 'Add connection', () => { view.editor = newDraft(); view.render(); }, 'quiet');
 
   if (view.editor) {
@@ -114,7 +423,7 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
     cls: 'sd-search-input sd-atlas-search-input',
     attr: {
       type: 'search',
-      placeholder: 'Search concepts or aliases…',
+      placeholder: 'Search concepts, aliases, or topics…',
       'aria-label': 'Search concepts in Atlas',
     },
   });
@@ -133,7 +442,7 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
       paging = { query: trimmed, limit: SEARCH_PAGE_SIZE };
       searchLimitByLeaf.set(view.leaf, paging);
     }
-    const matches = filterConcepts(graph, trimmed, view.filters);
+    const matches = searchAtlasConceptsWithTopics(graph, topicsModel, trimmed, view.filters);
     const shown = matches.slice(0, paging.limit);
     const remaining = matches.length - shown.length;
     const header = searchResults.createDiv({ cls: 'sd-section-head' });
@@ -151,20 +460,21 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
       searchInput.focus();
     });
     if (!matches.length) {
-      searchResults.createEl('p', { cls: 'sd-note', text: 'No concept title or alias matches that query.' });
+      searchResults.createEl('p', { cls: 'sd-note', text: 'No concept title, alias, or topic matches that query.' });
       return;
     }
     const sheet = searchResults.createDiv({ cls: 'sd-sheet' });
-    const needle = foldCase(trimmed);
     const renderedRows: HTMLButtonElement[] = [];
-    for (const concept of shown) {
+    for (const hit of shown) {
+      const { concept, matchedAlias, matchedTopic } = hit;
+      const conceptTopics = topicsModel.topicsByConcept.get(concept.id) ?? [];
+      const primaryTopic = conceptTopics[0]?.title ?? null;
       const mods = (graph.modulesByConcept.get(concept.id) ?? [])
         .map((id) => {
           const rec = store.get(id);
           return rec ? moduleName(rec) : id;
         })
         .slice(0, 3);
-      const aliasHit = concept.aliases.find((a) => foldCase(a).includes(needle) && !foldCase(concept.label).includes(needle));
       const row = deskRow(sheet, 'sd-atlas-list-row', `Open concept: ${concept.label}`, () =>
         view.go({ concept: concept.id, module: null, lens: 'prerequisites' }));
       row.setAttr('data-preview-concept', concept.id);
@@ -172,7 +482,12 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
       rowCopy.createSpan({ cls: 'sd-unit-title', text: concept.label });
       rowCopy.createSpan({
         cls: 'sd-row-facts',
-        text: [mods.join(' · ') || 'Atlas', aliasHit ? `matched ${aliasHit}` : null].filter(Boolean).join(' · '),
+        text: [
+          primaryTopic ?? 'Unassigned',
+          mods.length ? mods.join(' · ') : null,
+          matchedAlias ? `matched ${matchedAlias}` : null,
+          matchedTopic && matchedTopic !== primaryTopic ? `in ${matchedTopic}` : null,
+        ].filter(Boolean).join(' · '),
       });
       chevron(row);
       renderedRows.push(row);
@@ -233,89 +548,14 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
   const main = layout.createDiv({ cls: 'sd-plan-main' });
   const side = layout.createDiv({ cls: 'sd-side sd-atlas-home-side' });
 
-  // Revise a module cards (actionable modules first)
-  const openModules = store.modules()
-    .filter((mod) => !mod.compatibility_only && mod.is_actionable === true)
-    .sort((a, b) => compareStrings(asLabel(a), asLabel(b)));
-  const otherModules = store.modules()
-    .filter((mod) => !mod.compatibility_only && mod.is_actionable !== true && (graph.conceptsByModule.get(asString(mod.id) ?? '')?.length ?? 0) > 0)
-    .sort((a, b) => compareStrings(asLabel(a), asLabel(b)));
-
-  main.createEl('h2', { cls: 'sd-heading', text: 'Revise a module' });
-  const boards = view.boardCatalog();
-  if (openModules.length) {
-    const grid = main.createDiv({ cls: 'sd-atlas-module-grid' });
-    for (const mod of openModules) {
-      const modId = asString(mod.id) ?? '';
-      if (!modId) continue;
-      const stats = moduleAtlasStats(graph, modId);
-      const card = grid.createDiv({
-        cls: 'sd-atlas-mod-card',
-        attr: { 'data-cover': coverOf(mod), 'data-module-id': modId },
-      });
-      card.createDiv({ cls: 'sd-atlas-mod-stripe', attr: { 'aria-hidden': 'true' } });
-      const cardTop = card.createDiv({ cls: 'sd-atlas-mod-top' });
-      cardTop.createEl('h3', { cls: 'sd-heading', text: moduleName(mod) });
-      cardTop.createSpan({ cls: 'sd-chip', text: plural(stats.total, 'concept') });
-
-      if (stats.total > 0) {
-        const bars = card.createDiv({ cls: 'sd-atlas-cov-bars' });
-        renderCoverageBar(bars, 'Defined', stats.defined, stats.total);
-        renderCoverageBar(bars, 'Connected', stats.connected, stats.total);
-      } else {
-        card.createEl('p', { cls: 'sd-note', text: 'No concepts linked to this module yet.' });
-      }
-
-      const cardActions = card.createDiv({ cls: 'sd-atlas-mod-actions' });
-      button(cardActions, 'Open map', () => {
-        setAtlasModuleMode(view.leaf, modId, 'map');
-        view.go({ concept: null, module: modId, lens: 'prerequisites' });
-      }, stats.total > 0 ? 'cta' : 'quiet');
-      button(cardActions, 'Open list', () => {
-        setAtlasModuleMode(view.leaf, modId, 'list');
-        view.go({ concept: null, module: modId, lens: 'prerequisites' });
-      }, 'quiet');
-      const board = boards.find((entry) => entry.kind === 'module' && entry.id === modId);
-      if (board) {
-        textLink(cardActions, 'Open board', () => void view.openAtlasBoard(board));
-      }
-      if (plugin.settings.showAiRecommendation && (stats.total === 0 || stats.defined < stats.total || stats.connected < stats.total)) {
-        textLink(cardActions, `Ask agent to map`, () => {
-          void plugin.askAiScoped(
-            `Help map concepts, definitions, and prerequisite links for ${moduleName(mod)} (${modId}). Currently ${stats.total} concepts (${stats.defined} defined, ${stats.connected} connected).`,
-            {
-              kind: 'atlas-map-module',
-              module_id: modId,
-              module_title: moduleName(mod),
-              concept_count: String(stats.total),
-              defined_count: String(stats.defined),
-              connected_count: String(stats.connected),
-            },
-          );
-        });
-      }
-    }
+  if (axis === 'topics') {
+    renderTopicsAxis(main, view, topicsModel);
   } else {
-    main.createEl('p', { cls: 'sd-quiet', text: 'No open modules with concepts yet.' });
-  }
-
-  // Earlier and other modules
-  if (otherModules.length) {
-    const earlier = disclosure(main, `Earlier and other modules · ${otherModules.length}`, 'sd-side-disclosure');
-    const sheet = earlier.createDiv({ cls: 'sd-sheet' });
-    for (const mod of otherModules) {
-      const modId = asString(mod.id) ?? '';
-      const count = graph.conceptsByModule.get(modId)?.length ?? 0;
-      const row = deskRow(sheet, 'sd-atlas-list-row', `Open module map: ${moduleName(mod)}`, () =>
-        view.go({ concept: null, module: modId, lens: 'prerequisites' }));
-      const rowCopy = row.createSpan({ cls: 'sd-row-copy' });
-      rowCopy.createSpan({ cls: 'sd-unit-title', text: moduleName(mod) });
-      row.createSpan({ cls: 'sd-row-next', text: plural(count, 'concept') });
-      chevron(row);
-    }
+    renderCoursesAxis(main, view, graph);
   }
 
   // Browse all & Atlas tools (collapsed)
+  const boards = view.boardCatalog();
   const tools = disclosure(main, 'Browse all & Atlas tools', 'sd-side-disclosure');
   const toolActions = tools.createDiv({ cls: 'sd-checkin-actions' });
   button(toolActions, 'Bridges across modules', () => view.go({ concept: null, module: null, lens: 'bridges' }), 'quiet');
@@ -354,7 +594,7 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
     textLink(connGroup, asLabel(gardenEntries[0], 'Garden seed'), () => nav.openGarden());
   }
 
-  // 2. NEEDS THE AGENT (honest Atlas authoring hygiene counts)
+  // 2. COVERAGE & MAPPING (collapsed on Topics landing per Figma V4-A; open on Courses)
   const noDefCount = graph.concepts.filter((c) => !asText(c.record?.description)).length;
   const isolatedCount = graph.concepts.filter((c) =>
     (graph.prerequisiteEdges.get(c.id)?.length ?? 0) === 0
@@ -362,14 +602,19 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
     && (graph.semanticEdges.get(c.id)?.length ?? 0) === 0,
   ).length;
   const questions = openQuestions(collectQuestions(store, graph));
-  const needsGroup = sideGroup(side, 'Needs the agent');
-  needsGroup.createDiv({ cls: 'sd-row-facts', text: `${plural(noDefCount, 'concept')} without a definition` });
-  needsGroup.createDiv({ cls: 'sd-row-facts', text: `${plural(isolatedCount, 'concept')} not connected yet` });
+  const coverageHost = axis === 'topics'
+    ? disclosure(side, 'Coverage & mapping', 'sd-side-disclosure')
+    : sideGroup(side, 'Needs the agent');
+  coverageHost.createDiv({ cls: 'sd-row-facts', text: `${plural(noDefCount, 'concept')} without a definition` });
+  coverageHost.createDiv({ cls: 'sd-row-facts', text: `${plural(isolatedCount, 'concept')} not connected yet` });
+  if (topicsModel.unassigned.length) {
+    coverageHost.createDiv({ cls: 'sd-row-facts', text: `${plural(topicsModel.unassigned.length, 'concept')} without a topic` });
+  }
   if (questions.length) {
-    needsGroup.createDiv({ cls: 'sd-row-facts', text: `${plural(questions.length, 'open question')}` });
+    coverageHost.createDiv({ cls: 'sd-row-facts', text: `${plural(questions.length, 'open question')}` });
   }
   if (plugin.settings.showAiRecommendation && (noDefCount > 0 || isolatedCount > 0)) {
-    button(needsGroup, 'Ask the agent to map gaps', () => {
+    button(coverageHost, 'Ask the agent to map gaps', () => {
       void plugin.askAiScoped(
         `Help close Atlas authoring gaps: ${noDefCount} concepts without definitions and ${isolatedCount} unconnected concepts.`,
         {

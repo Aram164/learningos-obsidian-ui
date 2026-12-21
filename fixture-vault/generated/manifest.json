@@ -1,10 +1,10 @@
 {
   "_generated": {
-    "closure_sha256": "sha256:f8d54874921961c5a98b463030fff4dd2f185fe236f134fb93058ec17726929b",
-    "contract_version": 24,
+    "closure_sha256": "sha256:98f93311843d400263fc2efdb3206be4c15c332e0c17b0f9537414cc640baa07",
+    "contract_version": 25,
     "generated_at": "2099-04-01",
     "generator": "synthetic-fixture-v8",
-    "schema_sha256": "sha256:6f1d0364d91e2b83d8a478708812e1fbddb175110f9bd0de14da3dc91880ab5c",
+    "schema_sha256": "sha256:73ce34d18901275220556d2c12e6420fbab171927a12080276ce68afa277f420",
     "snapshot_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
     "source_dirty": false,
     "source_fingerprint": "2222222222222222222222222222222222222222222222222222222222222222",
@@ -937,7 +937,11 @@
       "id": "concept-bedingte-wahrscheinlichkeit",
       "path": "knowledge/concepts.yaml",
       "title": "Conditional probability",
-      "type": "concept"
+      "type": "concept",
+      "topics": [
+        "topic-probability",
+        "topic-statistical-learning"
+      ]
     },
     {
       "aliases": [
@@ -947,7 +951,10 @@
       "id": "concept-bayes",
       "path": "knowledge/concepts.yaml",
       "title": "Bayes theorem",
-      "type": "concept"
+      "type": "concept",
+      "topics": [
+        "topic-probability"
+      ]
     },
     {
       "atlas_question": null,
@@ -1142,7 +1149,10 @@
       "id": "concept-wahrscheinlichkeit",
       "path": "knowledge/concepts.yaml",
       "title": "Probability",
-      "type": "concept"
+      "type": "concept",
+      "topics": [
+        "topic-probability"
+      ]
     },
     {
       "aliases": [
@@ -1152,7 +1162,11 @@
       "id": "concept-logistic-regression",
       "path": "knowledge/concepts.yaml",
       "title": "Logistic regression",
-      "type": "concept"
+      "type": "concept",
+      "topics": [
+        "topic-statistical-learning",
+        "topic-probability"
+      ]
     },
     {
       "aliases": [],

@@ -17,10 +17,10 @@
 import { MANIFEST_CLOSURE_SHA256 } from './generated/manifest.meta';
 export { MANIFEST_CLOSURE_SHA256 };
 
-export const MANIFEST_CONTRACT_VERSION = 24 as const;
+export const MANIFEST_CONTRACT_VERSION = 25 as const;
 import validateManifest from './generated/manifest.validator.cjs';
 
-export const MANIFEST_SCHEMA_SHA256 = 'sha256:6f1d0364d91e2b83d8a478708812e1fbddb175110f9bd0de14da3dc91880ab5c' as const;
+export const MANIFEST_SCHEMA_SHA256 = 'sha256:73ce34d18901275220556d2c12e6420fbab171927a12080276ce68afa277f420' as const;
 
 interface AjvErrorLike {
   readonly instancePath?: string;
@@ -142,6 +142,7 @@ export interface ProjectionRecord extends JsonRecord {
   contexts?: readonly string[];
   notes?: readonly string[];
   tags?: readonly string[];
+  topics?: readonly string[];
   program_ids?: readonly string[];
   module_ids?: readonly string[];
   unit_ids?: readonly string[];

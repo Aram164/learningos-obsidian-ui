@@ -232,4 +232,93 @@ module.exports = async function run() {
     await runPeersCheck(13, '13 peers');
     await runPeersCheck(16, '16 peers');
   }
+
+  heading('Phase B4: Topic-first Atlas, multi-topic concepts, Unassigned group, Courses memory, and D10');
+  {
+    const { app, plugin } = await boot({
+      settings: { uiDesign: 'study-desk', pinHome: false },
+    });
+    try {
+      await plugin.nav.openAtlas({});
+      const leaf = () => app.workspace.getLeavesOfType(VIEW.atlas)[0];
+      const view = () => leaf().view;
+      const root = () => browserDom(view().contentEl);
+
+      // Lands on Topics with thematic groups -> topic cards + explicit Unassigned group.
+      const topicCards = () => root().find('sd-atlas-topic-card');
+      const probCard = () => topicCards().find((node) => node.getAttribute('data-topic-id') === 'topic-probability');
+      const mlCard = () => topicCards().find((node) => node.getAttribute('data-topic-id') === 'topic-statistical-learning');
+      const unassigned = () => root().find('sd-atlas-topic-unassigned')[0];
+      check('Atlas lands on Topics showing thematic groups, topic cards, and explicit Unassigned concepts',
+        topicCards().length === 2
+        && Boolean(probCard()) && Boolean(mlCard())
+        && root().find('sd-atlas-mod-card').length === 0
+        && Boolean(unassigned()) && unassigned().allText().includes('Frequentist inference'));
+
+      // Multi-topic concept appears under both topics with the same canonical concept id.
+      const probCond = probCard().find('sd-concept-chip').find((node) =>
+        node.getAttribute('data-topic-concept') === 'concept-bedingte-wahrscheinlichkeit');
+      const mlCond = mlCard().find('sd-concept-chip').find((node) =>
+        node.getAttribute('data-topic-concept') === 'concept-bedingte-wahrscheinlichkeit');
+      check('multi-topic concept appears under both topics with the same canonical id',
+        Boolean(probCond) && Boolean(mlCond));
+
+      // Topic-aware search finds concepts by topic title as well as concept label/alias.
+      const input = root().find('sd-atlas-search-input')[0];
+      input.value = 'Classical ML';
+      input.fire('input');
+      const results = root().find('sd-atlas-search-results')[0];
+      check('Atlas search matches topic titles and surfaces multi-topic concepts',
+        results.allText().includes('Conditional probability')
+        && results.allText().includes('Logistic regression'));
+      input.value = '';
+      input.fire('input');
+
+      // Opening the multi-topic concept shows primary topic kicker + clickable "Also in" secondary topic.
+      mlCond.fire('click');
+      await waitFor(() => view().getState().concept === 'concept-bedingte-wahrscheinlichkeit');
+      check('concept page displays primary topic kicker and Also in secondary topic tags',
+        root().find('sd-atlas-primary-topic')[0]?.allText() === 'Probability'
+        && root().find('sd-atlas-also-in')[0]?.allText().includes('Statistical & Classical ML')
+        && root().find('sd-atlas-also-in')[0]?.allText().includes('Also in'));
+
+      // Clicking a secondary topic tag jumps to that focused topic on Atlas Home; Back returns to the concept.
+      const secTag = root().find('sd-atlas-topic-tag')[0];
+      secTag.fire('click');
+      await waitFor(() => view().getState().concept === null);
+      check('clicking an Also in topic opens Atlas Topics focused on that topic',
+        view().concepts.homeAxis === 'topics'
+        && view().concepts.selectedTopic === 'topic-statistical-learning'
+        && root().find('sd-atlas-topic-focus').length === 1);
+      await plugin.router.movePaneHistory(leaf(), 'back');
+      await waitFor(() => view().getState().concept === 'concept-bedingte-wahrscheinlichkeit');
+      check('Back returns to the concept page after jumping to a topic',
+        view().getState().concept === 'concept-bedingte-wahrscheinlichkeit');
+
+      // D10: unassigned concept with zero recorded prerequisites shows honest "No prerequisite recorded."
+      await plugin.nav.openAtlas({ concept: 'concept-frequentist-inference' });
+      await waitFor(() => view().getState().concept === 'concept-frequentist-inference');
+      check('D10: unassigned concept with no recorded prerequisites shows honest empty state and Unassigned topic',
+        root().find('sd-atlas-hood')[0].allText().includes('No prerequisite recorded.')
+        && root().allText().includes('Unassigned topic')
+        && root().find('sd-atlas-def-card')[0]?.classes.has('is-compact'));
+
+      // Switching to Courses is remembered per pane across concept navigation and Back.
+      await plugin.nav.openAtlas({ concept: null, module: null });
+      await waitFor(() => view().getState().concept === null);
+      root().findText('los-btn', 'All topics')?.fire('click');
+      root().findText('los-filter-tab', 'Courses').fire('click');
+      check('Courses switch renders module cards and updates pane axis',
+        view().concepts.homeAxis === 'courses' && root().find('sd-atlas-mod-card').length > 0);
+      await plugin.nav.openAtlas({ concept: 'concept-bayes' });
+      await waitFor(() => view().getState().concept === 'concept-bayes');
+      // Navigate back via breadcrumb to Atlas Home — Courses choice stays remembered in this pane!
+      root().findText('sd-crumb', 'Atlas').fire('click');
+      await waitFor(() => view().getState().concept === null);
+      check('last Topics/Courses choice is remembered per pane when returning to Atlas Home',
+        view().concepts.homeAxis === 'courses' && root().find('sd-atlas-mod-card').length > 0);
+    } finally {
+      plugin.onunload();
+    }
+  }
 };

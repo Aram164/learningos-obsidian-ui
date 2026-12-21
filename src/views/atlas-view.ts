@@ -118,6 +118,7 @@ export class AtlasView extends ItemView implements AtlasHost {
     selectedNote: null, selectedShelf: null, limits: new Map(), disclosures: new Map(),
   };
   readonly concepts: ConceptAtlasState = {
+    homeAxis: 'topics', selectedTopic: null,
     browseAll: false, visibleLimit: 30, domain: null, subdomain: null,
     selected: null, recentsOnly: false, disclosures: new Map(),
   };
@@ -611,6 +612,7 @@ export class AtlasView extends ItemView implements AtlasHost {
   startSearch(query: string): void {
     this.query = query;
     this.module = null;
+    this.concepts.selectedTopic = null;
     this.concepts.domain = null;
     this.concepts.subdomain = null;
     this.concepts.selected = null;
