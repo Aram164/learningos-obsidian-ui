@@ -60356,6 +60356,18 @@ function revealInScroller(root, first, last = first, sticky = null) {
   if (delta) root.scrollTop += delta;
   return delta;
 }
+function startDelta({ viewTop, viewBottom, top, margin = 8, lead = 32 }) {
+  return top < viewTop || top > viewBottom - lead ? top - viewTop - margin : 0;
+}
+function revealStart(root, target, sticky = null) {
+  const view = rect(root);
+  const box = rect(target);
+  if (!view || !box) return 0;
+  const band = rect(sticky);
+  const delta = startDelta({ viewTop: band ? Math.max(view.top, band.bottom) : view.top, viewBottom: view.bottom, top: box.top });
+  if (delta) root.scrollTop += delta;
+  return delta;
+}
 
 // src/designs/study-desk/lecture-materials.ts
 function lectureMaterialsFor2(view, unit, durable, options) {
@@ -60479,21 +60491,25 @@ function renderLectureMaterials(main, side, context) {
     }
     renderSide(side, state, context2, groups, layout, shown, narrowed, all, durable, sheet, pinned);
   };
+  const redraw = () => {
+    draw();
+    revealStart(view.contentEl, sheet, pinned);
+  };
   input.addEventListener("input", () => {
     setFilter(state, { ...state.filter, query: input.value });
-    draw();
+    redraw();
   });
   stageChoice.addEventListener("change", () => {
     setFilter(state, { ...state.filter, stage: stageChoice.value === "" ? null : Number(stageChoice.value) });
-    draw();
+    redraw();
   });
   typeChoice.addEventListener("change", () => {
     setFilter(state, { ...state.filter, type: typeChoice.value || null });
-    draw();
+    redraw();
   });
   whereChoice.addEventListener("change", () => {
     setFilter(state, { ...state.filter, where: whereChoice.value });
-    draw();
+    redraw();
   });
   draw();
 }
@@ -69424,7 +69440,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:f804ce7151ab33157a487d4a1d8c11330de75cd051b5937158e82f6f44d013d1" : "unavailable";
+  return true ? "sha256:19c0f46a84959722dc07c4d8c937d5b819cb7eab7f7e5ac120e5959819125c8b" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;

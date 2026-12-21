@@ -57,6 +57,26 @@ export function revealInScroller(
   return delta;
 }
 
+/**
+ * Where a new result set or a newly opened page begins (#26 #35): when its
+ * start is out of view (above the band, or in the last `lead` pixels), move it
+ * to just below the band; otherwise leave the scroll alone.
+ */
+export function startDelta({ viewTop, viewBottom, top, margin = 8, lead = 32 }:
+  { viewTop: number; viewBottom: number; top: number; margin?: number; lead?: number }): number {
+  return top < viewTop || top > viewBottom - lead ? top - viewTop - margin : 0;
+}
+
+export function revealStart(root: Scroller, target: Box, sticky: Box | null = null): number {
+  const view = rect(root);
+  const box = rect(target);
+  if (!view || !box) return 0;
+  const band = rect(sticky);
+  const delta = startDelta({ viewTop: band ? Math.max(view.top, band.bottom) : view.top, viewBottom: view.bottom, top: box.top });
+  if (delta) root.scrollTop += delta;
+  return delta;
+}
+
 /** The horizontal twin, for column trails (#36). */
 export function revealHorizontally(root: Scroller, target: Box): number {
   const view = rect(root);

@@ -39,7 +39,7 @@ import { availabilityOf, renderMaterialRow, renderStageDots, shortTitle, type Ma
 import { materialsState, setFilter, type MaterialsState } from './materials-state';
 import { sideGroup, textLink } from './parts';
 import { setUnitMode } from './unit-mode';
-import { revealInScroller } from '../../accessibility/reveal';
+import { revealInScroller, revealStart } from '../../accessibility/reveal';
 
 export { lectureMaterialsFacts };
 
@@ -179,18 +179,22 @@ export function renderLectureMaterials(main: HTMLElement, side: HTMLElement, con
     renderSide(side, state, context, groups, layout, shown, narrowed, all, durable, sheet, pinned);
   };
 
-  input.addEventListener('input', () => { setFilter(state, { ...state.filter, query: input.value }); draw(); });
+  // #26: an explicit filter change shows the start of its results just below
+  // the pinned toolbar; focus stays in the control that changed. Nothing moves
+  // when the start is already in view, and row disclosures never get here.
+  const redraw = () => { draw(); revealStart(view.contentEl, sheet, pinned); };
+  input.addEventListener('input', () => { setFilter(state, { ...state.filter, query: input.value }); redraw(); });
   stageChoice.addEventListener('change', () => {
     setFilter(state, { ...state.filter, stage: stageChoice.value === '' ? null : Number(stageChoice.value) });
-    draw();
+    redraw();
   });
   typeChoice.addEventListener('change', () => {
     setFilter(state, { ...state.filter, type: (typeChoice.value || null) as MaterialTypeKey | null });
-    draw();
+    redraw();
   });
   whereChoice.addEventListener('change', () => {
     setFilter(state, { ...state.filter, where: whereChoice.value as WhereFilter });
-    draw();
+    redraw();
   });
   draw();
 }

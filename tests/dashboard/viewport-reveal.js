@@ -30,6 +30,10 @@ module.exports = async function run() {
     const trail = { scrollTop: 0, scrollLeft: 0, ...box(0, 600, 0, 500) };
     revealHorizontally(trail, box(0, 600, 700, 900));
     check('revealHorizontally brings an offscreen column into the trail', trail.scrollLeft === 408, String(trail.scrollLeft));
+    const { startDelta } = createSourceModuleLoader(ROOT)('src/accessibility/reveal.ts');
+    check('a start already in view stays put', startDelta({ viewTop: 80, viewBottom: 600, top: 200 }) === 0);
+    check('a start above the band or at the very bottom moves just below the band',
+      startDelta({ viewTop: 80, viewBottom: 600, top: -900 }) === -988 && startDelta({ viewTop: 80, viewBottom: 600, top: 590 }) === 502);
     const flat = { scrollTop: 5, getBoundingClientRect: undefined };
     check('without layout nothing moves', revealInScroller(flat, box(0, 1)) === 0 && flat.scrollTop === 5);
   }
@@ -53,6 +57,32 @@ module.exports = async function run() {
       check('reopening keeps focus on the heading and shows the group again',
         head().getAttribute('aria-expanded') === 'true' && global.document.activeElement === head()
         && root().find('sd-purpose').find((node) => node.getAttribute('data-purpose') === 'practice').find('sd-mrow').length > 0);
+      // #26: filtering from deep in the list shows the start of the results.
+      const proto = Object.getPrototypeOf(view.contentEl);
+      proto.getBoundingClientRect = () => ({ top: 0, bottom: 0, left: 0, right: 0 });
+      const pinned = root().find('sd-mat-pinned')[0];
+      const sheet = root().find('sd-mat-sheet')[0];
+      view.contentEl.getBoundingClientRect = () => ({ top: 0, bottom: 600, left: 0, right: 800 });
+      pinned.getBoundingClientRect = () => ({ top: 0, bottom: 80, left: 0, right: 800 });
+      let sheetTop = -900;
+      sheet.getBoundingClientRect = () => ({ top: sheetTop, bottom: sheetTop + 2000, left: 0, right: 800 });
+      view.contentEl.scrollTop = 1500;
+      const stage = root().find('sd-chip-select-input').find((node) => node.getAttribute('aria-label') === 'Stage');
+      stage.focus();
+      stage.value = '1'; stage.fire('change');
+      check('#26 a stage filter chosen deep in the list reveals the start of its results under the toolbar',
+        view.contentEl.scrollTop === 1500 - 900 - 80 - 8 && global.document.activeElement === stage, String(view.contentEl.scrollTop));
+      sheetTop = 200; view.contentEl.scrollTop = 40;
+      stage.value = ''; stage.fire('change');
+      check('#26 clearing the filter with the results already in view does not move the page', view.contentEl.scrollTop === 40);
+      sheetTop = -300; view.contentEl.scrollTop = 900;
+      const search = root().find('sd-mat-search-input')[0];
+      search.value = 'zzz-no-match'; search.fire('input');
+      check('#26 a search with no matches still lands on the (empty) results', view.contentEl.scrollTop === 900 - 300 - 80 - 8
+        && root().findText('sd-mat-count', '0 of 9') !== null, String(view.contentEl.scrollTop));
+      search.value = ''; search.fire('input');
+      delete proto.getBoundingClientRect;
+
       const other = global.document.body.createEl('input');
       other.focus(); view.render();
       check('a redraw never takes focus from a control outside the pane', global.document.activeElement === other);
