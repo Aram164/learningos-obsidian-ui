@@ -16,6 +16,7 @@ const SUITE_NAMES = [
   'atlas-parity',
   'atlas-practice',
   'practice-stale-recovery',
+  'study-desk-back',
   'active-leaf-navigation',
   'library-capture',
   'study-surfaces',

@@ -61,11 +61,13 @@ interface NavigationOptions {
   preparePane?: (leaf: object) => void;
   preserveOverlay?: boolean;
   remember?: boolean;
-  pushHistory?: boolean | ((current: ApplicationRouteV1) => boolean);
+  pushHistory?: boolean | ((current: ApplicationRouteV1, context: { readonly paneDesign: boolean }) => boolean);
   scrollTop?: number;
   selectedElementId?: string | undefined;
   restoreScrollTop?: number;
   restoreSelectedElementId?: string | undefined;
+  /** Working state captured by `captureLocalState`, restored after the move. */
+  restoreLocal?: unknown;
 }
 
 /**
@@ -79,7 +81,18 @@ interface RouterViewSurface {
   };
   selectedElementId?: string | null;
   getState?(): unknown;
+  /**
+   * Working state that is not route state (a search query, the selected shelf,
+   * an open group). Captured when the pane leaves a place and handed back on
+   * Back/Forward, so returning restores the exact view (#30 #31 #32 #25).
+   * In memory only: it never enters the persisted navigation contract.
+   */
+  captureLocalState?(): unknown;
+  restoreLocalState?(state: unknown): void;
 }
+
+/** A pane history entry: the persisted entry shape plus in-memory working state. */
+type PaneEntry = NavigationEntryV1 & { readonly local?: unknown };
 
 interface RouterLeaf {
   getViewState?(): LegacyViewState;
@@ -156,7 +169,7 @@ export class ApplicationRouter {
   }
 
   private readonly plugin: RouterHost;
-  private readonly paneHistories = new WeakMap<RouterLeaf, { back: NavigationEntryV1[]; forward: NavigationEntryV1[] }>();
+  private readonly paneHistories = new WeakMap<RouterLeaf, { back: PaneEntry[]; forward: PaneEntry[] }>();
   private readonly paneRevisions = new WeakMap<RouterLeaf, number>();
   private studyDeskAttention: RouterLeaf | null = null;
   private lastReadingPane: RouterLeaf | null = null;
@@ -478,13 +491,16 @@ export class ApplicationRouter {
     return this.usesPaneDesign ? 'modules' : 'learn';
   }
 
-  private paneEntry(leaf: RouterLeaf | null | undefined): NavigationEntryV1 | null {
+  private paneEntry(leaf: RouterLeaf | null | undefined): PaneEntry | null {
     const state = leaf?.getViewState?.();
     if (typeof state?.type !== 'string' || !state.type.startsWith('learningos-') || state.type === VIEW_NAV) return null;
+    let local: unknown;
+    try { local = leaf?.view?.captureLocalState?.(); } catch (_) { local = undefined; }
     return {
       route: this.fromLegacy({ ...state, state: leaf?.view?.getState?.() ?? state.state }),
       scrollTop: leaf?.view?.contentEl?.scrollTop ?? 0,
       ...(leaf?.view?.selectedElementId ? { selectedElementId: leaf.view.selectedElementId } : {}),
+      ...(local !== undefined ? { local } : {}),
     };
   }
 
@@ -554,6 +570,7 @@ export class ApplicationRouter {
       await this.navigateNow(entry.route, {
         preferredLeaf: leaf, pushHistory: false,
         restoreScrollTop: entry.scrollTop, restoreSelectedElementId: entry.selectedElementId,
+        ...(entry.local !== undefined ? { restoreLocal: entry.local } : {}),
       }, () => { hostMoved = true; });
     } finally {
       if (!hostMoved) {
@@ -668,7 +685,7 @@ export class ApplicationRouter {
     const leaf = pane ?? workspace.getLeaf(true);
     const previous = this.paneEntry(leaf);
     const pushHistory = typeof options.pushHistory === 'function'
-      ? options.pushHistory((studyDesk ? previous?.route : null) ?? prior)
+      ? options.pushHistory((studyDesk ? previous?.route : null) ?? prior, { paneDesign: studyDesk })
       : options.pushHistory !== false;
     const priorOverlay = this.overlay;
     if (!options.preserveOverlay) this.clearOverlay();
@@ -745,6 +762,9 @@ export class ApplicationRouter {
     try {
       if (studyDesk) this.noteAttention(leaf);
       if (hostFailure) throw hostFailure.error;
+      // Working state first: restoring it redraws, and the scroll position
+      // below belongs to that redrawn content.
+      if (options.restoreLocal !== undefined) leaf.view?.restoreLocalState?.(options.restoreLocal);
       if (Number.isFinite(options.restoreScrollTop) && leaf.view?.contentEl) {
         leaf.view.contentEl.scrollTop = Number(options.restoreScrollTop);
       }

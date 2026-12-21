@@ -1,0 +1,82 @@
+'use strict';
+
+/* Issues #31 and #32: the Study Desk Back arrow skipped the Atlas place that
+ * opened a record (a filtered note, an alias search) and lost the Source
+ * shelves tab and the selected shelf. Back must return to that exact place:
+ * route plus the working state on screen (query, domain, tab, shelf, note). */
+
+const { boot, VIEW, check, heading, waitFor } = require('./support');
+const { browserDom } = require('./browser-dom');
+
+const choose = (root, key) => root.find('los-domain-choice').find((row) => row.getAttribute('data-los-tab') === key);
+const selectNote = (root, id) => root.find('los-domain-select-note').find((row) => row.getAttribute('data-los-tab') === id);
+function collection(root, value) {
+  root.find('los-filter-tabs').find((group) => group.getAttribute('aria-label') === 'Domain content')
+    .children.find((row) => row.getAttribute('data-los-tab') === value).fire('click');
+}
+
+module.exports = async function run() {
+  heading('#31 #32 Study Desk Back returns to the exact Atlas place that opened a record');
+  const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk', pinHome: false } });
+  try {
+    const leaf = () => app.workspace.getLeavesOfType(VIEW.atlas)[0]
+      ?? app.workspace.getLeavesOfType(VIEW.library)[0];
+    const atlas = () => app.workspace.getLeavesOfType(VIEW.atlas)[0]?.view;
+    const root = () => browserDom(atlas().contentEl);
+
+    // #31 (1): a note selected in Notes & shelves opens a linked concept.
+    await plugin.nav.openAtlas({ lens: 'domains' });
+    choose(root(), 'mathematics').fire('click');
+    await waitFor(() => Boolean(selectNote(root(), 'note-fixture-probability')));
+    selectNote(root(), 'note-fixture-probability').fire('click');
+    await waitFor(() => atlas().domains.selectedNote === 'note-fixture-probability');
+    const pane = leaf();
+    atlas().go({ concept: 'concept-bayes', lens: 'prerequisites' });
+    await waitFor(() => atlas()?.getState().concept === 'concept-bayes');
+    check('opening a concept from a note leaves a Back step in the pane',
+      plugin.router.paneHistoryAvailable(pane, 'back'));
+    await plugin.router.movePaneHistory(pane, 'back');
+    await waitFor(() => atlas()?.getState().lens === 'domains');
+    check('Back returns to Notes & shelves with the same domain and the same note selected',
+      atlas().getState().concept === null && atlas().domains.selected === 'mathematics'
+      && atlas().domains.selectedNote === 'note-fixture-probability'
+      && root().find('los-domain-inspector').length === 1);
+    await plugin.router.movePaneHistory(pane, 'forward');
+    await waitFor(() => atlas()?.getState().concept === 'concept-bayes');
+    check('Forward goes back to the concept', atlas().getState().lens === 'prerequisites');
+
+    // #32: a source opened from the second shelf of a domain returns to that shelf.
+    await plugin.nav.openAtlas({ lens: 'domains' });
+    await waitFor(() => atlas()?.getState().lens === 'domains');
+    collection(root(), 'shelves');
+    await waitFor(() => atlas().domains.collection === 'shelves');
+    atlas().domains.selectedShelf = 'fixture-math-bookshelf';
+    atlas().domains.disclosures.set('fixture-math-bookshelf:0', true);
+    atlas().render();
+    await plugin.nav.openLibrary('source-fixture-book');
+    await waitFor(() => !app.workspace.getLeavesOfType(VIEW.atlas).length
+      || plugin.router.snapshot().current.name !== 'atlas');
+    const libraryPane = app.workspace.getLeavesOfType(VIEW.library)[0] ?? pane;
+    await plugin.router.movePaneHistory(libraryPane, 'back');
+    await waitFor(() => atlas()?.getState().lens === 'domains');
+    check('Back from a shelf source restores Source shelves, the domain and the selected shelf',
+      atlas().domains.collection === 'shelves' && atlas().domains.selected === 'mathematics'
+      && atlas().domains.selectedShelf === 'fixture-math-bookshelf'
+      && atlas().domains.disclosures.get('fixture-math-bookshelf:0') === true);
+
+    // #31 (2): an alias search opened from Library keeps its query on Back.
+    await plugin.nav.openLibrary();
+    await plugin.nav.openAtlasSearch('conditional');
+    await waitFor(() => atlas()?.query === 'conditional');
+    const searchPane = leaf();
+    atlas().go({ concept: 'concept-bedingte-wahrscheinlichkeit' });
+    await waitFor(() => atlas()?.getState().concept === 'concept-bedingte-wahrscheinlichkeit');
+    await plugin.router.movePaneHistory(searchPane, 'back');
+    await waitFor(() => atlas()?.getState().concept === null);
+    check('Back from a concept found by alias returns to the Atlas search, not the earlier Library page',
+      plugin.router.snapshot().current.name === 'atlas' && atlas().query === 'conditional'
+      && root().find('sd-atlas-search-input')[0]?.value === 'conditional');
+  } finally {
+    plugin.onunload();
+  }
+};

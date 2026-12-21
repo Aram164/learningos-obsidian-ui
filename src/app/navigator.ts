@@ -250,16 +250,28 @@ export class AppNavigator {
    * contract rather than rejected here.
    */
   openAtlas(target: AtlasTarget = {}, preferredLeaf?: WorkspaceLeaf) {
-    return this.router.navigate(
-      {
-        name: 'atlas',
-        concept: target.concept ?? null,
-        module: target.module ?? null,
-        lens: asAtlasLens(target.lens),
-        depth: asAtlasDepth(target.depth),
+    const route = {
+      name: 'atlas' as const,
+      concept: target.concept ?? null,
+      module: target.module ?? null,
+      lens: asAtlasLens(target.lens),
+      depth: asAtlasDepth(target.depth),
+    };
+    return this.router.navigate(route, {
+      ...(preferredLeaf ? { preferredLeaf } : {}),
+      // #31: in the Study Desk pane, moving to another place inside the Atlas
+      // (a concept, a module, or another lens such as Notes & shelves) is a
+      // step its Back arrow must return to; only a depth change refines the
+      // same place. The base views design keeps Atlas replacement history and
+      // its per-leaf concept trail (persisted history stays route-only).
+      pushHistory: (current, { paneDesign }) => {
+        if (current.name !== 'atlas') return true;
+        if (!paneDesign) return false;
+        return current.concept !== route.concept
+          || current.module !== route.module
+          || current.lens !== route.lens;
       },
-      { ...(preferredLeaf ? { preferredLeaf } : {}), pushHistory: (current) => current.name !== 'atlas' },
-    );
+    });
   }
 
   /**

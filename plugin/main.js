@@ -61463,6 +61463,10 @@ var EvidencePassageModal = class extends import_obsidian13.Modal {
 
 // src/views/atlas-view.ts
 var RELATION_REGISTRY = "registry-concept-relations";
+var ATLAS_LOCAL = Symbol("atlas-local-state");
+function isAtlasLocalState(value) {
+  return typeof value === "object" && value !== null && value[ATLAS_LOCAL] === true;
+}
 var AtlasView = class extends import_obsidian14.ItemView {
   plugin;
   concept = null;
@@ -62068,6 +62072,45 @@ var AtlasView = class extends import_obsidian14.ItemView {
       lens: this.lens,
       depth: this.depth
     };
+  }
+  /**
+   * #30 #31 #32: the working state the pane history keeps beside the route —
+   * search text, the Notes & shelves selection (domain, tab, shelf, note,
+   * filters) and the concept browser's place — so Back returns to exactly
+   * what was on screen. Never persisted; never route state.
+   */
+  captureLocalState() {
+    return {
+      [ATLAS_LOCAL]: true,
+      route: this.state,
+      query: this.query,
+      domains: { ...this.domains, limits: new Map(this.domains.limits), disclosures: new Map(this.domains.disclosures) },
+      concepts: { ...this.concepts, disclosures: new Map(this.concepts.disclosures) },
+      tab: this.tab,
+      semanticOpen: this.semanticOpen,
+      remainderOpen: this.remainderOpen,
+      edgeId: this.edgeId,
+      filters: { ...this.filters },
+      boardScope: this.boardScope
+    };
+  }
+  restoreLocalState(state) {
+    if (!isAtlasLocalState(state)) return;
+    const here = this.state;
+    if (state.route.concept !== here.concept || state.route.module !== here.module || state.route.lens !== here.lens) return;
+    this.query = state.query;
+    Object.assign(this.domains, state.domains, {
+      limits: new Map(state.domains.limits),
+      disclosures: new Map(state.domains.disclosures)
+    });
+    Object.assign(this.concepts, state.concepts, { disclosures: new Map(state.concepts.disclosures) });
+    this.tab = state.tab;
+    this.semanticOpen = state.semanticOpen;
+    this.remainderOpen = state.remainderOpen;
+    this.edgeId = state.edgeId;
+    this.filters = { ...state.filters };
+    this.boardScope = state.boardScope;
+    this.render();
   }
   async onOpen() {
     this.viewClosed = false;
@@ -69283,7 +69326,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:c0cdb81cf67dc69dec3579d3ad6dc095456fe588236fcfcd1b4ee03a34dacde6" : "unavailable";
+  return true ? "sha256:987f5d08ec4335511d74dedc55a70c9ff38d56133887e11012b7039a1090421a" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
@@ -73332,16 +73375,26 @@ var AppNavigator = class {
    * contract rather than rejected here.
    */
   openAtlas(target = {}, preferredLeaf) {
-    return this.router.navigate(
-      {
-        name: "atlas",
-        concept: target.concept ?? null,
-        module: target.module ?? null,
-        lens: asAtlasLens(target.lens),
-        depth: asAtlasDepth(target.depth)
-      },
-      { ...preferredLeaf ? { preferredLeaf } : {}, pushHistory: (current) => current.name !== "atlas" }
-    );
+    const route2 = {
+      name: "atlas",
+      concept: target.concept ?? null,
+      module: target.module ?? null,
+      lens: asAtlasLens(target.lens),
+      depth: asAtlasDepth(target.depth)
+    };
+    return this.router.navigate(route2, {
+      ...preferredLeaf ? { preferredLeaf } : {},
+      // #31: in the Study Desk pane, moving to another place inside the Atlas
+      // (a concept, a module, or another lens such as Notes & shelves) is a
+      // step its Back arrow must return to; only a depth change refines the
+      // same place. The base views design keeps Atlas replacement history and
+      // its per-leaf concept trail (persisted history stays route-only).
+      pushHistory: (current, { paneDesign }) => {
+        if (current.name !== "atlas") return true;
+        if (!paneDesign) return false;
+        return current.concept !== route2.concept || current.module !== route2.module || current.lens !== route2.lens;
+      }
+    });
   }
   /**
    * Open the concept Atlas with its search already holding `query` (UI audit
@@ -73808,10 +73861,17 @@ var ApplicationRouter = class {
   paneEntry(leaf) {
     const state = leaf?.getViewState?.();
     if (typeof state?.type !== "string" || !state.type.startsWith("learningos-") || state.type === VIEW_NAV) return null;
+    let local;
+    try {
+      local = leaf?.view?.captureLocalState?.();
+    } catch (_) {
+      local = void 0;
+    }
     return {
       route: this.fromLegacy({ ...state, state: leaf?.view?.getState?.() ?? state.state }),
       scrollTop: leaf?.view?.contentEl?.scrollTop ?? 0,
-      ...leaf?.view?.selectedElementId ? { selectedElementId: leaf.view.selectedElementId } : {}
+      ...leaf?.view?.selectedElementId ? { selectedElementId: leaf.view.selectedElementId } : {},
+      ...local !== void 0 ? { local } : {}
     };
   }
   /** Sidebar focus leaves the last reading pane available to the sidebar buttons. */
@@ -73871,7 +73931,8 @@ var ApplicationRouter = class {
         preferredLeaf: leaf,
         pushHistory: false,
         restoreScrollTop: entry.scrollTop,
-        restoreSelectedElementId: entry.selectedElementId
+        restoreSelectedElementId: entry.selectedElementId,
+        ...entry.local !== void 0 ? { restoreLocal: entry.local } : {}
       }, () => {
         hostMoved = true;
       });
@@ -73965,7 +74026,7 @@ var ApplicationRouter = class {
     }
     const leaf = pane ?? workspace.getLeaf(true);
     const previous = this.paneEntry(leaf);
-    const pushHistory = typeof options.pushHistory === "function" ? options.pushHistory((studyDesk ? previous?.route : null) ?? prior) : options.pushHistory !== false;
+    const pushHistory = typeof options.pushHistory === "function" ? options.pushHistory((studyDesk ? previous?.route : null) ?? prior, { paneDesign: studyDesk }) : options.pushHistory !== false;
     const priorOverlay = this.overlay;
     if (!options.preserveOverlay) this.clearOverlay();
     const existingPaneHistory = studyDesk ? this.paneHistories.get(leaf) : void 0;
@@ -74028,6 +74089,7 @@ var ApplicationRouter = class {
     try {
       if (studyDesk) this.noteAttention(leaf);
       if (hostFailure) throw hostFailure.error;
+      if (options.restoreLocal !== void 0) leaf.view?.restoreLocalState?.(options.restoreLocal);
       if (Number.isFinite(options.restoreScrollTop) && leaf.view?.contentEl) {
         leaf.view.contentEl.scrollTop = Number(options.restoreScrollTop);
       }

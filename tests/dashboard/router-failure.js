@@ -332,7 +332,12 @@ module.exports = async function run() {
     check('changing focus while queued does not redirect the second action to another pane',
       other.viewType === VIEW.home && origin.view.getState().concept === 'concept-logistic-regression');
     await plugin.router.movePaneHistory(origin, 'back');
-    check('recentring the settled Atlas reuses its route history slot',
+    // #31: a second concept is another place in the Study Desk pane, so Back
+    // returns to the first concept, then to the view that opened the Atlas.
+    check('Back from a re-centred Atlas returns to the concept it left (#31)',
+      origin.viewType === VIEW.atlas && origin.view.getState().concept === 'concept-bayes');
+    await plugin.router.movePaneHistory(origin, 'back');
+    check('a second Back leaves the Atlas for the view that opened it',
       origin.viewType === VIEW.module);
     plugin.onunload();
   }

@@ -59,6 +59,26 @@ interface AtlasViewState {
   depth?: AtlasDepthV1;
 }
 
+const ATLAS_LOCAL = Symbol('atlas-local-state');
+
+interface AtlasLocalState {
+  readonly [ATLAS_LOCAL]: true;
+  readonly route: AtlasRouteState;
+  readonly query: string;
+  readonly domains: DomainAtlasState;
+  readonly concepts: ConceptAtlasState;
+  readonly tab: AtlasInspectorTab;
+  readonly semanticOpen: boolean;
+  readonly remainderOpen: boolean;
+  readonly edgeId: string | null;
+  readonly filters: AtlasFilters;
+  readonly boardScope: string | null;
+}
+
+function isAtlasLocalState(value: unknown): value is AtlasLocalState {
+  return typeof value === 'object' && value !== null && (value as Record<symbol, unknown>)[ATLAS_LOCAL] === true;
+}
+
 interface ConceptAttention {
   readonly query: string;
   readonly browseAll: boolean;
@@ -741,6 +761,48 @@ export class AtlasView extends ItemView implements AtlasHost {
       lens: this.lens,
       depth: this.depth,
     };
+  }
+
+  /**
+   * #30 #31 #32: the working state the pane history keeps beside the route —
+   * search text, the Notes & shelves selection (domain, tab, shelf, note,
+   * filters) and the concept browser's place — so Back returns to exactly
+   * what was on screen. Never persisted; never route state.
+   */
+  captureLocalState(): AtlasLocalState {
+    return {
+      [ATLAS_LOCAL]: true,
+      route: this.state,
+      query: this.query,
+      domains: { ...this.domains, limits: new Map(this.domains.limits), disclosures: new Map(this.domains.disclosures) },
+      concepts: { ...this.concepts, disclosures: new Map(this.concepts.disclosures) },
+      tab: this.tab,
+      semanticOpen: this.semanticOpen,
+      remainderOpen: this.remainderOpen,
+      edgeId: this.edgeId,
+      filters: { ...this.filters },
+      boardScope: this.boardScope,
+    };
+  }
+
+  restoreLocalState(state: unknown): void {
+    if (!isAtlasLocalState(state)) return;
+    // Only restore onto the place it was captured from.
+    const here = this.state;
+    if (state.route.concept !== here.concept || state.route.module !== here.module
+      || state.route.lens !== here.lens) return;
+    this.query = state.query;
+    Object.assign(this.domains, state.domains, {
+      limits: new Map(state.domains.limits), disclosures: new Map(state.domains.disclosures),
+    });
+    Object.assign(this.concepts, state.concepts, { disclosures: new Map(state.concepts.disclosures) });
+    this.tab = state.tab;
+    this.semanticOpen = state.semanticOpen;
+    this.remainderOpen = state.remainderOpen;
+    this.edgeId = state.edgeId;
+    this.filters = { ...state.filters };
+    this.boardScope = state.boardScope;
+    this.render();
   }
 
   async onOpen(): Promise<void> {
