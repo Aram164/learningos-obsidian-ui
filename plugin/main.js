@@ -50870,13 +50870,13 @@ function conceptPlaces(host, graph) {
   for (const concept of graph.concepts) if (concept.record && !assigned.has(concept.id)) ungrouped.concepts.add(concept.id);
   return [...places.values()].map((row2) => row2.id === "ungrouped" ? { ...row2, title: "Not yet grouped" } : row2);
 }
-function chooseDomain(host, id) {
+function chooseDomain(host, id, keepQuery = Boolean(host.query.trim())) {
   if (host.state.concept) {
     host.showConceptOverview(id);
     return;
   }
   Object.assign(host.concepts, { domain: id, subdomain: null, selected: null, recentsOnly: false, browseAll: false, visibleLimit: 30 });
-  host.query = "";
+  if (!keepQuery) host.query = "";
   host.render();
 }
 function showRecents(host) {
@@ -50885,7 +50885,6 @@ function showRecents(host) {
     return;
   }
   Object.assign(host.concepts, { domain: null, subdomain: null, browseAll: false, recentsOnly: true, selected: null });
-  host.query = "";
   host.render();
 }
 function renderConceptRail(parent, host, graph) {
@@ -51083,7 +51082,7 @@ function renderConceptBrowser(parent, host, graph) {
     preview.createEl("h3", { text: "Choose a concept" });
     preview.createDiv({ cls: "los-micro", text: "Select a title to preview its connections, or Open map to explore it." });
   }
-  button(content, "Close browser", () => chooseDomain(host, null), "quiet");
+  button(content, "Close browser", () => chooseDomain(host, null, false), "quiet");
 }
 
 // src/features/atlas/shell.ts
@@ -69326,7 +69325,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:3eabff8e92b50054efd734d91fdc36ce9461420e52c47dac79dd9446b3d9148a" : "unavailable";
+  return true ? "sha256:669635e451609e6889e33ce2be7293adbdd9bccda80b16b8135dffabbab39c3a" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;

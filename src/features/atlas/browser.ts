@@ -51,17 +51,22 @@ export function conceptPlaces(host: AtlasHost, graph: AtlasGraph): BrowsePlace[]
   return [...places.values()].map((row) => row.id === 'ungrouped' ? { ...row, title: 'Not yet grouped' } : row);
 }
 
-function chooseDomain(host: AtlasHost, id: string | null): void {
+/**
+ * #37: choosing a domain while a search is typed scopes that search to the
+ * domain; it no longer erases the text (which also hid the results browser in
+ * the Bridges lens). Only an explicit close clears the search.
+ */
+function chooseDomain(host: AtlasHost, id: string | null, keepQuery = Boolean(host.query.trim())): void {
   if (host.state.concept) { host.showConceptOverview(id); return; }
   Object.assign(host.concepts, { domain: id, subdomain: null, selected: null, recentsOnly: false, browseAll: false, visibleLimit: 30 });
-  host.query = '';
+  if (!keepQuery) host.query = '';
   host.render();
 }
 
 function showRecents(host: AtlasHost): void {
   if (host.state.concept) { host.showConceptOverview(null, false, true); return; }
   Object.assign(host.concepts, { domain: null, subdomain: null, browseAll: false, recentsOnly: true, selected: null });
-  host.query = '';
+  // #37: like a domain, Recently visited scopes a typed search; it does not erase it.
   host.render();
 }
 
@@ -239,5 +244,5 @@ export function renderConceptBrowser(parent: HTMLElement, host: AtlasHost, graph
     preview.createEl('h3', { text: 'Choose a concept' });
     preview.createDiv({ cls: 'los-micro', text: 'Select a title to preview its connections, or Open map to explore it.' });
   }
-  button(content, 'Close browser', () => chooseDomain(host, null), 'quiet');
+  button(content, 'Close browser', () => chooseDomain(host, null, false), 'quiet');
 }

@@ -100,6 +100,24 @@ module.exports = async function run() {
     const afterPack = plugin.router.snapshot().current;
     check('‹ Topic Packs returns to Curated packs, not Note records',
       afterPack.name === 'library-home' && afterPack.collection === 'topic-packs');
+
+    heading('#37 choosing a domain in the Bridges concept browser keeps the search and the browser');
+    await plugin.nav.openAtlas({ lens: 'bridges' });
+    await waitFor(() => atlas()?.getState().lens === 'bridges');
+    const input = () => root().find('los-atlas-search-input')[0];
+    input().value = 'conditional'; input().fire('input');
+    await waitFor(() => root().find('los-atlas-place-rail').length > 0);
+    const domainChoice = root().find('los-atlas-place-rail')[0].find('los-btn')
+      .find((node) => !['All domains', 'Recently visited'].includes(node.text));
+    const chosen = domainChoice.text;
+    domainChoice.fire('click');
+    await waitFor(() => atlas().concepts.domain !== null);
+    check(`choosing ${chosen} scopes the typed search instead of erasing it`,
+      atlas().query === 'conditional' && input().value === 'conditional'
+      && root().find('los-atlas-place-rail').length > 0
+      && root().allText().includes('matching “conditional”'));
+    root().findText('los-btn', 'Close browser')?.fire('click');
+    check('Close browser still clears the search explicitly', atlas().query === '');
   } finally {
     plugin.onunload();
   }
