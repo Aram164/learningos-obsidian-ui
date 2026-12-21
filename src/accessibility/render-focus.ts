@@ -15,6 +15,8 @@ export function captureRenderFocus(root: HTMLElement): () => void {
   const key = input ? null : focused.getAttribute?.('data-los-focus-key')
     ?? (typeof focused.closest === 'function'
       ? focused.closest<HTMLElement>('[data-los-focus-key]')?.getAttribute('data-los-focus-key') ?? null : null);
+  // A control that removes itself (Close details) names where focus goes next.
+  const fallback = key ? focused.getAttribute?.('data-los-focus-return') ?? null : null;
   if (!input && !label && !key) return () => {};
   const value = input?.value;
   const start = input?.selectionStart ?? null;
@@ -30,8 +32,9 @@ export function captureRenderFocus(root: HTMLElement): () => void {
     if (now && now !== focused && now !== doc.body && now.isConnected) return;
     let replacement: HTMLElement | null = null;
     if (key && typeof root.querySelectorAll === 'function') {
-      replacement = Array.from(root.querySelectorAll<HTMLElement>('[data-los-focus-key]'))
-        .find((node) => node.getAttribute('data-los-focus-key') === key) ?? null;
+      const keyed = Array.from(root.querySelectorAll<HTMLElement>('[data-los-focus-key]'));
+      replacement = keyed.find((node) => node.getAttribute('data-los-focus-key') === key)
+        ?? (fallback ? keyed.find((node) => node.getAttribute('data-los-focus-key') === fallback) : undefined) ?? null;
     } else if (input && typeof root.querySelectorAll === 'function') {
       replacement = Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(selector))
         .find((node) => node.tagName === input.tagName && node.className === input.className && node.value === value) ?? null;

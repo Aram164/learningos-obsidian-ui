@@ -90,4 +90,44 @@ module.exports = async function run() {
       plugin.onunload();
     }
   }
+
+  heading('#28 ability Details keeps focus on its toggle, reveals a stacked inspector and returns focus on close');
+  {
+    const { app, plugin } = await boot();
+    try {
+      await plugin.nav.openAbilities();
+      const view = () => app.workspace.getLeavesOfType(VIEW.abilities)[0]?.view;
+      await waitFor(() => view()?.contentEl.find('los-ability-node').length === 6);
+      browserDom(view().contentEl);
+      const root = () => view().contentEl;
+      const node = root().find('los-ability-node').find((row) => row.getAttribute('data-ability') === 'ability-fixture-conditional');
+      node.fire('click');
+      await waitFor(() => root().find('los-ability-selection-dock').length === 1);
+      const camera = JSON.stringify(view().attention.camera);
+      // A stacked layout: the inspector lands 900px below a 600px pane.
+      const proto = Object.getPrototypeOf(root());
+      proto.getBoundingClientRect = function () {
+        return this.classes?.has?.('los-ability-inspector') ? { top: 900, bottom: 1500, left: 0, right: 400 }
+          : this.tag === 'h2' ? { top: 940, bottom: 970, left: 0, right: 400 } : { top: 0, bottom: 600, left: 0, right: 800 };
+      };
+      root().scrollTop = 0;
+      const details = () => root().find('los-btn').find((button) => button.getAttribute('data-los-focus-key') === 'ability-details');
+      details().focus();
+      details().fire('click');
+      await waitFor(() => root().find('los-ability-inspector').length === 1);
+      check('Details opens the inspector, keeps focus on Details and says it is open',
+        global.document.activeElement === details() && details().getAttribute('aria-expanded') === 'true');
+      check('the stacked inspector is revealed top first (as much as fits); camera and selection are unchanged',
+        root().scrollTop === 900 - 8 && JSON.stringify(view().attention.camera) === camera
+        && root().find('los-ability-selection-dock').length === 1, String(root().scrollTop));
+      delete proto.getBoundingClientRect;
+      const close = root().find('los-ability-inspector')[0].findText('los-btn', 'Close details');
+      close.focus(); close.fire('click');
+      check('Close details returns focus to Details',
+        root().find('los-ability-inspector').length === 0 && global.document.activeElement === details()
+        && details().getAttribute('aria-expanded') === 'false');
+    } finally {
+      plugin.onunload();
+    }
+  }
 };

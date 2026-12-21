@@ -41991,6 +41991,7 @@ function captureRenderFocus(root) {
   const group = focused.tagName === "BUTTON" && typeof focused.closest === "function" ? focused.closest('[role="group"]') : null;
   const label = group?.getAttribute("aria-label");
   const key = input ? null : focused.getAttribute?.("data-los-focus-key") ?? (typeof focused.closest === "function" ? focused.closest("[data-los-focus-key]")?.getAttribute("data-los-focus-key") ?? null : null);
+  const fallback = key ? focused.getAttribute?.("data-los-focus-return") ?? null : null;
   if (!input && !label && !key) return () => {
   };
   const value = input?.value;
@@ -42006,7 +42007,8 @@ function captureRenderFocus(root) {
     if (now2 && now2 !== focused && now2 !== doc.body && now2.isConnected) return;
     let replacement = null;
     if (key && typeof root.querySelectorAll === "function") {
-      replacement = Array.from(root.querySelectorAll("[data-los-focus-key]")).find((node) => node.getAttribute("data-los-focus-key") === key) ?? null;
+      const keyed = Array.from(root.querySelectorAll("[data-los-focus-key]"));
+      replacement = keyed.find((node) => node.getAttribute("data-los-focus-key") === key) ?? (fallback ? keyed.find((node) => node.getAttribute("data-los-focus-key") === fallback) : void 0) ?? null;
     } else if (input && typeof root.querySelectorAll === "function") {
       replacement = Array.from(root.querySelectorAll(selector)).find((node) => node.tagName === input.tagName && node.className === input.className && node.value === value) ?? null;
     } else if (label && typeof root.querySelectorAll === "function") {
@@ -44247,6 +44249,52 @@ function renderDomains(root, host) {
   renderSourceDomains(root, host, index);
 }
 
+// src/accessibility/reveal.ts
+function revealDelta({ viewTop, viewBottom, top, bottom, margin = 8 }) {
+  if (top < viewTop) return top - viewTop - margin;
+  if (bottom > viewBottom) return Math.max(0, Math.min(bottom - viewBottom + margin, top - viewTop - margin));
+  return 0;
+}
+function rect(node) {
+  return node && typeof node.getBoundingClientRect === "function" ? node.getBoundingClientRect() : null;
+}
+function revealInScroller(root, first, last = first, sticky = null) {
+  const view = rect(root);
+  const head = rect(first);
+  const tail = rect(last);
+  if (!view || !head || !tail) return 0;
+  const band = rect(sticky);
+  const delta = revealDelta({
+    viewTop: band ? Math.max(view.top, band.bottom) : view.top,
+    viewBottom: view.bottom,
+    top: head.top,
+    bottom: tail.bottom
+  });
+  if (delta) root.scrollTop += delta;
+  return delta;
+}
+function startDelta({ viewTop, viewBottom, top, margin = 8, lead = 32 }) {
+  return top < viewTop || top > viewBottom - lead ? top - viewTop - margin : 0;
+}
+function revealStart(root, target, sticky = null) {
+  const view = rect(root);
+  const box = rect(target);
+  if (!view || !box) return 0;
+  const band = rect(sticky);
+  const delta = startDelta({ viewTop: band ? Math.max(view.top, band.bottom) : view.top, viewBottom: view.bottom, top: box.top });
+  if (delta) root.scrollTop += delta;
+  return delta;
+}
+function scrollParent(node) {
+  const view = node?.ownerDocument?.defaultView;
+  if (!view || typeof view.getComputedStyle !== "function") return null;
+  for (let at = node?.parentElement ?? null; at; at = at.parentElement) {
+    const overflow = view.getComputedStyle(at).overflowY;
+    if ((overflow === "auto" || overflow === "scroll") && at.scrollHeight > at.clientHeight) return at;
+  }
+  return null;
+}
+
 // src/features/abilities/model.ts
 var PLANE = {
   nodeWidth: 280,
@@ -46331,21 +46379,37 @@ function renderSelectionDock(parent, host, plane, selected, neighbours, bridgePe
   const outside = new Set(row2.preparation_routes.flatMap((route2) => [...route2.supported, ...route2.missing_or_uncertain]).filter((id) => !plane.rowOf.has(id)));
   const hiddenPeers = [...bridgePeers].filter((id) => !visible.has(id)).length;
   info.createDiv({ cls: "los-micro", text: `${neighbours.prerequisites.size} loaded immediate prerequisites \xB7 ${neighbours.dependents.size} loaded immediate dependents${host.attention.bridgesVisible ? ` \xB7 ${bridgePeers.size} reviewed bridge peers${hiddenPeers ? ` (${hiddenPeers} hidden by folding)` : ""}` : ""}${hidden2 ? ` \xB7 ${hidden2} folded incident connections` : ""}${outside.size ? ` \xB7 ${outside.size} complete route members outside loaded horizon` : ""}` });
-  button(dock, "Details", () => {
+  const details = button(dock, "Details", () => {
     host.attention.inspector = !host.attention.inspector;
     host.attention.routes = false;
     host.render();
-  }, "quiet").setAttr("aria-expanded", String(host.attention.inspector));
-  button(dock, "Routes", () => {
+    if (host.attention.inspector) revealInspector(host);
+  }, "quiet");
+  details.setAttr("aria-expanded", String(host.attention.inspector));
+  details.setAttr("data-los-focus-key", "ability-details");
+  const routes = button(dock, "Routes", () => {
     host.attention.routes = !host.attention.routes;
     host.attention.inspector = false;
     host.render();
-  }, "quiet").setAttr("aria-expanded", String(host.attention.routes));
+    if (host.attention.routes) revealInspector(host);
+  }, "quiet");
+  routes.setAttr("aria-expanded", String(host.attention.routes));
+  routes.setAttr("data-los-focus-key", "ability-routes");
   button(dock, "Clear selection", () => {
     host.bridgeKey = null;
     host.go({ ability: null, detail: false });
   }, "tertiary");
   return dock;
+}
+function focusKeys(control2, key, returnTo) {
+  control2.setAttr("data-los-focus-key", key);
+  control2.setAttr("data-los-focus-return", returnTo);
+}
+function revealInspector(host) {
+  const panel = host.contentEl?.querySelector?.(".los-ability-inspector");
+  if (!panel) return;
+  const scroller = scrollParent(panel) ?? host.contentEl;
+  if (scroller) revealInScroller(scroller, panel, panel);
 }
 function renderRoutes(surface, host, plane, selected) {
   const row2 = plane.rowOf.get(selected);
@@ -46363,10 +46427,14 @@ function renderRoutes(surface, host, plane, selected) {
     if (route2.source) button(block2, route2.source, () => host.plugin.openAuthoredPath((route2.source ?? "").split("#")[0] ?? ""), "tertiary").addClass("los-ability-source-link");
   }
   if (!row2.preparation_routes.length) panel.createEl("p", { text: "No reviewed preparation route is recorded." });
-  button(panel, "Close routes", () => {
-    host.attention.routes = false;
-    host.render();
-  }, "tertiary");
+  focusKeys(
+    button(panel, "Close routes", () => {
+      host.attention.routes = false;
+      host.render();
+    }, "tertiary"),
+    "ability-routes-close",
+    "ability-routes"
+  );
   button(panel, "Open full ability detail \u2192", () => host.go({ detail: true }), "tertiary").addClass("los-ability-detail-link");
 }
 function draftsFor(host, abilityId) {
@@ -46385,10 +46453,14 @@ function renderInspector(surface, host, plane, brief, abilityId) {
     cls: "los-ability-inspector",
     attr: { "aria-label": `Selected ability: ${row2.title}` }
   });
-  button(panel, "Close details", () => {
-    host.attention.inspector = false;
-    host.render();
-  }, "tertiary");
+  focusKeys(
+    button(panel, "Close details", () => {
+      host.attention.inspector = false;
+      host.render();
+    }, "tertiary"),
+    "ability-details-close",
+    "ability-details"
+  );
   const modules = row2.module_ids.map((id) => labels.module(id)).join(" \xB7 ");
   panel.createDiv({ cls: "los-ability-eyebrow is-accent", text: `Selected ability${modules ? ` \xB7 ${modules}` : ""}` });
   panel.createEl("h2", { text: row2.title });
@@ -60332,43 +60404,6 @@ function renderDetails(details, material, context, availability, opener2, compac
   if (!actionCount) actions.createSpan({ cls: "sd-quiet", text: "Nothing to open here yet; the details above say what is missing." });
 }
 
-// src/accessibility/reveal.ts
-function revealDelta({ viewTop, viewBottom, top, bottom, margin = 8 }) {
-  if (top < viewTop) return top - viewTop - margin;
-  if (bottom > viewBottom) return Math.max(0, Math.min(bottom - viewBottom + margin, top - viewTop - margin));
-  return 0;
-}
-function rect(node) {
-  return node && typeof node.getBoundingClientRect === "function" ? node.getBoundingClientRect() : null;
-}
-function revealInScroller(root, first, last = first, sticky = null) {
-  const view = rect(root);
-  const head = rect(first);
-  const tail = rect(last);
-  if (!view || !head || !tail) return 0;
-  const band = rect(sticky);
-  const delta = revealDelta({
-    viewTop: band ? Math.max(view.top, band.bottom) : view.top,
-    viewBottom: view.bottom,
-    top: head.top,
-    bottom: tail.bottom
-  });
-  if (delta) root.scrollTop += delta;
-  return delta;
-}
-function startDelta({ viewTop, viewBottom, top, margin = 8, lead = 32 }) {
-  return top < viewTop || top > viewBottom - lead ? top - viewTop - margin : 0;
-}
-function revealStart(root, target, sticky = null) {
-  const view = rect(root);
-  const box = rect(target);
-  if (!view || !box) return 0;
-  const band = rect(sticky);
-  const delta = startDelta({ viewTop: band ? Math.max(view.top, band.bottom) : view.top, viewBottom: view.bottom, top: box.top });
-  if (delta) root.scrollTop += delta;
-  return delta;
-}
-
 // src/designs/study-desk/lecture-materials.ts
 function lectureMaterialsFor2(view, unit, durable, options) {
   return lectureMaterialsFor(view.plugin.store, unit, durable, options);
@@ -69440,7 +69475,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:19c0f46a84959722dc07c4d8c937d5b819cb7eab7f7e5ac120e5959819125c8b" : "unavailable";
+  return true ? "sha256:6a06feea7e02f8dc2603dfb4630d8a17bcebaaa7d5183638dbe59ace809a99e5" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;

@@ -77,6 +77,17 @@ export function revealStart(root: Scroller, target: Box, sticky: Box | null = nu
   return delta;
 }
 
+/** The nearest ancestor that scrolls vertically, or null where there is no layout. */
+export function scrollParent(node: HTMLElement | null): HTMLElement | null {
+  const view = node?.ownerDocument?.defaultView;
+  if (!view || typeof view.getComputedStyle !== 'function') return null;
+  for (let at = node?.parentElement ?? null; at; at = at.parentElement) {
+    const overflow = view.getComputedStyle(at).overflowY;
+    if ((overflow === 'auto' || overflow === 'scroll') && at.scrollHeight > at.clientHeight) return at;
+  }
+  return null;
+}
+
 /** The horizontal twin, for column trails (#36). */
 export function revealHorizontally(root: Scroller, target: Box): number {
   const view = rect(root);

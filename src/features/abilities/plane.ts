@@ -2,6 +2,7 @@ import { manifestFreshness } from '../../components';
 import { button, empty, filterTabs } from '../../components';
 import { renderAtlasVariants } from '../atlas/domains';
 import { enableButtonGroupKeyboardNavigation } from '../../accessibility/button-group';
+import { revealInScroller, scrollParent } from '../../accessibility/reveal';
 import type {
   AbilityBridgeV1,
   AbilityBriefV1,
@@ -553,12 +554,39 @@ function renderSelectionDock(parent: HTMLElement, host: AbilityHost, plane: Abil
   const outside = new Set(row.preparation_routes.flatMap((route) => [...route.supported, ...route.missing_or_uncertain]).filter((id) => !plane.rowOf.has(id)));
   const hiddenPeers = [...bridgePeers].filter((id) => !visible.has(id)).length;
   info.createDiv({ cls: 'los-micro', text: `${neighbours.prerequisites.size} loaded immediate prerequisites · ${neighbours.dependents.size} loaded immediate dependents${host.attention.bridgesVisible ? ` · ${bridgePeers.size} reviewed bridge peers${hiddenPeers ? ` (${hiddenPeers} hidden by folding)` : ''}` : ''}${hidden ? ` · ${hidden} folded incident connections` : ''}${outside.size ? ` · ${outside.size} complete route members outside loaded horizon` : ''}` });
-  button(dock, 'Details', () => { host.attention.inspector = !host.attention.inspector; host.attention.routes = false; host.render(); }, 'quiet')
-    .setAttr('aria-expanded', String(host.attention.inspector));
-  button(dock, 'Routes', () => { host.attention.routes = !host.attention.routes; host.attention.inspector = false; host.render(); }, 'quiet')
-    .setAttr('aria-expanded', String(host.attention.routes));
+  // #28: focus stays on the toggle; an opened panel off screen is revealed.
+  const details = button(dock, 'Details', () => {
+    host.attention.inspector = !host.attention.inspector; host.attention.routes = false; host.render();
+    if (host.attention.inspector) revealInspector(host);
+  }, 'quiet');
+  details.setAttr('aria-expanded', String(host.attention.inspector));
+  details.setAttr('data-los-focus-key', 'ability-details');
+  const routes = button(dock, 'Routes', () => {
+    host.attention.routes = !host.attention.routes; host.attention.inspector = false; host.render();
+    if (host.attention.routes) revealInspector(host);
+  }, 'quiet');
+  routes.setAttr('aria-expanded', String(host.attention.routes));
+  routes.setAttr('data-los-focus-key', 'ability-routes');
   button(dock, 'Clear selection', () => { host.bridgeKey = null; host.go({ ability: null, detail: false }); }, 'tertiary');
   return dock;
+}
+
+/**
+ * #28: where the inspector stacks below the map, opening it showed nothing at
+ * the trigger. Reveal its heading in the view's scroller; camera and selection
+ * are untouched, and nothing moves when it is already in view.
+ */
+function focusKeys(control: HTMLElement, key: string, returnTo: string): void {
+  control.setAttr('data-los-focus-key', key);
+  control.setAttr('data-los-focus-return', returnTo);
+}
+
+function revealInspector(host: AbilityHost): void {
+  const panel = host.contentEl?.querySelector?.<HTMLElement>('.los-ability-inspector');
+  if (!panel) return;
+  const scroller = scrollParent(panel) ?? host.contentEl;
+  // As much of the panel as fits, its top (Close, eyebrow, heading) first.
+  if (scroller) revealInScroller(scroller, panel, panel);
 }
 
 function renderRoutes(surface: HTMLElement, host: AbilityHost, plane: AbilityPlane, selected: string): void {
@@ -574,7 +602,8 @@ function renderRoutes(surface: HTMLElement, host: AbilityHost, plane: AbilityPla
     if (route.source) button(block, route.source, () => host.plugin.openAuthoredPath((route.source ?? '').split('#')[0] ?? ''), 'tertiary').addClass('los-ability-source-link');
   }
   if (!row.preparation_routes.length) panel.createEl('p', { text: 'No reviewed preparation route is recorded.' });
-  button(panel, 'Close routes', () => { host.attention.routes = false; host.render(); }, 'tertiary');
+  focusKeys(button(panel, 'Close routes', () => { host.attention.routes = false; host.render(); }, 'tertiary'),
+    'ability-routes-close', 'ability-routes');
   button(panel, 'Open full ability detail →', () => host.go({ detail: true }), 'tertiary').addClass('los-ability-detail-link');
 }
 
@@ -605,7 +634,8 @@ function renderInspector(
     cls: 'los-ability-inspector',
     attr: { 'aria-label': `Selected ability: ${row.title}` },
   });
-  button(panel, 'Close details', () => { host.attention.inspector = false; host.render(); }, 'tertiary');
+  focusKeys(button(panel, 'Close details', () => { host.attention.inspector = false; host.render(); }, 'tertiary'),
+    'ability-details-close', 'ability-details');
   const modules = row.module_ids.map((id) => labels.module(id)).join(' · ');
   panel.createDiv({ cls: 'los-ability-eyebrow is-accent', text: `Selected ability${modules ? ` · ${modules}` : ''}` });
   panel.createEl('h2', { text: row.title });

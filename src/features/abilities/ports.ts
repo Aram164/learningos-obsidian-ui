@@ -45,6 +45,8 @@ export interface AbilityRouteState {
 
 export interface AbilityHost {
   readonly app: App;
+  /** The view's content, where an opened inspector is revealed (#28). */
+  readonly contentEl?: HTMLElement;
   readonly plugin: AbilityPlugin;
   readonly state: AbilityRouteState;
   /** "Find an ability" text. Working state, never route state. */
