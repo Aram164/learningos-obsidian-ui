@@ -1677,6 +1677,99 @@ body.los-ui-study-desk {
   }
   .sd-library-dest-action { white-space: nowrap; }
   .sd-library-peer-facets { margin-top: 0; }
+  /* ── Phase D: Study Desk v4 Notes & shelves (V4-D Writing-first) ── */
+  .sd-notes-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    margin-bottom: 10px;
+  }
+  .sd-notes-search { flex: 1 1 240px; max-width: 440px; }
+  .sd-notes-quick-auth { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .sd-notes-quick-pill { font-size: 12px; padding: 4px 10px; }
+  .sd-notes-section { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+  .sd-notes-section-head { display: flex; align-items: baseline; gap: 8px; }
+  .sd-notes-section-head .sd-heading { margin: 0; }
+  .sd-notes-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px 4px 4px;
+    border-bottom: 1px solid var(--los-rule);
+  }
+  .sd-notes-row:last-child { border-bottom: none; }
+  .sd-notes-row.is-selected { background: var(--los-accent-wash); }
+  .sd-notes-row.is-fragment { padding-left: 16px; }
+  .sd-notes-row-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border: none;
+    background: transparent;
+    padding: 8px 10px;
+  }
+  .sd-notes-row-excerpt {
+    display: block;
+    margin-top: 3px;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--los-ink-soft);
+  }
+  .sd-notes-match-reason {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 1px 8px;
+    border-radius: 99px;
+    background: var(--los-accent-wash);
+    color: var(--los-accent);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .sd-notes-previewing {
+    flex: none;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--los-accent);
+  }
+  .sd-notes-row-open { flex: none; white-space: nowrap; }
+  .sd-notes-group { border-bottom: 1px solid var(--los-rule); }
+  .sd-notes-group:last-child { border-bottom: none; }
+  .sd-notes-group-head {
+    width: 100%;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border: none;
+    background: transparent;
+  }
+  .sd-notes-group-state { flex: none; font-size: 12px; color: var(--los-ink-soft); }
+  .sd-notes-group-body {
+    border-top: 1px solid var(--los-rule);
+    background: var(--los-paper-2);
+  }
+  .sd-notes-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 18px;
+    border: 1px solid var(--los-rule);
+    border-radius: 12px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--los-shadow-raised);
+  }
+  .sd-notes-preview-title { margin: 0; font-size: 19px; line-height: 25px; }
+  .sd-notes-preview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sd-notes-excerpt { padding-top: 2px; }
+  .sd-notes-section-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .sd-notes-details { margin-top: 6px; }
   .sd-atlas-def-card.is-compact { padding: 10px 14px; }
   .sd-atlas-def-compact-row {
     display: flex;

@@ -21,6 +21,7 @@ import { compareStrings } from '../../sorting';
 import type { AtlasScreenHost } from '../screens';
 import { renderDeskAtlasConcept } from './atlas-concept';
 import { renderDeskAtlasModule, setAtlasModuleMode } from './atlas-map';
+import { renderDeskAtlasNotes } from './atlas-notes';
 import { chevron, coverOf, deskHead, deskPage, deskRow, moduleName, sideGroup, textLink } from './parts';
 
 const SEARCH_PAGE_SIZE = 12;
@@ -37,7 +38,10 @@ const expandedTopicsByLeaf = new WeakMap<object, Set<string>>();
  */
 export function renderDeskAtlas(view: AtlasScreenHost): boolean {
   if (!view.plugin.store.ready) return false;
-  if (view.state.lens === 'domains' || view.state.lens === 'bridges' || view.state.lens === 'diagnostics') {
+  if (view.state.lens === 'domains') {
+    return renderDeskAtlasNotes(view);
+  }
+  if (view.state.lens === 'bridges' || view.state.lens === 'diagnostics') {
     return false;
   }
   const graph = buildAtlasGraph(view.plugin.store);

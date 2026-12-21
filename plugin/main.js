@@ -40617,10 +40617,10 @@ function filterTabs(parent, ariaLabel, tabs, active, choose, countOf = null) {
   row2.setAttrs({ role: "group", "aria-label": ariaLabel });
   enableButtonGroupKeyboardNavigation(row2);
   for (const [value, label] of tabs) {
-    const count4 = countOf ? countOf(value) : 0;
+    const count5 = countOf ? countOf(value) : 0;
     const control2 = button(
       row2,
-      count4 ? `${label} ${count4}` : label,
+      count5 ? `${label} ${count5}` : label,
       () => choose(value),
       "quiet"
     );
@@ -43349,18 +43349,18 @@ function renderPracticeReview(parent, plugin, note) {
     }
     const skippedCount = context.skipped?.length ?? context.diagnostics.length;
     const verified = context.items.filter((item) => item.checked).length;
-    const count4 = context.items.length;
-    const summary = [`${count4} ${count4 === 1 ? "exercise" : "exercises"} ready`, `${verified} verified`];
+    const count5 = context.items.length;
+    const summary = [`${count5} ${count5 === 1 ? "exercise" : "exercises"} ready`, `${verified} verified`];
     if (skippedCount) summary.push(`${skippedCount} skipped`);
     result.createEl("p", { cls: "los-atlas-practice-summary", text: summary.join(" \xB7 ") });
-    if (count4) {
+    if (count5) {
       result.createEl("p", {
         cls: "los-micro",
         text: "Practise shows a question; its answer stays in the note until you open it. Verify records whether the stored answer is right. Spaced repetition happens in LearnKit: a flashcard verified against an official PDF can be exported there."
       });
     }
     renderSkipped(result, plugin, note, noteId, context, state, listenerToken);
-    if (!count4 && !skippedCount) {
+    if (!count5 && !skippedCount) {
       result.createEl("p", { cls: "los-micro", text: "No supported practice items in this note." });
     }
     const focusItemId = !hasError && state.recordedNotice ? plugin.practiceState.consumePendingFocus(noteId) : null;
@@ -44597,10 +44597,10 @@ function annotationLabel(annotation) {
   if (annotation === "either") return "either route";
   return "";
 }
-function columnLabel(index, count4) {
-  if (count4 <= 1) return "Abilities";
+function columnLabel(index, count5) {
+  if (count5 <= 1) return "Abilities";
   if (index === 0) return "Foundations";
-  if (index === count4 - 1) return "Extension";
+  if (index === count5 - 1) return "Extension";
   return `Step ${index + 1}`;
 }
 function nodeMeta(role, modules) {
@@ -46278,8 +46278,8 @@ function renderPlane(root, host, plane, brief, selected) {
     }
     const hidden2 = visibility.hiddenIncident.get(node.id) ?? 0;
     if (hidden2) {
-      const count4 = nodes.createDiv({ cls: "los-ability-fold-count", text: `${hidden2} folded`, attr: { "aria-label": `${hidden2} incident preparation connections are folded` } });
-      count4.setAttr("style", `left:${node.x}px;top:${node.y + PLANE.nodeHeight + 4}px`);
+      const count5 = nodes.createDiv({ cls: "los-ability-fold-count", text: `${hidden2} folded`, attr: { "aria-label": `${hidden2} incident preparation connections are folded` } });
+      count5.setAttr("style", `left:${node.x}px;top:${node.y + PLANE.nodeHeight + 4}px`);
     }
   }
   if (host.attention.bridgesVisible) renderBridgeBands(canvas, host, plane, overview, visibility.nodes, () => camera.suppressClick());
@@ -46785,8 +46785,8 @@ var AbilitiesView = class extends import_obsidian5.ItemView {
 var import_obsidian14 = require("obsidian");
 
 // src/features/atlas/narrative.ts
-function plural2(count4, singular, many = `${singular}s`) {
-  return `${count4} ${count4 === 1 ? singular : many}`;
+function plural2(count5, singular, many = `${singular}s`) {
+  return `${count5} ${count5 === 1 ? singular : many}`;
 }
 function subgraphSummary(graph, view) {
   const prerequisites = graph.prerequisiteEdges.get(view.focus.id)?.length ?? 0;
@@ -53595,18 +53595,18 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
         });
       } else if (noteId) {
         const noteRec = store.get(noteId);
-        const noteTitle = noteRec ? asLabel(noteRec) : noteId;
+        const noteTitle2 = noteRec ? asLabel(noteRec) : noteId;
         const focusId = `evidence:${modId}:note:${noteId}`;
         const btn = items.createEl("button", {
           cls: "los-item sd-atlas-study-row is-clickable",
           attr: {
             type: "button",
             "data-los-focus-id": focusId,
-            "aria-label": `${modTitle}: note ${noteTitle}`
+            "aria-label": `${modTitle}: note ${noteTitle2}`
           }
         });
         const copy = btn.createDiv({ cls: "sd-row-copy" });
-        copy.createEl("strong", { text: noteTitle });
+        copy.createEl("strong", { text: noteTitle2 });
         copy.createDiv({ cls: "sd-row-facts", text: row2.kind.replaceAll("-", " ") });
         btn.addEventListener("click", () => {
           view.selectedElementId = focusId;
@@ -54258,6 +54258,967 @@ function renderModuleListView(root, view, graph, moduleId, modConceptIds, connec
   drawRows();
 }
 
+// src/features/atlas/notes-organization.ts
+var NOTE_ROLE_LABELS = {
+  crosswalk: "Crosswalk",
+  reference: "Reference",
+  synthesis: "Synthesis",
+  derivation: "Derivation",
+  "exercise-bank": "Exercise bank",
+  "mock-exam": "Mock exam",
+  implementation: "Implementation",
+  question: "Question"
+};
+var NOTE_AUTHOR_LABELS = {
+  user: "My note",
+  mixed: "Mixed authorship",
+  "operator-drafted": "Operator draft",
+  external: "External authorship",
+  unrecorded: "Authorship unrecorded"
+};
+function noteRoleOf(record6) {
+  return asText(record6.role) ?? "unrecorded";
+}
+function noteAuthorOf(record6) {
+  return asText(record6.authorship) ?? "unrecorded";
+}
+function noteRoleLabel(role) {
+  return NOTE_ROLE_LABELS[role] ?? role;
+}
+function noteAuthorLabel(author) {
+  return NOTE_AUTHOR_LABELS[author] ?? author;
+}
+function noteTitle(record6) {
+  return asText(record6.title) ?? asText(record6.id) ?? "Untitled record";
+}
+function noteProse(value) {
+  const text5 = asText(value)?.trim() ?? "";
+  return text5.startsWith("<!--") ? "" : text5;
+}
+function wordsMatch(words2, parts) {
+  if (!words2.length) return true;
+  const hay = foldCase(parts.map((part2) => typeof part2 === "string" ? part2 : "").join(" "));
+  return words2.every((word) => hay.includes(word));
+}
+function matchNoteWithReasons(note, query, conceptById, wholeDomainMatches) {
+  const words2 = foldCase(query.trim()).split(/\s+/).filter(Boolean);
+  if (!words2.length) {
+    return { note, rank: 0, matchedConcepts: [] };
+  }
+  const titleMatched = wordsMatch(words2, [noteTitle(note)]);
+  const matchedConcepts = [];
+  for (const cid of asStrings(note.concepts)) {
+    const concept = conceptById.get(cid);
+    if (!concept || concept.type !== "concept") continue;
+    const cTitle = noteTitle(concept);
+    const aliases = asStrings(concept.aliases);
+    if (wordsMatch(words2, [cTitle, ...aliases])) {
+      if (!matchedConcepts.includes(cTitle)) matchedConcepts.push(cTitle);
+    }
+  }
+  if (titleMatched) {
+    return { note, rank: 1, matchedConcepts: [] };
+  }
+  if (matchedConcepts.length > 0) {
+    return { note, rank: 2, matchedConcepts };
+  }
+  const material = isRecord(note.material_analysis) ? asText(note.material_analysis.material) : null;
+  const metadataMatched = wholeDomainMatches || wordsMatch(words2, [
+    note.domain,
+    note.role,
+    noteRoleLabel(noteRoleOf(note)),
+    noteAuthorLabel(noteAuthorOf(note)),
+    note.state,
+    noteProse(note.summary),
+    material
+  ]);
+  if (metadataMatched) {
+    return { note, rank: 3, matchedConcepts: [] };
+  }
+  return null;
+}
+function readFragmentMeta(note) {
+  if (noteRoleOf(note) !== "reference") return null;
+  if (!isRecord(note.material_analysis)) return null;
+  const sourceId = asText(note.material_analysis.source_id)?.trim() ?? "";
+  const material = asText(note.material_analysis.material)?.trim() ?? "";
+  const range = note.material_analysis.inspected_range;
+  if (!sourceId || !material || !isRecord(range)) return null;
+  const start2 = typeof range.start === "number" && Number.isFinite(range.start) ? range.start : null;
+  if (start2 === null) return null;
+  const end = typeof range.end === "number" && Number.isFinite(range.end) ? range.end : start2;
+  const contexts = [...asStrings(note.contexts)].sort(compareStrings);
+  const key = JSON.stringify([sourceId, material, contexts]);
+  return { key, sourceId, material, contexts, startPage: start2, endPage: end };
+}
+function humanDocumentTitle(material, fragments) {
+  const base = material.split("/").pop() ?? material;
+  const stem = base.replace(/\.pdf$/i, "").replace(/\s*\(\d+\)\s*$/, "").replace(/\.pptx$/i, "").trim();
+  const numMatch = /^(\d+)[_\-\s]+(.+)$/.exec(stem);
+  const cleanWords = (raw) => {
+    const spaced = raw.replace(/[_\-]+/g, " ").replace(/\s+/g, " ").trim();
+    return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : stem;
+  };
+  if (numMatch) {
+    const num = numMatch[1] ?? "";
+    const rest = cleanWords(numMatch[2] ?? "");
+    const allShareLCode = fragments.every((hit) => new RegExp(`\\bL0?${Number(num)}\\b`, "i").test(noteTitle(hit.note)));
+    if (allShareLCode) return `L${num.padStart(2, "0")} \xB7 ${rest}`;
+    return `${num} \xB7 ${rest}`;
+  }
+  return cleanWords(stem) || base;
+}
+function authorPriority(note) {
+  const a = noteAuthorOf(note);
+  if (a === "user") return 0;
+  if (a === "mixed") return 1;
+  if (a === "operator-drafted") return 2;
+  if (a === "external") return 3;
+  return 4;
+}
+function compareHits(a, b, searching) {
+  if (searching && a.rank !== b.rank) return a.rank - b.rank;
+  const pa = authorPriority(a.note);
+  const pb = authorPriority(b.note);
+  if (pa !== pb) return pa - pb;
+  return compareStrings(noteTitle(a.note), noteTitle(b.note)) || compareStrings(asText(a.note.id) ?? "", asText(b.note.id) ?? "");
+}
+function organizeDomainNotes(domainId, allDomainNotes, hits, sourcesById, searching) {
+  const fullGroupCounts = /* @__PURE__ */ new Map();
+  for (const note of allDomainNotes) {
+    if (noteAuthorOf(note) === "user") continue;
+    const meta = readFragmentMeta(note);
+    if (!meta) continue;
+    fullGroupCounts.set(meta.key, (fullGroupCounts.get(meta.key) ?? 0) + 1);
+  }
+  const working = [];
+  const rest = [];
+  const buckets = /* @__PURE__ */ new Map();
+  for (const hit of hits) {
+    if (noteAuthorOf(hit.note) === "user") {
+      working.push(hit);
+      continue;
+    }
+    const meta = readFragmentMeta(hit.note);
+    if (meta && (fullGroupCounts.get(meta.key) ?? 0) >= 2) {
+      const list3 = buckets.get(meta.key) ?? [];
+      list3.push({ hit, meta });
+      buckets.set(meta.key, list3);
+    } else {
+      rest.push(hit);
+    }
+  }
+  const fragmentGroups = [];
+  for (const [key, items] of buckets.entries()) {
+    const totalInGroup = fullGroupCounts.get(key) ?? items.length;
+    if (totalInGroup < 2) {
+      for (const item of items) rest.push(item.hit);
+      continue;
+    }
+    items.sort((a, b) => a.meta.startPage - b.meta.startPage || a.meta.endPage - b.meta.endPage || compareStrings(noteTitle(a.hit.note), noteTitle(b.hit.note)));
+    const first = items[0].meta;
+    const minStart = Math.min(...items.map((item) => item.meta.startPage));
+    const maxEnd = Math.max(...items.map((item) => item.meta.endPage));
+    const source = sourcesById.get(first.sourceId);
+    const ctxSuffix = first.contexts.length ? `:${first.contexts.join(",")}` : "";
+    const fragments = items.map((item) => item.hit);
+    fragmentGroups.push({
+      key,
+      disclosureKey: `frag:${domainId}:${first.sourceId}:${first.material}${ctxSuffix}`,
+      title: humanDocumentTitle(first.material, fragments),
+      sourceId: first.sourceId,
+      sourceTitle: source ? noteTitle(source) : null,
+      material: first.material,
+      pageSpan: `pp. ${minStart}\u2013${maxEnd}`,
+      fragments,
+      totalInGroup,
+      autoExpand: searching
+    });
+  }
+  working.sort((a, b) => compareHits(a, b, searching));
+  rest.sort((a, b) => compareHits(a, b, searching));
+  fragmentGroups.sort((a, b) => compareStrings(a.title, b.title) || compareStrings(a.material, b.material));
+  return {
+    working,
+    standalone: rest,
+    fragmentGroups,
+    totalNotes: hits.length
+  };
+}
+
+// src/designs/study-desk/atlas-notes.ts
+var INITIAL_STANDALONE_ROWS = 24;
+var INITIAL_SHELF_ENTRIES = 20;
+var count2 = (amount, singular, pluralWord) => {
+  if (pluralWord) return `${amount} ${amount === 1 ? singular : pluralWord}`;
+  return singular.endsWith("shelf") ? `${amount} ${amount === 1 ? singular : `${singular.slice(0, -5)}shelves`}` : plural(amount, singular);
+};
+var byTitle3 = (a, b) => compareStrings(noteTitle(a), noteTitle(b)) || compareStrings(asText(a.id) ?? "", asText(b.id) ?? "");
+function buildDeskDomainIndex(host) {
+  const { store } = host.plugin;
+  const notes = store.of("note");
+  const shelves = [...store.catalogues(), ...store.topicPacks()];
+  const catalog = readDomainCatalog(store);
+  const rank = domainRank(catalog);
+  const ids = new Set(catalog.map((row2) => row2.id));
+  for (const note of notes) ids.add(noteDomain(note));
+  for (const shelf of shelves) ids.add(asText(shelf.domain) ?? CROSS_DOMAIN);
+  const ordered = [...ids].sort((a, b) => rank(a) - rank(b) || compareStrings(a, b));
+  const sources = /* @__PURE__ */ new Map();
+  for (const source of store.sources()) {
+    const id = asText(source.id);
+    if (id) sources.set(id, source);
+  }
+  const concepts = /* @__PURE__ */ new Map();
+  for (const concept of store.of("concept")) {
+    const id = asText(concept.id);
+    if (id) concepts.set(id, concept);
+  }
+  return {
+    notes,
+    domains: ordered.map((id) => ({
+      id,
+      title: domainLabel(catalog, id),
+      notes: notes.filter((note) => noteDomain(note) === id).sort(byTitle3),
+      shelves: shelves.filter((shelf) => (asText(shelf.domain) ?? CROSS_DOMAIN) === id).sort(byTitle3)
+    })),
+    sources,
+    concepts
+  };
+}
+function shelfEntries(shelf) {
+  return Array.isArray(shelf.entries) ? shelf.entries.filter(isRecord) : [];
+}
+function shelfCounts2(shelf) {
+  const rows2 = shelfEntries(shelf);
+  const distinct = new Set(rows2.map((row2) => asText(row2.source)).filter(Boolean)).size;
+  return `${count2(rows2.length, "ordered entry", "ordered entries")} \xB7 ${plural(distinct, "source")}`;
+}
+function textMatches(query, fields) {
+  const words2 = foldCase(query).split(/\s+/).filter(Boolean);
+  if (!words2.length) return true;
+  const hay = foldCase(fields.map((field2) => typeof field2 === "string" ? field2 : "").join(" "));
+  return words2.every((word) => hay.includes(word));
+}
+function shelfMatches2(shelf, query, index) {
+  return textMatches(query, [
+    noteTitle(shelf),
+    shelf.domain,
+    shelf.purpose,
+    noteProse(shelf.summary),
+    ...shelfEntries(shelf).flatMap((entry) => {
+      const source = index.sources.get(asText(entry.source) ?? "");
+      return [entry.group, entry.why, source ? noteTitle(source) : entry.source, ...asStrings(source?.authors)];
+    })
+  ]);
+}
+function stateDisclosure(parent, state, key, label, cls) {
+  const details = parent.createEl("details", { cls });
+  details.open = state.disclosures.get(key) === true;
+  details.createEl("summary", { cls: "los-domain-disclosure-summary", text: label }).addEventListener("click", () => state.disclosures.set(key, !details.open));
+  details.addEventListener("toggle", () => state.disclosures.set(key, details.open));
+  return details.createDiv({ cls: "los-domain-disclosure-body" });
+}
+function renderReviewLine(note) {
+  const parts = [
+    noteAuthorLabel(noteAuthorOf(note)),
+    noteRoleLabel(noteRoleOf(note)),
+    asText(note.state),
+    asText(note.semantic_review)
+  ].filter(Boolean);
+  return parts.join(" \xB7 ");
+}
+function renderWritingPreview(parent, host, index, note, outsideFilter, redraw) {
+  const noteId = asText(note.id) ?? "";
+  const panel = parent.createEl("aside", {
+    cls: "los-domain-inspector sd-notes-preview",
+    attr: { "aria-label": "Selected note preview" }
+  });
+  panel.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    host.domains.selectedNote = null;
+    redraw(noteId);
+  });
+  panel.createDiv({ cls: "sd-eyebrow", text: "Note preview" });
+  panel.createEl("h3", { cls: "sd-notes-preview-title", text: noteTitle(note) });
+  panel.createDiv({
+    cls: "los-domain-note-meta sd-notes-preview-status",
+    text: renderReviewLine(note)
+  });
+  const outsideNotice = panel.createDiv({
+    cls: "los-domain-empty los-domain-outside-filter",
+    text: "This selected note is outside the current filters."
+  });
+  outsideNotice.hidden = !outsideFilter;
+  const actions = panel.createDiv({ cls: "los-actions sd-notes-preview-actions" });
+  button(actions, "Open in Obsidian", () => host.plugin.nav.openRecord(note), "cta").addClass("los-domain-open-note");
+  button(actions, "Clear selection", () => {
+    host.domains.selectedNote = null;
+    redraw(noteId);
+  }, "quiet");
+  const excerptWrap = panel.createDiv({ cls: "sd-notes-excerpt" });
+  const summary = noteProse(note.summary);
+  const question = isRecord(note.atlas_question) ? asText(note.atlas_question.text) : asText(note.atlas_question);
+  if (summary) {
+    excerptWrap.createEl("p", { cls: "sd-reading", text: projectedExcerpt(summary, 520) });
+  }
+  if (question) {
+    excerptWrap.createEl("p", { cls: "sd-note", text: `Question: ${question}` });
+  }
+  if (!summary && !question) {
+    excerptWrap.createEl("p", {
+      cls: "sd-quiet",
+      text: "No excerpt projected for this note \u2014 open in Obsidian to read the full writing."
+    });
+  }
+  const conceptIds2 = asStrings(note.concepts);
+  const concepts = panel.createDiv({ cls: "los-domain-note-concepts sd-notes-linked-concepts" });
+  const cHead = concepts.createDiv({ cls: "sd-notes-section-line" });
+  cHead.createEl("h4", { text: `Linked concepts \xB7 ${conceptIds2.length}` });
+  if (conceptIds2.length > 0) {
+    cHead.createSpan({ cls: "sd-row-facts", text: "Linked at note level" });
+  }
+  if (!conceptIds2.length) {
+    concepts.createDiv({ cls: "los-domain-empty", text: "No explicit concept links are recorded." });
+  } else {
+    const chipRow = concepts.createDiv({ cls: "sd-concept-chips" });
+    for (const id of conceptIds2) {
+      const concept = host.plugin.store.get(id);
+      if (concept?.type === "concept") {
+        const chip2 = button(
+          chipRow,
+          noteTitle(concept),
+          () => host.go({ concept: id, module: null, lens: "prerequisites", depth: 1 }),
+          "quiet"
+        );
+        chip2.addClass("los-domain-open-concept", "sd-concept-chip");
+      } else {
+        chipRow.createDiv({ cls: "los-domain-source-unavailable", text: `${id} \xB7 unavailable in this projection` });
+      }
+    }
+  }
+  renderPracticeReview(panel, host.plugin, note);
+  renderClaimReview(panel, {
+    store: host.plugin.store,
+    openNote: (cited) => {
+      void host.plugin.nav.openRecord(cited);
+    },
+    inspectClaimPassage: (claim, anchor) => host.inspectClaimPassage(claim, anchor),
+    recordClaimReview: (claim, verdict, options) => host.recordClaimReview(claim, verdict, options)
+  }, note);
+  const detailsBody = stateDisclosure(
+    panel,
+    host.domains,
+    `note:${noteId}:provenance`,
+    "Details \xB7 IDs, path & provenance",
+    "los-domain-note-provenance sd-notes-details"
+  );
+  factList(detailsBody, [
+    ["Record ID", noteId || null],
+    ["Vault path", asText(note.path)],
+    ["Authorship", noteAuthorLabel(noteAuthorOf(note))],
+    ["Role", noteRoleLabel(noteRoleOf(note))],
+    ["Lifecycle", asText(note.state)],
+    ["Semantic review", asText(note.semantic_review)],
+    ["Reviewed", asText(note.reviewed)]
+  ]);
+  const sourceIds = asStrings(note.sources);
+  detailsBody.createEl("h4", { text: `Recorded sources \xB7 ${sourceIds.length}` });
+  if (!sourceIds.length) {
+    detailsBody.createDiv({ cls: "los-domain-empty", text: "No direct note sources recorded." });
+  }
+  for (const id of sourceIds) {
+    const source = index.sources.get(id);
+    if (source) {
+      button(detailsBody, noteTitle(source), () => host.plugin.nav.openSourceDetail(id), "tertiary").addClass("los-domain-note-source");
+    } else {
+      detailsBody.createDiv({ cls: "los-domain-source-unavailable", text: `${id} \xB7 unavailable in this projection` });
+    }
+  }
+  if (isRecord(note.material_analysis)) {
+    const analysis = note.material_analysis;
+    factList(detailsBody, [
+      ["Material", asText(analysis.material)],
+      [
+        "Observed range",
+        isRecord(analysis.inspected_range) ? `${asText(analysis.inspected_range.start) ?? "?"}\u2013${asText(analysis.inspected_range.end) ?? "?"}` : null
+      ],
+      ["Analysis provenance", asText(analysis.resolution)],
+      ["Analysis source", asText(analysis.source_id)]
+    ]);
+    const origin = analysis.reading_origin;
+    if (isRecord(origin)) {
+      const digest = asText(origin.record_sha256);
+      const version = origin.version;
+      factList(detailsBody, [[
+        "Reading origin",
+        [
+          asText(origin.card),
+          typeof version === "number" ? `v${version}` : null,
+          digest ? `record ${digest.slice(0, 12)}\u2026` : null
+        ].filter((part2) => Boolean(part2)).join(" \xB7 ")
+      ]]);
+    }
+    const sourceId = asText(analysis.source_id);
+    if (sourceId) {
+      const source = index.sources.get(sourceId);
+      if (source) {
+        button(detailsBody, `Open analysis source: ${noteTitle(source)}`, () => host.plugin.nav.openSourceDetail(sourceId), "tertiary").addClass("los-domain-analysis-source");
+      } else {
+        detailsBody.createDiv({ cls: "los-domain-source-unavailable", text: `${sourceId} \xB7 unavailable in this projection` });
+      }
+    }
+  }
+  const evidence2 = Array.isArray(note.evidence) ? note.evidence : [];
+  if (evidence2.length) {
+    detailsBody.createEl("h4", { text: `Recorded evidence \xB7 ${evidence2.length}` });
+    for (const item of evidence2) {
+      detailsBody.createDiv({
+        cls: "los-domain-recorded-evidence",
+        text: isRecord(item) && asText(item.type) && asText(item.ref) ? `${asText(item.type)} \xB7 ${asText(item.ref)}` : asText(item) ?? JSON.stringify(item)
+      });
+    }
+  }
+  return { outsideNotice };
+}
+function renderSingleNoteRow(parent, host, hit, selected, redraw, options = {}) {
+  const { note, matchedConcepts } = hit;
+  const id = asText(note.id) ?? "";
+  const isSelected = note === selected;
+  const row2 = parent.createDiv({
+    cls: `los-domain-note-row sd-notes-row${options.compactFragment ? " is-fragment" : ""}`,
+    attr: { "data-note-id": id }
+  });
+  row2.toggleClass("is-selected", isSelected);
+  const choice = button(row2, "", () => {
+    host.domains.selectedNote = id;
+    redraw();
+  }, "quiet");
+  choice.addClass("los-domain-select-note", "sd-notes-row-select");
+  choice.setAttrs({
+    "aria-pressed": String(isSelected),
+    "data-los-tab": id,
+    "data-row-key": `note:${id}`,
+    "aria-label": `Preview note: ${noteTitle(note)}`
+  });
+  const copy = choice.createSpan({ cls: "sd-row-copy" });
+  copy.createSpan({ cls: "sd-unit-title", text: noteTitle(note) });
+  copy.createSpan({
+    cls: "los-domain-note-meta sd-row-facts",
+    text: [
+      noteAuthorLabel(noteAuthorOf(note)),
+      noteRoleLabel(noteRoleOf(note)),
+      asText(note.state)
+    ].filter(Boolean).join(" \xB7 ")
+  });
+  if (matchedConcepts.length > 0) {
+    copy.createSpan({
+      cls: "sd-notes-match-reason",
+      text: `Matched via ${matchedConcepts.join(", ")}`
+    });
+  } else if (options.showExcerpt) {
+    const excerpt = noteProse(note.summary);
+    if (excerpt) {
+      copy.createSpan({ cls: "sd-notes-row-excerpt", text: projectedExcerpt(excerpt, 150) });
+    }
+  }
+  if (isSelected) {
+    choice.createSpan({ cls: "sd-notes-previewing", text: "Previewing" });
+  } else {
+    const open5 = button(row2, "Open note", () => host.plugin.nav.openRecord(note), "quiet");
+    open5.addClass("los-domain-row-open", "sd-notes-row-open");
+    open5.setAttr("aria-label", `Open note: ${noteTitle(note)}`);
+  }
+}
+function renderFragmentGroup(parent, host, group, selected, redraw) {
+  const state = host.domains;
+  const hasSelectedChild = Boolean(selected && group.fragments.some((hit) => hit.note === selected));
+  const stored = state.disclosures.get(group.disclosureKey);
+  const isOpen = group.autoExpand || hasSelectedChild || stored === true;
+  const focusKey = `notes-group:${group.disclosureKey}`;
+  const wrap = parent.createDiv({
+    cls: "sd-notes-group",
+    attr: {
+      "data-fragment-group": group.disclosureKey,
+      "data-fragment-count": String(group.fragments.length)
+    }
+  });
+  wrap.toggleClass("is-open", isOpen);
+  const headBtn = button(wrap, "", () => {
+    state.disclosures.set(group.disclosureKey, !isOpen);
+    redraw();
+  }, "quiet");
+  headBtn.addClass("sd-notes-group-head");
+  headBtn.setAttrs({
+    "aria-expanded": String(isOpen),
+    "data-los-focus-key": focusKey
+  });
+  const countText = group.fragments.length < group.totalInGroup ? `${group.fragments.length} of ${group.totalInGroup}` : String(group.fragments.length);
+  const headCopy = headBtn.createSpan({ cls: "sd-row-copy" });
+  headCopy.createSpan({
+    cls: "sd-unit-title",
+    text: `${group.title} \xB7 ${countText}`
+  });
+  const facts = [
+    group.pageSpan,
+    group.sourceTitle,
+    `${plural(group.fragments.length, "section")}`
+  ].filter(Boolean).join(" \xB7 ");
+  headCopy.createSpan({ cls: "sd-row-facts", text: facts });
+  headBtn.createSpan({
+    cls: "sd-notes-group-state",
+    text: isOpen ? "Hide" : "Expand"
+  });
+  if (isOpen) {
+    const body = wrap.createDiv({ cls: "sd-notes-group-body" });
+    for (const hit of group.fragments) {
+      renderSingleNoteRow(body, host, hit, selected, redraw, { compactFragment: true });
+    }
+  }
+}
+function renderDeskNotesList(list3, host, index, domain, hits, selected, redraw) {
+  const state = host.domains;
+  const searching = Boolean(state.query.trim());
+  list3.setAttrs({
+    role: "group",
+    "aria-label": `Notes in ${domain.title}`,
+    "data-los-scroll": `notes:${domain.id}:${state.role ?? ""}:${state.authorship ?? ""}:${state.query}`
+  });
+  if (!hits.length) {
+    empty(
+      list3,
+      domain.notes.length ? "No notes match these filters" : "No notes published in this domain",
+      "Choose another domain, clear the authorship or role filters, or browse Source shelves."
+    );
+    return;
+  }
+  const organized = organizeDomainNotes(domain.id, domain.notes, hits, index.sources, searching);
+  if (organized.working.length > 0) {
+    const sec = list3.createDiv({ cls: "sd-notes-section sd-notes-working-section" });
+    const head = sec.createDiv({ cls: "sd-notes-section-head" });
+    head.createEl("h3", { cls: "sd-heading", text: "My working notes" });
+    head.createSpan({ cls: "sd-chip", text: String(organized.working.length) });
+    const sheet = sec.createDiv({ cls: "sd-sheet" });
+    for (const hit of organized.working) {
+      renderSingleNoteRow(sheet, host, hit, selected, redraw, { showExcerpt: true });
+    }
+  }
+  if (organized.fragmentGroups.length > 0) {
+    const sec = list3.createDiv({ cls: "sd-notes-section sd-notes-fragments-section" });
+    const head = sec.createDiv({ cls: "sd-notes-section-head" });
+    head.createEl("h3", { cls: "sd-heading", text: "Lecture references" });
+    const fragTotal = organized.fragmentGroups.reduce((sum, g) => sum + g.fragments.length, 0);
+    head.createSpan({
+      cls: "sd-row-facts",
+      text: `${plural(organized.fragmentGroups.length, "group")} \xB7 ${plural(fragTotal, "section")}`
+    });
+    const sheet = sec.createDiv({ cls: "sd-sheet" });
+    for (const group of organized.fragmentGroups) {
+      renderFragmentGroup(sheet, host, group, selected, redraw);
+    }
+  }
+  if (organized.standalone.length > 0) {
+    const sec = list3.createDiv({ cls: "sd-notes-section sd-notes-other-section" });
+    const hasHeadingAbove = organized.working.length > 0 || organized.fragmentGroups.length > 0;
+    if (hasHeadingAbove) {
+      const head = sec.createDiv({ cls: "sd-notes-section-head" });
+      head.createEl("h3", { cls: "sd-heading", text: "Other notes & syntheses" });
+      head.createSpan({ cls: "sd-chip", text: String(organized.standalone.length) });
+    }
+    const key = `notes:${domain.id}:${state.role ?? ""}:${state.authorship ?? ""}:${state.query}`;
+    const limit = state.limits.get(key) ?? INITIAL_STANDALONE_ROWS;
+    const sheet = sec.createDiv({ cls: "sd-sheet" });
+    for (const hit of organized.standalone.slice(0, limit)) {
+      renderSingleNoteRow(sheet, host, hit, selected, redraw, { showExcerpt: true });
+    }
+    if (organized.standalone.length > limit) {
+      const moreBar = sec.createDiv({ cls: "los-domain-list-footer" });
+      moreBar.createSpan({
+        cls: "sd-row-facts",
+        text: `Showing ${limit} of ${organized.standalone.length}`
+      });
+      button(moreBar, `Show all ${organized.standalone.length} notes`, () => {
+        state.limits.set(key, organized.standalone.length);
+        redraw();
+      }, "quiet").addClass("los-domain-show-more");
+    }
+  }
+  list3.createDiv({
+    cls: "los-domain-list-footer sd-row-facts",
+    text: `${count2(organized.totalNotes, "note")} in ${domain.title}`
+  });
+}
+function renderDeskShelves(parent, host, index, domain, shelves, redraw) {
+  const state = host.domains;
+  const section4 = parent.createDiv({ cls: "los-domain-shelves" });
+  const first = shelves[0];
+  if (!first) {
+    empty(
+      section4,
+      domain.shelves.length ? "No source shelves match this search" : "No source shelves published in this domain",
+      "Source folders remain available through Atlas tools."
+    );
+    return;
+  }
+  if (!shelves.some((shelf2) => shelf2.id === state.selectedShelf)) state.selectedShelf = asText(first.id);
+  if (shelves.length > 1) {
+    const choices = section4.createDiv({
+      cls: "los-domain-shelf-choices",
+      attr: { role: "group", "aria-label": `Source shelves in ${domain.title}` }
+    });
+    enableButtonGroupKeyboardNavigation(choices, "vertical");
+    for (const shelf2 of shelves) {
+      const id = asText(shelf2.id) ?? "";
+      const choice = button(choices, noteTitle(shelf2), () => {
+        state.selectedShelf = id;
+        redraw();
+      }, "quiet");
+      choice.addClass("los-domain-shelf-choice");
+      choice.setAttrs({ "aria-pressed": String(shelf2.id === state.selectedShelf), "data-los-tab": id });
+      choice.toggleClass("is-active", shelf2.id === state.selectedShelf);
+      choice.createSpan({ cls: "los-domain-note-meta", text: shelfCounts2(shelf2) });
+    }
+  }
+  const shelf = shelves.find((row2) => row2.id === state.selectedShelf) ?? first;
+  const shelfId = asText(shelf.id) ?? "";
+  const body = section4.createDiv({
+    cls: "los-domain-shelf",
+    attr: { "data-shelf-id": shelfId, "data-los-scroll": `shelf:${shelfId}` }
+  });
+  body.createEl("h3", { text: noteTitle(shelf) });
+  body.createDiv({ cls: "los-domain-counts", text: shelfCounts2(shelf) });
+  const actions = body.createDiv({ cls: "los-actions" });
+  button(actions, "Open shelf", () => host.plugin.nav.openRecord(shelf), "quiet").addClass("los-domain-open-shelf");
+  const about = stateDisclosure(body, state, `shelf:${shelfId}:about`, "About this source shelf", "los-domain-shelf-about");
+  for (const text5 of new Set([noteProse(shelf.purpose), noteProse(shelf.summary)].filter(Boolean))) {
+    about.createEl("p", { text: text5 });
+  }
+  const rows2 = shelfEntries(shelf);
+  const key = `shelf:${shelfId}:entries`;
+  const limit = state.limits.get(key) ?? INITIAL_SHELF_ENTRIES;
+  for (const [position, entry] of rows2.slice(0, limit).entries()) {
+    const id = asText(entry.source) ?? "";
+    const source = index.sources.get(id);
+    const row2 = body.createDiv({
+      cls: "los-domain-entry-row",
+      attr: { "data-entry-index": String(position), "data-source-id": id }
+    });
+    row2.createSpan({ cls: "los-domain-entry-number", text: String(position + 1), attr: { "aria-label": `Position ${position + 1}` } });
+    row2.createEl("h4", {
+      text: source ? noteTitle(source) : `${id || "Source"} \xB7 unavailable in this projection`,
+      cls: source ? "los-domain-entry-title" : "los-domain-source-unavailable"
+    });
+    const controls = row2.createDiv({ cls: "los-domain-entry-actions" });
+    const group = noteProse(entry.group);
+    if (group) controls.createSpan({ cls: "los-domain-entry-group", text: group });
+    const why = stateDisclosure(controls, state, `shelf:${shelfId}:entry:${position}:why`, "Why this source", "los-domain-entry-rationale");
+    why.createEl("p", { cls: "los-domain-entry-why", text: noteProse(entry.why) || "No rationale recorded for this placement." });
+    if (source) {
+      button(controls, "Open source", () => host.plugin.nav.openSourceDetail(id), "tertiary").addClass("los-domain-open-source");
+    }
+  }
+  const footer = body.createDiv({
+    cls: "los-domain-list-footer",
+    text: `${Math.min(limit, rows2.length)} of ${count2(rows2.length, "ordered entry", "ordered entries")} shown`
+  });
+  if (rows2.length > limit) {
+    button(footer, `Show all ${rows2.length} entries`, () => {
+      state.limits.set(key, rows2.length);
+      redraw();
+    }, "tertiary").addClass("los-domain-show-more");
+  }
+  button(footer, "All source folders", () => host.plugin.nav.openLibraryFolder([]), "tertiary");
+}
+function renderAtlasTools2(root, host, index) {
+  const body = stateDisclosure(root, host.domains, "atlas:tools", "Atlas tools", "los-domain-tools");
+  const section4 = body.createDiv({ cls: "los-domain-source-domains" });
+  section4.createEl("h2", { text: "Source folders" });
+  section4.createEl("p", { text: "Sources use their recorded thematic groups. A source may appear in more than one folder; these counts overlap." });
+  const actions = section4.createDiv({ cls: "los-actions" });
+  button(actions, `All sources \xB7 ${index.sources.size}`, () => host.plugin.nav.openLibraryHome("sources"), "quiet").addClass("los-domain-all-sources");
+  button(actions, "Search all sources", () => host.plugin.nav.openLibraryHome("sources", host.domains.query), "quiet").addClass("los-domain-search-sources");
+  const groups = host.plugin.store.thematicGroups();
+  const list3 = section4.createDiv({ cls: "los-domain-source-groups" });
+  for (const group of groups) {
+    const id = asText(group.id);
+    if (!id) continue;
+    const amount = [...index.sources.values()].filter((s) => asStrings(s.thematic_group_ids).includes(id)).length;
+    button(list3, `${noteTitle(group)} \xB7 ${plural(amount, "source")}`, () => host.plugin.nav.openLibraryFolder([`domain:${id}`]), "quiet").addClass("los-domain-source-group");
+  }
+  button(body, "Generated text overview", () => host.plugin.openVaultPath("generated/domain-atlas.md"), "tertiary");
+}
+function renderDeskAtlasNotes(host) {
+  const { store, nav } = host.plugin;
+  const root = deskPage(host.contentEl, "atlas-notes", store);
+  deskHead(root, [{ label: "Atlas" }], host);
+  const head = root.createDiv({ cls: "sd-title-row" });
+  const copy = head.createDiv({ cls: "sd-title-copy" });
+  copy.createEl("h1", { cls: "sd-title", text: "Atlas" });
+  const index = buildDeskDomainIndex(host);
+  const state = host.domains;
+  if (!index.domains.some((d) => d.id === state.selected)) {
+    state.selected = index.domains.find((d) => d.notes.length || d.shelves.length)?.id ?? index.domains[0]?.id ?? null;
+  }
+  if (!index.notes.some((n) => n.id === state.selectedNote)) state.selectedNote = null;
+  if (state.role && !index.notes.some((n) => noteRoleOf(n) === state.role)) state.role = null;
+  if (state.authorship && !index.notes.some((n) => noteAuthorOf(n) === state.authorship)) state.authorship = null;
+  const totalShelves = index.domains.reduce((n, d) => n + d.shelves.length, 0);
+  copy.createDiv({
+    cls: "sd-facts",
+    text: `${count2(index.notes.length, "note")} \xB7 ${count2(totalShelves, "source shelf")}`
+  });
+  const navRow = root.createDiv({ cls: "sd-title-tools" });
+  renderAtlasVariants(navRow, nav, "domains", (target) => host.go(target));
+  const controls = root.createDiv({ cls: "los-domain-controls sd-notes-controls" });
+  const searchField = controls.createEl("label", { cls: "sd-search sd-notes-search" });
+  icon(searchField.createSpan({ cls: "sd-search-glyph" }), "search");
+  const search = searchField.createEl("input", {
+    cls: "sd-search-input los-domain-search",
+    attr: {
+      type: "search",
+      placeholder: "Search notes, linked concepts, or shelves\u2026",
+      "aria-label": "Search Notes & shelves"
+    }
+  });
+  search.value = state.query;
+  const quickAuthHost = controls.createDiv({
+    cls: "sd-notes-quick-auth",
+    attr: { role: "group", "aria-label": "Quick authorship filter" }
+  });
+  const authorSelect = controls.createEl("select", {
+    cls: "los-domain-author-filter sd-compact-stage-select",
+    attr: { "aria-label": "Note authorship" }
+  });
+  authorSelect.createEl("option", { text: "All authors", attr: { value: "" } });
+  for (const value of [...new Set(index.notes.map(noteAuthorOf))].sort(compareStrings)) {
+    authorSelect.createEl("option", { text: noteAuthorLabel(value), attr: { value } });
+  }
+  authorSelect.value = state.authorship ?? "";
+  const roleSelect = controls.createEl("select", {
+    cls: "los-domain-role-filter sd-compact-stage-select",
+    attr: { "aria-label": "Note type" }
+  });
+  roleSelect.createEl("option", { text: "All note types", attr: { value: "" } });
+  for (const value of [...new Set(index.notes.map(noteRoleOf))].sort(compareStrings)) {
+    roleSelect.createEl("option", { text: noteRoleLabel(value), attr: { value } });
+  }
+  roleSelect.value = state.role ?? "";
+  const results = root.createDiv({ cls: "los-domain-results sd-notes-results" });
+  const statusEl = results.createDiv({ cls: "los-domain-search-status sd-facts", attr: { role: "status" } });
+  const layout = results.createDiv({ cls: "los-domain-layout sd-notes-layout" });
+  const rail = layout.createDiv({ cls: "los-domain-rail sd-notes-rail", attr: { role: "group", "aria-label": "Knowledge domains" } });
+  enableButtonGroupKeyboardNavigation(rail, "vertical");
+  const detail = layout.createDiv({ cls: "los-domain-detail sd-notes-detail" });
+  const heading = detail.createDiv({ cls: "los-domain-detail-heading sd-notes-detail-heading" });
+  const controlsBar = detail.createDiv({ cls: "los-domain-detail-controls" });
+  const bodyEl = detail.createDiv({ cls: "los-domain-detail-body" });
+  let workspace = null;
+  let notesList = null;
+  let inspectorHost = null;
+  let renderedDomainId = null;
+  let renderedCollection = null;
+  let renderedNoteId = null;
+  let inspectorRef = null;
+  const domainMatches = (domain) => textMatches(state.query, [domain.id, domain.title]);
+  const visibleNoteHits = (domain) => {
+    const whole = domainMatches(domain);
+    const hits = [];
+    for (const note of domain.notes) {
+      if (state.role && noteRoleOf(note) !== state.role) continue;
+      if (state.authorship && noteAuthorOf(note) !== state.authorship) continue;
+      const hit = matchNoteWithReasons(note, state.query, index.concepts, whole);
+      if (hit) hits.push(hit);
+    }
+    return hits;
+  };
+  const visibleShelves = (domain) => domain.shelves.filter((shelf) => domainMatches(domain) || shelfMatches2(shelf, state.query, index));
+  const drawQuickAuth = (domain, updateFn) => {
+    quickAuthHost.empty();
+    const userCount = (domain?.notes ?? index.notes).filter((n) => noteAuthorOf(n) === "user").length;
+    const isMine = state.authorship === "user";
+    const isAll = !state.authorship;
+    const allBtn = button(quickAuthHost, "All", () => {
+      state.authorship = null;
+      authorSelect.value = "";
+      updateFn();
+    }, isAll ? "cta" : "quiet");
+    allBtn.addClass("sd-notes-quick-pill");
+    allBtn.setAttrs({ "aria-pressed": String(isAll), "data-los-tab": "auth:all" });
+    const mineBtn = button(quickAuthHost, `Mine \xB7 ${userCount}`, () => {
+      state.authorship = isMine ? null : "user";
+      authorSelect.value = state.authorship ?? "";
+      updateFn();
+    }, isMine ? "cta" : "quiet");
+    mineBtn.addClass("sd-notes-quick-pill", "sd-notes-mine-pill");
+    mineBtn.setAttrs({ "aria-pressed": String(isMine), "data-los-tab": "auth:mine" });
+  };
+  const redraw = (focusNote) => {
+    const filtering = Boolean(state.query.trim() || state.collection === "notes" && (state.role || state.authorship));
+    const searching = Boolean(state.query.trim());
+    const visible = index.domains.filter((domain) => !filtering || (searching ? domainMatches(domain) || visibleNoteHits(domain).length > 0 || visibleShelves(domain).length > 0 : state.collection === "notes" ? visibleNoteHits(domain).length > 0 : visibleShelves(domain).length > 0));
+    const matchingNotesTotal = index.domains.reduce((n, d) => n + visibleNoteHits(d).length, 0);
+    const matchingShelvesTotal = index.domains.reduce((n, d) => n + visibleShelves(d).length, 0);
+    const searchScope = searching ? ` \xB7 ${count2(matchingNotesTotal, "matching note")} \xB7 ${count2(matchingShelvesTotal, "matching source shelf")}` : "";
+    const named = visible.slice(0, 3).map((d) => d.title).join(", ") + (visible.length > 3 ? ` and ${visible.length - 3} more` : "");
+    const selectedDomain = index.domains.find((row2) => row2.id === state.selected);
+    statusEl.setText(filtering ? `${count2(visible.length, "domain")} match${visible.length ? ` (${named})` : ""}${searchScope}.${selectedDomain ? ` Showing ${selectedDomain.title}.` : ""}` : `${count2(index.notes.length, "note")} \xB7 ${count2(totalShelves, "source shelf")}`);
+    drawQuickAuth(selectedDomain, () => redraw());
+    authorSelect.disabled = state.collection === "shelves";
+    roleSelect.disabled = state.collection === "shelves";
+    rail.empty();
+    rail.createDiv({ cls: "los-domain-rail-label", text: "Domains" });
+    for (const domain of index.domains.filter((row2) => visible.includes(row2) || row2.id === state.selected)) {
+      const choice = button(rail, domain.title, () => {
+        if (state.selected !== domain.id) {
+          state.selectedNote = null;
+          state.selectedShelf = null;
+        }
+        state.selected = domain.id;
+        host.render();
+      }, "quiet");
+      choice.addClass("los-domain-choice");
+      choice.toggleClass("is-active", domain.id === state.selected);
+      choice.setAttrs({ "aria-pressed": String(domain.id === state.selected), "data-los-tab": domain.id });
+      choice.createSpan({
+        cls: "los-domain-choice-counts",
+        text: `${count2(domain.notes.length, "note")} \xB7 ${count2(domain.shelves.length, "source shelf")}`
+      });
+      if (filtering && !visible.includes(domain)) {
+        choice.createSpan({ cls: "los-domain-choice-empty", text: "No filter matches" });
+      }
+    }
+    if (!selectedDomain) {
+      heading.empty();
+      controlsBar.empty();
+      bodyEl.empty();
+      workspace = null;
+      notesList = null;
+      inspectorHost = null;
+      renderedDomainId = null;
+      renderedCollection = null;
+      renderedNoteId = null;
+      inspectorRef = null;
+      return;
+    }
+    const noteHits = visibleNoteHits(selectedDomain);
+    const shelves = visibleShelves(selectedDomain);
+    const full = state.collection === "notes" ? selectedDomain.notes.length : selectedDomain.shelves.length;
+    const shown = state.collection === "notes" ? noteHits.length : shelves.length;
+    heading.empty();
+    heading.createEl("h2", { cls: "sd-heading", text: selectedDomain.title });
+    heading.createDiv({
+      cls: "los-domain-counts sd-row-facts",
+      text: `${filtering ? `${shown} of ` : ""}${count2(full, state.collection === "notes" ? "note" : "source shelf")}`
+    });
+    controlsBar.empty();
+    filterTabs(
+      controlsBar,
+      "Domain content",
+      [["notes", "Notes"], ["shelves", "Source shelves"]],
+      state.collection,
+      (value) => {
+        state.collection = value;
+        host.render();
+      },
+      searching ? (value) => value === "notes" ? noteHits.length : shelves.length : null
+    ).addClass("los-domain-content-switch");
+    if (searching && !shown) {
+      const other = state.collection === "notes" ? shelves.length : noteHits.length;
+      if (other) {
+        button(
+          controlsBar,
+          `Show ${count2(other, state.collection === "notes" ? "matching source shelf" : "matching note")}`,
+          () => {
+            state.collection = state.collection === "notes" ? "shelves" : "notes";
+            host.render();
+          },
+          "quiet"
+        ).addClass("los-domain-other-matches");
+      }
+      const elsewhere = index.domains.filter((row2) => row2.id !== selectedDomain.id).map((row2) => ({
+        row: row2,
+        hits: state.collection === "notes" ? visibleNoteHits(row2).length : visibleShelves(row2).length
+      })).filter(({ hits }) => hits > 0);
+      if (elsewhere.length) {
+        const callout = controlsBar.createDiv({ cls: "los-callout los-domain-elsewhere", attr: { role: "note" } });
+        callout.createEl("p", { text: `Nothing in ${selectedDomain.title} matches \u201C${state.query.trim()}\u201D. It matches in:` });
+        const actions = callout.createDiv({ cls: "los-actions" });
+        for (const { row: row2, hits } of elsewhere.slice(0, 4)) {
+          button(actions, `Show ${hits} in ${row2.title}`, () => {
+            state.selected = row2.id;
+            state.selectedNote = null;
+            state.selectedShelf = null;
+            host.render();
+          }, "quiet").setAttr("data-los-tab", `elsewhere:${row2.id}`);
+        }
+      }
+    }
+    if (state.collection === "notes") {
+      const selected = selectedDomain.notes.find((note) => note.id === state.selectedNote);
+      const nextNoteId = selected ? asText(selected.id) ?? "" : null;
+      if (renderedCollection !== "notes" || !workspace || !notesList || !inspectorHost) {
+        bodyEl.empty();
+        workspace = bodyEl.createDiv({ cls: "los-domain-note-workspace sd-notes-workspace" });
+        notesList = workspace.createDiv({ cls: "los-domain-notes sd-notes-list" });
+        enableButtonGroupKeyboardNavigation(notesList, "vertical");
+        inspectorHost = workspace.createDiv({ cls: "los-domain-inspector-host sd-notes-preview-host" });
+        renderedNoteId = null;
+        inspectorRef = null;
+      }
+      const listEl = notesList;
+      withRenderFocus(workspace, () => {
+        listEl.empty();
+        renderDeskNotesList(listEl, host, index, selectedDomain, noteHits, selected, redraw);
+      });
+      workspace.toggleClass("has-selection", Boolean(selected));
+      inspectorHost.hidden = !selected;
+      const outsideFilter = Boolean(selected && !noteHits.some((h) => h.note === selected));
+      if (!selected) {
+        inspectorHost.empty();
+        renderedNoteId = null;
+        inspectorRef = null;
+      } else if (renderedDomainId !== selectedDomain.id || renderedNoteId !== nextNoteId || !inspectorRef) {
+        inspectorHost.empty();
+        inspectorRef = renderWritingPreview(inspectorHost, host, index, selected, outsideFilter, redraw);
+        renderedNoteId = nextNoteId;
+      } else {
+        inspectorRef.outsideNotice.hidden = !outsideFilter;
+      }
+      renderedDomainId = selectedDomain.id;
+      renderedCollection = "notes";
+    } else {
+      bodyEl.empty();
+      workspace = null;
+      notesList = null;
+      inspectorHost = null;
+      renderedNoteId = null;
+      inspectorRef = null;
+      renderDeskShelves(bodyEl, host, index, selectedDomain, shelves, () => redraw());
+      renderedDomainId = selectedDomain.id;
+      renderedCollection = "shelves";
+    }
+    if (focusNote) {
+      const choice = Array.from(results.querySelectorAll("button")).find((control2) => control2.getAttribute("data-los-tab") === focusNote);
+      (choice ?? Array.from(results.querySelectorAll("button")).find((control2) => control2.getAttribute("data-los-tab") === state.selected))?.focus({ preventScroll: true });
+    }
+  };
+  search.addEventListener("input", () => {
+    state.query = search.value;
+    redraw();
+  });
+  authorSelect.addEventListener("change", () => {
+    state.authorship = authorSelect.value || null;
+    redraw();
+  });
+  roleSelect.addEventListener("change", () => {
+    state.role = roleSelect.value || null;
+    redraw();
+  });
+  redraw();
+  renderAtlasTools2(root, host, index);
+  return true;
+}
+
 // src/designs/study-desk/atlas.ts
 var SEARCH_PAGE_SIZE = 12;
 var TOPIC_INITIAL_CONCEPTS = 8;
@@ -54266,7 +55227,10 @@ var searchLimitByLeaf = /* @__PURE__ */ new WeakMap();
 var expandedTopicsByLeaf = /* @__PURE__ */ new WeakMap();
 function renderDeskAtlas(view) {
   if (!view.plugin.store.ready) return false;
-  if (view.state.lens === "domains" || view.state.lens === "bridges" || view.state.lens === "diagnostics") {
+  if (view.state.lens === "domains") {
+    return renderDeskAtlasNotes(view);
+  }
+  if (view.state.lens === "bridges" || view.state.lens === "diagnostics") {
     return false;
   }
   const graph = buildAtlasGraph(view.plugin.store);
@@ -54291,14 +55255,14 @@ function moduleAtlasStats(graph, moduleId) {
   }
   return { total, defined, connected };
 }
-function renderCoverageBar(parent, label, count4, total) {
+function renderCoverageBar(parent, label, count5, total) {
   const row2 = parent.createDiv({ cls: "sd-atlas-cov-row" });
   row2.createSpan({ cls: "sd-row-facts", text: label });
   const track = row2.createSpan({ cls: "sd-atlas-cov-track", attr: { "aria-hidden": "true" } });
   const fill = track.createSpan({ cls: "sd-atlas-cov-fill" });
-  const pct = total > 0 ? Math.round(count4 / total * 100) : 0;
+  const pct = total > 0 ? Math.round(count5 / total * 100) : 0;
   fill.style.width = `${pct}%`;
-  row2.createSpan({ cls: "sd-row-facts sd-atlas-cov-num", text: `${count4}/${total}` });
+  row2.createSpan({ cls: "sd-row-facts sd-atlas-cov-num", text: `${count5}/${total}` });
 }
 function expandedSetFor(leaf) {
   let set = expandedTopicsByLeaf.get(leaf);
@@ -54519,11 +55483,11 @@ function renderCoursesAxis(main, view, graph) {
     const sheet = earlier.createDiv({ cls: "sd-sheet" });
     for (const mod of otherModules) {
       const modId = asString(mod.id) ?? "";
-      const count4 = graph.conceptsByModule.get(modId)?.length ?? 0;
+      const count5 = graph.conceptsByModule.get(modId)?.length ?? 0;
       const row2 = deskRow(sheet, "sd-atlas-list-row", `Open module map: ${moduleName(mod)}`, () => view.go({ concept: null, module: modId, lens: "prerequisites" }));
       const rowCopy = row2.createSpan({ cls: "sd-row-copy" });
       rowCopy.createSpan({ cls: "sd-unit-title", text: moduleName(mod) });
-      row2.createSpan({ cls: "sd-row-next", text: plural(count4, "concept") });
+      row2.createSpan({ cls: "sd-row-next", text: plural(count5, "concept") });
       chevron(row2);
     }
   }
@@ -55086,7 +56050,7 @@ function todayItems(view) {
       );
     }
     const details = [...categories.entries()].map(
-      ([category, count4]) => `${count4} ${category.replaceAll("-", " ")}`
+      ([category, count5]) => `${count5} ${category.replaceAll("-", " ")}`
     );
     items.push({
       title: `${reviewCount} decision${reviewCount === 1 ? "" : "s"} waiting`,
@@ -55295,12 +56259,12 @@ var TRIAGE_HEADING = {
   "reference-only": "Reference \u2014 preserved, not reading for this stage"
 };
 function triageSummary(resources) {
-  const count4 = (rank) => resources.filter(
+  const count5 = (rank) => resources.filter(
     (resource) => resource.scopeTriage === rank
   ).length;
-  const required2 = count4("required-now") + resources.filter((resource) => !resource.scopeTriage).length;
-  const stuck = count4("helpful-now");
-  const preserved = count4("deferred") + count4("reference-only");
+  const required2 = count5("required-now") + resources.filter((resource) => !resource.scopeTriage).length;
+  const stuck = count5("helpful-now");
+  const preserved = count5("deferred") + count5("reference-only");
   const parts = [];
   if (required2) parts.push(`${required2} required now`);
   if (stuck) parts.push(`${stuck} if stuck`);
@@ -56544,11 +57508,11 @@ function renderAccessFilterBar(parent, counts, active, onSelect) {
     attr: { role: "group", "aria-label": "Filter by how it opens" }
   });
   for (const [id, label] of LIBRARY_ACCESS_FILTERS) {
-    const count4 = counts.get(id) ?? 0;
+    const count5 = counts.get(id) ?? 0;
     const isActive = active === id;
     const pill = button(
       wrap,
-      `${label} \xB7 ${count4}`,
+      `${label} \xB7 ${count5}`,
       () => onSelect(id),
       isActive ? "cta" : "quiet"
     );
@@ -56648,9 +57612,9 @@ function renderAllSourcesBody(root, view, all) {
       attr: { value: "" }
     });
     const ordered = [...tally2.entries()].sort((left, right) => compareStrings(view.sourceFilterLabel(dimension, left[0]), view.sourceFilterLabel(dimension, right[0])));
-    for (const [value, count4] of ordered) {
+    for (const [value, count5] of ordered) {
       select2.createEl("option", {
-        text: `${view.sourceFilterLabel(dimension, value)} (${count4})`,
+        text: `${view.sourceFilterLabel(dimension, value)} (${count5})`,
         attr: { value }
       });
     }
@@ -56816,8 +57780,8 @@ function renderLibraryHome(view) {
           attr: { type: "button", "aria-label": `Open shelf: ${asLabel(group)} (${plural(groupSources.length, "source")})` }
         });
         const spines = card.createDiv({ cls: "sd-shelf-spines", attr: { "aria-hidden": "true" } });
-        const count4 = Math.min(Math.max(groupSources.length, 2), 5);
-        for (let i = 0; i < count4; i += 1) {
+        const count5 = Math.min(Math.max(groupSources.length, 2), 5);
+        for (let i = 0; i < count5; i += 1) {
           const cover = SPINE_COVERS[(groupIndex + i) % SPINE_COVERS.length] ?? "wine";
           spines.createSpan({ cls: "sd-shelf-spine", attr: { "data-cover": cover } });
         }
@@ -56995,8 +57959,8 @@ function renderLibraryShelf(view, groupId) {
     }
   };
   const breakdown = sideGroup(side, "On this shelf");
-  for (const [type, count4] of [...typeCounts.entries()].sort((a, b) => b[1] - a[1])) {
-    breakdown.createDiv({ cls: "sd-row-facts", text: `${type.replaceAll("-", " ")} \xB7 ${count4}` });
+  for (const [type, count5] of [...typeCounts.entries()].sort((a, b) => b[1] - a[1])) {
+    breakdown.createDiv({ cls: "sd-row-facts", text: `${type.replaceAll("-", " ")} \xB7 ${count5}` });
   }
   const otherShelves = store.thematicGroups().filter((row2) => asString(row2.id) !== groupId);
   if (otherShelves.length) {
@@ -57495,8 +58459,8 @@ function renderModules(view, initial, query = "", onQuery) {
   const actionable = modules.filter((module2) => module2.is_actionable === true);
   const current = currentSemesterKey(store);
   const counts = AREAS.map(([key, label]) => {
-    const count4 = actionable.filter((module2) => areaOf(module2) === key).length;
-    return [key, key === "all" ? label : `${label} \xB7 ${count4}`];
+    const count5 = actionable.filter((module2) => areaOf(module2) === key).length;
+    return [key, key === "all" ? label : `${label} \xB7 ${count5}`];
   });
   const open5 = (module2) => {
     const id = asString(module2.id);
@@ -57683,8 +58647,8 @@ function renderModuleSide(layout, view, _record, module2) {
       byRole.set(entry.role, (byRole.get(entry.role) ?? 0) + 1);
     }
     const materials = sideGroup(side, `Materials \xB7 ${sourceEntries.length}`);
-    for (const [role, count4] of [...byRole.entries()].slice(0, 4)) {
-      materials.createDiv({ cls: "sd-row-facts", text: `${role.replaceAll("-", " ")} \xB7 ${plural(count4, "source")}` });
+    for (const [role, count5] of [...byRole.entries()].slice(0, 4)) {
+      materials.createDiv({ cls: "sd-row-facts", text: `${role.replaceAll("-", " ")} \xB7 ${plural(count5, "source")}` });
     }
     textLink(materials, "Open all materials", () => view.selectTab("resources"));
   }
@@ -57876,7 +58840,7 @@ function renderDeskNav(view) {
   const root = view.contentEl;
   root.empty();
   root.addClass("los-root", "los-app-nav", "sd-nav");
-  const row2 = (parent, iconName, label, key, action, count4 = 0) => {
+  const row2 = (parent, iconName, label, key, action, count5 = 0) => {
     const active = plugin.activeNav === key;
     const item = parent.createEl("button", {
       cls: `sd-nav-item is-clickable${active ? " is-active" : ""}`,
@@ -57884,9 +58848,9 @@ function renderDeskNav(view) {
     });
     icon(item.createSpan({ cls: "sd-nav-glyph" }), iconName);
     item.createSpan({ cls: "sd-nav-label", text: label });
-    if (count4) {
-      item.createSpan({ cls: "sd-nav-count", text: String(count4) });
-      item.setAttr("aria-label", `${label}, ${count4} waiting`);
+    if (count5) {
+      item.createSpan({ cls: "sd-nav-count", text: String(count5) });
+      item.setAttr("aria-label", `${label}, ${count5} waiting`);
     }
     item.addEventListener("click", () => action());
   };
@@ -60020,17 +60984,17 @@ var MaterialComparisonModal = class extends import_obsidian11.Modal {
     });
   }
   railButton(parent, key, label) {
-    const count4 = this.count(key);
+    const count5 = this.count(key);
     const active = this.group === key;
     const control2 = parent.createEl("button", {
-      cls: `los-compare-group is-clickable${active ? " is-selected" : ""}${count4 ? "" : " is-empty"}`,
+      cls: `los-compare-group is-clickable${active ? " is-selected" : ""}${count5 ? "" : " is-empty"}`,
       attr: { type: "button", "aria-pressed": String(active), "data-compare-group": key }
     });
     this.railControls.set(key, control2);
     control2.createSpan({ cls: "los-compare-group-title", text: label });
     control2.createSpan({
       cls: "los-compare-group-count",
-      text: `${count4} ${key === "lecture" || key === "course" ? count4 === 1 ? "route" : "routes" : count4 === 1 ? "material" : "materials"}`
+      text: `${count5} ${key === "lecture" || key === "course" ? count5 === 1 ? "route" : "routes" : count5 === 1 ? "material" : "materials"}`
     });
     control2.addEventListener("click", () => {
       this.group = key;
@@ -60266,7 +61230,7 @@ function renderStage(view, layout, unit, studyMap, stage) {
       stage.doneWhen
     );
     const checkedCount = stage.doneWhen.reduce(
-      (count4, _criterion, index) => count4 + (marks[index] ? 1 : 0),
+      (count5, _criterion, index) => count5 + (marks[index] ? 1 : 0),
       0
     );
     const done = center.createDiv({
@@ -60881,14 +61845,14 @@ var USE_STRENGTH = {
   reference: 3
 };
 function rankKey(material, stageIndex = null) {
-  const count4 = (test) => material.uses.filter(test).length;
+  const count5 = (test) => material.uses.filter(test).length;
   const own = stageIndex === null ? null : material.uses[stageIndex] ?? null;
   return {
     stage: own ? USE_STRENGTH[own] : 4,
     picked: material.picked,
-    required: count4((use) => use === "required"),
-    using: count4((use) => use === "required" || use === "helps"),
-    kept: count4((use) => use === "deferred" || use === "reference"),
+    required: count5((use) => use === "required"),
+    using: count5((use) => use === "required" || use === "helps"),
+    kept: count5((use) => use === "deferred" || use === "reference"),
     order: material.order
   };
 }
@@ -61465,7 +62429,7 @@ function renderLectureMaterials(main, side, context) {
     ["missing", "Where: Missing a copy"]
   ], state.filter.where);
   toolbar.createSpan({ cls: "sd-mat-flex" });
-  const count4 = toolbar.createSpan({ cls: "sd-mat-count", attr: { "aria-live": "polite" } });
+  const count5 = toolbar.createSpan({ cls: "sd-mat-count", attr: { "aria-live": "polite" } });
   const note = pinned.createDiv({ cls: "sd-mat-note" });
   const columns = pinned.createDiv({ cls: "sd-mat-stage-head" });
   if (durable.stages.length > 9) {
@@ -61502,7 +62466,7 @@ function renderLectureMaterials(main, side, context) {
     const shown = (material) => !narrowed || matchesFilter(material, narrowed, (row2) => whereOf(context2, row2), (row2) => haystack(context2, row2));
     const visible = universe.filter(shown);
     const allMatchingCount = narrowed ? all.filter(shown).length : all.length;
-    count4.setText(`${visible.length} of ${all.length}`);
+    count5.setText(`${visible.length} of ${all.length}`);
     renderNote(note, state, context2, universe, all.length, visible.length, allMatchingCount, narrowed);
     sheet.empty();
     side.empty();
@@ -63640,8 +64604,8 @@ var BoundaryView = class extends import_obsidian15.ItemView {
           const primary = lists[0] ?? "Other original lists";
           groups.set(primary, [...groups.get(primary) ?? [], source]);
         }
-        const count4 = [...groups.values()].reduce((total, rows2) => total + rows2.length, 0);
-        results.createDiv({ cls: "los-micro", text: `${count4} matching source${count4 === 1 ? "" : "s"}` });
+        const count5 = [...groups.values()].reduce((total, rows2) => total + rows2.length, 0);
+        results.createDiv({ cls: "los-micro", text: `${count5} matching source${count5 === 1 ? "" : "s"}` });
         for (const [name, entries2] of [...groups].sort(([a], [b]) => compareStrings(a, b))) {
           const group = disclosure(results, `${name} (${entries2.length})`, "los-masters-group");
           if (query) group.parentElement?.setAttribute("open", "");
@@ -65245,7 +66209,7 @@ function renderHome(view, root) {
     cls: "los-group-grid los-library-group-grid"
   });
   for (const group of groups) {
-    const count4 = view.collection === "topic-packs" ? view.plugin.store.topicPacksForGroup(group.id).length : view.plugin.store.sourcesForGroup(group.id).length;
+    const count5 = view.collection === "topic-packs" ? view.plugin.store.topicPacksForGroup(group.id).length : view.plugin.store.sourcesForGroup(group.id).length;
     const card = grid.createEl(
       "button",
       {
@@ -65265,10 +66229,10 @@ function renderHome(view, root) {
         text: group.title
       }
     );
-    const countLabel = view.collection === "topic-packs" ? `pack${count4 === 1 ? "" : "s"}` : `source${count4 === 1 ? "" : "s"}`;
+    const countLabel = view.collection === "topic-packs" ? `pack${count5 === 1 ? "" : "s"}` : `source${count5 === 1 ? "" : "s"}`;
     head.createSpan({
       cls: "los-group-count",
-      text: `${count4} ${countLabel}`
+      text: `${count5} ${countLabel}`
     });
     if (group.description) {
       card.createEl(
@@ -65669,7 +66633,7 @@ function titleOf(record6) {
   if (!record6) return "Unknown";
   return asText(record6.title) ?? asString(record6.id) ?? "Unknown";
 }
-function byTitle3(left, right) {
+function byTitle4(left, right) {
   return compareStrings(titleOf(left), titleOf(right));
 }
 function hostOf(url) {
@@ -65740,7 +66704,7 @@ function buildIndex(store) {
   const unfiled = [];
   const claimedMaterial = /* @__PURE__ */ new Set();
   const materialParents = /* @__PURE__ */ new Set();
-  for (const source of store.sources().slice().sort(byTitle3)) {
+  for (const source of store.sources().slice().sort(byTitle4)) {
     const id = asString(source.id);
     if (!id) continue;
     typeOf.set(id, sourceTypeOf(source));
@@ -65768,7 +66732,7 @@ function buildIndex(store) {
   }
   const modulesByGroup = /* @__PURE__ */ new Map();
   const ungroupedModules = [];
-  for (const module2 of store.modules().slice().sort(byTitle3)) {
+  for (const module2 of store.modules().slice().sort(byTitle4)) {
     const own = asStrings(module2.thematic_group_ids).filter((groupId) => groupById.has(groupId));
     if (own.length) {
       for (const groupId of own) push2(modulesByGroup, groupId, module2);
@@ -65965,8 +66929,8 @@ function unavailable(path) {
     sourceId: null
   };
 }
-function plural3(count4, noun) {
-  return `${count4} ${noun}${count4 === 1 ? "" : "s"}`;
+function plural3(count5, noun) {
+  return `${count5} ${noun}${count5 === 1 ? "" : "s"}`;
 }
 function rootEntries(context) {
   const { index, store } = context;
@@ -66069,15 +67033,15 @@ function domainEntries(context, groupId) {
     (source) => typeIdOf(index, source)
   );
   for (const [type, label, icon2] of MATERIAL_TYPES2) {
-    const count4 = counts.get(type) ?? 0;
-    if (!count4) continue;
+    const count5 = counts.get(type) ?? 0;
+    if (!count5) continue;
     entries2.push(folderEntry({
       segment: segment("type", type),
       kind: "bucket",
       name: label,
       icon: icon2,
       kindLabel: "Folder",
-      count: count4
+      count: count5
     }));
   }
   return entries2;
@@ -66090,15 +67054,15 @@ function moduleBucketEntries(context, moduleId) {
   );
   const entries2 = [];
   for (const [bucket, label, icon2] of MODULE_BUCKETS) {
-    const count4 = counts.get(bucket) ?? 0;
-    if (!count4) continue;
+    const count5 = counts.get(bucket) ?? 0;
+    if (!count5) continue;
     entries2.push(folderEntry({
       segment: segment("bucket", bucket),
       kind: "bucket",
       name: label,
       icon: icon2,
       kindLabel: "Folder",
-      count: count4
+      count: count5
     }));
   }
   return entries2;
@@ -66275,7 +67239,7 @@ function shelfFolder(context, shelf, rest, full) {
   const prefix = isPacks ? "pack" : "catalogue";
   const iconName = isPacks ? "notebook-tabs" : "library-big";
   if (!rest.length) {
-    const shelves = (isPacks ? store.topicPacks() : store.catalogues()).slice().sort(byTitle3);
+    const shelves = (isPacks ? store.topicPacks() : store.catalogues()).slice().sort(byTitle4);
     return folder({
       path: full,
       name: isPacks ? "Curated Packs" : "Catalogues",
@@ -66388,9 +67352,9 @@ var LAYOUTS2 = [
   ["list", "List"],
   ["columns", "Columns"]
 ];
-function itemCount(count4) {
-  if (count4 === null) return "";
-  return `${count4} item${count4 === 1 ? "" : "s"}`;
+function itemCount(count5) {
+  if (count5 === null) return "";
+  return `${count5} item${count5 === 1 ? "" : "s"}`;
 }
 function filterWords(query) {
   return foldCase(query.trim()).split(/\s+/).filter(Boolean);
@@ -66535,11 +67499,11 @@ function renderToolbar2(view, parent, folder2, shown, onQuery) {
     control2.setAttribute("aria-pressed", String(active));
   }
   const total = folder2.entries.length;
-  const count4 = toolbar.createSpan({
+  const count5 = toolbar.createSpan({
     cls: "los-finder-count",
     text: shown === total ? itemCount(total) : `${shown} of ${total} items`
   });
-  return { input: search, count: count4 };
+  return { input: search, count: count5 };
 }
 function isCurrentFolder(view, path) {
   return path.length === view.folderPath.length && path.every((segment2, index) => segment2 === view.folderPath[index]);
@@ -66816,7 +67780,7 @@ function renderFinder(view, root) {
   const shell2 = root.createDiv({ cls: "los-finder" });
   const main = shell2.createDiv({ cls: "los-finder-main" });
   renderPathBar(view, main, trail);
-  let count4 = null;
+  let count5 = null;
   let noteWrap = null;
   let body = null;
   let input = null;
@@ -66882,7 +67846,7 @@ function renderFinder(view, root) {
     const entries3 = folder2.entries.filter((entry) => matches2(entry, words3));
     const total = folder2.entries.length;
     const shown = entries3.length;
-    count4?.setText(
+    count5?.setText(
       shown === total ? itemCount(total) : `${shown} of ${total} items`
     );
     if (noteWrap) {
@@ -66918,7 +67882,7 @@ function renderFinder(view, root) {
   const entries2 = folder2.entries.filter((entry) => matches2(entry, words2));
   const toolbar = renderToolbar2(view, main, folder2, entries2.length, onQuery);
   input = toolbar.input;
-  count4 = toolbar.count;
+  count5 = toolbar.count;
   main.createEl("p", {
     cls: "los-micro los-finder-interaction-hint",
     text: view.folderLayout === "columns" ? "Choose a folder to open it. Select a file to preview; press Enter or use its Open action to open it." : "Click to preview. Click the selected row again, double-click, or press Enter to open. Arrow keys move the selection."
@@ -67144,7 +68108,7 @@ function renderSourceBrowser(view, root) {
     );
     for (const [
       value,
-      count4
+      count5
     ] of ordered) {
       select2.createEl(
         "option",
@@ -67152,7 +68116,7 @@ function renderSourceBrowser(view, root) {
           text: `${view.sourceFilterLabel(
             dimension,
             value
-          )} (${count4})`,
+          )} (${count5})`,
           attr: {
             value
           }
@@ -68271,7 +69235,7 @@ var NavView = class extends import_obsidian21.ItemView {
   async onOpen() {
     this.render();
   }
-  nav(parent, iconName, label, key, action, count4 = null) {
+  nav(parent, iconName, label, key, action, count5 = null) {
     const active = this.plugin.activeNav === key;
     const row2 = parent.createEl("button", {
       cls: `los-app-nav-item is-clickable${active ? " is-active" : ""}`,
@@ -68279,9 +69243,9 @@ var NavView = class extends import_obsidian21.ItemView {
     });
     icon(row2.createSpan(), iconName);
     row2.createSpan({ text: label });
-    if (count4) {
-      row2.createSpan({ cls: "los-nav-count", text: String(count4) });
-      row2.setAttr("aria-label", `${label}, ${count4} waiting`);
+    if (count5) {
+      row2.createSpan({ cls: "los-nav-count", text: String(count5) });
+      row2.setAttr("aria-label", `${label}, ${count5} waiting`);
     }
     row2.addEventListener("click", action);
     return row2;
@@ -68301,7 +69265,7 @@ var NavView = class extends import_obsidian21.ItemView {
     });
     icon(search.createSpan(), "search");
     search.addEventListener("click", () => this.plugin.nav.openGlobalSearch());
-    const draw = (parent, glyph, label, key, go, count4) => this.nav(parent, glyph, label, key, go, count4 ?? null);
+    const draw = (parent, glyph, label, key, go, count5) => this.nav(parent, glyph, label, key, go, count5 ?? null);
     const primary = root.createDiv({ cls: "los-nav-primary" });
     enableButtonGroupKeyboardNavigation(primary, "vertical");
     renderNavItems(primary, primaryNavItems(this.plugin), draw);
@@ -68634,10 +69598,10 @@ var ProgramView = class extends import_obsidian22.ItemView {
         attr: { role: "status", "aria-live": "polite" }
       });
     }
-    const count4 = this.plugin.store.data?.counts?.inbox_items || 0;
+    const count5 = this.plugin.store.data?.counts?.inbox_items || 0;
     const wrap = section(
       root,
-      `${count4} item${count4 === 1 ? "" : "s"} awaiting routing`
+      `${count5} item${count5 === 1 ? "" : "s"} awaiting routing`
     );
     const form = wrap.createDiv({
       cls: "los-capture-grid"
@@ -70581,7 +71545,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:f5886f47ac332c03e6e14c08c791220aae7976868d6c3be367ad8c8bfd7b752b" : "unavailable";
+  return true ? "sha256:de9555d52a120cadfce898989fa5b575b57b01a78995760458122da8d9074ef1" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;
@@ -72894,10 +73858,10 @@ var DiagnosticsView = class extends import_obsidian24.ItemView {
       return ["\u2713", "Health checks passed", `All ${this.health.checks.length} checks passed. Checked ${this.health.generated_at}.`];
     }
     if (this.health?.status === "attention-required") {
-      const count4 = (status) => this.health?.checks.filter((check) => check.status === status).length ?? 0;
-      const blocking = count4("error");
-      const advisory = count4("warning");
-      const unchecked = count4("unknown");
+      const count5 = (status) => this.health?.checks.filter((check) => check.status === status).length ?? 0;
+      const blocking = count5("error");
+      const advisory = count5("warning");
+      const unchecked = count5("unknown");
       const parts = [`${blocking} blocking`, `${advisory} advisory`];
       if (unchecked) parts.push(`${unchecked} not checked`);
       const tally2 = parts.join(" \xB7 ");
@@ -73514,15 +74478,15 @@ function reconcile(items, choices) {
 function selectedIds(reconciliation) {
   return reconciliation.rows.filter((row2) => row2.approvable && row2.selected).map((row2) => row2.item.id);
 }
-function count2(value, one, many) {
+function count3(value, one, many) {
   return `${value} ${value === 1 ? one : many}`;
 }
 function reconciliationSummary({ kept, changed, added }) {
   if (!changed.length && !added) return null;
   return [
-    kept ? `Kept your choice on ${count2(kept, "item", "items")}.` : "",
+    kept ? `Kept your choice on ${count3(kept, "item", "items")}.` : "",
     changed.length ? `${changed.length} changed since you looked and ${changed.length === 1 ? "is" : "are"} now unticked: ${changed.join(", ")}.` : "",
-    added ? `${count2(added, "new item", "new items")} ${added === 1 ? "is" : "are"} unticked.` : ""
+    added ? `${count3(added, "new item", "new items")} ${added === 1 ? "is" : "are"} unticked.` : ""
   ].filter(Boolean).join(" ");
 }
 
@@ -73838,9 +74802,9 @@ function renderArtifacts(view, root, unit) {
   const artifacts = readArtifacts(
     unit.record.artifacts
   );
-  let count4 = 0;
+  let count5 = 0;
   for (const [key, id] of artifacts.named) {
-    count4 += 1;
+    count5 += 1;
     const card = wrap.createDiv({
       cls: "los-artifact-card"
     });
@@ -73857,7 +74821,7 @@ function renderArtifacts(view, root, unit) {
     );
   }
   for (const id of artifacts.other) {
-    count4 += 1;
+    count5 += 1;
     const record6 = view.plugin.store.get(id) ?? fallbackRecord(id);
     chip(
       wrap,
@@ -73867,7 +74831,7 @@ function renderArtifacts(view, root, unit) {
       )
     );
   }
-  if (!count4) {
+  if (!count5) {
     empty(
       wrap,
       "No durable artifact linked yet",
@@ -76065,7 +77029,7 @@ function record5(value) {
 function text4(value) {
   return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
-function count3(value) {
+function count4(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
 function list2(value, project) {
@@ -76183,7 +77147,7 @@ function relatedEncounter(item) {
     objective: text4(item.objective),
     ability_ids: item.ability_ids,
     route_ids: routes,
-    route_total: count3(item.route_total) ?? routes.length,
+    route_total: count4(item.route_total) ?? routes.length,
     routes_truncated: item.routes_truncated === true
   };
 }
@@ -76210,7 +77174,7 @@ function asAbilityBrief(value) {
     truncated: value.truncated === true,
     bridges: list2(value.bridges, bridge),
     candidate_connections: candidates,
-    candidate_connection_count: count3(value.candidate_connection_count) ?? candidates.length
+    candidate_connection_count: count4(value.candidate_connection_count) ?? candidates.length
   };
 }
 function asAbilityFocus(value) {
@@ -76225,7 +77189,7 @@ function asAbilityFocus(value) {
     bridges: list2(value.bridges, bridge),
     encounters: list2(value.encounters, encounter),
     related_encounters: related,
-    related_encounters_total: count3(value.related_encounters_total) ?? related.length,
+    related_encounters_total: count4(value.related_encounters_total) ?? related.length,
     candidate_connections: list2(value.candidate_connections, candidate),
     shared_concept_candidates: value.shared_concept_candidates ?? []
   };
