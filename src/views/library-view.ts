@@ -12,6 +12,7 @@ import {
   type FinderEntry,
 } from '../features/library/finder-tree';
 import { sourceFilterValuesFor, sourceMatchesFilters, sourceFilterTally, sourceFilterLabel, renderSourceBrowser } from '../features/library/filters';
+import type { LibraryAccessFilter } from '../features/library/access';
 import {
   ItemView,
   type WorkspaceLeaf,
@@ -52,6 +53,8 @@ export class LibraryView extends ItemView {
   collection: LibraryCollectionV1 = 'sources';
   groupId: string | null = null;
   query = '';
+  accessFilter: LibraryAccessFilter = 'all';
+  homeMode: 'shelves' | 'all' = 'shelves';
   facet: SourceFacet = 'all';
   filters: LibrarySourceFiltersV1 =
     asLibrarySourceFilters(null);
@@ -174,6 +177,28 @@ export class LibraryView extends ItemView {
       folderSelection: this.folderSelection,
       folderLayout: this.folderLayout,
     };
+  }
+
+  captureLocalState(): {
+    readonly accessFilter: LibraryAccessFilter;
+    readonly homeMode: 'shelves' | 'all';
+  } {
+    return {
+      accessFilter: this.accessFilter,
+      homeMode: this.homeMode,
+    };
+  }
+
+  restoreLocalState(saved: unknown): void {
+    if (!saved || typeof saved !== 'object') return;
+    const raw = saved as { accessFilter?: unknown; homeMode?: unknown };
+    if (typeof raw.accessFilter === 'string') {
+      this.accessFilter = raw.accessFilter as LibraryAccessFilter;
+    }
+    if (raw.homeMode === 'shelves' || raw.homeMode === 'all') {
+      this.homeMode = raw.homeMode;
+    }
+    this.render();
   }
 
   async onOpen(): Promise<void> {
@@ -315,45 +340,47 @@ export class LibraryView extends ItemView {
       return;
     }
 
-    root.empty();
-    manifestFreshness(root, this.plugin.store);
-    root.addClass(
-      'los-root',
-      'los-library-view',
-    );
+    withRenderFocus(root, () => {
+      root.empty();
+      manifestFreshness(root, this.plugin.store);
+      root.addClass(
+        'los-root',
+        'los-library-view',
+      );
 
-    if (drawDesignScreen(this.plugin, 'library', this)) return;
+      if (drawDesignScreen(this.plugin, 'library', this)) return;
 
-    if (this.screen === 'group') {
-      if (this.collection === 'sources') {
-        this.renderSourceBrowser(root);
-      } else {
-        this.renderGroup(root);
+      if (this.screen === 'group') {
+        if (this.collection === 'sources') {
+          this.renderSourceBrowser(root);
+        } else {
+          this.renderGroup(root);
+        }
+        return;
       }
-      return;
-    }
 
-    if (this.screen === 'source-detail') {
-      this.renderSourcePage(root);
-      return;
-    }
+      if (this.screen === 'source-detail') {
+        this.renderSourcePage(root);
+        return;
+      }
 
-    if (this.screen === 'topic-pack-detail') {
-      this.renderTopicPackPage(root);
-      return;
-    }
+      if (this.screen === 'topic-pack-detail') {
+        this.renderTopicPackPage(root);
+        return;
+      }
 
-    if (this.screen === 'catalogue-detail') {
-      this.renderCataloguePage(root);
-      return;
-    }
+      if (this.screen === 'catalogue-detail') {
+        this.renderCataloguePage(root);
+        return;
+      }
 
-    if (this.screen === 'legacy-list') {
-      this.renderLegacyList(root);
-      return;
-    }
+      if (this.screen === 'legacy-list') {
+        this.renderLegacyList(root);
+        return;
+      }
 
-    this.renderHome(root);
+      this.renderHome(root);
+    });
   }
 
     sourceFilterValuesFor(

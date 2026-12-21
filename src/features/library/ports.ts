@@ -13,6 +13,7 @@ import type {
   SourceFilterDimension,
 } from './model';
 import type { FinderContext, FinderEntry } from './finder-tree';
+import type { LibraryAccessFilter } from './access';
 
 /** What the folder browser is allowed to know and do. */
 export interface LibraryFinderHost {
@@ -115,6 +116,7 @@ export interface LibraryFiltersHost {
   screen: LibraryScreen;
   groupId: string | null;
   query: string;
+  accessFilter: LibraryAccessFilter;
   readonly filters: LibrarySourceFiltersV1;
   clearSourceFilters(): Promise<void>;
   clearSourceSearchAndFilters(): Promise<void>;
@@ -156,6 +158,7 @@ export interface LibraryHomeHost {
   readonly collection: LibraryCollectionV1;
   readonly groupId: string | null;
   query: string;
+  homeMode: 'shelves' | 'all';
   selectedElementId: string | null;
   rememberGroup(): Promise<unknown>;
   render(): void;

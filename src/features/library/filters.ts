@@ -10,6 +10,9 @@ import {
   asStrings as projectedStrings,
 } from '../../projection/readers';
 import {
+  classifySourceAccess,
+} from './access';
+import {
   SOURCE_FILTER_DIMENSIONS,
   type SourceFilterDimension,
   type LibraryRecordView,
@@ -441,6 +444,9 @@ export function renderSourceBrowser(
             return true;
           }
 
+          const access = classifySourceAccess(source, {
+            isDirectory: (p) => view.plugin.isMaterialFolder(p),
+          });
           const hay = foldCase([
             source.id,
             source.title,
@@ -450,6 +456,7 @@ export function renderSourceBrowser(
             source.sourceType,
             ...source.aliases,
             ...source.authors,
+            ...access.searchTerms,
           ]
             .filter(Boolean)
             .join(' ')

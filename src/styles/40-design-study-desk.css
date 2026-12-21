@@ -1641,6 +1641,42 @@ body.los-ui-study-desk {
     gap: 6px 8px;
     margin-top: 6px;
   }
+  .sd-library-all { display: flex; flex-direction: column; gap: 12px; }
+  .sd-library-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .sd-library-search { flex: 1 1 280px; max-width: 560px; }
+  .sd-library-quick-access {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .sd-library-access-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .sd-library-access-pill { font-size: 12px; padding: 4px 10px; }
+  .sd-library-source-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid var(--los-rule);
+    padding-right: 10px;
+  }
+  .sd-library-source-row:last-child { border-bottom: none; }
+  .sd-library-source-main { flex: 1 1 auto; border-bottom: none !important; }
+  .sd-library-access-badges { display: inline-flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
+  .sd-library-access-badge.is-record-only { opacity: 0.78; }
+  .sd-library-row-actions {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .sd-library-dest-action { white-space: nowrap; }
+  .sd-library-peer-facets { margin-top: 0; }
   .sd-atlas-def-card.is-compact { padding: 10px 14px; }
   .sd-atlas-def-compact-row {
     display: flex;

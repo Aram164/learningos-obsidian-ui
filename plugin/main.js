@@ -56006,6 +56006,187 @@ function renderDeskHome(view) {
   }
 }
 
+// src/features/library/access.ts
+var LIBRARY_ACCESS_FILTERS = [
+  ["all", "All"],
+  ["youtube", "YouTube"],
+  ["local-pdf", "Local PDFs"],
+  ["website", "Websites"],
+  ["local-folder", "Local folders"],
+  ["online", "Online"],
+  ["record-only", "Record only"]
+];
+var YOUTUBE_HOSTS = /* @__PURE__ */ new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "music.youtube.com",
+  "youtu.be"
+]);
+function parseHttpUrl(raw) {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+function classifyYouTubeUrl(parsed) {
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname;
+  if (host === "youtu.be") {
+    const seg = path.replace(/^\/+/, "");
+    if (!seg) return "channel";
+    return "video";
+  }
+  if (/^\/playlist(\/|$)/i.test(path)) return "playlist";
+  if (parsed.searchParams.has("list") && !parsed.searchParams.has("v")) return "playlist";
+  if (/^\/(@|channel\/|c\/|user\/)/i.test(path) || path === "" || path === "/") return "channel";
+  return "video";
+}
+function classifySourceAccess(source, options = {}) {
+  let localKind = null;
+  let localLabel = null;
+  let localActionLabel = null;
+  const hasRecordedLocal = Boolean(source.materialPath && source.materialPath.trim());
+  const localMissing = hasRecordedLocal && !source.materialExists;
+  if (source.materialPath && source.materialExists) {
+    const path = source.materialPath.trim();
+    const isDir = options.isDirectory ? options.isDirectory(path) : !isFileShapedPath(path);
+    if (isDir) {
+      localKind = "folder";
+      localLabel = "Local folder";
+      localActionLabel = "Browse files";
+    } else if (/\.pdf$/i.test(path)) {
+      localKind = "pdf";
+      localLabel = "Local PDF";
+      localActionLabel = "Open PDF";
+    } else {
+      localKind = "file";
+      localLabel = "Local file";
+      localActionLabel = "Open file";
+    }
+  }
+  let onlineKind = null;
+  let youtubeKind = null;
+  let onlineLabel = null;
+  let onlineActionLabel = null;
+  const parsedUrl = parseHttpUrl(source.url);
+  if (parsedUrl) {
+    const host = parsedUrl.hostname.toLowerCase();
+    if (YOUTUBE_HOSTS.has(host)) {
+      onlineKind = "youtube";
+      youtubeKind = classifyYouTubeUrl(parsedUrl);
+      if (youtubeKind === "playlist") {
+        onlineLabel = "YouTube playlist";
+        onlineActionLabel = "Watch playlist";
+      } else if (youtubeKind === "channel") {
+        onlineLabel = "YouTube channel";
+        onlineActionLabel = "Open channel";
+      } else {
+        onlineLabel = "YouTube video";
+        onlineActionLabel = "Watch";
+      }
+    } else if (/\.pdf$/i.test(parsedUrl.pathname)) {
+      onlineKind = "web-pdf";
+      onlineLabel = "Web PDF";
+      onlineActionLabel = "Open web PDF";
+    } else {
+      onlineKind = "website";
+      onlineLabel = "Website";
+      onlineActionLabel = "Visit site";
+    }
+  }
+  const hasLocal = localKind !== null;
+  const hasOnline = onlineKind !== null;
+  const isMixed = hasLocal && hasOnline;
+  const isRecordOnly = !hasLocal && !hasOnline;
+  const badges = [];
+  if (localLabel) badges.push(localLabel);
+  if (onlineLabel) badges.push(onlineLabel);
+  if (isRecordOnly) badges.push(localMissing ? "Local copy unavailable" : "Record only");
+  const actions = [];
+  if (hasLocal && source.materialPath && localActionLabel) {
+    actions.push({
+      kind: "local",
+      label: localActionLabel,
+      ariaLabel: `${localActionLabel}: ${source.title}`,
+      target: source.materialPath
+    });
+  }
+  if (hasOnline && source.url && onlineActionLabel) {
+    actions.push({
+      kind: "online",
+      label: onlineActionLabel,
+      ariaLabel: `${onlineActionLabel}: ${source.title}`,
+      target: source.url
+    });
+  }
+  const searchTerms = [];
+  if (localKind === "pdf") searchTerms.push("local", "pdf", "local pdf");
+  else if (localKind === "folder") searchTerms.push("local", "folder", "local folder", "collection");
+  else if (localKind === "file") searchTerms.push("local", "file", "local file");
+  if (onlineKind === "youtube") {
+    searchTerms.push("online", "youtube", "video");
+    if (youtubeKind) searchTerms.push(youtubeKind);
+  } else if (onlineKind === "web-pdf") {
+    searchTerms.push("online", "website", "web pdf", "pdf");
+  } else if (onlineKind === "website") {
+    searchTerms.push("online", "website", "web");
+  }
+  if (isRecordOnly) searchTerms.push("record only");
+  return {
+    localKind,
+    localLabel,
+    localMissing,
+    onlineKind,
+    youtubeKind,
+    onlineLabel,
+    hasLocal,
+    hasOnline,
+    isMixed,
+    isRecordOnly,
+    badges,
+    actions,
+    searchTerms
+  };
+}
+function matchesAccessFilter(access, filter) {
+  switch (filter) {
+    case "all":
+      return true;
+    case "youtube":
+      return access.onlineKind === "youtube";
+    case "local-pdf":
+      return access.localKind === "pdf";
+    case "website":
+      return access.onlineKind === "website" || access.onlineKind === "web-pdf";
+    case "local-folder":
+      return access.localKind === "folder";
+    case "online":
+      return access.hasOnline;
+    case "record-only":
+      return access.isRecordOnly;
+  }
+}
+function tallyAccessFilters(sources, options = {}) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const [id] of LIBRARY_ACCESS_FILTERS) counts.set(id, 0);
+  for (const source of sources) {
+    const access = classifySourceAccess(source, options);
+    for (const [id] of LIBRARY_ACCESS_FILTERS) {
+      if (matchesAccessFilter(access, id)) {
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+    }
+  }
+  return counts;
+}
+
 // src/features/library/model.ts
 var LEGACY_SOURCE_FACETS = [
   "all",
@@ -56291,11 +56472,94 @@ function readRelatedRecords(value) {
 
 // src/designs/study-desk/library.ts
 var SPINE_COVERS = ["wine", "teal", "ochre", "moss", "slate", "plum", "stone"];
-var homeModeByLeaf = /* @__PURE__ */ new WeakMap();
 var shelfFilterByLeaf = /* @__PURE__ */ new WeakMap();
 function hasActiveSourceFilters(view) {
   const f = view.filters;
-  return Boolean(view.query.trim() || f.domain || f.topic || f.purpose || f.form || f.use);
+  return Boolean(view.query.trim() || view.accessFilter !== "all" || f.domain || f.topic || f.purpose || f.form || f.use);
+}
+function accessOptionsFor(view) {
+  return { isDirectory: (path) => view.plugin.isMaterialFolder(path) };
+}
+function renderSourceRowWithActions(sheet, view, source, access, options = {}) {
+  const { plugin } = view;
+  const { nav } = plugin;
+  const wrap = sheet.createDiv({
+    cls: "sd-library-source-row",
+    attr: {
+      "data-record-id": source.id,
+      "data-access": access.badges.join("|")
+    }
+  });
+  const byline = [
+    source.authors.join(", ") || source.organization,
+    source.year,
+    source.sourceType ? source.sourceType.replaceAll("-", " ") : "",
+    options.units ? plural(options.units, "lecture") : ""
+  ].filter(Boolean).join(" \xB7 ");
+  const openDetail = () => {
+    view.selectedElementId = source.id;
+    void nav.openSourceDetail(
+      source.id,
+      options.fromGroupId ?? view.groupId,
+      view.query,
+      view.facet,
+      { ...view.filters }
+    );
+  };
+  const mainBtn = deskRow(wrap, "sd-source-row sd-library-source-main", `Open source: ${source.title}`, openDetail);
+  mainBtn.setAttr("data-record-id", source.id);
+  const rowCopy = mainBtn.createSpan({ cls: "sd-row-copy" });
+  rowCopy.createSpan({ cls: "sd-unit-title", text: source.title });
+  if (byline) rowCopy.createSpan({ cls: "sd-row-facts", text: byline });
+  const badgeRow = rowCopy.createSpan({ cls: "sd-library-access-badges" });
+  for (const badge2 of access.badges) {
+    badgeRow.createSpan({
+      cls: `sd-chip sd-library-access-badge${access.isRecordOnly ? " is-record-only" : ""}`,
+      text: badge2
+    });
+  }
+  const actionsWrap = wrap.createDiv({ cls: "sd-library-row-actions" });
+  for (const action of access.actions) {
+    const btn = button(
+      actionsWrap,
+      action.label,
+      () => {
+        if (action.kind === "local") {
+          plugin.openMaterialPath(action.target);
+        } else {
+          plugin.openResource({ url: action.target });
+        }
+      },
+      "quiet"
+    );
+    btn.addClass("sd-library-dest-action");
+    btn.setAttr("aria-label", action.ariaLabel);
+    btn.setAttr("data-access-action", action.kind);
+  }
+  chevron(mainBtn);
+}
+function renderAccessFilterBar(parent, counts, active, onSelect) {
+  const wrap = parent.createDiv({
+    cls: "sd-library-access-bar",
+    attr: { role: "group", "aria-label": "Filter by how it opens" }
+  });
+  for (const [id, label] of LIBRARY_ACCESS_FILTERS) {
+    const count4 = counts.get(id) ?? 0;
+    const isActive = active === id;
+    const pill = button(
+      wrap,
+      `${label} \xB7 ${count4}`,
+      () => onSelect(id),
+      isActive ? "cta" : "quiet"
+    );
+    pill.addClass("sd-library-access-pill");
+    if (isActive) pill.addClass("is-active");
+    pill.setAttrs({
+      "aria-pressed": String(isActive),
+      "data-access-filter": id,
+      "data-los-tab": id
+    });
+  }
 }
 function renderDeskLibrary(view) {
   if (view.screen === "home") {
@@ -56310,14 +56574,162 @@ function renderDeskLibrary(view) {
   }
   return false;
 }
+function renderAllSourcesBody(root, view, all) {
+  const { plugin: { nav } } = view;
+  const accessOpts = accessOptionsFor(view);
+  const currentAccess = view.accessFilter;
+  const body = root.createDiv({ cls: "sd-library-all" });
+  const toolbar = body.createDiv({ cls: "sd-library-toolbar" });
+  const searchField = toolbar.createEl("label", { cls: "sd-search sd-library-search" });
+  icon(searchField.createSpan({ cls: "sd-search-glyph" }), "search");
+  const input = searchField.createEl("input", {
+    cls: "sd-search-input los-library-global-search",
+    attr: {
+      type: "search",
+      placeholder: "Search sources, authors, or format\u2026",
+      "aria-label": "Search learning sources"
+    }
+  });
+  input.value = view.query;
+  input.addEventListener("input", async () => {
+    view.query = input.value;
+    view.screen = "home";
+    view.groupId = null;
+    await view.rememberSourceBrowser();
+    view.render();
+  });
+  if (nav.fullTextAvailable()) {
+    const ocr = button(toolbar, "Full text / OCR", () => nav.openFullTextSearch(), "quiet");
+    ocr.setAttr("aria-label", "Search full text and OCR content");
+  }
+  const words2 = foldCase(view.query.trim()).split(/\s+/).filter(Boolean);
+  const matchesQuery2 = (source, access) => {
+    if (!words2.length) return true;
+    const hay = foldCase([
+      source.id,
+      source.title,
+      source.summary,
+      source.purpose,
+      source.organization,
+      source.sourceType,
+      ...source.aliases,
+      ...source.authors,
+      ...access.searchTerms
+    ].filter(Boolean).join(" "));
+    return words2.every((word) => hay.includes(word));
+  };
+  const scopedBeforeAccess = all.filter((source) => {
+    if (!view.sourceMatchesFilters(source)) return false;
+    return matchesQuery2(source, classifySourceAccess(source, accessOpts));
+  });
+  const accessCounts = tallyAccessFilters(scopedBeforeAccess, accessOpts);
+  renderAccessFilterBar(body, accessCounts, currentAccess, (next) => {
+    view.accessFilter = next;
+    view.render();
+  });
+  const facets = body.createDiv({
+    cls: "los-library-peer-facets sd-library-peer-facets",
+    attr: { "aria-label": "Learning Source facets" }
+  });
+  const accessPool = all.filter((source) => {
+    const access = classifySourceAccess(source, accessOpts);
+    return matchesAccessFilter(access, currentAccess) && matchesQuery2(source, access);
+  });
+  for (const [dimension, label] of SOURCE_FILTER_DIMENSIONS) {
+    const control2 = facets.createDiv({ cls: "los-library-peer-facet" });
+    control2.createEl("label", { cls: "los-library-facet-label", text: label });
+    const select2 = control2.createEl("select", {
+      cls: "los-library-facet-select",
+      attr: { "data-facet": dimension, "aria-label": `Filter by ${label}` }
+    });
+    const tally2 = view.sourceFilterTally(accessPool, dimension);
+    select2.createEl("option", {
+      text: `All ${label.toLocaleLowerCase()}`,
+      attr: { value: "" }
+    });
+    const ordered = [...tally2.entries()].sort((left, right) => compareStrings(view.sourceFilterLabel(dimension, left[0]), view.sourceFilterLabel(dimension, right[0])));
+    for (const [value, count4] of ordered) {
+      select2.createEl("option", {
+        text: `${view.sourceFilterLabel(dimension, value)} (${count4})`,
+        attr: { value }
+      });
+    }
+    select2.value = view.filters[dimension];
+    select2.addEventListener("change", () => {
+      void view.setSourceFilter(dimension, select2.value);
+    });
+  }
+  const activeFacets = SOURCE_FILTER_DIMENSIONS.filter(([dim]) => Boolean(view.filters[dim]));
+  if (currentAccess !== "all" || activeFacets.length) {
+    const activeWrap = body.createDiv({
+      cls: "los-library-active-filters",
+      attr: { "aria-label": "Active Library filters" }
+    });
+    if (currentAccess !== "all") {
+      const label = LIBRARY_ACCESS_FILTERS.find(([id]) => id === currentAccess)?.[1] ?? currentAccess;
+      const chip2 = button(activeWrap, `Access: ${label} \xD7`, () => {
+        view.accessFilter = "all";
+        view.render();
+      }, "quiet");
+      chip2.addClass("los-library-filter-chip");
+    }
+    for (const [dimension, label] of activeFacets) {
+      const value = view.filters[dimension];
+      const chip2 = button(
+        activeWrap,
+        `${label}: ${view.sourceFilterLabel(dimension, value)} \xD7`,
+        () => void view.setSourceFilter(dimension, ""),
+        "quiet"
+      );
+      chip2.addClass("los-library-filter-chip");
+    }
+    button(activeWrap, "Clear all", () => {
+      view.accessFilter = "all";
+      void view.clearSourceSearchAndFilters();
+    }, "quiet");
+  }
+  const rows2 = scopedBeforeAccess.map((source) => ({ source, access: classifySourceAccess(source, accessOpts) })).filter(({ access }) => matchesAccessFilter(access, currentAccess)).sort((left, right) => compareStrings(left.source.title, right.source.title));
+  body.createDiv({
+    cls: "los-library-result-summary sd-facts",
+    text: `${rows2.length} of ${plural(all.length, "source")}`
+  });
+  if (!all.length) {
+    empty(body, "No Learning Sources", "The Core projection currently contains no source records.");
+    return;
+  }
+  if (!rows2.length) {
+    const canRelaxAccess = currentAccess !== "all" && scopedBeforeAccess.length > 0;
+    const onlyQuery = currentAccess === "all" && !activeFacets.length && Boolean(view.query.trim());
+    const resetLabel = canRelaxAccess ? `Show all access types (${plural(scopedBeforeAccess.length, "source")})` : onlyQuery ? "Clear search" : "Clear all filters";
+    empty(
+      body,
+      "No matching sources",
+      "No source matches the current access, facet, and search combination.",
+      resetLabel,
+      () => {
+        view.accessFilter = "all";
+        if (canRelaxAccess) {
+          view.render();
+        } else {
+          void view.clearSourceSearchAndFilters();
+        }
+      }
+    );
+    return;
+  }
+  const sheet = body.createDiv({ cls: "sd-sheet sd-library-source-sheet" });
+  for (const { source, access } of rows2) {
+    renderSourceRowWithActions(sheet, view, source, access);
+  }
+}
 function renderLibraryHome(view) {
-  const { plugin: { store, nav }, leaf } = view;
+  const { plugin: { store, nav } } = view;
   const root = deskPage(view.contentEl, "library", store);
   deskHead(root, [{ label: "Library" }], view);
   const sources = readLibraryRecords(store.sources());
   const groups = store.thematicGroups();
   const packs = readLibraryRecords(store.topicPacks());
-  const defaultMode = hasActiveSourceFilters(view) ? "all" : homeModeByLeaf.get(leaf) ?? "shelves";
+  const defaultMode = hasActiveSourceFilters(view) ? "all" : view.homeMode;
   const activeTab = view.collection === "topic-packs" ? "packs" : defaultMode;
   const head = root.createDiv({ cls: "sd-title-row" });
   const copy = head.createDiv({ cls: "sd-title-copy" });
@@ -56347,7 +56759,14 @@ function renderLibraryHome(view) {
       } else if (next === "packs") {
         void nav.openLibraryHome("topic-packs");
       } else {
-        homeModeByLeaf.set(leaf, next);
+        view.homeMode = next;
+        if (next === "shelves") {
+          view.accessFilter = "all";
+          if (hasActiveSourceFilters(view)) {
+            void view.clearSourceSearchAndFilters();
+            return;
+          }
+        }
         if (view.collection !== "sources") {
           void nav.openLibraryHome("sources");
         } else {
@@ -56357,8 +56776,7 @@ function renderLibraryHome(view) {
     }
   );
   if (activeTab === "all") {
-    const body = root.createDiv({ cls: "sd-library-all" });
-    view.renderSourceBrowser(body);
+    renderAllSourcesBody(root, view, sources);
     return;
   }
   const layout = root.createDiv({ cls: "sd-plan-layout sd-library-layout" });
@@ -56380,6 +56798,14 @@ function renderLibraryHome(view) {
       }
     }
   } else {
+    const accessCounts = tallyAccessFilters(sources, accessOptionsFor(view));
+    const quickBar = main.createDiv({ cls: "sd-library-quick-access" });
+    quickBar.createSpan({ cls: "sd-eyebrow", text: "Open right now" });
+    renderAccessFilterBar(quickBar, accessCounts, "all", (next) => {
+      view.accessFilter = next;
+      view.homeMode = "all";
+      view.render();
+    });
     if (groups.length) {
       const grid = main.createDiv({ cls: "sd-shelf-grid" });
       groups.forEach((group, groupIndex) => {
@@ -56446,6 +56872,7 @@ function renderLibraryShelf(view, groupId) {
   const { plugin: { store, nav }, leaf } = view;
   const group = store.get(groupId);
   if (!group) return false;
+  const accessOpts = accessOptionsFor(view);
   const allSources = readLibraryRecords(store.sourcesForGroup(groupId)).sort((a, b) => compareStrings(a.title, b.title));
   const usedUnitCount = /* @__PURE__ */ new Map();
   for (const source of allSources) {
@@ -56456,7 +56883,7 @@ function renderLibraryShelf(view, groupId) {
   }
   let state = shelfFilterByLeaf.get(leaf);
   if (!state) {
-    state = { query: view.query || "", availability: "all", type: "" };
+    state = { query: view.query || "", access: "all", inUnitOnly: false, type: "" };
     shelfFilterByLeaf.set(leaf, state);
   }
   const currentState = state;
@@ -56473,9 +56900,10 @@ function renderLibraryShelf(view, groupId) {
   icon(searchField.createSpan({ cls: "sd-search-glyph" }), "search");
   const input = searchField.createEl("input", {
     cls: "sd-search-input",
-    attr: { type: "search", placeholder: "Filter this shelf", "aria-label": "Filter this shelf" }
+    attr: { type: "search", placeholder: "Filter this shelf\u2026", "aria-label": "Filter this shelf" }
   });
   input.value = currentState.query;
+  const accessHost = root.createDiv({ cls: "sd-library-shelf-access" });
   const controls = root.createDiv({ cls: "sd-title-tools" });
   const layout = root.createDiv({ cls: "sd-plan-layout sd-library-layout" });
   const main = layout.createDiv({ cls: "sd-plan-main" });
@@ -56486,24 +56914,42 @@ function renderLibraryShelf(view, groupId) {
     const key = s.sourceType || "other";
     typeCounts.set(key, (typeCounts.get(key) ?? 0) + 1);
   }
+  const matchesNonAccess = (source, access) => {
+    if (currentState.inUnitOnly && !(usedUnitCount.get(source.id) ?? 0)) return false;
+    if (currentState.type && source.sourceType !== currentState.type) return false;
+    const needle = foldCase(currentState.query.trim());
+    if (!needle) return true;
+    const hay = foldCase([
+      source.title,
+      ...source.authors,
+      source.organization,
+      source.sourceType,
+      source.summary,
+      ...access.searchTerms
+    ].join(" "));
+    return hay.includes(needle);
+  };
   const drawControls = () => {
+    accessHost.empty();
+    const preAccess = allSources.filter((source) => matchesNonAccess(source, classifySourceAccess(source, accessOpts)));
+    const counts = tallyAccessFilters(preAccess, accessOpts);
+    renderAccessFilterBar(accessHost, counts, currentState.access, (next) => {
+      currentState.access = next;
+      drawList();
+      drawControls();
+    });
     controls.empty();
-    filterTabs(
+    const inUnitToggle = button(
       controls,
-      "Shelf filters",
-      [
-        ["all", "All"],
-        ["local", "Local copy"],
-        ["online", "Online"],
-        ["in-unit", "Used in lectures"]
-      ],
-      currentState.availability,
-      (next) => {
-        currentState.availability = next;
+      "Used in lectures",
+      () => {
+        currentState.inUnitOnly = !currentState.inUnitOnly;
         drawList();
         drawControls();
-      }
+      },
+      currentState.inUnitOnly ? "cta" : "quiet"
     );
+    inUnitToggle.setAttr("aria-pressed", String(currentState.inUnitOnly));
     if (types.length > 1) {
       const sel = controls.createEl("select", {
         cls: "sd-compact-stage-select",
@@ -56517,44 +56963,35 @@ function renderLibraryShelf(view, groupId) {
       sel.addEventListener("change", () => {
         currentState.type = sel.value;
         drawList();
+        drawControls();
+      });
+    }
+    if (currentState.access !== "all" || currentState.inUnitOnly || currentState.type || currentState.query.trim()) {
+      textLink(controls, "Clear all", () => {
+        currentState.access = "all";
+        currentState.inUnitOnly = false;
+        currentState.type = "";
+        currentState.query = "";
+        input.value = "";
+        drawList();
+        drawControls();
       });
     }
   };
   const drawList = () => {
     main.empty();
-    const needle = foldCase(currentState.query.trim());
-    const filtered = allSources.filter((source) => {
-      if (currentState.availability === "local" && !(source.materialPath && source.materialExists)) return false;
-      if (currentState.availability === "online" && !source.url) return false;
-      if (currentState.availability === "in-unit" && !(usedUnitCount.get(source.id) ?? 0)) return false;
-      if (currentState.type && source.sourceType !== currentState.type) return false;
-      if (!needle) return true;
-      const hay = foldCase([source.title, ...source.authors, source.organization, source.sourceType, source.summary].join(" "));
-      return hay.includes(needle);
-    });
+    const filtered = allSources.map((source) => ({ source, access: classifySourceAccess(source, accessOpts) })).filter(({ source, access }) => matchesNonAccess(source, access) && matchesAccessFilter(access, currentState.access));
     facts.setText(`${filtered.length} of ${plural(allSources.length, "source")} on this shelf`);
     if (!filtered.length) {
       main.createEl("p", { cls: "sd-quiet", text: "No sources on this shelf match these filters." });
       return;
     }
-    const sheet = main.createDiv({ cls: "sd-sheet" });
-    for (const source of filtered) {
-      const units = usedUnitCount.get(source.id) ?? 0;
-      const byline = [
-        source.authors.join(", ") || source.organization,
-        source.year,
-        source.sourceType ? source.sourceType.replaceAll("-", " ") : ""
-      ].filter(Boolean).join(" \xB7 ");
-      const row2 = deskRow(sheet, "sd-source-row", `Open source: ${source.title}`, () => nav.openSourceDetail(source.id, groupId));
-      const rowCopy = row2.createSpan({ cls: "sd-row-copy" });
-      rowCopy.createSpan({ cls: "sd-unit-title", text: source.title });
-      if (byline) rowCopy.createSpan({ cls: "sd-row-facts", text: byline });
-      const statusParts = [
-        source.materialPath && source.materialExists ? "Local" : source.url ? "Online" : null,
-        units ? `${plural(units, "lecture")}` : null
-      ].filter(Boolean);
-      if (statusParts.length) row2.createSpan({ cls: "sd-row-next", text: statusParts.join(" \xB7 ") });
-      chevron(row2);
+    const sheet = main.createDiv({ cls: "sd-sheet sd-library-source-sheet" });
+    for (const { source, access } of filtered) {
+      renderSourceRowWithActions(sheet, view, source, access, {
+        fromGroupId: groupId,
+        units: usedUnitCount.get(source.id) ?? 0
+      });
     }
   };
   const breakdown = sideGroup(side, "On this shelf");
@@ -56572,6 +57009,7 @@ function renderLibraryShelf(view, groupId) {
   input.addEventListener("input", () => {
     currentState.query = input.value;
     drawList();
+    drawControls();
   });
   drawControls();
   drawList();
@@ -56583,6 +57021,7 @@ function renderLibrarySourceDetail(view, resourceId) {
   const raw = store.get(resourceId);
   const record6 = readLibraryRecord(raw);
   if (!record6) return false;
+  const access = classifySourceAccess(record6, accessOptionsFor(view));
   const fromGroup = view.groupId ? store.get(view.groupId) : null;
   const root = deskPage(view.contentEl, "source-detail", store);
   const actions = deskHead(root, [
@@ -56590,19 +57029,18 @@ function renderLibrarySourceDetail(view, resourceId) {
     ...fromGroup && view.groupId ? [{ label: asLabel(fromGroup), go: () => nav.openLibraryGroup("sources", view.groupId) }] : [],
     { label: record6.title }
   ], view);
-  if (record6.materialPath && record6.materialExists) {
-    button(
+  access.actions.forEach((action, index) => {
+    const btn = button(
       actions,
-      isFileShapedPath(record6.materialPath) ? "Open local copy" : "Browse local copy",
-      () => plugin.openMaterialPath(record6.materialPath),
-      "cta"
+      action.label,
+      () => {
+        if (action.kind === "local") plugin.openMaterialPath(action.target);
+        else plugin.openResource({ url: action.target });
+      },
+      index === 0 ? "cta" : "quiet"
     );
-  } else if (record6.url) {
-    button(actions, "Open online", () => plugin.openResource({ url: record6.url }), "cta");
-  }
-  if (record6.url && record6.materialPath && record6.materialExists) {
-    button(actions, "Open online", () => plugin.openResource({ url: record6.url }), "quiet");
-  }
+    btn.setAttr("data-access-action", action.kind);
+  });
   if (record6.path) {
     button(actions, "Open authored file", () => plugin.openAuthoredPath(record6.path), "quiet");
   }
@@ -56611,7 +57049,8 @@ function renderLibrarySourceDetail(view, resourceId) {
   const byline = [
     record6.authors.join(", ") || record6.organization,
     record6.year,
-    record6.sourceType ? record6.sourceType.replaceAll("-", " ") : ""
+    record6.sourceType ? record6.sourceType.replaceAll("-", " ") : "",
+    ...access.badges
   ].filter(Boolean).join(" \xB7 ");
   if (byline) copy.createDiv({ cls: "sd-facts", text: byline });
   const layout = root.createDiv({ cls: "sd-plan-layout sd-library-layout" });
@@ -56682,14 +57121,17 @@ function renderLibrarySourceDetail(view, resourceId) {
   if (record6.materialPath) {
     where.createDiv({
       cls: "sd-row-facts",
-      text: record6.materialExists ? `Local copy available: ${record6.materialPath}` : `Recorded local path unavailable: ${record6.materialPath}`
+      text: record6.materialExists ? `${access.localLabel ?? "Local copy"}: ${record6.materialPath}` : `Recorded local path unavailable: ${record6.materialPath}`
     });
   }
   if (record6.url) {
     textLink(where, record6.url, () => plugin.openResource({ url: record6.url }));
   }
-  if (!record6.materialPath && !record6.url) {
-    where.createEl("p", { cls: "sd-note", text: "No local file or URL recorded." });
+  if (access.isRecordOnly) {
+    where.createEl("p", {
+      cls: "sd-note",
+      text: access.localMissing ? "Local file is not currently available on disk, and no URL is recorded." : "Record only \u2014 no local file or URL is recorded."
+    });
   }
   const memberships = view.shelfIndex().get(record6.id) ?? [];
   const thematicIds = Array.isArray(record6.record.thematic_group_ids) ? record6.record.thematic_group_ids : [];
@@ -66776,6 +67218,9 @@ function renderSourceBrowser(view, root) {
       if (!words2.length) {
         return true;
       }
+      const access = classifySourceAccess(source, {
+        isDirectory: (p) => view.plugin.isMaterialFolder(p)
+      });
       const hay = foldCase(
         [
           source.id,
@@ -66785,7 +67230,8 @@ function renderSourceBrowser(view, root) {
           source.organization,
           source.sourceType,
           ...source.aliases,
-          ...source.authors
+          ...source.authors,
+          ...access.searchTerms
         ].filter(Boolean).join(" ")
       );
       return words2.every(
@@ -66854,6 +67300,8 @@ var LibraryView = class extends import_obsidian19.ItemView {
   collection = "sources";
   groupId = null;
   query = "";
+  accessFilter = "all";
+  homeMode = "shelves";
   facet = "all";
   filters = asLibrarySourceFilters(null);
   resourceId = null;
@@ -66944,6 +67392,23 @@ var LibraryView = class extends import_obsidian19.ItemView {
       folderSelection: this.folderSelection,
       folderLayout: this.folderLayout
     };
+  }
+  captureLocalState() {
+    return {
+      accessFilter: this.accessFilter,
+      homeMode: this.homeMode
+    };
+  }
+  restoreLocalState(saved) {
+    if (!saved || typeof saved !== "object") return;
+    const raw = saved;
+    if (typeof raw.accessFilter === "string") {
+      this.accessFilter = raw.accessFilter;
+    }
+    if (raw.homeMode === "shelves" || raw.homeMode === "all") {
+      this.homeMode = raw.homeMode;
+    }
+    this.render();
   }
   async onOpen() {
     this.applyState(
@@ -67046,38 +67511,40 @@ var LibraryView = class extends import_obsidian19.ItemView {
       }
       return;
     }
-    root.empty();
-    manifestFreshness(root, this.plugin.store);
-    root.addClass(
-      "los-root",
-      "los-library-view"
-    );
-    if (drawDesignScreen(this.plugin, "library", this)) return;
-    if (this.screen === "group") {
-      if (this.collection === "sources") {
-        this.renderSourceBrowser(root);
-      } else {
-        this.renderGroup(root);
+    withRenderFocus(root, () => {
+      root.empty();
+      manifestFreshness(root, this.plugin.store);
+      root.addClass(
+        "los-root",
+        "los-library-view"
+      );
+      if (drawDesignScreen(this.plugin, "library", this)) return;
+      if (this.screen === "group") {
+        if (this.collection === "sources") {
+          this.renderSourceBrowser(root);
+        } else {
+          this.renderGroup(root);
+        }
+        return;
       }
-      return;
-    }
-    if (this.screen === "source-detail") {
-      this.renderSourcePage(root);
-      return;
-    }
-    if (this.screen === "topic-pack-detail") {
-      this.renderTopicPackPage(root);
-      return;
-    }
-    if (this.screen === "catalogue-detail") {
-      this.renderCataloguePage(root);
-      return;
-    }
-    if (this.screen === "legacy-list") {
-      this.renderLegacyList(root);
-      return;
-    }
-    this.renderHome(root);
+      if (this.screen === "source-detail") {
+        this.renderSourcePage(root);
+        return;
+      }
+      if (this.screen === "topic-pack-detail") {
+        this.renderTopicPackPage(root);
+        return;
+      }
+      if (this.screen === "catalogue-detail") {
+        this.renderCataloguePage(root);
+        return;
+      }
+      if (this.screen === "legacy-list") {
+        this.renderLegacyList(root);
+        return;
+      }
+      this.renderHome(root);
+    });
   }
   sourceFilterValuesFor(source, dimension) {
     return sourceFilterValuesFor(this, source, dimension);
@@ -70114,7 +70581,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:fc7956a23ac27da103fbc7c24914118f35838b0986065f3e1eb9d3e3247432b7" : "unavailable";
+  return true ? "sha256:f5886f47ac332c03e6e14c08c791220aae7976868d6c3be367ad8c8bfd7b752b" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

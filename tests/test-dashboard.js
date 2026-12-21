@@ -30,6 +30,7 @@ const SUITE_NAMES = [
   'interface-designs',
   'study-desk-materials',
   'study-desk-atlas-completeness',
+  'study-desk-library-access',
 ];
 
 // A suite runs only when it is listed above: selectSuites() maps every name to
