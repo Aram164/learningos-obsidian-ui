@@ -59885,6 +59885,43 @@ function stageRuns(uses) {
   return `${used.length === 1 ? "Stage" : "Stages"} ${runs.join(", ")}`;
 }
 
+// src/features/unit/materials-state.ts
+var statesByHost = /* @__PURE__ */ new WeakMap();
+function materialsState(host, unitId) {
+  let states = statesByHost.get(host);
+  if (!states) {
+    states = /* @__PURE__ */ new Map();
+    statesByHost.set(host, states);
+  }
+  let state = states.get(unitId);
+  if (!state) {
+    state = { filter: NO_FILTER, open: /* @__PURE__ */ new Set(), folded: /* @__PURE__ */ new Map(), whole: /* @__PURE__ */ new Set(), stageOpen: /* @__PURE__ */ new Map(), stuck: /* @__PURE__ */ new Map(), folds: /* @__PURE__ */ new Set(), returnStageId: null };
+    states.set(unitId, state);
+  }
+  return state;
+}
+function setFilter(state, filter) {
+  state.filter = filter;
+  state.whole.clear();
+  state.folded.clear();
+}
+function openInStage(state, stageId) {
+  let open5 = state.stageOpen.get(stageId);
+  if (!open5) {
+    open5 = /* @__PURE__ */ new Set();
+    state.stageOpen.set(stageId, open5);
+  }
+  return open5;
+}
+function keepFold(fold, state, key, openNow = false) {
+  fold.open = openNow || state.folds.has(key);
+  if (fold.open) fold.setAttr("open", "");
+  fold.addEventListener("toggle", () => {
+    if (fold.open) state.folds.add(key);
+    else state.folds.delete(key);
+  });
+}
+
 // src/features/unit/lecture-materials.ts
 function lectureMaterialsFor(store, unit, durable, options) {
   const roles = /* @__PURE__ */ new Map();
@@ -60281,43 +60318,6 @@ function renderDetails(details, material, context, availability, opener2, compac
   if (!actionCount) actions.createSpan({ cls: "sd-quiet", text: "Nothing to open here yet; the details above say what is missing." });
 }
 
-// src/features/unit/materials-state.ts
-var statesByHost = /* @__PURE__ */ new WeakMap();
-function materialsState(host, unitId) {
-  let states = statesByHost.get(host);
-  if (!states) {
-    states = /* @__PURE__ */ new Map();
-    statesByHost.set(host, states);
-  }
-  let state = states.get(unitId);
-  if (!state) {
-    state = { filter: NO_FILTER, open: /* @__PURE__ */ new Set(), folded: /* @__PURE__ */ new Map(), whole: /* @__PURE__ */ new Set(), stageOpen: /* @__PURE__ */ new Map(), stuck: /* @__PURE__ */ new Map(), folds: /* @__PURE__ */ new Set() };
-    states.set(unitId, state);
-  }
-  return state;
-}
-function setFilter(state, filter) {
-  state.filter = filter;
-  state.whole.clear();
-  state.folded.clear();
-}
-function openInStage(state, stageId) {
-  let open5 = state.stageOpen.get(stageId);
-  if (!open5) {
-    open5 = /* @__PURE__ */ new Set();
-    state.stageOpen.set(stageId, open5);
-  }
-  return open5;
-}
-function keepFold(fold, state, key, openNow = false) {
-  fold.open = openNow || state.folds.has(key);
-  if (fold.open) fold.setAttr("open", "");
-  fold.addEventListener("toggle", () => {
-    if (fold.open) state.folds.add(key);
-    else state.folds.delete(key);
-  });
-}
-
 // src/designs/study-desk/lecture-materials.ts
 function lectureMaterialsFor2(view, unit, durable, options) {
   return lectureMaterialsFor(view.plugin.store, unit, durable, options);
@@ -60353,6 +60353,19 @@ function renderLectureMaterials(main, side, context) {
   });
   if (state.filter.stage !== null && !durable.stages[state.filter.stage]) setFilter(state, { ...state.filter, stage: null });
   const pinned = main.createDiv({ cls: "sd-mat-pinned" });
+  const returnIndex = state.returnStageId ? durable.stages.findIndex((row2) => row2.id === state.returnStageId) : -1;
+  const returnStage = returnIndex >= 0 ? durable.stages[returnIndex] : void 0;
+  if (returnStage) {
+    const returnStageId = returnStage.id;
+    const back = button(pinned, `\u2039 Back to Stage ${returnIndex + 1}: ${returnStage.title}`, () => {
+      view.recordStep?.();
+      state.returnStageId = null;
+      setUnitMode(view.leaf, unit.id, "session");
+      if (view.stageId === returnStageId) view.render();
+      else void view.selectStage(returnStageId);
+    }, "quiet");
+    back.addClass("sd-mat-return");
+  }
   const toolbar = pinned.createDiv({ cls: "sd-mat-toolbar", attr: { role: "search" } });
   const field2 = toolbar.createEl("label", { cls: "sd-mat-search" });
   icon(field2.createSpan({ cls: "sd-search-glyph" }), "search");
@@ -60386,10 +60399,16 @@ function renderLectureMaterials(main, side, context) {
     const numbers = columns.createDiv({ cls: "sd-dots", attr: { role: "group", "aria-label": "Material use by stage" } });
     durable.stages.forEach((stage, index) => {
       const current = stage.id === durable.currentStageId;
-      numbers.createSpan({ cls: `sd-mat-stage-number${current ? " is-current" : ""}`, text: String(index + 1), attr: {
-        title: stage.title,
-        ...current ? { "aria-current": "step" } : {}
-      } });
+      const viewing = state.filter.stage === index;
+      const roles = [current ? "current in your plan" : null, viewing ? "shown here" : null].filter(Boolean);
+      numbers.createSpan({
+        cls: `sd-mat-stage-number${current ? " is-current" : ""}${viewing ? " is-viewing" : ""}`,
+        text: String(index + 1),
+        attr: {
+          title: roles.length ? `${stage.title} \xB7 ${roles.join(" \xB7 ")}` : stage.title,
+          ...current ? { "aria-current": "step" } : {}
+        }
+      });
     });
   }
   const sheet = main.createDiv({ cls: "sd-sheet sd-mat-sheet" });
@@ -60751,8 +60770,20 @@ function materialsLine(stage) {
   return [plural(stage.resources.length, "material"), need ? `${need} required` : ""].filter(Boolean).join(" \xB7 ");
 }
 function showMode(context, mode) {
+  if (unitMode(context.view.leaf, context.unit.id) === "session") context.view.recordStep?.();
+  if (mode === "materials") materialsState(context.view.leaf, context.unit.id).returnStageId = null;
   setUnitMode(context.view.leaf, context.unit.id, mode);
   context.view.render();
+}
+function showStageMaterials(context) {
+  const { view, unit, durable, stage } = context;
+  view.recordStep?.();
+  const state = materialsState(view.leaf, unit.id);
+  const index = durable.stages.findIndex((row2) => row2.id === stage.id);
+  setFilter(state, { ...NO_FILTER, stage: index >= 0 ? index : null });
+  state.returnStageId = stage.id;
+  setUnitMode(view.leaf, unit.id, "materials");
+  view.render();
 }
 function crumbsFor(context, mode) {
   const { view, unit } = context;
@@ -60805,6 +60836,7 @@ function renderDeskUnit(view) {
   return true;
 }
 function openStage(context, stageId) {
+  context.view.recordStep?.();
   setUnitMode(context.view.leaf, context.unit.id, "session");
   if (context.stage.id === stageId) context.view.render();
   else void context.view.selectStage(stageId);
@@ -61031,7 +61063,7 @@ function renderSession(context) {
   const root = deskPage(view.contentEl, "session", view.plugin.store);
   const actions = deskHead(root, crumbsFor(context, "session"), view);
   button(actions, "All stages", () => showMode(context, "plan"), "quiet");
-  button(actions, "Materials", () => showMode(context, "materials"), "quiet");
+  button(actions, "Materials", () => showStageMaterials(context), "quiet");
   button(actions, "Add note", () => view.plugin.openUnitNote(unit.record, studyMap.record), "quiet");
   button(actions, "End session", () => view.plugin.reviewSessionEnd(), "quiet");
   const position = Math.max(studyMap.stages.findIndex((row2) => row2.id === stage.id), 0);
@@ -69325,7 +69357,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:669635e451609e6889e33ce2be7293adbdd9bccda80b16b8135dffabbab39c3a" : "unavailable";
+  return true ? "sha256:79426853eed5d1f68e66839ac3f0ea8cec4c31b25e5feb98e0137c8ec3e154bb" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
@@ -72622,6 +72654,7 @@ function renderArtifacts(view, root, unit) {
 
 // src/views/unit-view.ts
 var import_obsidian26 = require("obsidian");
+var UNIT_LOCAL = Symbol("unit-local-state");
 var UnitView = class extends import_obsidian26.ItemView {
   plugin;
   unitId;
@@ -72660,6 +72693,36 @@ var UnitView = class extends import_obsidian26.ItemView {
       this.unitId
     ) : null;
     this.stageId = requestedStageId ?? selectedStageId ?? this.stageId;
+    this.render();
+  }
+  recordStep = () => {
+    this.plugin.router.recordLocalStep(this.leaf);
+  };
+  /**
+   * #25: the unit pane's working state beside its route — which view of the
+   * lecture is showing (plan, session, materials, notes), the materials
+   * filter and the stage the materials were opened from — so Back and Forward
+   * return to it. Recorded progress is never part of this.
+   */
+  captureLocalState() {
+    if (!this.unitId) return void 0;
+    const materials = materialsState(this.leaf, this.unitId);
+    return {
+      [UNIT_LOCAL]: true,
+      unitId: this.unitId,
+      mode: unitMode(this.leaf, this.unitId),
+      filter: { ...materials.filter },
+      returnStageId: materials.returnStageId
+    };
+  }
+  restoreLocalState(state) {
+    if (!state || typeof state !== "object" || state[UNIT_LOCAL] !== true) return;
+    const local = state;
+    if (local.unitId !== this.unitId) return;
+    setUnitMode(this.leaf, local.unitId, local.mode);
+    const materials = materialsState(this.leaf, local.unitId);
+    setFilter(materials, { ...local.filter });
+    materials.returnStageId = local.returnStageId;
     this.render();
   }
   getState() {
@@ -73916,6 +73979,20 @@ var ApplicationRouter = class {
   }
   paneHistoryAvailable(leaf, direction) {
     return Boolean(this.paneHistories.get(leaf)?.[direction].length);
+  }
+  /**
+   * #25: record the pane's current place before a route-preserving local step
+   * (a unit's Session → Materials switch), so Back returns to it with its
+   * working state. Study Desk panes only; the persisted history is untouched.
+   */
+  recordLocalStep(leaf) {
+    if (!this.usesPaneDesign || !this.isActive() || !this.leafAttached(leaf)) return;
+    const entry = this.paneEntry(leaf);
+    if (!entry) return;
+    const history = this.paneHistories.get(leaf) ?? { back: [], forward: [] };
+    history.back = [...history.back, entry].slice(-50);
+    history.forward = [];
+    this.paneHistories.set(leaf, history);
   }
   async movePaneHistory(leaf, direction) {
     return this.enqueueNavigation(() => this.movePaneHistoryNow(leaf, direction));

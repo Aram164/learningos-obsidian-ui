@@ -10,7 +10,7 @@
  * Short lists read flat; larger lists keep their ranked purpose groups open.
  * A pinned toolbar and purpose index keep long menus navigable.
  */
-import { disclosure, icon } from '../../components';
+import { button, disclosure, icon } from '../../components';
 import { asRecords, asString } from '../../projection/readers';
 import { compareStrings } from '../../sorting';
 import { renderMaterialOverview } from '../../features/unit/materials';
@@ -38,6 +38,7 @@ import type { UnitScreenHost } from '../screens';
 import { availabilityOf, renderMaterialRow, renderStageDots, shortTitle, type MaterialRowContext } from './material-row';
 import { materialsState, setFilter, type MaterialsState } from './materials-state';
 import { sideGroup, textLink } from './parts';
+import { setUnitMode } from './unit-mode';
 
 export { lectureMaterialsFacts };
 
@@ -85,6 +86,20 @@ export function renderLectureMaterials(main: HTMLElement, side: HTMLElement, con
   if (state.filter.stage !== null && !durable.stages[state.filter.stage]) setFilter(state, { ...state.filter, stage: null });
 
   const pinned = main.createDiv({ cls: 'sd-mat-pinned' });
+  // #25: opened from a stage, the way back to that stage is one click away.
+  const returnIndex = state.returnStageId ? durable.stages.findIndex((row) => row.id === state.returnStageId) : -1;
+  const returnStage = returnIndex >= 0 ? durable.stages[returnIndex] : undefined;
+  if (returnStage) {
+    const returnStageId = returnStage.id;
+    const back = button(pinned, `‹ Back to Stage ${returnIndex + 1}: ${returnStage.title}`, () => {
+      view.recordStep?.();
+      state.returnStageId = null;
+      setUnitMode(view.leaf, unit.id, 'session');
+      if (view.stageId === returnStageId) view.render();
+      else void view.selectStage(returnStageId);
+    }, 'quiet');
+    back.addClass('sd-mat-return');
+  }
   const toolbar = pinned.createDiv({ cls: 'sd-mat-toolbar', attr: { role: 'search' } });
   const field = toolbar.createEl('label', { cls: 'sd-mat-search' });
   icon(field.createSpan({ cls: 'sd-search-glyph' }), 'search');
@@ -115,10 +130,19 @@ export function renderLectureMaterials(main: HTMLElement, side: HTMLElement, con
   } else {
     const numbers = columns.createDiv({ cls: 'sd-dots', attr: { role: 'group', 'aria-label': 'Material use by stage' } });
     durable.stages.forEach((stage, index) => {
+      // #25: the recorded plan position and the stage being viewed are
+      // different facts; mark them differently and say which is which.
       const current = stage.id === durable.currentStageId;
-      numbers.createSpan({ cls: `sd-mat-stage-number${current ? ' is-current' : ''}`, text: String(index + 1), attr: {
-        title: stage.title, ...(current ? { 'aria-current': 'step' } : {}),
-      } });
+      const viewing = state.filter.stage === index;
+      const roles = [current ? 'current in your plan' : null, viewing ? 'shown here' : null].filter(Boolean);
+      numbers.createSpan({
+        cls: `sd-mat-stage-number${current ? ' is-current' : ''}${viewing ? ' is-viewing' : ''}`,
+        text: String(index + 1),
+        attr: {
+          title: roles.length ? `${stage.title} · ${roles.join(' · ')}` : stage.title,
+          ...(current ? { 'aria-current': 'step' } : {}),
+        },
+      });
     });
   }
   const sheet = main.createDiv({ cls: 'sd-sheet sd-mat-sheet' });

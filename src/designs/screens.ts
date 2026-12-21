@@ -27,6 +27,8 @@ import type { WorkspaceLeaf } from 'obsidian';
 export interface DesignView {
   readonly contentEl: HTMLElement;
   readonly leaf: WorkspaceLeaf;
+  /** #25: remember this place in the pane history before a local step. */
+  readonly recordStep?: () => void;
 }
 
 export type NavScreenPlugin = Pick<

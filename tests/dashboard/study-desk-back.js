@@ -121,7 +121,87 @@ module.exports = async function run() {
   } finally {
     plugin.onunload();
   }
+  await stageMaterialsKeepTheStage();
 };
+
+/* Issue #25: Materials opened from a stage showed the whole lecture under the
+ * last lecture-wide search, the stage strip marked the plan's stage as if it
+ * were the one shown, and Back skipped the stage. */
+async function stageMaterialsKeepTheStage() {
+  heading('#25 Materials opened from a stage keep that stage, and Back returns to it');
+  const { richLecture } = require('./study-desk-materials');
+  const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk', pinHome: false }, patchManifest: richLecture });
+  try {
+    await plugin.nav.openUnit('unit-fixture-sad-l04');
+    const pane = app.workspace.getLeavesOfType(VIEW.unit)[0];
+    const view = () => app.workspace.getLeavesOfType(VIEW.unit)[0].view;
+    const root = () => view().contentEl;
+    const before = calls.envelopes.length;
+    const inSession = () => root().find('sd-book-spread').length === 1;
+    const inMaterials = () => root().find('sd-mat-toolbar').length === 1;
+    const marked = (cls) => root().find('sd-mat-stage-number').filter((node) => node.classes.has(cls)).map((node) => node.allText()).join();
+
+    // A lecture-wide search, left behind in the lecture's Materials tab.
+    root().findText('los-filter-tab', 'Materials').fire('click');
+    await waitFor(inMaterials);
+    const input = () => root().find('sd-mat-search-input')[0];
+    input().value = 'older'; input().fire('input');
+    await waitFor(() => root().findText('sd-mat-count', '1 of 9') !== null);
+    check('the lecture-wide Materials tab offers no stage to return to', root().find('sd-mat-return').length === 0);
+    root().findText('los-filter-tab', 'Stages').fire('click');
+    // Work on stage 3, then open its materials.
+    const stage3 = durableStageTitle(plugin, 2);
+    const head3 = () => root().find('sd-stop-head').find((node) => node.getAttribute('aria-label') === `Open stage: ${stage3}`);
+    await waitFor(() => Boolean(head3()));
+    head3().fire('click');
+    await waitFor(() => inSession() && view().stageId === 'stage-fixture-self-test');
+    root().findText('los-btn', 'Materials').fire('click');
+    await waitFor(inMaterials);
+    check('Materials from a stage show that stage, not the last lecture-wide search',
+      input().value === '' && marked('is-viewing') === '3' && root().findText('sd-mat-count', '9 of 9') === null,
+      `query=${input().value} viewing=${marked('is-viewing')}`);
+    check('the stage shown and the plan\u2019s current stage are marked differently',
+      marked('is-viewing') === '3' && marked('is-current') !== '3'
+      && root().find('sd-mat-stage-number').find((node) => node.classes.has('is-viewing')).getAttribute('title').includes('shown here'),
+      `current=${marked('is-current')}`);
+    const back = root().find('sd-mat-return')[0];
+    check('Materials opened from a stage name the way back to it',
+      back !== undefined && back.allText() === `\u2039 Back to Stage 3: ${stage3}`, back?.allText());
+
+    // Browser-style Back and Forward walk the same steps.
+    check('opening the stage\u2019s materials leaves a Back step', plugin.router.paneHistoryAvailable(pane, 'back'));
+    await plugin.router.movePaneHistory(pane, 'back');
+    await waitFor(() => inSession());
+    check('Back returns to the stage session that opened Materials',
+      inSession() && view().stageId === 'stage-fixture-self-test');
+    await plugin.router.movePaneHistory(pane, 'forward');
+    await waitFor(inMaterials);
+    check('Forward returns to that stage\u2019s materials, still scoped and still offering the way back',
+      marked('is-viewing') === '3' && root().find('sd-mat-return').length === 1);
+
+    // The explicit way back.
+    root().find('sd-mat-return')[0].fire('click');
+    await waitFor(() => inSession());
+    check('the return action opens the stage session', inSession() && view().stageId === 'stage-fixture-self-test');
+    await plugin.router.movePaneHistory(pane, 'back');
+    await waitFor(inMaterials);
+    check('Back from the return action goes to the stage\u2019s materials again', marked('is-viewing') === '3');
+
+    // The lecture's own Materials tab is lecture-wide again: no stage to return to.
+    root().findText('los-filter-tab', 'Stages').fire('click');
+    await waitFor(() => !inMaterials());
+    root().findText('los-filter-tab', 'Materials').fire('click');
+    await waitFor(inMaterials);
+    check('the lecture\u2019s own Materials tab drops the stage return', root().find('sd-mat-return').length === 0);
+    check('browsing stages and materials writes nothing to Core', calls.envelopes.length === before);
+  } finally {
+    plugin.onunload();
+  }
+}
+
+function durableStageTitle(plugin, index) {
+  return plugin.store.mapForUnit('unit-fixture-sad-l04').stages[index].title;
+}
 
 function asFilters() {
   return { domain: '', topic: '', purpose: '', form: '', use: '' };

@@ -18,6 +18,8 @@ export interface MaterialsState {
   readonly stuck: Map<string, PurposeKey>;
   /** Folded lines the learner opened so a redraw keeps them open. */
   readonly folds: Set<string>;
+  /** #25: the stage the materials were opened from, for an explicit way back. */
+  returnStageId: string | null;
 }
 
 const statesByHost = new WeakMap<object, Map<string, MaterialsState>>();
@@ -30,7 +32,7 @@ export function materialsState(host: object, unitId: string): MaterialsState {
   }
   let state = states.get(unitId);
   if (!state) {
-    state = { filter: NO_FILTER, open: new Set(), folded: new Map(), whole: new Set(), stageOpen: new Map(), stuck: new Map(), folds: new Set() };
+    state = { filter: NO_FILTER, open: new Set(), folded: new Map(), whole: new Set(), stageOpen: new Map(), stuck: new Map(), folds: new Set(), returnStageId: null };
     states.set(unitId, state);
   }
   return state;

@@ -895,6 +895,9 @@ body.los-ui-study-desk {
   .sd-mat-stage-head { display: flex; justify-content: flex-end; align-items: center; min-height: 24px; padding-right: calc(20px + var(--sd-mrow-end)); }
   .sd-mat-stage-number { display: grid; place-items: center; flex: none; width: 12px; height: 15px; color: var(--los-ink-faint); font-size: 10px; font-variant-numeric: tabular-nums; }
   .sd-mat-stage-number.is-current { border-radius: 50%; outline: 1px solid var(--los-accent); color: var(--los-accent-strong); font-weight: 700; }
+  /* #25: the stage being shown is filled; the plan's current stage keeps its ring. */
+  .sd-mat-stage-number.is-viewing { border-radius: 50%; background: var(--los-accent-wash); color: var(--los-accent-strong); font-weight: 700; }
+  .sd-mat-return { margin-block-end: 4px; }
   .sd-mat-search {
     display: flex;
     flex: 0 1 280px;

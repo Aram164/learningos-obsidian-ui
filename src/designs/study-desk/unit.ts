@@ -12,6 +12,8 @@ import type { UnitScreenHost } from '../screens';
 import { chevron, deskHead, deskPage, deskRow, labelControl, moduleName, sideGroup, stageBars, textLink, unitLabel } from './parts';
 import { orderedUnits } from './study-work';
 import { setUnitMode, unitMode } from './unit-mode';
+import { materialsState, setFilter } from './materials-state';
+import { NO_FILTER } from '../../features/unit/material-purpose';
 import { lectureMaterialsFacts, lectureMaterialsFor, renderLectureMaterials } from './lecture-materials';
 import { renderSessionMaterials, renderStageMaterialList, type StageMaterialsContext } from './stage-materials';
 import type { LectureMaterial } from '../../features/unit/material-purpose';
@@ -38,8 +40,29 @@ function materialsLine(stage: StageRecordView): string {
 }
 
 function showMode(context: UnitContext, mode: 'plan' | 'materials' | 'notes') {
+  // #25: leaving a stage session is a step Back returns to. Switching the
+  // lecture's own tabs (Stages, Materials, Notes) is not: it stays one place.
+  if (unitMode(context.view.leaf, context.unit.id) === 'session') context.view.recordStep?.();
+  // The lecture-wide Materials view is not "opened from a stage".
+  if (mode === 'materials') materialsState(context.view.leaf, context.unit.id).returnStageId = null;
   setUnitMode(context.view.leaf, context.unit.id, mode);
   context.view.render();
+}
+
+/**
+ * #25: Materials opened from a stage show that stage's materials (required
+ * sources first, never hidden by a lecture-wide search) and keep a way back
+ * to the stage. The lecture-wide filter is untouched by recorded progress.
+ */
+function showStageMaterials(context: UnitContext): void {
+  const { view, unit, durable, stage } = context;
+  view.recordStep?.();
+  const state = materialsState(view.leaf, unit.id);
+  const index = durable.stages.findIndex((row) => row.id === stage.id);
+  setFilter(state, { ...NO_FILTER, stage: index >= 0 ? index : null });
+  state.returnStageId = stage.id;
+  setUnitMode(view.leaf, unit.id, 'materials');
+  view.render();
 }
 
 function crumbsFor(context: UnitContext, mode: 'plan' | 'materials' | 'notes' | 'session') {
@@ -94,6 +117,7 @@ export function renderDeskUnit(view: UnitScreenHost): boolean {
 /* ─────────────────────────────── the study plan ─────────────────────────── */
 
 function openStage(context: UnitContext, stageId: string): void {
+  context.view.recordStep?.();
   setUnitMode(context.view.leaf, context.unit.id, 'session');
   if (context.stage.id === stageId) context.view.render();
   else void context.view.selectStage(stageId);
@@ -339,7 +363,7 @@ function renderSession(context: UnitContext): void {
   const root = deskPage(view.contentEl, 'session', view.plugin.store);
   const actions = deskHead(root, crumbsFor(context, 'session'), view);
   button(actions, 'All stages', () => showMode(context, 'plan'), 'quiet');
-  button(actions, 'Materials', () => showMode(context, 'materials'), 'quiet');
+  button(actions, 'Materials', () => showStageMaterials(context), 'quiet');
   button(actions, 'Add note', () => view.plugin.openUnitNote(unit.record, studyMap.record), 'quiet');
   button(actions, 'End session', () => view.plugin.reviewSessionEnd(), 'quiet');
 

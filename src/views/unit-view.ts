@@ -9,6 +9,11 @@ import {
 import { VIEW_UNIT } from '../constants';
 import { TemporaryStudySequence } from '../features/unit/sequence';
 import { drawDesignScreen } from '../designs/registry';
+import { setUnitMode, unitMode, type UnitMode } from '../designs/study-desk/unit-mode';
+import { materialsState, setFilter } from '../features/unit/materials-state';
+import type { MaterialFilter } from '../features/unit/material-purpose';
+
+const UNIT_LOCAL = Symbol('unit-local-state');
 
 import {
   UnitRecordView,
@@ -91,6 +96,37 @@ export class UnitView extends ItemView {
       ?? selectedStageId
       ?? this.stageId;
 
+    this.render();
+  }
+
+  readonly recordStep = (): void => { this.plugin.router.recordLocalStep(this.leaf); };
+
+  /**
+   * #25: the unit pane's working state beside its route — which view of the
+   * lecture is showing (plan, session, materials, notes), the materials
+   * filter and the stage the materials were opened from — so Back and Forward
+   * return to it. Recorded progress is never part of this.
+   */
+  captureLocalState(): unknown {
+    if (!this.unitId) return undefined;
+    const materials = materialsState(this.leaf, this.unitId);
+    return {
+      [UNIT_LOCAL]: true,
+      unitId: this.unitId,
+      mode: unitMode(this.leaf, this.unitId),
+      filter: { ...materials.filter },
+      returnStageId: materials.returnStageId,
+    };
+  }
+
+  restoreLocalState(state: unknown): void {
+    if (!state || typeof state !== 'object' || (state as Record<symbol, unknown>)[UNIT_LOCAL] !== true) return;
+    const local = state as { unitId: string; mode: UnitMode; filter: MaterialFilter; returnStageId: string | null };
+    if (local.unitId !== this.unitId) return;
+    setUnitMode(this.leaf, local.unitId, local.mode);
+    const materials = materialsState(this.leaf, local.unitId);
+    setFilter(materials, { ...local.filter });
+    materials.returnStageId = local.returnStageId;
     this.render();
   }
 

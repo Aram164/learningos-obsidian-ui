@@ -557,6 +557,21 @@ export class ApplicationRouter {
     return Boolean(this.paneHistories.get(leaf)?.[direction].length);
   }
 
+  /**
+   * #25: record the pane's current place before a route-preserving local step
+   * (a unit's Session → Materials switch), so Back returns to it with its
+   * working state. Study Desk panes only; the persisted history is untouched.
+   */
+  recordLocalStep(leaf: RouterLeaf): void {
+    if (!this.usesPaneDesign || !this.isActive() || !this.leafAttached(leaf)) return;
+    const entry = this.paneEntry(leaf);
+    if (!entry) return;
+    const history = this.paneHistories.get(leaf) ?? { back: [], forward: [] };
+    history.back = [...history.back, entry].slice(-50);
+    history.forward = [];
+    this.paneHistories.set(leaf, history);
+  }
+
   async movePaneHistory(leaf: RouterLeaf, direction: 'back' | 'forward'): Promise<void> {
     return this.enqueueNavigation(() => this.movePaneHistoryNow(leaf, direction));
   }
