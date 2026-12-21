@@ -57608,7 +57608,7 @@ function renderAllSourcesBody(root, view, all) {
     });
     const tally2 = view.sourceFilterTally(accessPool, dimension);
     select2.createEl("option", {
-      text: `All ${label.toLocaleLowerCase()}`,
+      text: `All ${foldCase(label)}`,
       attr: { value: "" }
     });
     const ordered = [...tally2.entries()].sort((left, right) => compareStrings(view.sourceFilterLabel(dimension, left[0]), view.sourceFilterLabel(dimension, right[0])));
@@ -71545,7 +71545,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:de9555d52a120cadfce898989fa5b575b57b01a78995760458122da8d9074ef1" : "unavailable";
+  return true ? "sha256:5cbc2a08b1b1333364553e777591757ceda4687b190d5510d0e2e062bb40f9cc" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

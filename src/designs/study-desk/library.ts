@@ -242,7 +242,7 @@ function renderAllSourcesBody(
     });
     const tally = view.sourceFilterTally(accessPool, dimension);
     select.createEl('option', {
-      text: `All ${label.toLocaleLowerCase()}`,
+      text: `All ${foldCase(label)}`,
       attr: { value: '' },
     });
     const ordered = [...tally.entries()].sort((left, right) =>

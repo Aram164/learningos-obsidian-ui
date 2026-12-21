@@ -8028,6 +8028,8 @@ body.los-ui-study-desk {
   .sd-notes-search { flex: 1 1 240px; max-width: 440px; }
   .sd-notes-quick-auth { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .sd-notes-quick-pill { font-size: 12px; padding: 4px 10px; }
+  .sd-notes-list { max-height: none; overflow: visible; gap: 0; }
+  .sd-notes-preview { max-height: none; overflow: visible; position: sticky; top: 12px; }
   .sd-notes-section { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
   .sd-notes-section-head { display: flex; align-items: baseline; gap: 8px; }
   .sd-notes-section-head .sd-heading { margin: 0; }
@@ -8035,24 +8037,34 @@ body.los-ui-study-desk {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 4px 10px 4px 4px;
+    padding: 2px 10px 2px 4px;
+    background: transparent;
+    border: none;
+    border-radius: 0;
     border-bottom: 1px solid var(--los-rule);
   }
   .sd-notes-row:last-child { border-bottom: none; }
-  .sd-notes-row.is-selected { background: var(--los-accent-wash); }
+  .sd-notes-row.is-selected {
+    background: var(--los-accent-wash);
+    border-color: transparent;
+    border-bottom: 1px solid var(--los-rule);
+  }
+  .sd-notes-row.is-selected:last-child { border-bottom: none; }
   .sd-notes-row.is-fragment { padding-left: 16px; }
   .sd-notes-row-select {
     flex: 1 1 auto;
     min-width: 0;
-    text-align: left;
-    display: flex;
+    flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    text-align: left;
+    gap: 10px;
     border: none;
+    box-shadow: none;
     background: transparent;
-    padding: 8px 10px;
+    padding: 9px 10px;
   }
+  .sd-notes-row-select:hover { background: transparent; border-color: transparent; }
   .sd-notes-row-excerpt {
     display: block;
     margin-top: 3px;
@@ -8062,6 +8074,8 @@ body.los-ui-study-desk {
   }
   .sd-notes-match-reason {
     display: inline-block;
+    align-self: flex-start;
+    width: fit-content;
     margin-top: 4px;
     padding: 1px 8px;
     border-radius: 99px;
@@ -8072,6 +8086,7 @@ body.los-ui-study-desk {
   }
   .sd-notes-previewing {
     flex: none;
+    white-space: nowrap;
     font-size: 11px;
     font-weight: 600;
     color: var(--los-accent);
@@ -8088,6 +8103,7 @@ body.los-ui-study-desk {
     gap: 10px;
     padding: 10px 14px;
     border: none;
+    box-shadow: none;
     background: transparent;
   }
   .sd-notes-group-state { flex: none; font-size: 12px; color: var(--los-ink-soft); }
