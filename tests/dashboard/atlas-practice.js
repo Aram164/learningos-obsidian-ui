@@ -283,9 +283,10 @@ module.exports = async function run() {
     }
     const postRefusalDom = browserDom(view.contentEl);
     const conflictSubmit = postRefusalDom.findText('los-btn', 'Confirm and record');
-    check('STALE_SNAPSHOT refusal disables Confirm and record and offers reload',
+    check('STALE_SNAPSHOT refusal disables Confirm and record and offers a views refresh, not a repeat read (#29)',
       Boolean(conflictSubmit?.disabled)
-      && Boolean(postRefusalDom.findText('los-btn', 'Reload practice items')));
+      && Boolean(postRefusalDom.findText('los-btn', 'Refresh views and reload items'))
+      && !postRefusalDom.findText('los-btn', 'Reload practice items'));
     postRefusalDom.findText('los-btn', 'Edit')?.fire('click');
     browserDom(view.contentEl).findText('los-btn', 'Discard draft')?.fire('click');
     browserDom(view.contentEl).find('los-atlas-practice-form')[0]?.fire('keydown', { key: 'Escape' });

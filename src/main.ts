@@ -958,6 +958,13 @@ export class LearningOSUI extends Plugin implements AppSurface {
       store: this.store,
       gateway: this.gateway,
       newVerificationIdentity: () => newGatewayIdentity('practice.verification.record'),
+      // #29: rebuild views + reload the store so a practice read can retry
+      // against a current snapshot. A view refresh, never a canonical write.
+      refreshProjection: () => this.gateway.enqueue(async () => {
+        this.gateway.assertLifecycleActive();
+        await this.gateway.call(['generate'], { expectJson: false });
+        await this.reloadStore();
+      }),
       recoveryBlocked: () => this.recoveryBlocked,
       gatewayRecoveryState: () => this.gatewayRecoveryState(),
       mutate: (action) => this.mutate(action),

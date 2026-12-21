@@ -71,6 +71,8 @@ export interface ItemFormState {
   removed: boolean;
   lastItem: PracticeItem | null;
   reconcileDeferred: boolean;
+  /** #29: the last refusal was a projection conflict, so recovery must rebuild the views first. */
+  refusedStale?: boolean;
 }
 
 export interface NotePracticeState {
@@ -84,6 +86,14 @@ export interface NotePracticeState {
   loadGeneration: number;
   loadError: string | null;
   loadErrorAfterRecord: boolean;
+  /**
+   * #29: the load failed because the projection is behind the canonical files
+   * (Core STALE_SNAPSHOT, or a stale/missing store snapshot). Retrying with the
+   * same store snapshot repeats the refusal, so recovery rebuilds views first.
+   */
+  loadErrorStale: boolean;
+  /** True while `refreshAndReload` rebuilds the views before retrying. */
+  refreshing: boolean;
   recordedNotice: boolean;
   pendingFocusItemId: string | null;
   skippedOpen: boolean;
@@ -103,6 +113,11 @@ export interface PracticeSessionHost {
     ): Promise<unknown>;
   };
   readonly newVerificationIdentity?: () => VerificationIdentity;
+  /**
+   * #29: rebuild the projection (`generate`) and reload the store, so the next
+   * read carries a current snapshot. Throws when the rebuild fails.
+   */
+  readonly refreshProjection?: () => Promise<void>;
   readonly recoveryBlocked: () => boolean;
   readonly gatewayRecoveryState: () => GatewayRecoveryState;
   readonly mutate: <T>(action: () => T | PromiseLike<T>) => Promise<T>;
@@ -208,6 +223,8 @@ export class PracticeSessionStore {
         loadGeneration: 0,
         loadError: null,
         loadErrorAfterRecord: false,
+        loadErrorStale: false,
+        refreshing: false,
         recordedNotice: false,
         pendingFocusItemId: null,
         skippedOpen: false,
@@ -307,11 +324,51 @@ export class PracticeSessionStore {
       state.contextUnavailable = true;
       state.loadError = 'Rebuild the current views before reviewing practice.';
       state.loadErrorAfterRecord = false;
+      state.loadErrorStale = true;
       return;
     }
 
     if (!state.loading) {
       void this.loadNote(noteId, { force: false });
+    }
+  }
+
+  /** True when the host can rebuild the views for `refreshAndReload`. */
+  get canRefreshProjection(): boolean {
+    return typeof this.host.refreshProjection === 'function';
+  }
+
+  /**
+   * #29 recovery after a stale-snapshot refusal: rebuild the views, reload the
+   * store, then load once against the new snapshot. The snapshot guard stays:
+   * nothing is submitted or replayed, drafts are kept, and a load that is
+   * still stale stops with an explanation instead of looping.
+   */
+  async refreshAndReload(noteId: string): Promise<void> {
+    const state = this.noteState(noteId);
+    const refresh = this.host.refreshProjection;
+    if (!refresh || state.refreshing || state.loading || this.hasSubmittingItem(state)) return;
+    state.refreshing = true;
+    this.notify(noteId);
+    let rebuilt = false;
+    try {
+      await refresh();
+      rebuilt = true;
+    } catch (error: unknown) {
+      if (!this.host.isLifecycleActive()) return;
+      state.loadError = `The views could not be rebuilt: ${errorMessage(error)} Open Diagnostics for details.`;
+      state.loadErrorStale = true;
+      state.loadErrorAfterRecord = false;
+    } finally {
+      state.refreshing = false;
+      if (this.host.isLifecycleActive()) this.notify(noteId);
+    }
+    if (!rebuilt || !this.host.isLifecycleActive()) return;
+    await this.loadNote(noteId, { force: true });
+    if (state.loadError !== null && state.loadErrorStale) {
+      state.loadError = 'The study records changed again while the views were rebuilt. '
+        + 'Wait until other LearningOS work finishes, then refresh again.';
+      this.notify(noteId);
     }
   }
 
@@ -355,6 +412,7 @@ export class PracticeSessionStore {
         state.contextUnavailable = false;
         state.loadError = null;
         state.loadErrorAfterRecord = false;
+        state.loadErrorStale = false;
         state.recordedNotice = recorded;
         if (recorded) state.pendingFocusItemId = options.focusItemId ?? '';
       } catch (error: unknown) {
@@ -366,6 +424,9 @@ export class PracticeSessionStore {
         }
         state.contextUnavailable = state.context !== null;
         state.loadError = errorMessage(error);
+        state.loadErrorStale = isProjectionConflict(error)
+          || this.host.store.stale
+          || !this.host.store.snapshotId;
         state.loadErrorAfterRecord = recorded;
         state.recordedNotice = recorded;
         state.pendingFocusItemId = null;
@@ -738,10 +799,12 @@ export class PracticeSessionStore {
         form.phase = 'refused';
         form.prepared = null;
         form.pendingIdentity = null;
+        form.refusedStale = true;
         form.outcome = `Not recorded: ${errorMessage(error)} Reload practice items and preview again before recording.`;
       } else {
         form.phase = 'refused';
         form.pendingIdentity = null;
+        form.refusedStale = false;
         form.outcome = `Not recorded: ${errorMessage(error)} Your draft is kept; choose Edit to change it.`;
       }
       if (deferred && state.context) {

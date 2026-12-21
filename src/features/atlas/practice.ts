@@ -389,9 +389,17 @@ function renderVerification(parent: HTMLElement, ctx: ItemContext): Verification
     if (formState.phase === 'uncertain') {
       button(actions, 'Open Diagnostics', () => { void plugin.nav.openDiagnostics(); }, 'quiet');
     } else if (formState.phase === 'refused' && !formState.prepared) {
-      button(actions, 'Reload practice items', () => {
-        void plugin.practiceState.loadNote(noteId, { force: true });
-      }, 'quiet');
+      // #29: after a stale-snapshot refusal the store snapshot is the stale
+      // one, so a plain reload repeats the refusal; rebuild the views first.
+      if (formState.refusedStale && plugin.practiceState.canRefreshProjection) {
+        button(actions, 'Refresh views and reload items', () => {
+          void plugin.practiceState.refreshAndReload(noteId);
+        }, 'quiet');
+      } else {
+        button(actions, 'Reload practice items', () => {
+          void plugin.practiceState.loadNote(noteId, { force: true });
+        }, 'quiet');
+      }
     }
     // Reading comes before the irreversible action: focus the summary, never
     // the button that records (UI audit PRA-10).
@@ -724,7 +732,14 @@ export function renderPracticeReview(parent: HTMLElement, plugin: PracticePlugin
   const renderResult = () => {
     result.empty();
     const state = plugin.practiceState.noteState(noteId);
-    loadButton.disabled = state.loading;
+    loadButton.disabled = state.loading || state.refreshing;
+    // #29: one clear recovery action — the failure panel owns it while shown.
+    loadButton.hidden = state.loadError !== null && !state.loading && !state.refreshing;
+
+    if (state.refreshing) {
+      result.createEl('p', { cls: 'los-micro', text: 'Rebuilding the views, then loading current practice items…' });
+      return;
+    }
 
     if (state.loading) {
       result.createEl('p', {
@@ -737,12 +752,26 @@ export function renderPracticeReview(parent: HTMLElement, plugin: PracticePlugin
     const hasError = state.loadError !== null;
     if (hasError) {
       const failure = result.createDiv({ cls: 'los-atlas-practice-failure', attr: { role: 'alert' } });
-      failure.createEl('p', {
-        text: `${state.loadErrorAfterRecord ? 'Verification recorded. ' : ''}Practice items could not be loaded: ${state.loadError}`,
-      });
-      button(failure, 'Try again', () => {
-        void plugin.practiceState.loadNote(noteId, { force: true });
-      }, 'quiet');
+      const recordedPrefix = state.loadErrorAfterRecord ? 'Verification recorded. ' : '';
+      if (state.loadErrorStale && plugin.practiceState.canRefreshProjection) {
+        // #29: retrying against the same snapshot cannot succeed. Say why in
+        // plain words, keep Core's reason available, and offer the one action
+        // that can: rebuild the views, then load against the new snapshot.
+        failure.createEl('p', {
+          text: `${recordedPrefix}The study records changed since these views were built, so the questions shown could be out of date.`,
+        });
+        failure.createEl('p', { cls: 'los-micro', text: `Details: ${state.loadError}` });
+        button(failure, 'Refresh views and try again', () => {
+          void plugin.practiceState.refreshAndReload(noteId);
+        }, 'quiet');
+      } else {
+        failure.createEl('p', {
+          text: `${recordedPrefix}Practice items could not be loaded: ${state.loadError}`,
+        });
+        button(failure, 'Try again', () => {
+          void plugin.practiceState.loadNote(noteId, { force: true });
+        }, 'quiet');
+      }
     }
 
     const context = state.context;

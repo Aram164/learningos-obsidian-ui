@@ -15,6 +15,7 @@ const SUITE_NAMES = [
   'atlas-browser',
   'atlas-parity',
   'atlas-practice',
+  'practice-stale-recovery',
   'active-leaf-navigation',
   'library-capture',
   'study-surfaces',

@@ -42167,6 +42167,8 @@ var PracticeSessionStore = class {
         loadGeneration: 0,
         loadError: null,
         loadErrorAfterRecord: false,
+        loadErrorStale: false,
+        refreshing: false,
         recordedNotice: false,
         pendingFocusItemId: null,
         skippedOpen: false,
@@ -42255,10 +42257,47 @@ var PracticeSessionStore = class {
       state.contextUnavailable = true;
       state.loadError = "Rebuild the current views before reviewing practice.";
       state.loadErrorAfterRecord = false;
+      state.loadErrorStale = true;
       return;
     }
     if (!state.loading) {
       void this.loadNote(noteId, { force: false });
+    }
+  }
+  /** True when the host can rebuild the views for `refreshAndReload`. */
+  get canRefreshProjection() {
+    return typeof this.host.refreshProjection === "function";
+  }
+  /**
+   * #29 recovery after a stale-snapshot refusal: rebuild the views, reload the
+   * store, then load once against the new snapshot. The snapshot guard stays:
+   * nothing is submitted or replayed, drafts are kept, and a load that is
+   * still stale stops with an explanation instead of looping.
+   */
+  async refreshAndReload(noteId) {
+    const state = this.noteState(noteId);
+    const refresh = this.host.refreshProjection;
+    if (!refresh || state.refreshing || state.loading || this.hasSubmittingItem(state)) return;
+    state.refreshing = true;
+    this.notify(noteId);
+    let rebuilt = false;
+    try {
+      await refresh();
+      rebuilt = true;
+    } catch (error) {
+      if (!this.host.isLifecycleActive()) return;
+      state.loadError = `The views could not be rebuilt: ${errorMessage(error)} Open Diagnostics for details.`;
+      state.loadErrorStale = true;
+      state.loadErrorAfterRecord = false;
+    } finally {
+      state.refreshing = false;
+      if (this.host.isLifecycleActive()) this.notify(noteId);
+    }
+    if (!rebuilt || !this.host.isLifecycleActive()) return;
+    await this.loadNote(noteId, { force: true });
+    if (state.loadError !== null && state.loadErrorStale) {
+      state.loadError = "The study records changed again while the views were rebuilt. Wait until other LearningOS work finishes, then refresh again.";
+      this.notify(noteId);
     }
   }
   async loadNote(noteId, options = {}) {
@@ -42293,6 +42332,7 @@ var PracticeSessionStore = class {
         state.contextUnavailable = false;
         state.loadError = null;
         state.loadErrorAfterRecord = false;
+        state.loadErrorStale = false;
         state.recordedNotice = recorded;
         if (recorded) state.pendingFocusItemId = options.focusItemId ?? "";
       } catch (error) {
@@ -42304,6 +42344,7 @@ var PracticeSessionStore = class {
         }
         state.contextUnavailable = state.context !== null;
         state.loadError = errorMessage(error);
+        state.loadErrorStale = isProjectionConflict(error) || this.host.store.stale || !this.host.store.snapshotId;
         state.loadErrorAfterRecord = recorded;
         state.recordedNotice = recorded;
         state.pendingFocusItemId = null;
@@ -42590,10 +42631,12 @@ var PracticeSessionStore = class {
         form.phase = "refused";
         form.prepared = null;
         form.pendingIdentity = null;
+        form.refusedStale = true;
         form.outcome = `Not recorded: ${errorMessage(error)} Reload practice items and preview again before recording.`;
       } else {
         form.phase = "refused";
         form.pendingIdentity = null;
+        form.refusedStale = false;
         form.outcome = `Not recorded: ${errorMessage(error)} Your draft is kept; choose Edit to change it.`;
       }
       if (deferred && state.context) {
@@ -42905,9 +42948,15 @@ function renderVerification(parent, ctx) {
         void plugin.nav.openDiagnostics();
       }, "quiet");
     } else if (formState.phase === "refused" && !formState.prepared) {
-      button(actions, "Reload practice items", () => {
-        void plugin.practiceState.loadNote(noteId, { force: true });
-      }, "quiet");
+      if (formState.refusedStale && plugin.practiceState.canRefreshProjection) {
+        button(actions, "Refresh views and reload items", () => {
+          void plugin.practiceState.refreshAndReload(noteId);
+        }, "quiet");
+      } else {
+        button(actions, "Reload practice items", () => {
+          void plugin.practiceState.loadNote(noteId, { force: true });
+        }, "quiet");
+      }
     }
     if (focusHeading) heading.focus?.();
   };
@@ -43197,7 +43246,12 @@ function renderPracticeReview(parent, plugin, note) {
   const renderResult = () => {
     result.empty();
     const state = plugin.practiceState.noteState(noteId);
-    loadButton.disabled = state.loading;
+    loadButton.disabled = state.loading || state.refreshing;
+    loadButton.hidden = state.loadError !== null && !state.loading && !state.refreshing;
+    if (state.refreshing) {
+      result.createEl("p", { cls: "los-micro", text: "Rebuilding the views, then loading current practice items\u2026" });
+      return;
+    }
     if (state.loading) {
       result.createEl("p", {
         cls: "los-micro",
@@ -43208,12 +43262,23 @@ function renderPracticeReview(parent, plugin, note) {
     const hasError = state.loadError !== null;
     if (hasError) {
       const failure = result.createDiv({ cls: "los-atlas-practice-failure", attr: { role: "alert" } });
-      failure.createEl("p", {
-        text: `${state.loadErrorAfterRecord ? "Verification recorded. " : ""}Practice items could not be loaded: ${state.loadError}`
-      });
-      button(failure, "Try again", () => {
-        void plugin.practiceState.loadNote(noteId, { force: true });
-      }, "quiet");
+      const recordedPrefix = state.loadErrorAfterRecord ? "Verification recorded. " : "";
+      if (state.loadErrorStale && plugin.practiceState.canRefreshProjection) {
+        failure.createEl("p", {
+          text: `${recordedPrefix}The study records changed since these views were built, so the questions shown could be out of date.`
+        });
+        failure.createEl("p", { cls: "los-micro", text: `Details: ${state.loadError}` });
+        button(failure, "Refresh views and try again", () => {
+          void plugin.practiceState.refreshAndReload(noteId);
+        }, "quiet");
+      } else {
+        failure.createEl("p", {
+          text: `${recordedPrefix}Practice items could not be loaded: ${state.loadError}`
+        });
+        button(failure, "Try again", () => {
+          void plugin.practiceState.loadNote(noteId, { force: true });
+        }, "quiet");
+      }
     }
     const context = state.context;
     if (!context) return;
@@ -69176,7 +69241,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:3e87b212f08f3817336203845d630471ca8c5ae2aac8fb430fc52170ef5954d1" : "unavailable";
+  return true ? "sha256:c6afb4f83eed071a3d47f9cf1433ac958e86b34a23852d4e9f80b52f524d8b5c" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
@@ -76818,6 +76883,13 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
       store: this.store,
       gateway: this.gateway,
       newVerificationIdentity: () => newGatewayIdentity("practice.verification.record"),
+      // #29: rebuild views + reload the store so a practice read can retry
+      // against a current snapshot. A view refresh, never a canonical write.
+      refreshProjection: () => this.gateway.enqueue(async () => {
+        this.gateway.assertLifecycleActive();
+        await this.gateway.call(["generate"], { expectJson: false });
+        await this.reloadStore();
+      }),
       recoveryBlocked: () => this.recoveryBlocked,
       gatewayRecoveryState: () => this.gatewayRecoveryState(),
       mutate: (action) => this.mutate(action),
