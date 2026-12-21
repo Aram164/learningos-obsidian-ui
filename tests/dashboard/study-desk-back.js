@@ -76,7 +76,35 @@ module.exports = async function run() {
     check('Back from a concept found by alias returns to the Atlas search, not the earlier Library page',
       plugin.router.snapshot().current.name === 'atlas' && atlas().query === 'conditional'
       && root().find('sd-atlas-search-input')[0]?.value === 'conditional');
+
+    // #30: Back from a source opened in All sources returns to All sources with its filter.
+    heading('#30 Library Back returns to All sources and Curated packs, never the legacy list');
+    await plugin.nav.openLibraryHome('sources', 'fixture', { ...asFilters(), form: 'book' });
+    const library = () => app.workspace.getLeavesOfType(VIEW.library)[0];
+    await waitFor(() => plugin.router.snapshot().current.name === 'library-home');
+    await plugin.nav.openSourceDetail('source-fixture-book');
+    await waitFor(() => plugin.router.snapshot().current.name === 'source-detail');
+    await plugin.router.movePaneHistory(library(), 'back');
+    await waitFor(() => plugin.router.snapshot().current.name !== 'source-detail');
+    const afterSource = plugin.router.snapshot().current;
+    check('Back from a source returns to All sources with its query and filter',
+      afterSource.name === 'library-home' && afterSource.collection === 'sources'
+      && afterSource.query === 'fixture' && afterSource.filters?.form === 'book');
+
+    await plugin.nav.openLibraryHome('topic-packs');
+    await waitFor(() => plugin.router.snapshot().current.collection === 'topic-packs');
+    await plugin.nav.openTopicPackDetail('fixture-evaluation-pack');
+    await waitFor(() => plugin.router.snapshot().current.name === 'topic-pack-detail');
+    browserDom(library().view.contentEl).findText('los-btn', '‹ Topic Packs').fire('click');
+    await waitFor(() => plugin.router.snapshot().current.name !== 'topic-pack-detail');
+    const afterPack = plugin.router.snapshot().current;
+    check('‹ Topic Packs returns to Curated packs, not Note records',
+      afterPack.name === 'library-home' && afterPack.collection === 'topic-packs');
   } finally {
     plugin.onunload();
   }
 };
+
+function asFilters() {
+  return { domain: '', topic: '', purpose: '', form: '', use: '' };
+}

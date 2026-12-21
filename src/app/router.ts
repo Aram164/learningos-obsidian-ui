@@ -306,6 +306,15 @@ export class ApplicationRouter {
       fromGroupId: asNullableText(state.fromGroupId), query: asText(state.query),
     };
     if (state.screen === 'catalogue-detail') return { name: 'catalogue-detail', catalogueId: asText(state.catalogueId) };
+    // #30: the Library home (All sources, Curated packs, …) is a modern screen.
+    // Its view state still carries the default `recordType: 'note'`, which the
+    // legacy fallback below would read as the compatibility Note records list.
+    if (state.screen === 'home') return {
+      name: 'library-home',
+      collection: asLibraryCollection(state.collection),
+      query: asText(state.query),
+      filters: asLibrarySourceFilters(state.filters),
+    };
     const recordType = asText(state.recordType);
     if (state.screen === 'legacy-list') return {
       name: 'legacy-library-list', recordType: recordType || 'note',

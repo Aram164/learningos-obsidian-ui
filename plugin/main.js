@@ -69326,7 +69326,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:987f5d08ec4335511d74dedc55a70c9ff38d56133887e11012b7039a1090421a" : "unavailable";
+  return true ? "sha256:3eabff8e92b50054efd734d91fdc36ce9461420e52c47dac79dd9446b3d9148a" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
@@ -73654,6 +73654,12 @@ var ApplicationRouter = class {
       query: asText2(state.query)
     };
     if (state.screen === "catalogue-detail") return { name: "catalogue-detail", catalogueId: asText2(state.catalogueId) };
+    if (state.screen === "home") return {
+      name: "library-home",
+      collection: asLibraryCollection(state.collection),
+      query: asText2(state.query),
+      filters: asLibrarySourceFilters(state.filters)
+    };
     const recordType = asText2(state.recordType);
     if (state.screen === "legacy-list") return {
       name: "legacy-library-list",
