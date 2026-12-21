@@ -122,7 +122,63 @@ module.exports = async function run() {
     plugin.onunload();
   }
   await stageMaterialsKeepTheStage();
+  await captureNeverBlocksNavigation();
 };
+
+/* Issue #22: Capture opened from Review or Modules kept the origin's tab title
+ * and navigation, and no sidebar button worked until the tab was closed.
+ * Obsidian's leaf.getViewState() calls getDisplayText(), and the program view's
+ * title read the leaf state back while its id was unset: a stack overflow on
+ * every state read of that pane. The harness leaf now mirrors that call. */
+async function captureNeverBlocksNavigation() {
+  heading('#22 an empty Capture keeps title, route and navigation aligned, and every destination opens first time');
+  const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk', pinHome: true } });
+  try {
+    const shown = (type) => app.workspace.getLeavesOfType(type).find((leaf) => !leaf.pinned);
+    for (const [origin, open] of [['Review', () => plugin.nav.openReview()], ['Modules', () => plugin.nav.openModules()]]) {
+      await open();
+      await plugin.nav.openCapture();
+      const capture = shown(VIEW.program);
+      check(`from ${origin}: Capture names itself in the tab, the route and the navigator`,
+        capture?.getViewState().title === 'LearningOS · Capture'
+        && plugin.router.snapshot().current.name === 'capture' && plugin.activeNav === 'capture',
+        JSON.stringify({ title: capture?.getViewState().title, nav: plugin.activeNav, route: plugin.router.snapshot().current }));
+      check(`from ${origin}: Back is available from Capture`, Boolean(capture) && plugin.router.paneHistoryAvailable(capture, 'back'));
+      const historyButton = (label) => capture?.view.contentEl.find('sd-history-button').find((node) => node.getAttribute('aria-label') === label);
+      check(`from ${origin}: Capture is drawn as a Study Desk page with an enabled Back control`,
+        capture?.view.contentEl.find('sd-toolbar').length === 1 && historyButton('Back')?.disabled === false
+        && capture.view.contentEl.findText('sd-title', 'Capture') !== null);
+      check(`from ${origin}: the empty form is the one shown`,
+        capture?.view.contentEl.find('los-capture-editor')[0]?.value === '');
+      await plugin.nav.openAtlas({});
+      check(`from ${origin}: Atlas opens on the first click from the empty form`,
+        Boolean(shown(VIEW.atlas)) && plugin.router.snapshot().current.name === 'atlas' && !shown(VIEW.program));
+      await plugin.nav.openCapture();
+      await plugin.nav.openModules();
+      check(`from ${origin}: Modules opens on the first click from the empty form`,
+        plugin.router.snapshot().current.name === 'module-groups' && plugin.activeNav === 'modules' && !shown(VIEW.program));
+      await plugin.nav.openCapture();
+      await plugin.nav.openHome();
+      check(`from ${origin}: Home opens on the first click from the empty form`,
+        plugin.router.snapshot().current.name === 'home' && plugin.activeNav === 'home');
+    }
+
+    // A draft survives safe navigation.
+    await plugin.nav.openCapture();
+    const editor = () => shown(VIEW.program).view.contentEl.find('los-capture-editor')[0];
+    editor().value = 'A synthetic thought to keep.'; editor().fire('input');
+    await plugin.nav.openAtlas({});
+    await plugin.nav.openCapture();
+    check('a typed draft survives leaving Capture and coming back', editor().value === 'A synthetic thought to keep.');
+    // The toolbar's Back from Capture returns to where Capture was opened from.
+    const pane = shown(VIEW.program);
+    pane.view.contentEl.find('sd-history-button').find((node) => node.getAttribute('aria-label') === 'Back').fire('click');
+    await waitFor(() => plugin.router.snapshot().current.name === 'atlas');
+    check('Back from Capture returns to the page that opened it', plugin.router.snapshot().current.name === 'atlas' && plugin.activeNav !== 'capture');
+  } finally {
+    plugin.onunload();
+  }
+}
 
 /* Issue #25: Materials opened from a stage showed the whole lecture under the
  * last lecture-wide search, the stage strip marked the plan's stage as if it

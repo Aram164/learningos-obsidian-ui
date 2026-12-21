@@ -107,8 +107,12 @@ export class ProgramView extends ItemView {
   }
 
   getDisplayText() {
-    const rawStateId = this.leaf?.getViewState?.().state?.programId;
-    const id = this.programId ?? (typeof rawStateId === 'string' ? rawStateId : null);
+    // #22: never read the leaf's view state here. Obsidian's
+    // `leaf.getViewState()` itself calls `getDisplayText()`, so while a new
+    // view had no programId yet (Capture opening) the two recursed until the
+    // stack overflowed, the route rolled back and every later navigation
+    // threw. The header is refreshed by `setState` once the id is known.
+    const id = this.programId;
     if (id === 'inbox') {
       return 'LearningOS · Capture';
     }
@@ -135,7 +139,18 @@ export class ProgramView extends ItemView {
     }
 
     this.render();
+    this.refreshTitle();
+  }
+
+  /**
+   * #22: Obsidian draws the tab and the view header from getDisplayText()
+   * when the view opens, before setState names the page. `updateHeader()`
+   * refreshes only the tab, so the view header kept "Learn" on Capture.
+   */
+  private refreshTitle(): void {
     this.leaf.updateHeader?.();
+    const header = (this as unknown as { titleEl?: HTMLElement }).titleEl;
+    header?.setText?.(this.getDisplayText());
   }
 
   getState(): ProgramViewState {
@@ -152,7 +167,7 @@ export class ProgramView extends ItemView {
     }
 
     this.render();
-    this.leaf.updateHeader?.();
+    this.refreshTitle();
   }
 
   render(): void {
@@ -160,6 +175,7 @@ export class ProgramView extends ItemView {
   }
 
   private renderContent(): void {
+    if (this.programId === 'inbox' && drawDesignScreen(this.plugin, 'capture', this)) return;
     if (drawDesignScreen(this.plugin, 'learn', this)) return;
     const root = this.contentEl;
     root.empty();
@@ -476,7 +492,13 @@ export class ProgramView extends ItemView {
       'Capture',
       'Save incoming material to Inbox. It will be routed later.',
     );
+    this.renderCaptureForms(root);
+  }
 
+  /** The feedback line, the inbox count and both capture forms (any design). */
+  renderCaptureForms(
+    root: HTMLElement,
+  ): void {
     if (this.captureFeedback) {
       root.createDiv({
         cls: 'los-callout los-capture-feedback',

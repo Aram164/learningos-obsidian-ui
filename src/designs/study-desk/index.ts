@@ -1,5 +1,6 @@
 import type { DesignScreens } from '../screens';
 import { renderDeskAtlas } from './atlas';
+import { renderDeskCapture } from './capture';
 import { renderDeskGarden } from './garden';
 import { renderDeskHome } from './home';
 import { renderDeskLibrary } from './library';
@@ -17,5 +18,6 @@ export const studyDeskScreens: DesignScreens = {
   unit: renderDeskUnit,
   library: renderDeskLibrary,
   garden: renderDeskGarden,
+  capture: renderDeskCapture,
   atlas: renderDeskAtlas,
 };

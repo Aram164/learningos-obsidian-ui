@@ -54160,6 +54160,17 @@ function renderDeskAtlasHome(view, graph) {
   textLink(abGroup, "Open Ability map", () => nav.openAbilities());
 }
 
+// src/designs/study-desk/capture.ts
+function renderDeskCapture(view) {
+  const root = deskPage(view.contentEl, "capture", view.plugin.store);
+  deskHead(root, [{ label: "Capture" }], view);
+  const head = root.createDiv({ cls: "sd-title-copy" });
+  head.createEl("h1", { cls: "sd-title", text: "Capture" });
+  head.createDiv({ cls: "sd-facts", text: "Save incoming material to Inbox. It will be routed later." });
+  view.renderCaptureForms(root.createDiv({ cls: "sd-capture-main" }));
+  return true;
+}
+
 // src/designs/study-desk/garden.ts
 var GARDEN_FILTERS = [
   ["all", "All"],
@@ -61262,6 +61273,7 @@ var studyDeskScreens = {
   unit: renderDeskUnit,
   library: renderDeskLibrary,
   garden: renderDeskGarden,
+  capture: renderDeskCapture,
   atlas: renderDeskAtlas
 };
 
@@ -67143,8 +67155,7 @@ var ProgramView = class extends import_obsidian22.ItemView {
     return VIEW_PROGRAM;
   }
   getDisplayText() {
-    const rawStateId = this.leaf?.getViewState?.().state?.programId;
-    const id = this.programId ?? (typeof rawStateId === "string" ? rawStateId : null);
+    const id = this.programId;
     if (id === "inbox") {
       return "LearningOS \xB7 Capture";
     }
@@ -67160,7 +67171,17 @@ var ProgramView = class extends import_obsidian22.ItemView {
       this.programId = state.programId;
     }
     this.render();
+    this.refreshTitle();
+  }
+  /**
+   * #22: Obsidian draws the tab and the view header from getDisplayText()
+   * when the view opens, before setState names the page. `updateHeader()`
+   * refreshes only the tab, so the view header kept "Learn" on Capture.
+   */
+  refreshTitle() {
     this.leaf.updateHeader?.();
+    const header = this.titleEl;
+    header?.setText?.(this.getDisplayText());
   }
   getState() {
     return {
@@ -67173,12 +67194,13 @@ var ProgramView = class extends import_obsidian22.ItemView {
       this.programId = programId;
     }
     this.render();
-    this.leaf.updateHeader?.();
+    this.refreshTitle();
   }
   render() {
     withRenderFocus(this.contentEl, () => this.renderContent());
   }
   renderContent() {
+    if (this.programId === "inbox" && drawDesignScreen(this.plugin, "capture", this)) return;
     if (drawDesignScreen(this.plugin, "learn", this)) return;
     const root = this.contentEl;
     root.empty();
@@ -67403,6 +67425,10 @@ var ProgramView = class extends import_obsidian22.ItemView {
       "Capture",
       "Save incoming material to Inbox. It will be routed later."
     );
+    this.renderCaptureForms(root);
+  }
+  /** The feedback line, the inbox count and both capture forms (any design). */
+  renderCaptureForms(root) {
     if (this.captureFeedback) {
       root.createDiv({
         cls: "los-callout los-capture-feedback",
@@ -69357,7 +69383,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:79426853eed5d1f68e66839ac3f0ea8cec4c31b25e5feb98e0137c8ec3e154bb" : "unavailable";
+  return true ? "sha256:1235b7ec21813ac56a9c5b73d64c16f49f7770e17dfd78d863e61389ff5b1522" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
@@ -73926,8 +73952,27 @@ var ApplicationRouter = class {
   get curriculumNav() {
     return this.usesPaneDesign ? "modules" : "learn";
   }
+  /**
+   * A leaf's view state, read defensively (#22). A view whose state cannot be
+   * read must not take every later navigation down with it: fall back to what
+   * the view itself reports, and to "not a LearningOS pane" past that.
+   */
+  viewStateOf(leaf) {
+    if (!leaf) return void 0;
+    try {
+      return leaf.getViewState?.();
+    } catch (error) {
+      console.error("LearningOS: a pane\u2019s view state could not be read; using the view\u2019s own state.", error);
+      try {
+        const type = leaf.view?.getViewType?.();
+        return typeof type === "string" ? { type, state: leaf.view?.getState?.() ?? {} } : void 0;
+      } catch (_) {
+        return void 0;
+      }
+    }
+  }
   paneEntry(leaf) {
-    const state = leaf?.getViewState?.();
+    const state = this.viewStateOf(leaf);
     if (typeof state?.type !== "string" || !state.type.startsWith("learningos-") || state.type === VIEW_NAV) return null;
     let local;
     try {
@@ -73971,7 +74016,7 @@ var ApplicationRouter = class {
     const active = workspace.activeLeaf ?? workspace.active;
     if (active && this.leafAttached(active) && this.paneEntry(active)) return active;
     const last = this.studyDeskAttention;
-    const type = last?.getViewState?.().type;
+    const type = this.viewStateOf(last)?.type;
     return last && typeof type === "string" && workspace.getLeavesOfType(type).includes(last) ? last : null;
   }
   attendedRoute(leaf) {
@@ -74197,7 +74242,7 @@ var ApplicationRouter = class {
   }
   /** The route a LearningOS leaf shows, or null for any other leaf. */
   leafRoute(leaf) {
-    const state = leaf.getViewState?.();
+    const state = this.viewStateOf(leaf);
     if (typeof state?.type !== "string" || !state.type.startsWith("learningos-") || state.type === VIEW_NAV) {
       return null;
     }

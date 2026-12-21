@@ -420,7 +420,15 @@ function makeApp(vaultRoot) {
           detached: false,
           setPinned(v) { this.pinned = v; },
           getViewState() {
-            return { type: this.viewType, state: this.state || {} };
+            // Like Obsidian 1.15: the view's title and icon are part of the
+            // leaf's view state, so a view whose getDisplayText reads the leaf
+            // state recurses here as it does in the app (#22).
+            const state = { type: this.viewType, state: this.state || {} };
+            if (this.view?.getDisplayText) {
+              state.icon = this.view.getIcon?.() || undefined;
+              state.title = String(this.view.getDisplayText()).trim() || undefined;
+            }
+            return state;
           },
           detach() {
             this.detached = true;

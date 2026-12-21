@@ -76,6 +76,7 @@ interface NavigationOptions {
  * not part of the host API — the router treats it as optional for that reason.
  */
 interface RouterViewSurface {
+  getViewType?(): string;
   contentEl?: {
     scrollTop: number;
   };
@@ -500,8 +501,28 @@ export class ApplicationRouter {
     return this.usesPaneDesign ? 'modules' : 'learn';
   }
 
+  /**
+   * A leaf's view state, read defensively (#22). A view whose state cannot be
+   * read must not take every later navigation down with it: fall back to what
+   * the view itself reports, and to "not a LearningOS pane" past that.
+   */
+  private viewStateOf(leaf: RouterLeaf | null | undefined): LegacyViewState | undefined {
+    if (!leaf) return undefined;
+    try {
+      return leaf.getViewState?.();
+    } catch (error) {
+      console.error('LearningOS: a pane\u2019s view state could not be read; using the view\u2019s own state.', error);
+      try {
+        const type = leaf.view?.getViewType?.();
+        return typeof type === 'string' ? { type, state: leaf.view?.getState?.() ?? {} } : undefined;
+      } catch (_) {
+        return undefined;
+      }
+    }
+  }
+
   private paneEntry(leaf: RouterLeaf | null | undefined): PaneEntry | null {
-    const state = leaf?.getViewState?.();
+    const state = this.viewStateOf(leaf);
     if (typeof state?.type !== 'string' || !state.type.startsWith('learningos-') || state.type === VIEW_NAV) return null;
     let local: unknown;
     try { local = leaf?.view?.captureLocalState?.(); } catch (_) { local = undefined; }
@@ -544,7 +565,7 @@ export class ApplicationRouter {
     const active = (workspace.activeLeaf ?? workspace.active) as RouterLeaf | null | undefined;
     if (active && this.leafAttached(active) && this.paneEntry(active)) return active;
     const last = this.studyDeskAttention;
-    const type = last?.getViewState?.().type;
+    const type = this.viewStateOf(last)?.type;
     return last && typeof type === 'string'
       && workspace.getLeavesOfType(type).includes(last) ? last : null;
   }
@@ -815,7 +836,7 @@ export class ApplicationRouter {
 
   /** The route a LearningOS leaf shows, or null for any other leaf. */
   private leafRoute(leaf: RouterLeaf): string | null {
-    const state = leaf.getViewState?.();
+    const state = this.viewStateOf(leaf);
     if (typeof state?.type !== 'string' || !state.type.startsWith('learningos-') || state.type === VIEW_NAV) {
       return null;
     }

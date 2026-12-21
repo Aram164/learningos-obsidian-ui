@@ -76,6 +76,15 @@ export interface GardenScreenHost extends DesignView {
   card(parent: HTMLElement, target: ProjectionRecord): HTMLElement;
 }
 
+/**
+ * Capture (#22): the design draws the page, its head and its Back/Forward;
+ * the view keeps the forms, their draft and their write path.
+ */
+export interface CaptureScreenHost extends DesignView {
+  readonly plugin: Pick<AppSurface, 'router' | 'store'>;
+  renderCaptureForms(root: HTMLElement): void;
+}
+
 /** `false` means "draw the classic screen for this state"; anything else means handled. */
 type Screen<Host> = (host: Host) => boolean | void;
 
@@ -88,5 +97,6 @@ export interface DesignScreens {
   readonly unit?: Screen<UnitScreenHost>;
   readonly library?: Screen<LibraryScreenHost>;
   readonly garden?: Screen<GardenScreenHost>;
+  readonly capture?: Screen<CaptureScreenHost>;
   readonly atlas?: Screen<AtlasScreenHost>;
 }
