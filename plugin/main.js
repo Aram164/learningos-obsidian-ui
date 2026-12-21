@@ -42322,7 +42322,8 @@ var PracticeSessionStore = class {
       state.loadErrorStale = true;
       return;
     }
-    if (!state.loading && !state.refreshing) {
+    const failedHere = state.loadError !== null && state.loadingSnapshotId === currentSnapshot;
+    if (!state.loading && !state.refreshing && !failedHere) {
       void this.loadNote(noteId, { force: false });
     }
   }
@@ -42342,20 +42343,19 @@ var PracticeSessionStore = class {
     if (!refresh || state.refreshing || state.loading || this.hasSubmittingItem(state)) return;
     state.refreshing = true;
     this.notify(noteId);
-    let rebuilt = false;
     try {
       await refresh();
-      rebuilt = true;
     } catch (error) {
-      if (!this.host.isLifecycleActive()) return;
+      state.refreshing = false;
+      if (!this.host.isLifecycleActive() || this.notes.get(noteId) !== state) return;
       state.loadError = `The views could not be rebuilt: ${errorMessage(error)} Open Diagnostics for details.`;
       state.loadErrorStale = true;
       state.loadErrorAfterRecord = false;
-    } finally {
-      state.refreshing = false;
-      if (this.host.isLifecycleActive()) this.notify(noteId);
+      this.notify(noteId);
+      return;
     }
-    if (!rebuilt || !this.host.isLifecycleActive()) return;
+    state.refreshing = false;
+    if (!this.host.isLifecycleActive() || this.notes.get(noteId) !== state) return;
     await this.loadNote(noteId, { force: true });
     if (state.loadError !== null && state.loadErrorStale) {
       state.loadError = "The study records changed again while the views were rebuilt. Wait until other LearningOS work finishes, then refresh again.";
@@ -42467,7 +42467,7 @@ var PracticeSessionStore = class {
       if (state.context && (this.host.store.stale || !this.host.store.snapshotId)) {
         state.contextUnavailable = true;
         this.notify(state.noteId);
-      } else if (state.context && this.host.store.snapshotId && state.context.snapshot_id !== this.host.store.snapshotId && !state.loading) {
+      } else if (state.context && this.host.store.snapshotId && state.context.snapshot_id !== this.host.store.snapshotId && !state.loading && !state.refreshing) {
         void this.loadNote(state.noteId, { force: false });
       } else {
         this.notify(state.noteId);
@@ -57075,21 +57075,20 @@ function parseHttpUrl(raw) {
 function classifyYouTubeUrl(parsed) {
   const host = parsed.hostname.toLowerCase();
   const path = parsed.pathname;
+  const videoId = /^[A-Za-z0-9_-]{11}$/;
   if (host === "youtu.be") {
-    const seg = path.replace(/^\/+/, "").split("/")[0] ?? "";
-    if (!seg) return "channel";
-    return "video";
+    return videoId.test(path.slice(1).replace(/\/$/, "")) ? "video" : "page";
   }
-  const hasVideoId = Boolean(parsed.searchParams.get("v")?.trim());
-  const hasListId = Boolean(parsed.searchParams.get("list")?.trim());
-  if (/^\/playlist(\/|$)/i.test(path)) return "playlist";
+  const lists = parsed.searchParams.getAll("list");
+  const hasListId = lists.length === 1 && /^[A-Za-z0-9_-]+$/.test(lists[0] ?? "");
+  if (/^\/playlist\/?$/i.test(path)) return hasListId ? "playlist" : "page";
   if (/^\/watch\/?$/i.test(path)) {
-    if (hasVideoId) return "video";
-    if (hasListId) return "playlist";
-    return "page";
+    const videos = parsed.searchParams.getAll("v");
+    if (videos.length === 0 && hasListId) return "playlist";
+    return videos.length === 1 && videoId.test(videos[0] ?? "") ? "video" : "page";
   }
-  if (/^\/(shorts|live|embed)\/[^/?#]+/i.test(path)) return "video";
-  if (hasListId && !hasVideoId) return "playlist";
+  const direct = /^\/(?:shorts|live|embed)\/([^/]+)\/?$/i.exec(path);
+  if (direct && videoId.test(direct[1] ?? "")) return "video";
   if (/^\/(@[^/?#]+|channel\/[^/?#]+|c\/[^/?#]+|user\/[^/?#]+)/i.test(path) || path === "" || path === "/") {
     return "channel";
   }
@@ -71810,7 +71809,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:79fb1157e3990190c3de3df993ea9a901b770c0588238e70e5b9c55c4cbd8893" : "unavailable";
+  return true ? "sha256:3311dc8a9fc4eca67378d3aed7010e71e259175548a230c7f73970777f3830b5" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

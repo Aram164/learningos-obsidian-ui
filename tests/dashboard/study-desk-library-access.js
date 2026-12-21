@@ -121,14 +121,22 @@ module.exports = async function run() {
     const ytCases = [
       ['https://www.youtube.com/watch?v=WUvTyaaNkzM', 'video', 'Watch'],
       ['https://youtu.be/WUvTyaaNkzM', 'video', 'Watch'],
-      ['https://www.youtube.com/shorts/abc123', 'video', 'Watch'],
-      ['https://www.youtube.com/live/xyz789', 'video', 'Watch'],
-      ['https://www.youtube.com/embed/def456', 'video', 'Watch'],
+      ['https://www.youtube.com/shorts/abC_12-3456', 'video', 'Watch'],
+      ['https://www.youtube.com/live/WUvTyaaNkzM', 'video', 'Watch'],
+      ['https://www.youtube.com/embed/WUvTyaaNkzM', 'video', 'Watch'],
       ['https://www.youtube.com/playlist?list=PL123', 'playlist', 'Watch playlist'],
       ['https://www.youtube.com/@3blue1brown', 'channel', 'Open channel'],
       ['https://www.youtube.com/results?search_query=calculus', 'page', 'Open on YouTube'],
       ['https://www.youtube.com/feed/subscriptions', 'page', 'Open on YouTube'],
       ['https://www.youtube.com/watch', 'page', 'Open on YouTube'],
+      ['https://www.youtube.com/watch?v=invalid', 'page', 'Open on YouTube'],
+      ['https://www.youtube.com/watch?v=WUvTyaaNkzM&v=invalid', 'page', 'Open on YouTube'],
+      ['https://www.youtube.com/playlist', 'page', 'Open on YouTube'],
+      ['https://www.youtube.com/playlist?list=%20', 'page', 'Open on YouTube'],
+      ['https://youtu.be/arbitrary-path', 'page', 'Open on YouTube'],
+      ['https://youtu.be/WUvTyaaNkzM/extra', 'page', 'Open on YouTube'],
+      ['https://www.youtube.com/embed/short', 'page', 'Open on YouTube'],
+      ['https://www.youtube.com/results?list=PL123', 'page', 'Open on YouTube'],
     ];
     for (const [url, expectedKind, expectedLabel] of ytCases) {
       const acc = classifySourceAccess({
@@ -187,9 +195,9 @@ module.exports = async function run() {
       && root().find('los-filter-tabs').length === 1,
       `h1=${h1s.length}, switch=${root().find('los-collection-switch').length}`);
 
-    // 3. YouTube filter includes verified YouTube URLs (including neutral YouTube search page) and excludes record-only channel title.
+    // 3. Match YouTube URLs, including neutral search pages, and exclude a title alone.
     const ytIds = rows().map((r) => r.getAttribute('data-record-id'));
-    check('YouTube filter matches all 4 verified YouTube URLs and excludes record-only channel title',
+    check('YouTube filter matches all 4 YouTube URLs and excludes record-only channel title',
       ytIds.length === 4
       && ytIds.includes('source-phasec-yt-playlist')
       && ytIds.includes('source-phasec-yt-video')
@@ -312,7 +320,7 @@ module.exports = async function run() {
     search.fire('input');
     await tick(); await tick();
     const searchIds = rows().map((r) => r.getAttribute('data-record-id'));
-    check('searching "youtube" finds verified playlist whose title omits "YouTube"',
+    check('searching "youtube" finds a playlist URL whose title omits "YouTube"',
       searchIds.includes('source-phasec-yt-playlist')
       && searchIds.includes('source-phasec-yt-video')
       && searchIds.includes('source-phasec-yt-channel'),

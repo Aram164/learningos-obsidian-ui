@@ -123,6 +123,26 @@ module.exports = async function run() {
       && reads.length === readsBeforeConcurrent + 1
       && plugin.store.snapshotId === snap('6'));
 
+    // A synchronous subscriber may run a full render during the rebuild-to-read handoff.
+    coreSnap = snap('9');
+    const readsBeforeRender = reads.length;
+    const transitions = [];
+    const unsubscribe = plugin.practiceState.subscribe(NOTE, view.contentEl, {}, () => {
+      const state = plugin.practiceState.noteState(NOTE);
+      transitions.push(state.refreshing ? 'rebuilding' : state.loading ? 'loading' : 'idle');
+      plugin.practiceState.prepareRender(NOTE);
+    });
+    try {
+      await plugin.practiceState.refreshAndReload(NOTE);
+      check('synchronous render sees no idle gap and starts no second practice read',
+        transitions.join(',') === 'rebuilding,loading,idle'
+        && reads.length === readsBeforeRender + 1 && reads.at(-1) === snap('9')
+        && plugin.practiceState.noteState(NOTE).context?.snapshot_id === snap('9'),
+        JSON.stringify({ transitions, reads: reads.slice(readsBeforeRender) }));
+    } finally {
+      unsubscribe();
+    }
+
     // Concurrency check 2: navigating away while refreshAndReload is in flight does not throw on unmounted DOM.
     coreSnap = snap('7');
     let navDuringRefreshThrew = false;

@@ -100,29 +100,24 @@ function parseHttpUrl(raw: string | null | undefined): URL | null {
   }
 }
 
-/**
- * Narrow YouTube URL classification (L2): classify as `video` only for
- * recognized playable video URL patterns. Unrecognized paths (search results,
- * feeds, `/watch` without `v`) fall back to neutral `page` (`Open on YouTube`).
- */
+/** URL shape only. No network request or claim that the destination is available. */
 function classifyYouTubeUrl(parsed: URL): YouTubeAccessKind {
   const host = parsed.hostname.toLowerCase();
   const path = parsed.pathname;
+  const videoId = /^[A-Za-z0-9_-]{11}$/;
   if (host === 'youtu.be') {
-    const seg = path.replace(/^\/+/, '').split('/')[0] ?? '';
-    if (!seg) return 'channel';
-    return 'video';
+    return videoId.test(path.slice(1).replace(/\/$/, '')) ? 'video' : 'page';
   }
-  const hasVideoId = Boolean(parsed.searchParams.get('v')?.trim());
-  const hasListId = Boolean(parsed.searchParams.get('list')?.trim());
-  if (/^\/playlist(\/|$)/i.test(path)) return 'playlist';
+  const lists = parsed.searchParams.getAll('list');
+  const hasListId = lists.length === 1 && /^[A-Za-z0-9_-]+$/.test(lists[0] ?? '');
+  if (/^\/playlist\/?$/i.test(path)) return hasListId ? 'playlist' : 'page';
   if (/^\/watch\/?$/i.test(path)) {
-    if (hasVideoId) return 'video';
-    if (hasListId) return 'playlist';
-    return 'page';
+    const videos = parsed.searchParams.getAll('v');
+    if (videos.length === 0 && hasListId) return 'playlist';
+    return videos.length === 1 && videoId.test(videos[0] ?? '') ? 'video' : 'page';
   }
-  if (/^\/(shorts|live|embed)\/[^/?#]+/i.test(path)) return 'video';
-  if (hasListId && !hasVideoId) return 'playlist';
+  const direct = /^\/(?:shorts|live|embed)\/([^/]+)\/?$/i.exec(path);
+  if (direct && videoId.test(direct[1] ?? '')) return 'video';
   if (/^\/(@[^/?#]+|channel\/[^/?#]+|c\/[^/?#]+|user\/[^/?#]+)/i.test(path) || path === '' || path === '/') {
     return 'channel';
   }

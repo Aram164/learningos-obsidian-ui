@@ -328,7 +328,9 @@ export class PracticeSessionStore {
       return;
     }
 
-    if (!state.loading && !state.refreshing) {
+    // A render triggered by a failed read must not retry the same snapshot.
+    const failedHere = state.loadError !== null && state.loadingSnapshotId === currentSnapshot;
+    if (!state.loading && !state.refreshing && !failedHere) {
       void this.loadNote(noteId, { force: false });
     }
   }
@@ -350,20 +352,20 @@ export class PracticeSessionStore {
     if (!refresh || state.refreshing || state.loading || this.hasSubmittingItem(state)) return;
     state.refreshing = true;
     this.notify(noteId);
-    let rebuilt = false;
     try {
       await refresh();
-      rebuilt = true;
     } catch (error: unknown) {
-      if (!this.host.isLifecycleActive()) return;
+      state.refreshing = false;
+      if (!this.host.isLifecycleActive() || this.notes.get(noteId) !== state) return;
       state.loadError = `The views could not be rebuilt: ${errorMessage(error)} Open Diagnostics for details.`;
       state.loadErrorStale = true;
       state.loadErrorAfterRecord = false;
-    } finally {
-      state.refreshing = false;
-      if (this.host.isLifecycleActive()) this.notify(noteId);
+      this.notify(noteId);
+      return;
     }
-    if (!rebuilt || !this.host.isLifecycleActive()) return;
+    // Hand off directly. loadNote sets loading before notifying synchronous subscribers.
+    state.refreshing = false;
+    if (!this.host.isLifecycleActive() || this.notes.get(noteId) !== state) return;
     await this.loadNote(noteId, { force: true });
     if (state.loadError !== null && state.loadErrorStale) {
       state.loadError = 'The study records changed again while the views were rebuilt. '
@@ -505,6 +507,7 @@ export class PracticeSessionStore {
         && this.host.store.snapshotId
         && state.context.snapshot_id !== this.host.store.snapshotId
         && !state.loading
+        && !state.refreshing
       ) {
         void this.loadNote(state.noteId, { force: false });
       } else {
