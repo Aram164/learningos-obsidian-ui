@@ -9,7 +9,13 @@ export function captureRenderFocus(root: HTMLElement): () => void {
   const group = focused.tagName === 'BUTTON' && typeof focused.closest === 'function'
     ? focused.closest<HTMLElement>('[role="group"]') : null;
   const label = group?.getAttribute('aria-label');
-  if (!input && !label) return () => {};
+  // A control that redraws itself (a fold heading, a Details toggle) names its
+  // logical identity, so focus returns to the same control after the redraw
+  // even when its label changes ("Open" ↔ "Fold") (#24 #28).
+  const key = input ? null : focused.getAttribute?.('data-los-focus-key')
+    ?? (typeof focused.closest === 'function'
+      ? focused.closest<HTMLElement>('[data-los-focus-key]')?.getAttribute('data-los-focus-key') ?? null : null);
+  if (!input && !label && !key) return () => {};
   const value = input?.value;
   const start = input?.selectionStart ?? null;
   const end = input?.selectionEnd ?? null;
@@ -23,7 +29,10 @@ export function captureRenderFocus(root: HTMLElement): () => void {
     const now = doc.activeElement;
     if (now && now !== focused && now !== doc.body && now.isConnected) return;
     let replacement: HTMLElement | null = null;
-    if (input && typeof root.querySelectorAll === 'function') {
+    if (key && typeof root.querySelectorAll === 'function') {
+      replacement = Array.from(root.querySelectorAll<HTMLElement>('[data-los-focus-key]'))
+        .find((node) => node.getAttribute('data-los-focus-key') === key) ?? null;
+    } else if (input && typeof root.querySelectorAll === 'function') {
       replacement = Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(selector))
         .find((node) => node.tagName === input.tagName && node.className === input.className && node.value === value) ?? null;
     } else if (label && typeof root.querySelectorAll === 'function') {

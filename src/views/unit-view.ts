@@ -23,6 +23,7 @@ import {
   errorMessage,
   readUnitViewState,
 } from '../features/unit/model';
+import { withRenderFocus } from '../accessibility/render-focus';
 
 /**
  * The Unit is where learning actually happens, so it gets the strictest
@@ -170,8 +171,11 @@ export class UnitView extends ItemView {
   }
 
     render(): void {
-    if (drawDesignScreen(this.plugin, 'unit', this)) return;
-    render(this);
+    // #24: a redraw (a fold, a filter) keeps keyboard focus on the same control.
+    withRenderFocus(this.contentEl, () => {
+      if (drawDesignScreen(this.plugin, 'unit', this)) return;
+      render(this);
+    });
   }
 
     renderRail(

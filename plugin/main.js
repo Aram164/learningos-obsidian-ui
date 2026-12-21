@@ -41990,7 +41990,8 @@ function captureRenderFocus(root) {
   const input = typeof focused.matches === "function" && focused.matches(selector) ? focused : null;
   const group = focused.tagName === "BUTTON" && typeof focused.closest === "function" ? focused.closest('[role="group"]') : null;
   const label = group?.getAttribute("aria-label");
-  if (!input && !label) return () => {
+  const key = input ? null : focused.getAttribute?.("data-los-focus-key") ?? (typeof focused.closest === "function" ? focused.closest("[data-los-focus-key]")?.getAttribute("data-los-focus-key") ?? null : null);
+  if (!input && !label && !key) return () => {
   };
   const value = input?.value;
   const start2 = input?.selectionStart ?? null;
@@ -42004,7 +42005,9 @@ function captureRenderFocus(root) {
     const now2 = doc.activeElement;
     if (now2 && now2 !== focused && now2 !== doc.body && now2.isConnected) return;
     let replacement = null;
-    if (input && typeof root.querySelectorAll === "function") {
+    if (key && typeof root.querySelectorAll === "function") {
+      replacement = Array.from(root.querySelectorAll("[data-los-focus-key]")).find((node) => node.getAttribute("data-los-focus-key") === key) ?? null;
+    } else if (input && typeof root.querySelectorAll === "function") {
       replacement = Array.from(root.querySelectorAll(selector)).find((node) => node.tagName === input.tagName && node.className === input.className && node.value === value) ?? null;
     } else if (label && typeof root.querySelectorAll === "function") {
       const nextGroup = Array.from(root.querySelectorAll('[role="group"]')).find((node) => node.getAttribute("aria-label") === label);
@@ -45650,9 +45653,9 @@ function mountAbilityViewport(options) {
   let suppress = false;
   let drag = null;
   const listeners = [];
-  const rect = () => typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : { left: 0, top: 0, width: 900, height: 560 };
+  const rect2 = () => typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : { left: 0, top: 0, width: 900, height: 560 };
   const size = () => {
-    const box = rect();
+    const box = rect2();
     return { width: box.width || element.clientWidth || 900, height: box.height || element.clientHeight || 560 };
   };
   const apply = (camera) => {
@@ -45708,7 +45711,7 @@ function mountAbilityViewport(options) {
     const active = (element.ownerDocument ?? globalThis.document)?.activeElement;
     if (!active || !element.contains(active)) return;
     event.preventDefault();
-    const box = rect();
+    const box = rect2();
     if (event.ctrlKey || event.metaKey || event.altKey) {
       const factor = Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.04 : 2e-3));
       apply(zoomAt(current(), { x: event.clientX - box.left, y: event.clientY - box.top }, current().scale * factor));
@@ -60329,6 +60332,31 @@ function renderDetails(details, material, context, availability, opener2, compac
   if (!actionCount) actions.createSpan({ cls: "sd-quiet", text: "Nothing to open here yet; the details above say what is missing." });
 }
 
+// src/accessibility/reveal.ts
+function revealDelta({ viewTop, viewBottom, top, bottom, margin = 8 }) {
+  if (top < viewTop) return top - viewTop - margin;
+  if (bottom > viewBottom) return Math.max(0, Math.min(bottom - viewBottom + margin, top - viewTop - margin));
+  return 0;
+}
+function rect(node) {
+  return node && typeof node.getBoundingClientRect === "function" ? node.getBoundingClientRect() : null;
+}
+function revealInScroller(root, first, last = first, sticky = null) {
+  const view = rect(root);
+  const head = rect(first);
+  const tail = rect(last);
+  if (!view || !head || !tail) return 0;
+  const band = rect(sticky);
+  const delta = revealDelta({
+    viewTop: band ? Math.max(view.top, band.bottom) : view.top,
+    viewBottom: view.bottom,
+    top: head.top,
+    bottom: tail.bottom
+  });
+  if (delta) root.scrollTop += delta;
+  return delta;
+}
+
 // src/designs/study-desk/lecture-materials.ts
 function lectureMaterialsFor2(view, unit, durable, options) {
   return lectureMaterialsFor(view.plugin.store, unit, durable, options);
@@ -60512,7 +60540,12 @@ function matchWords(filter) {
 function groupHead(parent, group, folded, counted, says, toggle) {
   const head = parent.createEl("button", {
     cls: "sd-purpose-head is-clickable",
-    attr: { type: "button", "aria-expanded": String(!folded), "aria-label": `${group.purpose.label}, ${counted}. ${folded ? "Open" : "Fold"} the group.` }
+    attr: {
+      type: "button",
+      "aria-expanded": String(!folded),
+      "data-los-focus-key": `purpose-head:${group.purpose.key}`,
+      "aria-label": `${group.purpose.label}, ${counted}. ${folded ? "Open" : "Fold"} the group.`
+    }
   });
   head.addEventListener("click", toggle);
   icon(head.createSpan({ cls: "sd-purpose-tile" }), group.purpose.icon);
@@ -60522,6 +60555,13 @@ function groupHead(parent, group, folded, counted, says, toggle) {
   line.createSpan({ cls: "sd-purpose-count", text: counted });
   text5.createSpan({ cls: "sd-purpose-says", text: says });
   icon(head.createSpan({ cls: "sd-purpose-chevron" }), folded ? "chevron-right" : "chevron-down");
+}
+function revealOpenedGroup(root, id) {
+  const section4 = root.querySelector?.(`#${id}`);
+  const head = section4?.querySelector(".sd-purpose-head");
+  if (!section4 || !head) return;
+  const first = section4.querySelector(".sd-purpose-body .sd-mrow") ?? section4;
+  revealInScroller(root, head, first, root.querySelector(".sd-mat-pinned"));
 }
 function renderGroup(sheet, group, context, state, shown, narrowed) {
   const key = group.purpose.key;
@@ -60542,6 +60582,7 @@ function renderGroup(sheet, group, context, state, shown, narrowed) {
     if (folded && narrowed && !matches3.length) state.whole.add(key);
     state.folded.set(key, !folded);
     context.refresh();
+    if (folded) revealOpenedGroup(context.view.contentEl, purposeAnchor(context.unit.id, key));
   });
   if (folded) return;
   const body = section4.createDiv({ cls: "sd-purpose-body" });
@@ -69383,7 +69424,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:1235b7ec21813ac56a9c5b73d64c16f49f7770e17dfd78d863e61389ff5b1522" : "unavailable";
+  return true ? "sha256:f804ce7151ab33157a487d4a1d8c11330de75cd051b5937158e82f6f44d013d1" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
@@ -72769,8 +72810,10 @@ var UnitView = class extends import_obsidian26.ItemView {
     this.render();
   }
   render() {
-    if (drawDesignScreen(this.plugin, "unit", this)) return;
-    render(this);
+    withRenderFocus(this.contentEl, () => {
+      if (drawDesignScreen(this.plugin, "unit", this)) return;
+      render(this);
+    });
   }
   renderRail(layout, unit, studyMap, current) {
     renderRail(this, layout, unit, studyMap, current);

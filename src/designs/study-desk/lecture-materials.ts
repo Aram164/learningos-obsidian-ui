@@ -39,6 +39,7 @@ import { availabilityOf, renderMaterialRow, renderStageDots, shortTitle, type Ma
 import { materialsState, setFilter, type MaterialsState } from './materials-state';
 import { sideGroup, textLink } from './parts';
 import { setUnitMode } from './unit-mode';
+import { revealInScroller } from '../../accessibility/reveal';
 
 export { lectureMaterialsFacts };
 
@@ -258,7 +259,10 @@ function groupHead(
 ): void {
   const head = parent.createEl('button', {
     cls: 'sd-purpose-head is-clickable',
-    attr: { type: 'button', 'aria-expanded': String(!folded), 'aria-label': `${group.purpose.label}, ${counted}. ${folded ? 'Open' : 'Fold'} the group.` },
+    attr: {
+      type: 'button', 'aria-expanded': String(!folded), 'data-los-focus-key': `purpose-head:${group.purpose.key}`,
+      'aria-label': `${group.purpose.label}, ${counted}. ${folded ? 'Open' : 'Fold'} the group.`,
+    },
   });
   head.addEventListener('click', toggle);
   icon(head.createSpan({ cls: 'sd-purpose-tile' }), group.purpose.icon);
@@ -268,6 +272,14 @@ function groupHead(
   line.createSpan({ cls: 'sd-purpose-count', text: counted });
   text.createSpan({ cls: 'sd-purpose-says', text: says });
   icon(head.createSpan({ cls: 'sd-purpose-chevron' }), folded ? 'chevron-right' : 'chevron-down');
+}
+
+function revealOpenedGroup(root: HTMLElement, id: string): void {
+  const section = root.querySelector?.<HTMLElement>(`#${id}`);
+  const head = section?.querySelector<HTMLElement>('.sd-purpose-head');
+  if (!section || !head) return;
+  const first = section.querySelector<HTMLElement>('.sd-purpose-body .sd-mrow') ?? section;
+  revealInScroller(root, head, first, root.querySelector<HTMLElement>('.sd-mat-pinned'));
 }
 
 function renderGroup(
@@ -300,6 +312,8 @@ function renderGroup(
     if (folded && narrowed && !matches.length) state.whole.add(key);
     state.folded.set(key, !folded);
     context.refresh();
+    // #24: a group opened at the lower edge shows at least its first row.
+    if (folded) revealOpenedGroup(context.view.contentEl, purposeAnchor(context.unit.id, key));
   });
   if (folded) return;
   const body = section.createDiv({ cls: 'sd-purpose-body' });
