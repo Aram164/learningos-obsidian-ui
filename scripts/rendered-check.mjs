@@ -853,7 +853,7 @@ const INVARIANTS = [
           const el = document.documentElement;
           return { bg: cs.backgroundColor, color: cs.color, sw: el.scrollWidth, cw: el.clientWidth };
         })())`));
-        await ctx.surface(page, design, 1200, 'atlas-home-dark', OPEN_ATLAS_ENTRY, "document.querySelector('#main .sd-atlas-mod-card')");
+        await ctx.surface(page, design, 1200, 'atlas-home-dark', OPEN_ATLAS_ENTRY, "document.querySelector('#main .sd-atlas-topic-card')");
         const ok = m.bg === 'rgb(26, 20, 17)' && m.color === 'rgb(244, 234, 223)' && m.sw <= m.cw + TOLERANCE;
         if (!ok) pass = false;
         parts.push(`${design}: bg=${m.bg} color=${m.color} overflow=${m.sw}/${m.cw}`);
@@ -862,13 +862,18 @@ const INVARIANTS = [
     },
   },
   {
-    id: 'INV-19', catching: 'V3-A/V3-B/V3-B’ Atlas Home, SVG DAG Map, and List view', optional: false, onlyDesigns: DESIGNS,
-    title: 'Study Desk v3 Atlas renders module revision cards, interactive SVG DAG map, and grouped list without overflow',
+    id: 'INV-19', catching: 'V4-A/V3-B/V3-B’ Atlas Topics & Courses Home, SVG DAG Map, and List view', optional: false, onlyDesigns: DESIGNS,
+    title: 'Study Desk v4 Atlas renders topic cards, Courses module revision cards, interactive SVG DAG map, and grouped list without overflow',
     async run(ctx) {
       const parts = []; let pass = true;
       for (const design of ctx.designs) {
         const page = await ctx.load(design, 1200, 1416, 900, '', false);
-        await ctx.surface(page, design, 1200, 'atlas-v3-home', OPEN_ATLAS_ENTRY, "document.querySelector('#main .sd-atlas-mod-card')");
+        await ctx.surface(page, design, 1200, 'atlas-v3-home', OPEN_ATLAS_ENTRY, "document.querySelector('#main .sd-atlas-topic-card')");
+        await page.evaluate(`(() => {
+          const tab = [...document.querySelectorAll('#main .los-filter-tab')].find((el) => el.textContent.trim() === 'Courses');
+          tab?.click(); return Boolean(tab);
+        })()`);
+        await page.poll("document.querySelector('#main .sd-atlas-mod-card')", 10_000, 'atlas course module cards');
         await ctx.surface(page, design, 1200, 'atlas-v3-map',
           "await globalThis.__plugin.nav.openAtlas({ concept: null, module: 'module-fixture-m2', lens: 'prerequisites' });",
           "document.querySelector('#main .sd-atlas-dag-stage .sd-atlas-node-card')");
