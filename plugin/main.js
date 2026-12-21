@@ -53958,6 +53958,8 @@ function renderModuleListView(root, view, graph, moduleId, modConceptIds, connec
 }
 
 // src/designs/study-desk/atlas.ts
+var SEARCH_PAGE_SIZE = 12;
+var searchLimitByLeaf = /* @__PURE__ */ new WeakMap();
 function renderDeskAtlas(view) {
   if (!view.plugin.store.ready) return false;
   if (view.state.lens === "domains" || view.state.lens === "bridges" || view.state.lens === "diagnostics") {
@@ -54045,16 +54047,30 @@ function renderDeskAtlasHome(view, graph) {
   });
   searchInput.value = view.query;
   const searchResults = root.createDiv({ cls: "sd-atlas-search-results" });
-  const drawSearch = () => {
+  const drawSearch = (focusFromIndex) => {
     searchResults.empty();
     const trimmed = view.query.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      searchLimitByLeaf.delete(view.leaf);
+      return;
+    }
+    let paging = searchLimitByLeaf.get(view.leaf);
+    if (!paging || paging.query !== trimmed) {
+      paging = { query: trimmed, limit: SEARCH_PAGE_SIZE };
+      searchLimitByLeaf.set(view.leaf, paging);
+    }
     const matches3 = filterConcepts(graph, trimmed, view.filters);
+    const shown = matches3.slice(0, paging.limit);
+    const remaining = matches3.length - shown.length;
     const header = searchResults.createDiv({ cls: "sd-section-head" });
-    header.createSpan({ cls: "sd-row-facts", text: `${plural(matches3.length, "concept")} matching \u201C${trimmed}\u201D` });
+    header.createSpan({
+      cls: "sd-row-facts",
+      text: remaining > 0 ? `Showing ${shown.length} of ${plural(matches3.length, "concept")} matching \u201C${trimmed}\u201D` : `${plural(matches3.length, "concept")} matching \u201C${trimmed}\u201D`
+    });
     textLink(header, "Clear", () => {
       view.query = "";
       searchInput.value = "";
+      searchLimitByLeaf.delete(view.leaf);
       drawSearch();
       searchInput.focus();
     });
@@ -54064,7 +54080,8 @@ function renderDeskAtlasHome(view, graph) {
     }
     const sheet = searchResults.createDiv({ cls: "sd-sheet" });
     const needle = foldCase(trimmed);
-    for (const concept of matches3.slice(0, 12)) {
+    const renderedRows = [];
+    for (const concept of shown) {
       const mods = (graph.modulesByConcept.get(concept.id) ?? []).map((id) => {
         const rec = store.get(id);
         return rec ? moduleName(rec) : id;
@@ -54079,6 +54096,28 @@ function renderDeskAtlasHome(view, graph) {
         text: [mods.join(" \xB7 ") || "Atlas", aliasHit ? `matched ${aliasHit}` : null].filter(Boolean).join(" \xB7 ")
       });
       chevron(row2);
+      renderedRows.push(row2);
+    }
+    if (remaining > 0) {
+      const currentPaging = paging;
+      const prevCount = shown.length;
+      const step = Math.min(remaining, SEARCH_PAGE_SIZE);
+      const footer = searchResults.createDiv({ cls: "sd-checkin-actions sd-atlas-search-more" });
+      const moreBtn = button(footer, `Show ${step} more`, () => {
+        currentPaging.limit += SEARCH_PAGE_SIZE;
+        drawSearch(prevCount);
+      }, "quiet");
+      moreBtn.setAttr("aria-label", `Show ${step} more matching concepts`);
+      if (remaining > SEARCH_PAGE_SIZE) {
+        const allBtn = button(footer, `Show all ${matches3.length}`, () => {
+          currentPaging.limit = matches3.length;
+          drawSearch(prevCount);
+        }, "quiet");
+        allBtn.setAttr("aria-label", `Show all ${matches3.length} matching concepts`);
+      }
+    }
+    if (focusFromIndex !== void 0) {
+      renderedRows[focusFromIndex]?.focus({ preventScroll: true });
     }
   };
   searchInput.addEventListener("input", () => {
@@ -69573,7 +69612,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:fd30be75341b03db835cdc3c3a6329539e13abe1b3238fface9eebccee661b58" : "unavailable";
+  return true ? "sha256:3bf0e2aebafe8149140eae7dddd59f6e1b19a25007e39eddcc01ce5b219222e6" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;

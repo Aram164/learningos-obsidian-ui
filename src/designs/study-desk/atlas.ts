@@ -17,6 +17,9 @@ import { renderDeskAtlasConcept } from './atlas-concept';
 import { renderDeskAtlasModule, setAtlasModuleMode } from './atlas-map';
 import { chevron, coverOf, deskHead, deskPage, deskRow, moduleName, sideGroup, textLink } from './parts';
 
+const SEARCH_PAGE_SIZE = 12;
+const searchLimitByLeaf = new WeakMap<object, { query: string; limit: number }>();
+
 /**
  * Study Desk v3 Atlas router (Dec 19 walkthrough: V3-A Home, V3-B/B' Module Map & List, V3-C/C' Concept Page).
  *
@@ -118,16 +121,32 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
   searchInput.value = view.query;
 
   const searchResults = root.createDiv({ cls: 'sd-atlas-search-results' });
-  const drawSearch = () => {
+  const drawSearch = (focusFromIndex?: number) => {
     searchResults.empty();
     const trimmed = view.query.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      searchLimitByLeaf.delete(view.leaf);
+      return;
+    }
+    let paging = searchLimitByLeaf.get(view.leaf);
+    if (!paging || paging.query !== trimmed) {
+      paging = { query: trimmed, limit: SEARCH_PAGE_SIZE };
+      searchLimitByLeaf.set(view.leaf, paging);
+    }
     const matches = filterConcepts(graph, trimmed, view.filters);
+    const shown = matches.slice(0, paging.limit);
+    const remaining = matches.length - shown.length;
     const header = searchResults.createDiv({ cls: 'sd-section-head' });
-    header.createSpan({ cls: 'sd-row-facts', text: `${plural(matches.length, 'concept')} matching “${trimmed}”` });
+    header.createSpan({
+      cls: 'sd-row-facts',
+      text: remaining > 0
+        ? `Showing ${shown.length} of ${plural(matches.length, 'concept')} matching “${trimmed}”`
+        : `${plural(matches.length, 'concept')} matching “${trimmed}”`,
+    });
     textLink(header, 'Clear', () => {
       view.query = '';
       searchInput.value = '';
+      searchLimitByLeaf.delete(view.leaf);
       drawSearch();
       searchInput.focus();
     });
@@ -137,7 +156,8 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
     }
     const sheet = searchResults.createDiv({ cls: 'sd-sheet' });
     const needle = foldCase(trimmed);
-    for (const concept of matches.slice(0, 12)) {
+    const renderedRows: HTMLButtonElement[] = [];
+    for (const concept of shown) {
       const mods = (graph.modulesByConcept.get(concept.id) ?? [])
         .map((id) => {
           const rec = store.get(id);
@@ -155,6 +175,29 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
         text: [mods.join(' · ') || 'Atlas', aliasHit ? `matched ${aliasHit}` : null].filter(Boolean).join(' · '),
       });
       chevron(row);
+      renderedRows.push(row);
+    }
+    // #33: never hide matches beyond the first page silently; keep query, order, and focus.
+    if (remaining > 0) {
+      const currentPaging = paging;
+      const prevCount = shown.length;
+      const step = Math.min(remaining, SEARCH_PAGE_SIZE);
+      const footer = searchResults.createDiv({ cls: 'sd-checkin-actions sd-atlas-search-more' });
+      const moreBtn = button(footer, `Show ${step} more`, () => {
+        currentPaging.limit += SEARCH_PAGE_SIZE;
+        drawSearch(prevCount);
+      }, 'quiet');
+      moreBtn.setAttr('aria-label', `Show ${step} more matching concepts`);
+      if (remaining > SEARCH_PAGE_SIZE) {
+        const allBtn = button(footer, `Show all ${matches.length}`, () => {
+          currentPaging.limit = matches.length;
+          drawSearch(prevCount);
+        }, 'quiet');
+        allBtn.setAttr('aria-label', `Show all ${matches.length} matching concepts`);
+      }
+    }
+    if (focusFromIndex !== undefined) {
+      renderedRows[focusFromIndex]?.focus({ preventScroll: true });
     }
   };
   searchInput.addEventListener('input', () => {
