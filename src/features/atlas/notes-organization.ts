@@ -63,8 +63,15 @@ export function noteProse(value: unknown): string {
 
 export interface NoteSearchHit {
   readonly note: ProjectionRecord;
-  /** 0 = unfiltered browse, 1 = title match, 2 = linked concept/alias match, 3 = metadata/domain match. */
-  readonly rank: 0 | 1 | 2 | 3;
+  /**
+   * Deterministic relevance tier (N1):
+   * 0 = unfiltered browse
+   * 1 = exact title match
+   * 2 = partial title match
+   * 3 = explicit linked concept title or alias match
+   * 4 = metadata / summary / domain match
+   */
+  readonly rank: 0 | 1 | 2 | 3 | 4;
   /** Explicit linked concept titles that satisfied the query (used for `Matched via <Concept>`). */
   readonly matchedConcepts: readonly string[];
 }
@@ -81,12 +88,15 @@ export function matchNoteWithReasons(
   conceptById: ReadonlyMap<string, ProjectionRecord>,
   wholeDomainMatches: boolean,
 ): NoteSearchHit | null {
-  const words = foldCase(query.trim()).split(/\s+/).filter(Boolean);
+  const trimmed = query.trim();
+  const words = foldCase(trimmed).split(/\s+/).filter(Boolean);
   if (!words.length) {
     return { note, rank: 0, matchedConcepts: [] };
   }
 
-  const titleMatched = wordsMatch(words, [noteTitle(note)]);
+  const foldedTitle = foldCase(noteTitle(note));
+  const exactTitleMatched = foldedTitle === foldCase(trimmed);
+  const titleMatched = exactTitleMatched || wordsMatch(words, [noteTitle(note)]);
   const matchedConcepts: string[] = [];
   for (const cid of asStrings(note.concepts)) {
     const concept = conceptById.get(cid);
@@ -98,11 +108,14 @@ export function matchNoteWithReasons(
     }
   }
 
-  if (titleMatched) {
+  if (exactTitleMatched) {
     return { note, rank: 1, matchedConcepts: [] };
   }
+  if (titleMatched) {
+    return { note, rank: 2, matchedConcepts: [] };
+  }
   if (matchedConcepts.length > 0) {
-    return { note, rank: 2, matchedConcepts };
+    return { note, rank: 3, matchedConcepts };
   }
 
   const material = isRecord(note.material_analysis) ? asText(note.material_analysis.material) : null;
@@ -117,7 +130,7 @@ export function matchNoteWithReasons(
   ]);
 
   if (metadataMatched) {
-    return { note, rank: 3, matchedConcepts: [] };
+    return { note, rank: 4, matchedConcepts: [] };
   }
   return null;
 }
@@ -135,10 +148,16 @@ export interface NoteFragmentGroup {
   readonly autoExpand: boolean;
 }
 
+export type RankedNoteSearchItem =
+  | { readonly kind: 'note'; readonly rank: number; readonly label: string; readonly hit: NoteSearchHit }
+  | { readonly kind: 'group'; readonly rank: number; readonly label: string; readonly group: NoteFragmentGroup };
+
 export interface OrganizedDomainNotes {
   readonly working: readonly NoteSearchHit[];
   readonly standalone: readonly NoteSearchHit[];
   readonly fragmentGroups: readonly NoteFragmentGroup[];
+  /** Unified relevance-ordered stream used during targeted search (N1), keeping expanded groups in page order. */
+  readonly rankedSearchItems: readonly RankedNoteSearchItem[];
   readonly totalNotes: number;
 }
 
@@ -279,10 +298,31 @@ export function organizeDomainNotes(
   rest.sort((a, b) => compareHits(a, b, searching));
   fragmentGroups.sort((a, b) => compareStrings(a.title, b.title) || compareStrings(a.material, b.material));
 
+  // N1: active targeted search orders strictly by match relevance across
+  // working notes, standalone notes, and matching document groups so an exact
+  // title hit is never buried beneath a lower-relevance metadata hit.
+  const rankedSearchItems: RankedNoteSearchItem[] = [];
+  if (searching) {
+    for (const hit of working) {
+      rankedSearchItems.push({ kind: 'note', rank: hit.rank, label: noteTitle(hit.note), hit });
+    }
+    for (const hit of rest) {
+      rankedSearchItems.push({ kind: 'note', rank: hit.rank, label: noteTitle(hit.note), hit });
+    }
+    for (const group of fragmentGroups) {
+      const bestRank = Math.min(...group.fragments.map((f) => f.rank));
+      rankedSearchItems.push({ kind: 'group', rank: bestRank, label: group.title, group });
+    }
+    rankedSearchItems.sort((a, b) =>
+      a.rank - b.rank
+      || compareStrings(a.label, b.label));
+  }
+
   return {
     working,
     standalone: rest,
     fragmentGroups,
+    rankedSearchItems,
     totalNotes: hits.length,
   };
 }

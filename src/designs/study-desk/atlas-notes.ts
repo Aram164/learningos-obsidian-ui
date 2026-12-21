@@ -473,6 +473,29 @@ function renderDeskNotesList(
 
   const organized = organizeDomainNotes(domain.id, domain.notes, hits, index.sources, searching);
 
+  // N1: targeted search orders strictly by match relevance (exact title ->
+  // partial title -> linked concept/alias -> metadata), keeping expanded
+  // lecture fragment groups in numeric page order inside their relevance tier.
+  if (searching) {
+    const sec = list.createDiv({ cls: 'sd-notes-section sd-notes-search-section' });
+    const head = sec.createDiv({ cls: 'sd-notes-section-head' });
+    head.createEl('h3', { cls: 'sd-heading', text: 'Search matches' });
+    head.createSpan({ cls: 'sd-chip', text: String(organized.totalNotes) });
+    const sheet = sec.createDiv({ cls: 'sd-sheet' });
+    for (const item of organized.rankedSearchItems) {
+      if (item.kind === 'group') {
+        renderFragmentGroup(sheet, host, item.group, selected, redraw);
+      } else {
+        renderSingleNoteRow(sheet, host, item.hit, selected, redraw, { showExcerpt: true });
+      }
+    }
+    list.createDiv({
+      cls: 'los-domain-list-footer sd-row-facts',
+      text: `${count(organized.totalNotes, 'note')} matching in ${domain.title}`,
+    });
+    return;
+  }
+
   // 1. Working notes ("My working notes") lead by default without hiding mixed/operator notes.
   if (organized.working.length > 0) {
     const sec = list.createDiv({ cls: 'sd-notes-section sd-notes-working-section' });

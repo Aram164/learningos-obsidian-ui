@@ -1,9 +1,10 @@
 import { button, disclosure, empty, filterTabs, icon, plural, projectedExcerpt } from '../../components';
 import {
   classifySourceAccess,
+  classifySourcesOnce,
   LIBRARY_ACCESS_FILTERS,
   matchesAccessFilter,
-  tallyAccessFilters,
+  tallyClassifiedAccessFilters,
   type LibraryAccessFilter,
   type SourceAccess,
 } from '../../features/library/access';
@@ -82,8 +83,9 @@ function renderSourceRowWithActions(
 
   const badgeRow = rowCopy.createSpan({ cls: 'sd-library-access-badges' });
   for (const badge of access.badges) {
+    const isWarn = badge === 'Local copy missing' || badge === 'Local availability unknown';
     badgeRow.createSpan({
-      cls: `sd-chip sd-library-access-badge${access.isRecordOnly ? ' is-record-only' : ''}`,
+      cls: `sd-chip sd-library-access-badge${access.isRecordOnly ? ' is-record-only' : ''}${isWarn ? ' is-warning' : ''}`,
       text: badge,
     });
   }
@@ -193,6 +195,9 @@ function renderAllSourcesBody(
     ocr.setAttr('aria-label', 'Search full text and OCR content');
   }
 
+  // L3: classify each source ONCE per render so host folder checks never repeat.
+  const classifiedAll = classifySourcesOnce(all, accessOpts);
+
   // Faceted + search candidates before access filter so pill counts reflect the current scope.
   const words = foldCase(view.query.trim()).split(/\s+/).filter(Boolean);
   const matchesQuery = (source: LibraryRecordView, access: SourceAccess): boolean => {
@@ -211,13 +216,11 @@ function renderAllSourcesBody(
     return words.every((word) => hay.includes(word));
   };
 
-  const scopedBeforeAccess = all.filter((source) => {
-    if (!view.sourceMatchesFilters(source)) return false;
-    return matchesQuery(source, classifySourceAccess(source, accessOpts));
-  });
+  const queryMatched = classifiedAll.filter(({ source, access }) => matchesQuery(source, access));
+  const scopedBeforeAccess = queryMatched.filter(({ source }) => view.sourceMatchesFilters(source));
 
   // Quick-access filter bar ("What can I open right now?", Figma V4-C)
-  const accessCounts = tallyAccessFilters(scopedBeforeAccess, accessOpts);
+  const accessCounts = tallyClassifiedAccessFilters(scopedBeforeAccess);
   renderAccessFilterBar(body, accessCounts, currentAccess, (next) => {
     view.accessFilter = next;
     view.render();
@@ -229,10 +232,9 @@ function renderAllSourcesBody(
     attr: { 'aria-label': 'Learning Source facets' },
   });
   // Tally each peer facet against sources matching the current access pill & query.
-  const accessPool = all.filter((source) => {
-    const access = classifySourceAccess(source, accessOpts);
-    return matchesAccessFilter(access, currentAccess) && matchesQuery(source, access);
-  });
+  const accessPool = queryMatched
+    .filter(({ access }) => matchesAccessFilter(access, currentAccess))
+    .map(({ source }) => source);
   for (const [dimension, label] of SOURCE_FILTER_DIMENSIONS) {
     const control = facets.createDiv({ cls: 'los-library-peer-facet' });
     control.createEl('label', { cls: 'los-library-facet-label', text: label });
@@ -291,7 +293,6 @@ function renderAllSourcesBody(
   }
 
   const rows = scopedBeforeAccess
-    .map((source) => ({ source, access: classifySourceAccess(source, accessOpts) }))
     .filter(({ access }) => matchesAccessFilter(access, currentAccess))
     .sort((left, right) => compareStrings(left.source.title, right.source.title));
 
@@ -421,7 +422,7 @@ function renderLibraryHome(view: LibraryScreenHost): void {
     }
   } else {
     // Quick access jump strip right above Shelves ("What can I open right now?")
-    const accessCounts = tallyAccessFilters(sources, accessOptionsFor(view));
+    const accessCounts = tallyClassifiedAccessFilters(classifySourcesOnce(sources, accessOptionsFor(view)));
     const quickBar = main.createDiv({ cls: 'sd-library-quick-access' });
     quickBar.createSpan({ cls: 'sd-eyebrow', text: 'Open right now' });
     renderAccessFilterBar(quickBar, accessCounts, 'all', (next) => {
@@ -510,6 +511,8 @@ function renderLibraryShelf(view: LibraryScreenHost, groupId: string): boolean {
   const accessOpts = accessOptionsFor(view);
   const allSources = readLibraryRecords(store.sourcesForGroup(groupId))
     .sort((a, b) => compareStrings(a.title, b.title));
+  // L3: classify shelf sources once per render.
+  const classifiedShelf = classifySourcesOnce(allSources, accessOpts);
   const usedUnitCount = new Map<string, number>();
   for (const source of allSources) {
     usedUnitCount.set(
@@ -574,9 +577,8 @@ function renderLibraryShelf(view: LibraryScreenHost, groupId: string): boolean {
 
   const drawControls = () => {
     accessHost.empty();
-    const preAccess = allSources.filter((source) =>
-      matchesNonAccess(source, classifySourceAccess(source, accessOpts)));
-    const counts = tallyAccessFilters(preAccess, accessOpts);
+    const preAccess = classifiedShelf.filter(({ source, access }) => matchesNonAccess(source, access));
+    const counts = tallyClassifiedAccessFilters(preAccess);
     renderAccessFilterBar(accessHost, counts, currentState.access, (next) => {
       currentState.access = next;
       drawList();
@@ -627,8 +629,7 @@ function renderLibraryShelf(view: LibraryScreenHost, groupId: string): boolean {
 
   const drawList = () => {
     main.empty();
-    const filtered = allSources
-      .map((source) => ({ source, access: classifySourceAccess(source, accessOpts) }))
+    const filtered = classifiedShelf
       .filter(({ source, access }) => matchesNonAccess(source, access) && matchesAccessFilter(access, currentState.access));
     facts.setText(`${filtered.length} of ${plural(allSources.length, 'source')} on this shelf`);
     if (!filtered.length) {
@@ -785,12 +786,12 @@ function renderLibrarySourceDetail(view: LibraryScreenHost, resourceId: string):
   // Right sidebar: Where it is, Shelves, Technical details.
   const where = sideGroup(side, 'Where it is');
   if (record.materialPath) {
-    where.createDiv({
-      cls: 'sd-row-facts',
-      text: record.materialExists
-        ? `${access.localLabel ?? 'Local copy'}: ${record.materialPath}`
-        : `Recorded local path unavailable: ${record.materialPath}`,
-    });
+    const localNote = access.hasLocal
+      ? `${access.localLabel ?? 'Local copy'}: ${record.materialPath}`
+      : access.localUnknown
+        ? `Recorded local path (availability unknown): ${record.materialPath}`
+        : `Recorded local copy missing on disk: ${record.materialPath}`;
+    where.createDiv({ cls: 'sd-row-facts', text: localNote });
   }
   if (record.url) {
     textLink(where, record.url, () => plugin.openResource({ url: record.url! }));
@@ -798,9 +799,17 @@ function renderLibrarySourceDetail(view: LibraryScreenHost, resourceId: string):
   if (access.isRecordOnly) {
     where.createEl('p', {
       cls: 'sd-note',
-      text: access.localMissing
-        ? 'Local file is not currently available on disk, and no URL is recorded.'
-        : 'Record only — no local file or URL is recorded.',
+      text: 'Record only — no local file or URL is recorded.',
+    });
+  } else if (access.localMissing && !access.hasOnline) {
+    where.createEl('p', {
+      cls: 'sd-note',
+      text: 'Local file is not currently available on disk, and no URL is recorded.',
+    });
+  } else if (access.localUnknown && !access.hasOnline) {
+    where.createEl('p', {
+      cls: 'sd-note',
+      text: 'Local file availability is not verified by this projection, and no URL is recorded.',
     });
   }
 

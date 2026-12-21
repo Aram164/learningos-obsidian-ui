@@ -247,6 +247,16 @@ export function stageUseOf(triage: string | null): Exclude<StageUse, null> {
   return 'required';
 }
 
+/** One stage-scoped assignment of a shared material (#23, M1/M2). */
+export interface StagePlacementView {
+  readonly stageId: string;
+  readonly resource: StageResourceView;
+  readonly locator: string | null;
+  readonly why: string | null;
+  readonly detail: string | null;
+  readonly resourceIndex: number | undefined;
+}
+
 export interface LectureMaterial {
   /** The route id when one is known, else source + locator + label. */
   readonly key: string;
@@ -270,6 +280,8 @@ export interface LectureMaterial {
   readonly detail: string | null;
   /** Every placement, for opening and feedback against its own stage. */
   readonly placements: readonly { readonly stageId: string; readonly resource: StageResourceView }[];
+  /** Stage-scoped assignments when narrowed by `materialAtStage` (preserves every placement in that stage). */
+  readonly stagePlacements?: readonly StagePlacementView[];
 }
 
 export interface LectureMaterialInputs {
@@ -357,11 +369,13 @@ export function buildLectureMaterials(inputs: LectureMaterialInputs): LectureMat
       hasSource: Boolean(draft.sourceId),
       target: first && targetOf(first.record) !== 'none' ? targetOf(first.record) : targetOf(route?.record),
     };
-    // #23: when stages assign different pages or instructions, the aggregate
-    // row must not speak with the first stage's voice; details list them all.
+    // #23 / M2: when stages assign different pages, short rationales, or
+    // detailed instructions, the aggregate row must not speak with the first
+    // stage's voice; details list them all.
     const locators = new Set(draft.placements.map((placement) => placement.resource.locator ?? ''));
     const whys = new Set(draft.placements.map((placement) => asText(placement.resource.record.angle) ?? ''));
-    const varies = locators.size > 1 || whys.size > 1;
+    const details = new Set(draft.placements.map((placement) => asText(placement.resource.record.angle_detail) ?? ''));
+    const varies = locators.size > 1 || whys.size > 1 || details.size > 1;
     const why = varies
       ? route?.angle ?? null
       : asText(first?.record.angle) ?? route?.angle ?? null;
@@ -388,25 +402,43 @@ export function buildLectureMaterials(inputs: LectureMaterialInputs): LectureMat
 }
 
 /**
- * #23: one material seen from one stage. A shared deck can carry a different
- * page range, rationale and instruction in every stage, so a stage-scoped
- * surface shows that stage's own placement — never the first stage's. Several
- * placements of the deck in the same stage keep all their page ranges.
- * Every placement stays on the result for the stage dots and rating guards.
+ * #23 / M1: one material seen from one stage. A shared deck can carry a
+ * different page range, rationale and instruction in every stage, so a
+ * stage-scoped surface shows that stage's own placement(s) — never the first
+ * stage's. When the same stage has multiple placements of the deck, every
+ * placement stays independently accessible in `stagePlacements` with its own
+ * locator, rationale, detailed instruction and `resourceIndex`.
+ * Every placement stays on `placements` for the stage dots and rating guards.
  */
 export function materialAtStage(material: LectureMaterial, stageId: string): LectureMaterial {
   const own = material.placements.filter((placement) => placement.stageId === stageId);
   const first = own[0]?.resource;
   if (!first) return material;
-  const locators = [...new Set(own.map((placement) => placement.resource.locator).filter((l): l is string => Boolean(l)))];
-  const why = asText(first.record.angle) ?? material.route?.angle ?? null;
+  const stagePlacements: StagePlacementView[] = own.map((placement) => {
+    const res = placement.resource;
+    const pWhy = asText(res.record.angle) ?? material.route?.angle ?? null;
+    const pDetail = asText(res.record.angle_detail) ?? asText(material.route?.record.angle_detail) ?? pWhy;
+    return {
+      stageId: placement.stageId,
+      resource: res,
+      locator: res.locator ?? material.route?.locator ?? null,
+      why: pWhy,
+      detail: pDetail,
+      resourceIndex: res.resourceIndex,
+    };
+  });
+  const locators = [...new Set(stagePlacements.map((p) => p.locator).filter((l): l is string => Boolean(l)))];
+  const whys = [...new Set(stagePlacements.map((p) => p.why).filter((w): w is string => Boolean(w)))];
+  const details = [...new Set(stagePlacements.map((p) => p.detail).filter((d): d is string => Boolean(d)))];
+  const why = whys.length ? whys.join(' · ') : (material.route?.angle ?? null);
   return {
     ...material,
     title: first.label || material.title,
     resource: first,
     locator: locators.length ? locators.join(' · ') : (material.route?.locator ?? null),
     why,
-    detail: asText(first.record.angle_detail) ?? asText(material.route?.record.angle_detail) ?? why,
+    detail: details.length ? details.join('\n') : why,
+    stagePlacements,
   };
 }
 
@@ -414,20 +446,23 @@ export interface PlacementVariant {
   readonly stageIds: readonly string[];
   readonly locator: string | null;
   readonly why: string | null;
+  readonly detail: string | null;
 }
 
 /**
- * #23: the distinct assignments of one material across the plan (page range +
- * instruction), in plan order. More than one means an unfiltered aggregate must
- * say the pages vary by stage instead of showing the first stage's.
+ * #23 / M2: the distinct assignments of one material across the plan (page
+ * range + short rationale + detailed instruction), in plan order. More than
+ * one means an unfiltered aggregate must say the pages vary by stage instead
+ * of showing the first stage's.
  */
 export function placementVariants(material: LectureMaterial): PlacementVariant[] {
-  const variants = new Map<string, { stageIds: string[]; locator: string | null; why: string | null }>();
+  const variants = new Map<string, { stageIds: string[]; locator: string | null; why: string | null; detail: string | null }>();
   for (const placement of material.placements) {
     const locator = placement.resource.locator ?? null;
     const why = asText(placement.resource.record.angle) ?? null;
-    const key = `${locator ?? ''}\u0000${why ?? ''}`;
-    const variant = variants.get(key) ?? { stageIds: [], locator, why };
+    const detail = asText(placement.resource.record.angle_detail) ?? null;
+    const key = `${locator ?? ''}\u0000${why ?? ''}\u0000${detail ?? ''}`;
+    const variant = variants.get(key) ?? { stageIds: [], locator, why, detail };
     if (!variant.stageIds.includes(placement.stageId)) variant.stageIds.push(placement.stageId);
     variants.set(key, variant);
   }

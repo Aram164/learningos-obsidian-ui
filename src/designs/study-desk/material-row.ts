@@ -42,6 +42,7 @@ import {
   placementVariants,
   stageRuns,
   type LectureMaterial,
+  type StagePlacementView,
   type StageUse,
 } from '../../features/unit/material-purpose';
 import type { StageRecordView, UnitRecordView } from '../../features/unit/model';
@@ -143,17 +144,30 @@ function detailsIdFor(context: MaterialRowContext, key: string): string {
   return id;
 }
 
+function materialForPlacement(material: LectureMaterial, placement: StagePlacementView): LectureMaterial {
+  return {
+    ...material,
+    resource: placement.resource,
+    locator: placement.locator,
+    why: placement.why,
+    detail: placement.detail,
+    stagePlacements: [placement],
+  };
+}
+
 export function renderMaterialRow(
   parent: HTMLElement,
   material: LectureMaterial,
   context: MaterialRowContext,
   marks: MaterialRowMarks = {},
 ): HTMLElement {
-  // #23: against one stage, speak with that stage's own placement.
+  // #23 / M1: against one stage, speak with that stage's own placement(s).
   if (context.stage) material = materialAtStage(material, context.stage.id);
+  const stageAssignments = context.stage ? (material.stagePlacements ?? []) : [];
+  const multiAssignment = stageAssignments.length > 1;
   const type = materialTypeDef(material.type);
   const availability = availabilityOf(context, material);
-  const opener = openerOf(context, material);
+  const opener = multiAssignment ? null : openerOf(context, material);
   const isOpen = context.open.has(material.key);
   const detailsId = isOpen ? detailsIdFor(context, material.key) : null;
   const disclosure = {
@@ -161,7 +175,7 @@ export function renderMaterialRow(
     ...(detailsId ? { 'aria-controls': detailsId } : {}),
   };
   const row = parent.createDiv({
-    cls: `sd-mrow${isOpen ? ' is-open' : ''}${material.picked ? ' is-picked' : ''}${marks.compact ? ' is-compact' : ''}`,
+    cls: `sd-mrow${isOpen ? ' is-open' : ''}${material.picked ? ' is-picked' : ''}${marks.compact ? ' is-compact' : ''}${multiAssignment ? ' is-multi-assignment' : ''}`,
     attr: { 'data-material-key': material.key },
   });
   const main = row.createDiv({ cls: 'sd-mrow-main' });
@@ -203,8 +217,16 @@ export function renderMaterialRow(
   if (material.picked) tag(titleLine, 'Your pick', 'accent');
   if (material.course) tag(titleLine, 'Course');
   if (availability.kind === 'local-missing') tag(titleLine, 'Copy missing', 'warning');
-  if (material.why && !marks.compact) body.createSpan({ cls: 'sd-mrow-why', text: material.why });
-  const meta = [marks.purpose, type.singular, originOf(context, material), shortLocator(material.locator) ?? (!context.stage && placementVariants(material).length > 1 ? 'pages vary by stage' : null), whereLabel(availability)];
+  if (material.why && !marks.compact && !multiAssignment) body.createSpan({ cls: 'sd-mrow-why', text: material.why });
+  const meta = [
+    marks.purpose,
+    type.singular,
+    originOf(context, material),
+    multiAssignment
+      ? `${stageAssignments.length} assignments`
+      : shortLocator(material.locator) ?? (!context.stage && placementVariants(material).length > 1 ? 'pages vary by stage' : null),
+    whereLabel(availability),
+  ];
   body.createSpan({ cls: 'sd-mrow-meta', text: meta.filter(Boolean).join(' · ') });
 
   // Practice that lives in named notes gets those notes as links, so nobody
@@ -229,6 +251,40 @@ export function renderMaterialRow(
   const chevron = expand.createSpan();
   icon(chevron, isOpen ? 'chevron-up' : 'chevron-down');
   expand.addEventListener('click', toggle);
+
+  // M1: when one stage has multiple placements of the same material, expose
+  // each assignment right beneath the canonical row so each range/task opens
+  // its own placement directly without collapsing onto placement 1.
+  if (multiAssignment) {
+    const strip = row.createDiv({
+      cls: 'sd-mrow-assignments',
+      attr: { role: 'group', 'aria-label': `Assignments for ${material.title}` },
+    });
+    stageAssignments.forEach((assignment, index) => {
+      const item = strip.createDiv({
+        cls: 'sd-mrow-assignment',
+        attr: {
+          'data-assignment-index': String(index),
+          ...(assignment.resourceIndex !== undefined ? { 'data-resource-index': String(assignment.resourceIndex) } : {}),
+        },
+      });
+      const copy = item.createSpan({ cls: 'sd-mrow-assignment-copy' });
+      const loc = shortLocator(assignment.locator);
+      copy.createSpan({
+        cls: 'sd-mrow-assignment-label',
+        text: loc ? `Assignment ${index + 1} · ${loc}` : `Assignment ${index + 1}`,
+      });
+      if (assignment.why) {
+        copy.createSpan({ cls: 'sd-mrow-assignment-why', text: assignment.why });
+      }
+      const pOpener = openerOf(context, materialForPlacement(material, assignment));
+      if (pOpener) {
+        const openBtn = button(item, pOpener.label, () => pOpener.go(), 'quiet');
+        openBtn.addClass('sd-mrow-assignment-open');
+        openBtn.setAttr('aria-label', `${pOpener.label}: ${material.title} (${loc ?? `Assignment ${index + 1}`})`);
+      }
+    });
+  }
 
   syncDisclosure = () => {
     const openNow = context.open.has(material.key);
@@ -282,6 +338,97 @@ function renderDetails(
   compact: boolean,
 ): void {
   const { view, unit, stage } = context;
+  const stageAssignments = stage ? (material.stagePlacements ?? []) : [];
+  const multiAssignment = stageAssignments.length > 1;
+  const deps: MaterialCardDeps = {
+    plugin: view.plugin,
+    unitId: unit.id,
+    ...(stage ? { stageId: stage.id } : {}),
+    renderer: {},
+    refresh: context.refresh,
+  };
+  const routeId = material.route?.routeId ?? null;
+  const source = sourceOf(context, material);
+
+  if (multiAssignment && stage) {
+    // M1: render each placement in this stage as its own independent assignment
+    // with its own locator, rationale, angle_detail, span inspection, open, and rate.
+    renderMaterialCautions(details, material.route?.record ?? material.resource?.record ?? {});
+    const cards = details.createDiv({
+      cls: 'sd-mrow-assignment-details',
+      attr: { role: 'group', 'aria-label': `Stage assignments for ${material.title}` },
+    });
+    const renderer = stageResourceRenderer(view, unit, stage, context.expected, material.route ? [material.route] : []);
+    stageAssignments.forEach((assignment, index) => {
+      const pMaterial = materialForPlacement(material, assignment);
+      const pAvailability = availabilityOf(context, pMaterial);
+      const pOpener = openerOf(context, pMaterial);
+      const spanPlacement = assignment.resourceIndex !== undefined
+        ? { stageId: assignment.stageId, resourceIndex: assignment.resourceIndex } : undefined;
+      const card = cards.createDiv({
+        cls: 'sd-mrow-assignment-card',
+        attr: {
+          'data-assignment-index': String(index),
+          ...(assignment.resourceIndex !== undefined ? { 'data-resource-index': String(assignment.resourceIndex) } : {}),
+        },
+      });
+      const locText = assignment.locator ?? `Assignment ${index + 1}`;
+      card.createDiv({
+        cls: 'sd-mrow-fact-label',
+        text: assignment.locator ? `Assignment ${index + 1} · Pages ${assignment.locator}` : `Assignment ${index + 1}`,
+      });
+      if (assignment.why) {
+        card.createEl('p', { cls: 'sd-mrow-rationale', text: assignment.why });
+      }
+      if (assignment.detail && assignment.detail !== assignment.why) {
+        card.createEl('p', { cls: 'sd-mrow-rationale sd-mrow-assignment-detail-text', text: assignment.detail });
+      }
+      if (routeId) renderRouteSpan(card, deps, routeId, spanPlacement);
+      const pActions = card.createDiv({ cls: 'sd-mrow-actions' });
+      if (pOpener) {
+        const btn = button(pActions, pOpener.label, () => pOpener.go(), 'cta');
+        btn.setAttr('aria-label', `${pOpener.label}: ${material.title} (${locText})`);
+      }
+      if (routeId && pAvailability.kind === 'local') {
+        const status = routeSpanStatus(deps, routeId, spanPlacement);
+        const inspect = button(
+          pActions,
+          status === 'ready' ? 'Inspect again' : 'Inspect the pages',
+          () => inspectRouteSpan(deps, routeId, spanPlacement),
+          'quiet',
+        );
+        inspect.disabled = status === 'loading';
+        inspect.setAttr('aria-label', `${status === 'ready' ? 'Inspect again' : 'Inspect the pages'}: ${locText}`);
+      }
+      if (assignment.resource.sourceId) {
+        const rated = assignment.resource;
+        const rate = (verdict: string) => renderer.rateResource?.(rated.sourceId ?? '', rated.id, verdict);
+        overflowMenu(pActions, [
+          ['Helpful', () => rate('helpful')],
+          ['Too advanced', () => rate('too-advanced')],
+          ['Useful for review', () => rate('useful-for-review')],
+        ], `Rate ${material.title} (${locText})`);
+      }
+    });
+
+    const facts = details.createDiv({ cls: 'sd-mrow-facts' });
+    const url = safeWebUrl(material.resource?.record.url ?? material.route?.record.url);
+    fact(facts, 'Where', [whereLabel(availability), url?.hostname.replace(/^www\./, '')].filter(Boolean).join(' · '));
+    fact(facts, 'Source', source ? asLabel(source) : null);
+    fact(facts, 'Used in', usedInWords(material.uses));
+    const sharedActions = details.createDiv({ cls: 'sd-mrow-actions' });
+    const sourceId = material.sourceId;
+    if (sourceId && source) button(sharedActions, 'Show in Library', () => view.plugin.nav.openLibrary(sourceId), 'quiet');
+    const route = material.route;
+    if (route?.canChoose && route.sourceId && route.locator) {
+      renderRouteChoiceButton(sharedActions, view.plugin, unit.id, route, context.expected, {
+        label: route.selected ? 'Remove choice' : 'Choose for this lecture',
+        variant: 'quiet',
+      });
+    }
+    return;
+  }
+
   // A compact row kept its why for here; the full rationale follows when it says more.
   if (compact && material.why && !(material.detail ?? '').includes(material.why)) details.createEl('p', { cls: 'sd-mrow-rationale', text: material.why });
   if (material.detail && !(compact && material.detail === material.why)) details.createEl('p', { cls: 'sd-mrow-rationale', text: material.detail });
@@ -289,8 +436,8 @@ function renderDetails(
 
   const facts = details.createDiv({ cls: 'sd-mrow-facts' });
   fact(facts, 'Pages', material.locator);
-  // #23: in the unfiltered list a deck assigned differently per stage lists
-  // every assignment, so no stage's pages or instruction stand for the rest.
+  // #23 / M2: in the unfiltered list a deck assigned differently per stage lists
+  // every assignment (locator, rationale, and distinct detail), so no stage stands for the rest.
   const variants = stage ? [] : placementVariants(material);
   if (variants.length > 1) {
     const byStage = details.createDiv({ cls: 'sd-mrow-variants', attr: { role: 'group', 'aria-label': `${material.title} by stage` } });
@@ -301,13 +448,13 @@ function renderDetails(
         .map((id) => context.stages.findIndex((s) => s.id === id))
         .filter((index) => index >= 0)
         .map((index) => `Stage ${index + 1}`);
-      const parts = [names.join(', '), variant.locator ? `pp. ${variant.locator}` : null, variant.why].filter(Boolean);
+      const detailNote = variant.detail && variant.detail !== variant.why ? variant.detail : null;
+      const parts = [names.join(', '), variant.locator ? `pp. ${variant.locator}` : null, variant.why, detailNote].filter(Boolean);
       list.createEl('li', { text: parts.join(' — ') });
     }
   }
   const url = safeWebUrl(material.resource?.record.url ?? material.route?.record.url);
   fact(facts, 'Where', [whereLabel(availability), url?.hostname.replace(/^www\./, '')].filter(Boolean).join(' · '));
-  const source = sourceOf(context, material);
   fact(facts, 'Source', source ? asLabel(source) : null);
   fact(facts, 'Used in', usedInWords(material.uses));
   if (availability.kind === 'none' || availability.kind === 'local-missing') {
@@ -315,17 +462,9 @@ function renderDetails(
   }
 
   // Against one stage, that stage's own placement is the one inspected and rated.
-  const placement = stage ? material.placements.find((row) => row.stageId === stage.id) ?? null : null;
+  const placement = stage ? (stageAssignments[0] ?? material.placements.find((row) => row.stageId === stage.id) ?? null) : null;
   const spanPlacement = placement && placement.resource.resourceIndex !== undefined
     ? { stageId: placement.stageId, resourceIndex: placement.resource.resourceIndex } : undefined;
-  const deps: MaterialCardDeps = {
-    plugin: view.plugin,
-    unitId: unit.id,
-    ...(stage ? { stageId: stage.id } : {}),
-    renderer: {},
-    refresh: context.refresh,
-  };
-  const routeId = material.route?.routeId ?? null;
   if (routeId) renderRouteSpan(details, deps, routeId, spanPlacement);
 
   const actions = details.createDiv({ cls: 'sd-mrow-actions' });

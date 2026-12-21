@@ -123,6 +123,7 @@ module.exports = async function run() {
   }
   await stageMaterialsKeepTheStage();
   await captureNeverBlocksNavigation();
+  await nestedCrossSurfaceBackForwardAndPaneIsolation();
 };
 
 /* Issue #22: Capture opened from Review or Modules kept the origin's tab title
@@ -261,4 +262,127 @@ function durableStageTitle(plugin, index) {
 
 function asFilters() {
   return { domain: '', topic: '', purpose: '', form: '', use: '' };
+}
+
+/* R1: Nested multi-step Back/Forward across Atlas Topics, Concept, Notes,
+ * Library All sources + access filter, and Source Detail, plus two-pane
+ * isolation and missing-origin resilience. */
+async function nestedCrossSurfaceBackForwardAndPaneIsolation() {
+  heading('R1 nested multi-step Back/Forward, stale origin tolerance, and two-pane isolation');
+  const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk', pinHome: false } });
+  try {
+    const beforeWrites = calls.envelopes.length;
+    const atlasView = () => app.workspace.getLeavesOfType(VIEW.atlas)[0]?.view;
+    const libView = () => app.workspace.getLeavesOfType(VIEW.library)[0]?.view;
+    const activeLeaf = () => app.workspace.getLeavesOfType(VIEW.library)[0]
+      ?? app.workspace.getLeavesOfType(VIEW.atlas)[0];
+
+    // Step 1: Atlas Topics -> focus topic-probability
+    await plugin.nav.openAtlas({});
+    await waitFor(() => atlasView()?.getState().concept === null);
+    atlasView().concepts.homeAxis = 'topics';
+    atlasView().concepts.selectedTopic = 'topic-probability';
+    atlasView().render();
+
+    // Step 2: Open Concept Bayes
+    atlasView().go({ concept: 'concept-bayes', lens: 'prerequisites' });
+    await waitFor(() => atlasView()?.getState().concept === 'concept-bayes');
+
+    // Step 3: Open Notes & shelves with query + selected note
+    await plugin.nav.openAtlas({ lens: 'domains' });
+    await waitFor(() => atlasView()?.getState().lens === 'domains');
+    atlasView().domains.selected = 'mathematics';
+    atlasView().domains.query = 'probability';
+    atlasView().domains.selectedNote = 'note-fixture-probability';
+    atlasView().render();
+
+    // Step 4: Open Library All sources with Local PDFs access filter + query
+    await plugin.nav.openLibraryHome('sources', 'fixture');
+    await waitFor(() => libView()?.screen === 'home');
+    libView().homeMode = 'all';
+    libView().accessFilter = 'local-pdf';
+    libView().render();
+
+    // Step 5: Open Source Detail
+    await plugin.nav.openSourceDetail('source-fixture-book');
+    await waitFor(() => libView()?.screen === 'source-detail');
+
+    const pane = activeLeaf();
+    // Walk Back 4 steps and verify EVERY route + working state!
+    await plugin.router.movePaneHistory(pane, 'back');
+    await waitFor(() => libView()?.screen === 'home');
+    check('R1 Back 1: restores Library All sources with query="fixture" and accessFilter="local-pdf"',
+      libView().homeMode === 'all' && libView().accessFilter === 'local-pdf' && libView().query === 'fixture',
+      JSON.stringify({ mode: libView().homeMode, access: libView().accessFilter, q: libView().query }));
+
+    await plugin.router.movePaneHistory(pane, 'back');
+    await waitFor(() => atlasView()?.getState().lens === 'domains');
+    check('R1 Back 2: restores Notes & shelves with mathematics, query="probability", and selected note',
+      atlasView().domains.selected === 'mathematics'
+      && atlasView().domains.query === 'probability'
+      && atlasView().domains.selectedNote === 'note-fixture-probability');
+
+    await plugin.router.movePaneHistory(pane, 'back');
+    await waitFor(() => atlasView()?.getState().concept === 'concept-bayes');
+    check('R1 Back 3: restores Concept Bayes', atlasView().getState().concept === 'concept-bayes');
+
+    await plugin.router.movePaneHistory(pane, 'back');
+    await waitFor(() => atlasView()?.getState().concept === null && atlasView()?.getState().lens !== 'domains');
+    check('R1 Back 4: restores Atlas Topics with selectedTopic="topic-probability"',
+      atlasView().concepts.homeAxis === 'topics' && atlasView().concepts.selectedTopic === 'topic-probability');
+
+    // Walk Forward 3 steps -> Concept -> Notes -> Library All sources (accessFilter preserved!)
+    await plugin.router.movePaneHistory(pane, 'forward');
+    await waitFor(() => atlasView()?.getState().concept === 'concept-bayes');
+    await plugin.router.movePaneHistory(pane, 'forward');
+    await waitFor(() => atlasView()?.getState().lens === 'domains');
+    await plugin.router.movePaneHistory(pane, 'forward');
+    await waitFor(() => libView()?.screen === 'home');
+    check('R1 Forward ×3: returns cleanly to Library All sources with accessFilter="local-pdf"',
+      libView().homeMode === 'all' && libView().accessFilter === 'local-pdf' && libView().query === 'fixture');
+
+    // Stale/removed origin resilience: open a source from a shelf, then remove that shelf from store and press Back.
+    await plugin.nav.openLibraryGroup('sources', 'thematic-group-mathematics');
+    await waitFor(() => libView()?.screen === 'group');
+    await plugin.nav.openSourceDetail('source-fixture-book', 'thematic-group-mathematics');
+    await waitFor(() => libView()?.screen === 'source-detail');
+    const origGet = plugin.store.get.bind(plugin.store);
+    plugin.store.get = (id) => (id === 'thematic-group-mathematics' ? null : origGet(id));
+    let threwOnStaleBack = false;
+    try {
+      await plugin.router.movePaneHistory(pane, 'back');
+      await waitFor(() => libView()?.screen !== 'source-detail');
+    } catch {
+      threwOnStaleBack = true;
+    } finally {
+      plugin.store.get = origGet;
+    }
+    check('R1 stale origin: Back onto a removed shelf degrades cleanly without throwing or stranding',
+      !threwOnStaleBack && Boolean(libView()?.contentEl.allText().length > 0));
+
+    // Two-pane isolation: two independent Library panes maintain independent accessFilter & homeMode.
+    await plugin.nav.openLibraryHome('sources');
+    await waitFor(() => libView()?.screen === 'home');
+    const paneA = app.workspace.getLeavesOfType(VIEW.library)[0];
+    paneA.view.homeMode = 'all';
+    paneA.view.accessFilter = 'local-pdf';
+    paneA.view.render();
+
+    const paneB = app.workspace.getLeaf(true);
+    await paneB.setViewState({ type: VIEW.library, state: { screen: 'home', collection: 'sources' } });
+    paneB.view.homeMode = 'shelves';
+    paneB.view.accessFilter = 'all';
+    paneB.view.render();
+
+    paneA.view.accessFilter = 'youtube';
+    paneA.view.render();
+    check('R1 pane isolation: changing accessFilter in Pane A never mutates Pane B state',
+      paneA.view.accessFilter === 'youtube' && paneA.view.homeMode === 'all'
+      && paneB.view.accessFilter === 'all' && paneB.view.homeMode === 'shelves');
+
+    check('R1 cross-surface Back/Forward and pane isolation write nothing to Core',
+      calls.envelopes.length === beforeWrites);
+  } finally {
+    plugin.onunload();
+  }
 }

@@ -108,6 +108,47 @@ module.exports = async function run() {
       generates === 2
       && Boolean(root().findText('los-btn', 'Refresh views and try again'))
       && !root().allText().includes('Question built from 333'));
+
+    // Concurrency check 1: two simultaneous refreshAndReload calls deduplicate to ONE rebuild & ONE read.
+    moveCoreOnGenerate = null;
+    coreSnap = snap('6');
+    const gensBeforeConcurrent = generates;
+    const readsBeforeConcurrent = reads.length;
+    await Promise.all([
+      plugin.practiceState.refreshAndReload(NOTE),
+      plugin.practiceState.refreshAndReload(NOTE),
+    ]);
+    check('concurrent refreshAndReload calls deduplicate to one generate and one reload',
+      generates === gensBeforeConcurrent + 1
+      && reads.length === readsBeforeConcurrent + 1
+      && plugin.store.snapshotId === snap('6'));
+
+    // Concurrency check 2: navigating away while refreshAndReload is in flight does not throw on unmounted DOM.
+    coreSnap = snap('7');
+    let navDuringRefreshThrew = false;
+    const inflight = plugin.practiceState.refreshAndReload(NOTE).catch(() => { navDuringRefreshThrew = true; });
+    await plugin.nav.openLibraryHome('sources');
+    await inflight;
+    await plugin.nav.openAtlas({ concept: 'concept-bayes', lens: 'prerequisites' });
+    await waitFor(() => root().allText().includes('Question built from 777'));
+    check('navigating away during refreshAndReload completes cleanly and returning shows refreshed items',
+      !navDuringRefreshThrew && plugin.store.snapshotId === snap('7')
+      && root().allText().includes('Question built from 777'));
+
+    // Concurrency check 3: unresolved Gateway recovery stays blocked while refreshAndReload writes nothing.
+    coreSnap = snap('8');
+    const prevRecoveryBlocked = plugin.recoveryBlocked;
+    plugin.recoveryBlocked = true;
+    const writesBeforeBlocked = calls.envelopes.length;
+    try {
+      await plugin.practiceState.refreshAndReload(NOTE);
+      check('under unresolved Gateway recovery, refreshAndReload issues zero writes and keeps recoveryBlocked intact',
+        calls.envelopes.length === writesBeforeBlocked
+        && plugin.practiceState.isRecoveryUncertain() === true
+        && plugin.store.snapshotId === snap('8'));
+    } finally {
+      plugin.recoveryBlocked = prevRecoveryBlocked;
+    }
   } finally {
     plugin.onunload();
   }

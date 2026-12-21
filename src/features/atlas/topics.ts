@@ -202,9 +202,17 @@ export function buildAtlasTopics(store: AtlasTopicsStore, graph: AtlasGraph): At
 }
 
 /**
- * Search concepts by title, alias, OR assigned topic/group title.
+ * Search concepts by title, alias, OR assigned topic/group title (A1).
  *
- * Preserves graph concept ordering and respects active Atlas filters.
+ * Applies deterministic relevance ranking while respecting active filters and
+ * canonical concept identity:
+ *   1. Exact concept title
+ *   2. Exact alias
+ *   3. Partial concept title (prefix first)
+ *   4. Partial alias (prefix first)
+ *   5. Assigned topic title / id
+ *   6. Thematic group title
+ *   7. Other direct match
  */
 export function searchAtlasConceptsWithTopics(
   graph: AtlasGraph,
@@ -219,24 +227,66 @@ export function searchAtlasConceptsWithTopics(
   // Start from filter-honoring candidates (empty query applies only filters).
   const eligible = filterConcepts(graph, '', filters);
   const directMatches = new Set(filterConcepts(graph, trimmed, filters).map((c) => c.id));
-  const hits: AtlasTopicSearchHit[] = [];
+  const scored: Array<{
+    readonly hit: AtlasTopicSearchHit;
+    readonly rank: number;
+    readonly prefixPenalty: number;
+    readonly index: number;
+  }> = [];
 
-  for (const concept of eligible) {
-    const labelHit = foldCase(concept.label).includes(needle);
-    const aliasHit = concept.aliases.find((alias) => foldCase(alias).includes(needle)) ?? null;
+  eligible.forEach((concept, index) => {
+    const foldedLabel = foldCase(concept.label);
+    const exactLabel = foldedLabel === needle;
+    const labelHit = foldedLabel.includes(needle);
+    const exactAlias = concept.aliases.find((alias) => foldCase(alias) === needle) ?? null;
+    const aliasHit = exactAlias ?? concept.aliases.find((alias) => foldCase(alias).includes(needle)) ?? null;
     const topics = model.topicsByConcept.get(concept.id) ?? [];
-    const topicHit = topics.find((topic) =>
-      foldCase(topic.title).includes(needle)
-      || foldCase(topic.domainTitle).includes(needle)
-      || foldCase(topic.id).includes(needle),
+    const topicTitleHit = topics.find((topic) =>
+      foldCase(topic.title).includes(needle) || foldCase(topic.id).includes(needle),
     ) ?? null;
+    const groupTitleHit = topics.find((topic) => foldCase(topic.domainTitle).includes(needle)) ?? null;
+    const topicHit = topicTitleHit ?? groupTitleHit;
 
-    if (!directMatches.has(concept.id) && !topicHit) continue;
-    hits.push({
-      concept,
-      matchedAlias: !labelHit ? aliasHit : null,
-      matchedTopic: !labelHit && !aliasHit && topicHit ? topicHit.title : null,
+    if (!directMatches.has(concept.id) && !topicHit) return;
+
+    let rank = 7;
+    let prefixPenalty = 1;
+    if (exactLabel) {
+      rank = 1;
+      prefixPenalty = 0;
+    } else if (exactAlias) {
+      rank = 2;
+      prefixPenalty = 0;
+    } else if (labelHit) {
+      rank = 3;
+      prefixPenalty = foldedLabel.startsWith(needle) ? 0 : 1;
+    } else if (aliasHit) {
+      rank = 4;
+      prefixPenalty = foldCase(aliasHit).startsWith(needle) ? 0 : 1;
+    } else if (topicTitleHit) {
+      rank = 5;
+      prefixPenalty = foldCase(topicTitleHit.title).startsWith(needle) ? 0 : 1;
+    } else if (groupTitleHit) {
+      rank = 6;
+      prefixPenalty = foldCase(groupTitleHit.domainTitle).startsWith(needle) ? 0 : 1;
+    }
+
+    scored.push({
+      hit: {
+        concept,
+        matchedAlias: !labelHit ? aliasHit : null,
+        matchedTopic: !labelHit && !aliasHit && topicHit ? topicHit.title : null,
+      },
+      rank,
+      prefixPenalty,
+      index,
     });
-  }
-  return hits;
+  });
+
+  scored.sort((left, right) =>
+    left.rank - right.rank
+    || left.prefixPenalty - right.prefixPenalty
+    || left.index - right.index);
+
+  return scored.map((entry) => entry.hit);
 }

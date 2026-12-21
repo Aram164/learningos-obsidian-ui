@@ -3,8 +3,9 @@
 /* Phase C (D8): Study Desk Library access filters, direct destination actions,
  * and unified All sources shell (no duplicate Library header or collection tabs). */
 
-const { boot, VIEW, check, heading, waitFor, tick } = require('./support');
+const { boot, VIEW, ROOT, check, heading, waitFor, tick } = require('./support');
 const { browserDom } = require('./browser-dom');
+const { createSourceModuleLoader } = require('../source-module-loader');
 
 function patchAccessFixture(manifest) {
   const base = manifest.records.find((r) => r.id === 'source-fixture-book');
@@ -79,10 +80,66 @@ function patchAccessFixture(manifest) {
     url: null,
     thematic_group_ids: [mathGroup],
   });
+  addSource('source-phasec-missing-mixed', 'Missing Local With Website', {
+    source_type: 'book',
+    material_path: 'materials/Books/missing-mixed.pdf',
+    material_exists: false,
+    url: 'https://example.org/missing-mixed',
+    thematic_group_ids: [mlGroup],
+  });
+  addSource('source-phasec-yt-search', 'YouTube Calculus Search Results', {
+    source_type: 'website',
+    url: 'https://www.youtube.com/results?search_query=calculus',
+    thematic_group_ids: [mathGroup],
+  });
 }
 
 module.exports = async function run() {
-  heading('Phase C (D8): Study Desk Library access filters, direct actions, and single shell');
+  heading('Phase C (D8, L1–L3): Study Desk Library access filters, direct actions, YouTube narrowing, and single-pass render');
+  // Pure L1 + L2 classifier checks (including unknown availability and non-video YouTube URLs).
+  {
+    const load = createSourceModuleLoader(ROOT);
+    const { classifySourceAccess, matchesAccessFilter } = load('src/features/library/access.ts');
+    const unknownLocal = classifySourceAccess({
+      title: 'Unknown Local Copy',
+      materialPath: 'materials/Books/unverified.pdf',
+      materialExists: false,
+      url: 'https://example.org/unverified',
+      sourceType: 'book',
+      record: { material_exists: null },
+    });
+    check('L1: unknown local availability preserves uncertainty alongside online access',
+      unknownLocal.local?.availability === 'unknown'
+      && unknownLocal.localUnknown === true
+      && unknownLocal.isRecordOnly === false
+      && unknownLocal.badges.join('|') === 'Local availability unknown|Website'
+      && unknownLocal.actions.map((a) => a.label).join(',') === 'Visit site'
+      && matchesAccessFilter(unknownLocal, 'local-unavailable')
+      && !matchesAccessFilter(unknownLocal, 'record-only'),
+      JSON.stringify({ local: unknownLocal.local, badges: unknownLocal.badges }));
+
+    const ytCases = [
+      ['https://www.youtube.com/watch?v=WUvTyaaNkzM', 'video', 'Watch'],
+      ['https://youtu.be/WUvTyaaNkzM', 'video', 'Watch'],
+      ['https://www.youtube.com/shorts/abc123', 'video', 'Watch'],
+      ['https://www.youtube.com/live/xyz789', 'video', 'Watch'],
+      ['https://www.youtube.com/embed/def456', 'video', 'Watch'],
+      ['https://www.youtube.com/playlist?list=PL123', 'playlist', 'Watch playlist'],
+      ['https://www.youtube.com/@3blue1brown', 'channel', 'Open channel'],
+      ['https://www.youtube.com/results?search_query=calculus', 'page', 'Open on YouTube'],
+      ['https://www.youtube.com/feed/subscriptions', 'page', 'Open on YouTube'],
+      ['https://www.youtube.com/watch', 'page', 'Open on YouTube'],
+    ];
+    for (const [url, expectedKind, expectedLabel] of ytCases) {
+      const acc = classifySourceAccess({
+        title: 'YT test', materialPath: null, materialExists: false, url, sourceType: 'video',
+      });
+      check(`L2: YouTube URL ${url} classifies as ${expectedKind} (${expectedLabel})`,
+        acc.youtubeKind === expectedKind && acc.actions[0]?.label === expectedLabel,
+        `got ${acc.youtubeKind} / ${acc.actions[0]?.label}`);
+    }
+  }
+
   const { app, plugin } = await boot({
     settings: { uiDesign: 'study-desk', pinHome: false },
     patchManifest: patchAccessFixture,
@@ -90,7 +147,11 @@ module.exports = async function run() {
 
   const openedLocal = [];
   const openedOnline = [];
-  plugin.isMaterialFolder = (p) => p === 'materials/Slides/lecture-slides';
+  let folderCheckCount = 0;
+  plugin.isMaterialFolder = (p) => {
+    folderCheckCount += 1;
+    return p === 'materials/Slides/lecture-slides';
+  };
   plugin.openMaterialPath = (p) => { openedLocal.push(p); };
   plugin.openResource = (target) => { openedOnline.push(target.url ?? target.id ?? ''); };
 
@@ -106,12 +167,17 @@ module.exports = async function run() {
     // 1. Open Shelves home and jump directly into YouTube via "Open right now" quick bar.
     await plugin.nav.openLibraryHome('sources');
     await waitFor(() => view()?.screen === 'home');
-    check('Shelves landing exposes quick-access jump strip with YouTube count = 3',
-      pillByFilter('youtube')?.allText().includes('YouTube · 3'),
+    check('Shelves landing exposes quick-access jump strip with YouTube count = 4',
+      pillByFilter('youtube')?.allText().includes('YouTube · 4'),
       pillByFilter('youtube')?.allText());
 
+    folderCheckCount = 0;
     pillByFilter('youtube').fire('click');
     await waitFor(() => view().homeMode === 'all' && view().accessFilter === 'youtube');
+    const availableLocalSources = plugin.store.sources().filter((s) => s.material_path && s.material_exists).length;
+    check('L3: one All sources render calls isMaterialFolder at most once per available local source',
+      folderCheckCount === availableLocalSources,
+      `calls=${folderCheckCount}, availableLocal=${availableLocalSources}`);
 
     // 2. Unified All sources shell: single <h1>Library</h1> and zero duplicate los-collection-switch.
     const h1s = root().find('sd-title');
@@ -121,25 +187,28 @@ module.exports = async function run() {
       && root().find('los-filter-tabs').length === 1,
       `h1=${h1s.length}, switch=${root().find('los-collection-switch').length}`);
 
-    // 3. YouTube filter includes playlist/video/channel (even without "YouTube" in title) and excludes record-only channel title.
+    // 3. YouTube filter includes verified YouTube URLs (including neutral YouTube search page) and excludes record-only channel title.
     const ytIds = rows().map((r) => r.getAttribute('data-record-id'));
-    check('YouTube filter matches all 3 verified YouTube URLs and excludes record-only channel title',
-      ytIds.length === 3
+    check('YouTube filter matches all 4 verified YouTube URLs and excludes record-only channel title',
+      ytIds.length === 4
       && ytIds.includes('source-phasec-yt-playlist')
       && ytIds.includes('source-phasec-yt-video')
       && ytIds.includes('source-phasec-yt-channel')
+      && ytIds.includes('source-phasec-yt-search')
       && !ytIds.includes('source-phasec-record-only-channel'),
       JSON.stringify(ytIds));
 
-    // Direct destination labels on YouTube rows.
+    // Direct destination labels on YouTube rows (L2: search page uses neutral "Open on YouTube", never "Watch").
     const playlistActions = rowById('source-phasec-yt-playlist').find('sd-library-dest-action').map((b) => b.allText());
     const videoActions = rowById('source-phasec-yt-video').find('sd-library-dest-action').map((b) => b.allText());
     const channelActions = rowById('source-phasec-yt-channel').find('sd-library-dest-action').map((b) => b.allText());
-    check('YouTube rows expose exact direct actions (Watch playlist / Watch / Open channel)',
+    const searchActions = rowById('source-phasec-yt-search').find('sd-library-dest-action').map((b) => b.allText());
+    check('YouTube rows expose exact direct actions (Watch playlist / Watch / Open channel / Open on YouTube)',
       playlistActions.join(',') === 'Watch playlist'
       && videoActions.join(',') === 'Watch'
-      && channelActions.join(',') === 'Open channel',
-      JSON.stringify({ playlistActions, videoActions, channelActions }));
+      && channelActions.join(',') === 'Open channel'
+      && searchActions.join(',') === 'Open on YouTube',
+      JSON.stringify({ playlistActions, videoActions, channelActions, searchActions }));
 
     // Clicking "Watch playlist" opens the URL without navigating away from All sources.
     rowById('source-phasec-yt-playlist').find('sd-library-dest-action')[0].fire('click');
@@ -155,7 +224,7 @@ module.exports = async function run() {
     await plugin.router.movePaneHistory(leaf(), 'back');
     await waitFor(() => view().screen === 'home');
     check('Back from Source Detail restores All sources and the active YouTube access pill',
-      view().homeMode === 'all' && view().accessFilter === 'youtube' && rows().length === 3,
+      view().homeMode === 'all' && view().accessFilter === 'youtube' && rows().length === 4,
       `mode=${view().homeMode} access=${view().accessFilter} rows=${rows().length}`);
 
     // 5. Switch to All access to verify mixed local+online, Local folder, Web PDF, and Record only.
@@ -187,24 +256,35 @@ module.exports = async function run() {
 
     const recordOnlyRow = rowById('source-phasec-record-only-channel');
     const missingLocalRow = rowById('source-phasec-missing-local');
-    check('Record only and unavailable local sources show zero fake open/watch buttons',
+    const missingMixedRow = rowById('source-phasec-missing-mixed');
+    check('L1: Record only and missing local sources show zero fake open buttons, and missing local + Website retains BOTH badges',
       recordOnlyRow.getAttribute('data-access') === 'Record only'
       && recordOnlyRow.find('sd-library-dest-action').length === 0
-      && missingLocalRow.getAttribute('data-access') === 'Local copy unavailable'
-      && missingLocalRow.find('sd-library-dest-action').length === 0);
+      && missingLocalRow.getAttribute('data-access') === 'Local copy missing'
+      && missingLocalRow.find('sd-library-dest-action').length === 0
+      && missingMixedRow.getAttribute('data-access') === 'Local copy missing|Website'
+      && missingMixedRow.find('sd-library-dest-action').map((b) => b.allText()).join(',') === 'Visit site',
+      `${missingLocalRow.getAttribute('data-access')} / ${missingMixedRow.getAttribute('data-access')}`);
 
-    // 6. Access filter pills: Local folders, Local PDFs, Websites, Record only, plus conjunctive Domain facet.
+    // 6. Access filter pills: Local folders, Local unavailable vs Record only, plus conjunctive Domain facet.
     pillByFilter('local-folder').fire('click');
     await waitFor(() => view().accessFilter === 'local-folder');
     check('Local folders pill isolates the folder bundle',
       rows().map((r) => r.getAttribute('data-record-id')).join(',') === 'source-phasec-local-folder');
 
+    pillByFilter('local-unavailable').fire('click');
+    await waitFor(() => view().accessFilter === 'local-unavailable');
+    const unavailIds = rows().map((r) => r.getAttribute('data-record-id')).sort();
+    check('L1: Local unavailable pill surfaces both missing-local-only and missing-local-with-website, excluding pure Record only',
+      unavailIds.join(',') === 'source-phasec-missing-local,source-phasec-missing-mixed',
+      JSON.stringify(unavailIds));
+
     pillByFilter('record-only').fire('click');
     await waitFor(() => view().accessFilter === 'record-only');
     const roIds = rows().map((r) => r.getAttribute('data-record-id'));
-    check('Record only pill includes record-only channel and missing-local sources',
-      roIds.includes('source-phasec-record-only-channel')
-      && roIds.includes('source-phasec-missing-local'));
+    check('L1: Record only pill strictly contains records with neither local path nor URL',
+      roIds.join(',') === 'source-phasec-record-only-channel',
+      JSON.stringify(roIds));
 
     // Conjunctive combination: Local PDFs + Machine Learning domain -> only Bishop (mixed).
     pillByFilter('local-pdf').fire('click');
@@ -249,13 +329,13 @@ module.exports = async function run() {
     await plugin.nav.openLibraryGroup('sources', 'thematic-group-mathematics');
     await waitFor(() => view().screen === 'group');
     check('Shelf page renders access pills with Mathematics counts',
-      pillByFilter('youtube')?.allText().includes('YouTube · 2')
+      pillByFilter('youtube')?.allText().includes('YouTube · 3')
       && pillByFilter('local-folder')?.allText().includes('Local folders · 1'),
       `${pillByFilter('youtube')?.allText()} / ${pillByFilter('local-folder')?.allText()}`);
     pillByFilter('youtube').fire('click');
     await tick();
-    check('clicking YouTube pill on Mathematics shelf filters to the 2 Mathematics YouTube sources',
-      rows().length === 2
+    check('clicking YouTube pill on Mathematics shelf filters to the 3 Mathematics YouTube sources',
+      rows().length === 3
       && rows().some((r) => r.getAttribute('data-record-id') === 'source-phasec-yt-playlist'));
   } finally {
     plugin.onunload();

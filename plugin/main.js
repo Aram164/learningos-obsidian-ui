@@ -42322,7 +42322,7 @@ var PracticeSessionStore = class {
       state.loadErrorStale = true;
       return;
     }
-    if (!state.loading) {
+    if (!state.loading && !state.refreshing) {
       void this.loadNote(noteId, { force: false });
     }
   }
@@ -52576,22 +52576,54 @@ function searchAtlasConceptsWithTopics(graph, model, query, filters) {
   const needle = foldCase(trimmed);
   const eligible = filterConcepts(graph, "", filters);
   const directMatches = new Set(filterConcepts(graph, trimmed, filters).map((c) => c.id));
-  const hits = [];
-  for (const concept of eligible) {
-    const labelHit = foldCase(concept.label).includes(needle);
-    const aliasHit = concept.aliases.find((alias) => foldCase(alias).includes(needle)) ?? null;
+  const scored = [];
+  eligible.forEach((concept, index) => {
+    const foldedLabel = foldCase(concept.label);
+    const exactLabel = foldedLabel === needle;
+    const labelHit = foldedLabel.includes(needle);
+    const exactAlias = concept.aliases.find((alias) => foldCase(alias) === needle) ?? null;
+    const aliasHit = exactAlias ?? concept.aliases.find((alias) => foldCase(alias).includes(needle)) ?? null;
     const topics = model.topicsByConcept.get(concept.id) ?? [];
-    const topicHit = topics.find(
-      (topic) => foldCase(topic.title).includes(needle) || foldCase(topic.domainTitle).includes(needle) || foldCase(topic.id).includes(needle)
+    const topicTitleHit = topics.find(
+      (topic) => foldCase(topic.title).includes(needle) || foldCase(topic.id).includes(needle)
     ) ?? null;
-    if (!directMatches.has(concept.id) && !topicHit) continue;
-    hits.push({
-      concept,
-      matchedAlias: !labelHit ? aliasHit : null,
-      matchedTopic: !labelHit && !aliasHit && topicHit ? topicHit.title : null
+    const groupTitleHit = topics.find((topic) => foldCase(topic.domainTitle).includes(needle)) ?? null;
+    const topicHit = topicTitleHit ?? groupTitleHit;
+    if (!directMatches.has(concept.id) && !topicHit) return;
+    let rank = 7;
+    let prefixPenalty = 1;
+    if (exactLabel) {
+      rank = 1;
+      prefixPenalty = 0;
+    } else if (exactAlias) {
+      rank = 2;
+      prefixPenalty = 0;
+    } else if (labelHit) {
+      rank = 3;
+      prefixPenalty = foldedLabel.startsWith(needle) ? 0 : 1;
+    } else if (aliasHit) {
+      rank = 4;
+      prefixPenalty = foldCase(aliasHit).startsWith(needle) ? 0 : 1;
+    } else if (topicTitleHit) {
+      rank = 5;
+      prefixPenalty = foldCase(topicTitleHit.title).startsWith(needle) ? 0 : 1;
+    } else if (groupTitleHit) {
+      rank = 6;
+      prefixPenalty = foldCase(groupTitleHit.domainTitle).startsWith(needle) ? 0 : 1;
+    }
+    scored.push({
+      hit: {
+        concept,
+        matchedAlias: !labelHit ? aliasHit : null,
+        matchedTopic: !labelHit && !aliasHit && topicHit ? topicHit.title : null
+      },
+      rank,
+      prefixPenalty,
+      index
     });
-  }
-  return hits;
+  });
+  scored.sort((left, right) => left.rank - right.rank || left.prefixPenalty - right.prefixPenalty || left.index - right.index);
+  return scored.map((entry) => entry.hit);
 }
 
 // src/features/module/model.ts
@@ -54301,11 +54333,14 @@ function wordsMatch(words2, parts) {
   return words2.every((word) => hay.includes(word));
 }
 function matchNoteWithReasons(note, query, conceptById, wholeDomainMatches) {
-  const words2 = foldCase(query.trim()).split(/\s+/).filter(Boolean);
+  const trimmed = query.trim();
+  const words2 = foldCase(trimmed).split(/\s+/).filter(Boolean);
   if (!words2.length) {
     return { note, rank: 0, matchedConcepts: [] };
   }
-  const titleMatched = wordsMatch(words2, [noteTitle(note)]);
+  const foldedTitle = foldCase(noteTitle(note));
+  const exactTitleMatched = foldedTitle === foldCase(trimmed);
+  const titleMatched = exactTitleMatched || wordsMatch(words2, [noteTitle(note)]);
   const matchedConcepts = [];
   for (const cid of asStrings(note.concepts)) {
     const concept = conceptById.get(cid);
@@ -54316,11 +54351,14 @@ function matchNoteWithReasons(note, query, conceptById, wholeDomainMatches) {
       if (!matchedConcepts.includes(cTitle)) matchedConcepts.push(cTitle);
     }
   }
-  if (titleMatched) {
+  if (exactTitleMatched) {
     return { note, rank: 1, matchedConcepts: [] };
   }
+  if (titleMatched) {
+    return { note, rank: 2, matchedConcepts: [] };
+  }
   if (matchedConcepts.length > 0) {
-    return { note, rank: 2, matchedConcepts };
+    return { note, rank: 3, matchedConcepts };
   }
   const material = isRecord(note.material_analysis) ? asText(note.material_analysis.material) : null;
   const metadataMatched = wholeDomainMatches || wordsMatch(words2, [
@@ -54333,7 +54371,7 @@ function matchNoteWithReasons(note, query, conceptById, wholeDomainMatches) {
     material
   ]);
   if (metadataMatched) {
-    return { note, rank: 3, matchedConcepts: [] };
+    return { note, rank: 4, matchedConcepts: [] };
   }
   return null;
 }
@@ -54438,10 +54476,25 @@ function organizeDomainNotes(domainId, allDomainNotes, hits, sourcesById, search
   working.sort((a, b) => compareHits(a, b, searching));
   rest.sort((a, b) => compareHits(a, b, searching));
   fragmentGroups.sort((a, b) => compareStrings(a.title, b.title) || compareStrings(a.material, b.material));
+  const rankedSearchItems = [];
+  if (searching) {
+    for (const hit of working) {
+      rankedSearchItems.push({ kind: "note", rank: hit.rank, label: noteTitle(hit.note), hit });
+    }
+    for (const hit of rest) {
+      rankedSearchItems.push({ kind: "note", rank: hit.rank, label: noteTitle(hit.note), hit });
+    }
+    for (const group of fragmentGroups) {
+      const bestRank = Math.min(...group.fragments.map((f) => f.rank));
+      rankedSearchItems.push({ kind: "group", rank: bestRank, label: group.title, group });
+    }
+    rankedSearchItems.sort((a, b) => a.rank - b.rank || compareStrings(a.label, b.label));
+  }
   return {
     working,
     standalone: rest,
     fragmentGroups,
+    rankedSearchItems,
     totalNotes: hits.length
   };
 }
@@ -54793,6 +54846,25 @@ function renderDeskNotesList(list3, host, index, domain, hits, selected, redraw)
     return;
   }
   const organized = organizeDomainNotes(domain.id, domain.notes, hits, index.sources, searching);
+  if (searching) {
+    const sec = list3.createDiv({ cls: "sd-notes-section sd-notes-search-section" });
+    const head = sec.createDiv({ cls: "sd-notes-section-head" });
+    head.createEl("h3", { cls: "sd-heading", text: "Search matches" });
+    head.createSpan({ cls: "sd-chip", text: String(organized.totalNotes) });
+    const sheet = sec.createDiv({ cls: "sd-sheet" });
+    for (const item of organized.rankedSearchItems) {
+      if (item.kind === "group") {
+        renderFragmentGroup(sheet, host, item.group, selected, redraw);
+      } else {
+        renderSingleNoteRow(sheet, host, item.hit, selected, redraw, { showExcerpt: true });
+      }
+    }
+    list3.createDiv({
+      cls: "los-domain-list-footer sd-row-facts",
+      text: `${count2(organized.totalNotes, "note")} matching in ${domain.title}`
+    });
+    return;
+  }
   if (organized.working.length > 0) {
     const sec = list3.createDiv({ cls: "sd-notes-section sd-notes-working-section" });
     const head = sec.createDiv({ cls: "sd-notes-section-head" });
@@ -56978,6 +57050,7 @@ var LIBRARY_ACCESS_FILTERS = [
   ["website", "Websites"],
   ["local-folder", "Local folders"],
   ["online", "Online"],
+  ["local-unavailable", "Local unavailable"],
   ["record-only", "Record only"]
 ];
 var YOUTUBE_HOSTS = /* @__PURE__ */ new Set([
@@ -57003,38 +57076,65 @@ function classifyYouTubeUrl(parsed) {
   const host = parsed.hostname.toLowerCase();
   const path = parsed.pathname;
   if (host === "youtu.be") {
-    const seg = path.replace(/^\/+/, "");
+    const seg = path.replace(/^\/+/, "").split("/")[0] ?? "";
     if (!seg) return "channel";
     return "video";
   }
+  const hasVideoId = Boolean(parsed.searchParams.get("v")?.trim());
+  const hasListId = Boolean(parsed.searchParams.get("list")?.trim());
   if (/^\/playlist(\/|$)/i.test(path)) return "playlist";
-  if (parsed.searchParams.has("list") && !parsed.searchParams.has("v")) return "playlist";
-  if (/^\/(@|channel\/|c\/|user\/)/i.test(path) || path === "" || path === "/") return "channel";
-  return "video";
+  if (/^\/watch\/?$/i.test(path)) {
+    if (hasVideoId) return "video";
+    if (hasListId) return "playlist";
+    return "page";
+  }
+  if (/^\/(shorts|live|embed)\/[^/?#]+/i.test(path)) return "video";
+  if (hasListId && !hasVideoId) return "playlist";
+  if (/^\/(@[^/?#]+|channel\/[^/?#]+|c\/[^/?#]+|user\/[^/?#]+)/i.test(path) || path === "" || path === "/") {
+    return "channel";
+  }
+  return "page";
+}
+function resolveLocalAvailability(source) {
+  if (source.record && "material_exists" in source.record) {
+    const raw = source.record.material_exists;
+    if (raw === true) return "available";
+    if (raw === false) return "missing";
+    return "unknown";
+  }
+  return source.materialExists ? "available" : "missing";
 }
 function classifySourceAccess(source, options = {}) {
+  const trimmedPath = source.materialPath?.trim() ?? "";
+  let local = null;
   let localKind = null;
   let localLabel = null;
   let localActionLabel = null;
-  const hasRecordedLocal = Boolean(source.materialPath && source.materialPath.trim());
-  const localMissing = hasRecordedLocal && !source.materialExists;
-  if (source.materialPath && source.materialExists) {
-    const path = source.materialPath.trim();
-    const isDir = options.isDirectory ? options.isDirectory(path) : !isFileShapedPath(path);
-    if (isDir) {
-      localKind = "folder";
-      localLabel = "Local folder";
-      localActionLabel = "Browse files";
-    } else if (/\.pdf$/i.test(path)) {
-      localKind = "pdf";
-      localLabel = "Local PDF";
-      localActionLabel = "Open PDF";
+  if (trimmedPath) {
+    const availability = resolveLocalAvailability(source);
+    const isDir = availability === "available" ? options.isDirectory ? options.isDirectory(trimmedPath) : !isFileShapedPath(trimmedPath) : !isFileShapedPath(trimmedPath);
+    const destKind = isDir ? "folder" : /\.pdf$/i.test(trimmedPath) ? "pdf" : "file";
+    local = { kind: destKind, path: trimmedPath, availability };
+    if (availability === "available") {
+      localKind = destKind;
+      if (destKind === "folder") {
+        localLabel = "Local folder";
+        localActionLabel = "Browse files";
+      } else if (destKind === "pdf") {
+        localLabel = "Local PDF";
+        localActionLabel = "Open PDF";
+      } else {
+        localLabel = "Local file";
+        localActionLabel = "Open file";
+      }
+    } else if (availability === "missing") {
+      localLabel = "Local copy missing";
     } else {
-      localKind = "file";
-      localLabel = "Local file";
-      localActionLabel = "Open file";
+      localLabel = "Local availability unknown";
     }
   }
+  const localMissing = local?.availability === "missing";
+  const localUnknown = local?.availability === "unknown";
   let onlineKind = null;
   let youtubeKind = null;
   let onlineLabel = null;
@@ -57051,9 +57151,12 @@ function classifySourceAccess(source, options = {}) {
       } else if (youtubeKind === "channel") {
         onlineLabel = "YouTube channel";
         onlineActionLabel = "Open channel";
-      } else {
+      } else if (youtubeKind === "video") {
         onlineLabel = "YouTube video";
         onlineActionLabel = "Watch";
+      } else {
+        onlineLabel = "YouTube";
+        onlineActionLabel = "Open on YouTube";
       }
     } else if (/\.pdf$/i.test(parsedUrl.pathname)) {
       onlineKind = "web-pdf";
@@ -57068,18 +57171,18 @@ function classifySourceAccess(source, options = {}) {
   const hasLocal = localKind !== null;
   const hasOnline = onlineKind !== null;
   const isMixed = hasLocal && hasOnline;
-  const isRecordOnly = !hasLocal && !hasOnline;
+  const isRecordOnly = local === null && !hasOnline;
   const badges = [];
   if (localLabel) badges.push(localLabel);
   if (onlineLabel) badges.push(onlineLabel);
-  if (isRecordOnly) badges.push(localMissing ? "Local copy unavailable" : "Record only");
+  if (isRecordOnly) badges.push("Record only");
   const actions = [];
-  if (hasLocal && source.materialPath && localActionLabel) {
+  if (hasLocal && local && localActionLabel) {
     actions.push({
       kind: "local",
       label: localActionLabel,
       ariaLabel: `${localActionLabel}: ${source.title}`,
-      target: source.materialPath
+      target: local.path
     });
   }
   if (hasOnline && source.url && onlineActionLabel) {
@@ -57091,12 +57194,19 @@ function classifySourceAccess(source, options = {}) {
     });
   }
   const searchTerms = [];
-  if (localKind === "pdf") searchTerms.push("local", "pdf", "local pdf");
-  else if (localKind === "folder") searchTerms.push("local", "folder", "local folder", "collection");
-  else if (localKind === "file") searchTerms.push("local", "file", "local file");
+  if (local?.availability === "available") {
+    if (localKind === "pdf") searchTerms.push("local", "pdf", "local pdf");
+    else if (localKind === "folder") searchTerms.push("local", "folder", "local folder", "collection");
+    else if (localKind === "file") searchTerms.push("local", "file", "local file");
+  } else if (localMissing) {
+    searchTerms.push("local missing", "local unavailable");
+  } else if (localUnknown) {
+    searchTerms.push("local unknown", "local unavailable");
+  }
   if (onlineKind === "youtube") {
-    searchTerms.push("online", "youtube", "video");
-    if (youtubeKind) searchTerms.push(youtubeKind);
+    searchTerms.push("online", "youtube");
+    if (youtubeKind === "video") searchTerms.push("video");
+    else if (youtubeKind && youtubeKind !== "page") searchTerms.push(youtubeKind);
   } else if (onlineKind === "web-pdf") {
     searchTerms.push("online", "website", "web pdf", "pdf");
   } else if (onlineKind === "website") {
@@ -57104,9 +57214,11 @@ function classifySourceAccess(source, options = {}) {
   }
   if (isRecordOnly) searchTerms.push("record only");
   return {
+    local,
     localKind,
     localLabel,
     localMissing,
+    localUnknown,
     onlineKind,
     youtubeKind,
     onlineLabel,
@@ -57118,6 +57230,9 @@ function classifySourceAccess(source, options = {}) {
     actions,
     searchTerms
   };
+}
+function classifySourcesOnce(sources, options = {}) {
+  return sources.map((source) => ({ source, access: classifySourceAccess(source, options) }));
 }
 function matchesAccessFilter(access, filter) {
   switch (filter) {
@@ -57133,15 +57248,16 @@ function matchesAccessFilter(access, filter) {
       return access.localKind === "folder";
     case "online":
       return access.hasOnline;
+    case "local-unavailable":
+      return access.local !== null && access.local.availability !== "available";
     case "record-only":
       return access.isRecordOnly;
   }
 }
-function tallyAccessFilters(sources, options = {}) {
+function tallyClassifiedAccessFilters(classified) {
   const counts = /* @__PURE__ */ new Map();
   for (const [id] of LIBRARY_ACCESS_FILTERS) counts.set(id, 0);
-  for (const source of sources) {
-    const access = classifySourceAccess(source, options);
+  for (const { access } of classified) {
     for (const [id] of LIBRARY_ACCESS_FILTERS) {
       if (matchesAccessFilter(access, id)) {
         counts.set(id, (counts.get(id) ?? 0) + 1);
@@ -57477,8 +57593,9 @@ function renderSourceRowWithActions(sheet, view, source, access, options = {}) {
   if (byline) rowCopy.createSpan({ cls: "sd-row-facts", text: byline });
   const badgeRow = rowCopy.createSpan({ cls: "sd-library-access-badges" });
   for (const badge2 of access.badges) {
+    const isWarn = badge2 === "Local copy missing" || badge2 === "Local availability unknown";
     badgeRow.createSpan({
-      cls: `sd-chip sd-library-access-badge${access.isRecordOnly ? " is-record-only" : ""}`,
+      cls: `sd-chip sd-library-access-badge${access.isRecordOnly ? " is-record-only" : ""}${isWarn ? " is-warning" : ""}`,
       text: badge2
     });
   }
@@ -57566,6 +57683,7 @@ function renderAllSourcesBody(root, view, all) {
     const ocr = button(toolbar, "Full text / OCR", () => nav.openFullTextSearch(), "quiet");
     ocr.setAttr("aria-label", "Search full text and OCR content");
   }
+  const classifiedAll = classifySourcesOnce(all, accessOpts);
   const words2 = foldCase(view.query.trim()).split(/\s+/).filter(Boolean);
   const matchesQuery2 = (source, access) => {
     if (!words2.length) return true;
@@ -57582,11 +57700,9 @@ function renderAllSourcesBody(root, view, all) {
     ].filter(Boolean).join(" "));
     return words2.every((word) => hay.includes(word));
   };
-  const scopedBeforeAccess = all.filter((source) => {
-    if (!view.sourceMatchesFilters(source)) return false;
-    return matchesQuery2(source, classifySourceAccess(source, accessOpts));
-  });
-  const accessCounts = tallyAccessFilters(scopedBeforeAccess, accessOpts);
+  const queryMatched = classifiedAll.filter(({ source, access }) => matchesQuery2(source, access));
+  const scopedBeforeAccess = queryMatched.filter(({ source }) => view.sourceMatchesFilters(source));
+  const accessCounts = tallyClassifiedAccessFilters(scopedBeforeAccess);
   renderAccessFilterBar(body, accessCounts, currentAccess, (next) => {
     view.accessFilter = next;
     view.render();
@@ -57595,10 +57711,7 @@ function renderAllSourcesBody(root, view, all) {
     cls: "los-library-peer-facets sd-library-peer-facets",
     attr: { "aria-label": "Learning Source facets" }
   });
-  const accessPool = all.filter((source) => {
-    const access = classifySourceAccess(source, accessOpts);
-    return matchesAccessFilter(access, currentAccess) && matchesQuery2(source, access);
-  });
+  const accessPool = queryMatched.filter(({ access }) => matchesAccessFilter(access, currentAccess)).map(({ source }) => source);
   for (const [dimension, label] of SOURCE_FILTER_DIMENSIONS) {
     const control2 = facets.createDiv({ cls: "los-library-peer-facet" });
     control2.createEl("label", { cls: "los-library-facet-label", text: label });
@@ -57652,7 +57765,7 @@ function renderAllSourcesBody(root, view, all) {
       void view.clearSourceSearchAndFilters();
     }, "quiet");
   }
-  const rows2 = scopedBeforeAccess.map((source) => ({ source, access: classifySourceAccess(source, accessOpts) })).filter(({ access }) => matchesAccessFilter(access, currentAccess)).sort((left, right) => compareStrings(left.source.title, right.source.title));
+  const rows2 = scopedBeforeAccess.filter(({ access }) => matchesAccessFilter(access, currentAccess)).sort((left, right) => compareStrings(left.source.title, right.source.title));
   body.createDiv({
     cls: "los-library-result-summary sd-facts",
     text: `${rows2.length} of ${plural(all.length, "source")}`
@@ -57762,7 +57875,7 @@ function renderLibraryHome(view) {
       }
     }
   } else {
-    const accessCounts = tallyAccessFilters(sources, accessOptionsFor(view));
+    const accessCounts = tallyClassifiedAccessFilters(classifySourcesOnce(sources, accessOptionsFor(view)));
     const quickBar = main.createDiv({ cls: "sd-library-quick-access" });
     quickBar.createSpan({ cls: "sd-eyebrow", text: "Open right now" });
     renderAccessFilterBar(quickBar, accessCounts, "all", (next) => {
@@ -57838,6 +57951,7 @@ function renderLibraryShelf(view, groupId) {
   if (!group) return false;
   const accessOpts = accessOptionsFor(view);
   const allSources = readLibraryRecords(store.sourcesForGroup(groupId)).sort((a, b) => compareStrings(a.title, b.title));
+  const classifiedShelf = classifySourcesOnce(allSources, accessOpts);
   const usedUnitCount = /* @__PURE__ */ new Map();
   for (const source of allSources) {
     usedUnitCount.set(
@@ -57895,8 +58009,8 @@ function renderLibraryShelf(view, groupId) {
   };
   const drawControls = () => {
     accessHost.empty();
-    const preAccess = allSources.filter((source) => matchesNonAccess(source, classifySourceAccess(source, accessOpts)));
-    const counts = tallyAccessFilters(preAccess, accessOpts);
+    const preAccess = classifiedShelf.filter(({ source, access }) => matchesNonAccess(source, access));
+    const counts = tallyClassifiedAccessFilters(preAccess);
     renderAccessFilterBar(accessHost, counts, currentState.access, (next) => {
       currentState.access = next;
       drawList();
@@ -57944,7 +58058,7 @@ function renderLibraryShelf(view, groupId) {
   };
   const drawList = () => {
     main.empty();
-    const filtered = allSources.map((source) => ({ source, access: classifySourceAccess(source, accessOpts) })).filter(({ source, access }) => matchesNonAccess(source, access) && matchesAccessFilter(access, currentState.access));
+    const filtered = classifiedShelf.filter(({ source, access }) => matchesNonAccess(source, access) && matchesAccessFilter(access, currentState.access));
     facts.setText(`${filtered.length} of ${plural(allSources.length, "source")} on this shelf`);
     if (!filtered.length) {
       main.createEl("p", { cls: "sd-quiet", text: "No sources on this shelf match these filters." });
@@ -58083,10 +58197,8 @@ function renderLibrarySourceDetail(view, resourceId) {
   view.renderRelated(main, record6);
   const where = sideGroup(side, "Where it is");
   if (record6.materialPath) {
-    where.createDiv({
-      cls: "sd-row-facts",
-      text: record6.materialExists ? `${access.localLabel ?? "Local copy"}: ${record6.materialPath}` : `Recorded local path unavailable: ${record6.materialPath}`
-    });
+    const localNote = access.hasLocal ? `${access.localLabel ?? "Local copy"}: ${record6.materialPath}` : access.localUnknown ? `Recorded local path (availability unknown): ${record6.materialPath}` : `Recorded local copy missing on disk: ${record6.materialPath}`;
+    where.createDiv({ cls: "sd-row-facts", text: localNote });
   }
   if (record6.url) {
     textLink(where, record6.url, () => plugin.openResource({ url: record6.url }));
@@ -58094,7 +58206,17 @@ function renderLibrarySourceDetail(view, resourceId) {
   if (access.isRecordOnly) {
     where.createEl("p", {
       cls: "sd-note",
-      text: access.localMissing ? "Local file is not currently available on disk, and no URL is recorded." : "Record only \u2014 no local file or URL is recorded."
+      text: "Record only \u2014 no local file or URL is recorded."
+    });
+  } else if (access.localMissing && !access.hasOnline) {
+    where.createEl("p", {
+      cls: "sd-note",
+      text: "Local file is not currently available on disk, and no URL is recorded."
+    });
+  } else if (access.localUnknown && !access.hasOnline) {
+    where.createEl("p", {
+      cls: "sd-note",
+      text: "Local file availability is not verified by this projection, and no URL is recorded."
     });
   }
   const memberships = view.shelfIndex().get(record6.id) ?? [];
@@ -61790,7 +61912,8 @@ function buildLectureMaterials(inputs) {
     };
     const locators = new Set(draft.placements.map((placement) => placement.resource.locator ?? ""));
     const whys = new Set(draft.placements.map((placement) => asText(placement.resource.record.angle) ?? ""));
-    const varies = locators.size > 1 || whys.size > 1;
+    const details = new Set(draft.placements.map((placement) => asText(placement.resource.record.angle_detail) ?? ""));
+    const varies = locators.size > 1 || whys.size > 1 || details.size > 1;
     const why = varies ? route2?.angle ?? null : asText(first?.record.angle) ?? route2?.angle ?? null;
     return {
       key: draft.key,
@@ -61815,15 +61938,31 @@ function materialAtStage(material, stageId) {
   const own = material.placements.filter((placement) => placement.stageId === stageId);
   const first = own[0]?.resource;
   if (!first) return material;
-  const locators = [...new Set(own.map((placement) => placement.resource.locator).filter((l) => Boolean(l)))];
-  const why = asText(first.record.angle) ?? material.route?.angle ?? null;
+  const stagePlacements = own.map((placement) => {
+    const res = placement.resource;
+    const pWhy = asText(res.record.angle) ?? material.route?.angle ?? null;
+    const pDetail = asText(res.record.angle_detail) ?? asText(material.route?.record.angle_detail) ?? pWhy;
+    return {
+      stageId: placement.stageId,
+      resource: res,
+      locator: res.locator ?? material.route?.locator ?? null,
+      why: pWhy,
+      detail: pDetail,
+      resourceIndex: res.resourceIndex
+    };
+  });
+  const locators = [...new Set(stagePlacements.map((p) => p.locator).filter((l) => Boolean(l)))];
+  const whys = [...new Set(stagePlacements.map((p) => p.why).filter((w) => Boolean(w)))];
+  const details = [...new Set(stagePlacements.map((p) => p.detail).filter((d) => Boolean(d)))];
+  const why = whys.length ? whys.join(" \xB7 ") : material.route?.angle ?? null;
   return {
     ...material,
     title: first.label || material.title,
     resource: first,
     locator: locators.length ? locators.join(" \xB7 ") : material.route?.locator ?? null,
     why,
-    detail: asText(first.record.angle_detail) ?? asText(material.route?.record.angle_detail) ?? why
+    detail: details.length ? details.join("\n") : why,
+    stagePlacements
   };
 }
 function placementVariants(material) {
@@ -61831,8 +61970,9 @@ function placementVariants(material) {
   for (const placement of material.placements) {
     const locator = placement.resource.locator ?? null;
     const why = asText(placement.resource.record.angle) ?? null;
-    const key = `${locator ?? ""}\0${why ?? ""}`;
-    const variant = variants.get(key) ?? { stageIds: [], locator, why };
+    const detail = asText(placement.resource.record.angle_detail) ?? null;
+    const key = `${locator ?? ""}\0${why ?? ""}\0${detail ?? ""}`;
+    const variant = variants.get(key) ?? { stageIds: [], locator, why, detail };
     if (!variant.stageIds.includes(placement.stageId)) variant.stageIds.push(placement.stageId);
     variants.set(key, variant);
   }
@@ -62163,11 +62303,23 @@ function detailsIdFor(context, key) {
   }
   return id;
 }
+function materialForPlacement(material, placement) {
+  return {
+    ...material,
+    resource: placement.resource,
+    locator: placement.locator,
+    why: placement.why,
+    detail: placement.detail,
+    stagePlacements: [placement]
+  };
+}
 function renderMaterialRow(parent, material, context, marks = {}) {
   if (context.stage) material = materialAtStage(material, context.stage.id);
+  const stageAssignments = context.stage ? material.stagePlacements ?? [] : [];
+  const multiAssignment = stageAssignments.length > 1;
   const type = materialTypeDef(material.type);
   const availability = availabilityOf(context, material);
-  const opener2 = openerOf(context, material);
+  const opener2 = multiAssignment ? null : openerOf(context, material);
   const isOpen = context.open.has(material.key);
   const detailsId = isOpen ? detailsIdFor(context, material.key) : null;
   const disclosure4 = {
@@ -62175,7 +62327,7 @@ function renderMaterialRow(parent, material, context, marks = {}) {
     ...detailsId ? { "aria-controls": detailsId } : {}
   };
   const row2 = parent.createDiv({
-    cls: `sd-mrow${isOpen ? " is-open" : ""}${material.picked ? " is-picked" : ""}${marks.compact ? " is-compact" : ""}`,
+    cls: `sd-mrow${isOpen ? " is-open" : ""}${material.picked ? " is-picked" : ""}${marks.compact ? " is-compact" : ""}${multiAssignment ? " is-multi-assignment" : ""}`,
     attr: { "data-material-key": material.key }
   });
   const main = row2.createDiv({ cls: "sd-mrow-main" });
@@ -62219,8 +62371,14 @@ function renderMaterialRow(parent, material, context, marks = {}) {
   if (material.picked) tag(titleLine, "Your pick", "accent");
   if (material.course) tag(titleLine, "Course");
   if (availability.kind === "local-missing") tag(titleLine, "Copy missing", "warning");
-  if (material.why && !marks.compact) body.createSpan({ cls: "sd-mrow-why", text: material.why });
-  const meta = [marks.purpose, type.singular, originOf(context, material), shortLocator(material.locator) ?? (!context.stage && placementVariants(material).length > 1 ? "pages vary by stage" : null), whereLabel(availability)];
+  if (material.why && !marks.compact && !multiAssignment) body.createSpan({ cls: "sd-mrow-why", text: material.why });
+  const meta = [
+    marks.purpose,
+    type.singular,
+    originOf(context, material),
+    multiAssignment ? `${stageAssignments.length} assignments` : shortLocator(material.locator) ?? (!context.stage && placementVariants(material).length > 1 ? "pages vary by stage" : null),
+    whereLabel(availability)
+  ];
   body.createSpan({ cls: "sd-mrow-meta", text: meta.filter(Boolean).join(" \xB7 ") });
   const named = opener2 ? [] : namedNotes(material.locator, (id) => context.view.plugin.store.get(id));
   if (named.length) {
@@ -62241,6 +62399,36 @@ function renderMaterialRow(parent, material, context, marks = {}) {
   const chevron2 = expand.createSpan();
   icon(chevron2, isOpen ? "chevron-up" : "chevron-down");
   expand.addEventListener("click", toggle);
+  if (multiAssignment) {
+    const strip = row2.createDiv({
+      cls: "sd-mrow-assignments",
+      attr: { role: "group", "aria-label": `Assignments for ${material.title}` }
+    });
+    stageAssignments.forEach((assignment, index) => {
+      const item = strip.createDiv({
+        cls: "sd-mrow-assignment",
+        attr: {
+          "data-assignment-index": String(index),
+          ...assignment.resourceIndex !== void 0 ? { "data-resource-index": String(assignment.resourceIndex) } : {}
+        }
+      });
+      const copy = item.createSpan({ cls: "sd-mrow-assignment-copy" });
+      const loc = shortLocator(assignment.locator);
+      copy.createSpan({
+        cls: "sd-mrow-assignment-label",
+        text: loc ? `Assignment ${index + 1} \xB7 ${loc}` : `Assignment ${index + 1}`
+      });
+      if (assignment.why) {
+        copy.createSpan({ cls: "sd-mrow-assignment-why", text: assignment.why });
+      }
+      const pOpener = openerOf(context, materialForPlacement(material, assignment));
+      if (pOpener) {
+        const openBtn = button(item, pOpener.label, () => pOpener.go(), "quiet");
+        openBtn.addClass("sd-mrow-assignment-open");
+        openBtn.setAttr("aria-label", `${pOpener.label}: ${material.title} (${loc ?? `Assignment ${index + 1}`})`);
+      }
+    });
+  }
   syncDisclosure = () => {
     const openNow = context.open.has(material.key);
     row2.classList.toggle("is-open", openNow);
@@ -62281,6 +62469,91 @@ function fact(parent, label, value) {
 }
 function renderDetails(details, material, context, availability, opener2, compact) {
   const { view, unit, stage } = context;
+  const stageAssignments = stage ? material.stagePlacements ?? [] : [];
+  const multiAssignment = stageAssignments.length > 1;
+  const deps = {
+    plugin: view.plugin,
+    unitId: unit.id,
+    ...stage ? { stageId: stage.id } : {},
+    renderer: {},
+    refresh: context.refresh
+  };
+  const routeId = material.route?.routeId ?? null;
+  const source = sourceOf(context, material);
+  if (multiAssignment && stage) {
+    renderMaterialCautions(details, material.route?.record ?? material.resource?.record ?? {});
+    const cards = details.createDiv({
+      cls: "sd-mrow-assignment-details",
+      attr: { role: "group", "aria-label": `Stage assignments for ${material.title}` }
+    });
+    const renderer = stageResourceRenderer(view, unit, stage, context.expected, material.route ? [material.route] : []);
+    stageAssignments.forEach((assignment, index) => {
+      const pMaterial = materialForPlacement(material, assignment);
+      const pAvailability = availabilityOf(context, pMaterial);
+      const pOpener = openerOf(context, pMaterial);
+      const spanPlacement2 = assignment.resourceIndex !== void 0 ? { stageId: assignment.stageId, resourceIndex: assignment.resourceIndex } : void 0;
+      const card = cards.createDiv({
+        cls: "sd-mrow-assignment-card",
+        attr: {
+          "data-assignment-index": String(index),
+          ...assignment.resourceIndex !== void 0 ? { "data-resource-index": String(assignment.resourceIndex) } : {}
+        }
+      });
+      const locText = assignment.locator ?? `Assignment ${index + 1}`;
+      card.createDiv({
+        cls: "sd-mrow-fact-label",
+        text: assignment.locator ? `Assignment ${index + 1} \xB7 Pages ${assignment.locator}` : `Assignment ${index + 1}`
+      });
+      if (assignment.why) {
+        card.createEl("p", { cls: "sd-mrow-rationale", text: assignment.why });
+      }
+      if (assignment.detail && assignment.detail !== assignment.why) {
+        card.createEl("p", { cls: "sd-mrow-rationale sd-mrow-assignment-detail-text", text: assignment.detail });
+      }
+      if (routeId) renderRouteSpan(card, deps, routeId, spanPlacement2);
+      const pActions = card.createDiv({ cls: "sd-mrow-actions" });
+      if (pOpener) {
+        const btn = button(pActions, pOpener.label, () => pOpener.go(), "cta");
+        btn.setAttr("aria-label", `${pOpener.label}: ${material.title} (${locText})`);
+      }
+      if (routeId && pAvailability.kind === "local") {
+        const status = routeSpanStatus(deps, routeId, spanPlacement2);
+        const inspect2 = button(
+          pActions,
+          status === "ready" ? "Inspect again" : "Inspect the pages",
+          () => inspectRouteSpan(deps, routeId, spanPlacement2),
+          "quiet"
+        );
+        inspect2.disabled = status === "loading";
+        inspect2.setAttr("aria-label", `${status === "ready" ? "Inspect again" : "Inspect the pages"}: ${locText}`);
+      }
+      if (assignment.resource.sourceId) {
+        const rated = assignment.resource;
+        const rate = (verdict) => renderer.rateResource?.(rated.sourceId ?? "", rated.id, verdict);
+        overflowMenu(pActions, [
+          ["Helpful", () => rate("helpful")],
+          ["Too advanced", () => rate("too-advanced")],
+          ["Useful for review", () => rate("useful-for-review")]
+        ], `Rate ${material.title} (${locText})`);
+      }
+    });
+    const facts2 = details.createDiv({ cls: "sd-mrow-facts" });
+    const url2 = safeWebUrl(material.resource?.record.url ?? material.route?.record.url);
+    fact(facts2, "Where", [whereLabel(availability), url2?.hostname.replace(/^www\./, "")].filter(Boolean).join(" \xB7 "));
+    fact(facts2, "Source", source ? asLabel(source) : null);
+    fact(facts2, "Used in", usedInWords(material.uses));
+    const sharedActions = details.createDiv({ cls: "sd-mrow-actions" });
+    const sourceId2 = material.sourceId;
+    if (sourceId2 && source) button(sharedActions, "Show in Library", () => view.plugin.nav.openLibrary(sourceId2), "quiet");
+    const route3 = material.route;
+    if (route3?.canChoose && route3.sourceId && route3.locator) {
+      renderRouteChoiceButton(sharedActions, view.plugin, unit.id, route3, context.expected, {
+        label: route3.selected ? "Remove choice" : "Choose for this lecture",
+        variant: "quiet"
+      });
+    }
+    return;
+  }
   if (compact && material.why && !(material.detail ?? "").includes(material.why)) details.createEl("p", { cls: "sd-mrow-rationale", text: material.why });
   if (material.detail && !(compact && material.detail === material.why)) details.createEl("p", { cls: "sd-mrow-rationale", text: material.detail });
   renderMaterialCautions(details, material.route?.record ?? material.resource?.record ?? {});
@@ -62293,28 +62566,20 @@ function renderDetails(details, material, context, availability, opener2, compac
     const list3 = byStage.createEl("ul");
     for (const variant of variants) {
       const names = variant.stageIds.map((id) => context.stages.findIndex((s) => s.id === id)).filter((index) => index >= 0).map((index) => `Stage ${index + 1}`);
-      const parts = [names.join(", "), variant.locator ? `pp. ${variant.locator}` : null, variant.why].filter(Boolean);
+      const detailNote = variant.detail && variant.detail !== variant.why ? variant.detail : null;
+      const parts = [names.join(", "), variant.locator ? `pp. ${variant.locator}` : null, variant.why, detailNote].filter(Boolean);
       list3.createEl("li", { text: parts.join(" \u2014 ") });
     }
   }
   const url = safeWebUrl(material.resource?.record.url ?? material.route?.record.url);
   fact(facts, "Where", [whereLabel(availability), url?.hostname.replace(/^www\./, "")].filter(Boolean).join(" \xB7 "));
-  const source = sourceOf(context, material);
   fact(facts, "Source", source ? asLabel(source) : null);
   fact(facts, "Used in", usedInWords(material.uses));
   if (availability.kind === "none" || availability.kind === "local-missing") {
     details.createDiv({ cls: "sd-mrow-gap", text: availability.detail });
   }
-  const placement = stage ? material.placements.find((row2) => row2.stageId === stage.id) ?? null : null;
+  const placement = stage ? stageAssignments[0] ?? material.placements.find((row2) => row2.stageId === stage.id) ?? null : null;
   const spanPlacement = placement && placement.resource.resourceIndex !== void 0 ? { stageId: placement.stageId, resourceIndex: placement.resource.resourceIndex } : void 0;
-  const deps = {
-    plugin: view.plugin,
-    unitId: unit.id,
-    ...stage ? { stageId: stage.id } : {},
-    renderer: {},
-    refresh: context.refresh
-  };
-  const routeId = material.route?.routeId ?? null;
   if (routeId) renderRouteSpan(details, deps, routeId, spanPlacement);
   const actions = details.createDiv({ cls: "sd-mrow-actions" });
   let actionCount = 0;
@@ -71545,7 +71810,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:5cbc2a08b1b1333364553e777591757ceda4687b190d5510d0e2e062bb40f9cc" : "unavailable";
+  return true ? "sha256:79fb1157e3990190c3de3df993ea9a901b770c0588238e70e5b9c55c4cbd8893" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

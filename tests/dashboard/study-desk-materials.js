@@ -141,14 +141,20 @@ module.exports = async function run() {
     }
   }
 
-  heading('#23 a shared deck shows each stage its own pages and instruction');
+  heading('#23 / M1 / M2 a shared deck shows each stage its own placements independently and detects angle_detail variation');
   {
-    const at = (locator, angle) => resource('Deck', 'src-course', 'read', 'required-now', { locator, route_id: 'route-deck', angle });
+    const at = (locator, angle, extra = {}) => ({
+      ...resource('Deck', 'src-course', 'read', 'required-now', { locator, route_id: 'route-deck', angle, ...extra }),
+      ...(extra.resourceIndex !== undefined ? { resourceIndex: extra.resourceIndex } : {}),
+    });
     const stages = [
-      stage('s1', [at('3–8', 'Read the definitions')]),
-      stage('s2', [at('4–6', 'Work the two examples')]),
+      stage('s1', [at('3–8', 'Read the definitions', { resourceIndex: 0 })]),
+      stage('s2', [at('4–6', 'Work the two examples', { resourceIndex: 0 })]),
       stage('s3', []), stage('s4', []), stage('s5', []),
-      stage('s6', [at('12–18', 'Prove the bound'), at('23–24', 'Check the appendix')]),
+      stage('s6', [
+        at('12–18', 'Prove the bound', { angle_detail: 'Focus on the Cauchy-Schwarz step.', resourceIndex: 0 }),
+        at('23–24', 'Check the appendix', { angle_detail: 'Verify edge case n=1.', resourceIndex: 1 }),
+      ]),
       stage('s7', []),
     ];
     const materials = mp.buildLectureMaterials({
@@ -159,11 +165,21 @@ module.exports = async function run() {
     const s1 = mp.materialAtStage(deck, 's1');
     const s2 = mp.materialAtStage(deck, 's2');
     const s6 = mp.materialAtStage(deck, 's6');
-    check('stage 1 shows its own pages and instruction', s1.locator === '3–8' && s1.why === 'Read the definitions');
+    check('stage 1 shows its own pages and instruction', s1.locator === '3–8' && s1.why === 'Read the definitions' && s1.stagePlacements.length === 1);
     check('stage 2 shows 4–6 and its own task, not the first stage’s 3–8',
       s2.locator === '4–6' && s2.why === 'Work the two examples' && s2.resource.locator === '4–6');
-    check('stage 6 keeps both noncontiguous ranges and its own first instruction',
-      s6.locator === '12–18 · 23–24' && s6.why === 'Prove the bound');
+    check('M1: stage 6 preserves BOTH noncontiguous ranges, BOTH rationales, BOTH angle_details, and BOTH resourceIndices independently',
+      s6.locator === '12–18 · 23–24'
+      && s6.why === 'Prove the bound · Check the appendix'
+      && s6.stagePlacements.length === 2
+      && s6.stagePlacements[0].locator === '12–18'
+      && s6.stagePlacements[0].why === 'Prove the bound'
+      && s6.stagePlacements[0].detail === 'Focus on the Cauchy-Schwarz step.'
+      && s6.stagePlacements[0].resourceIndex === 0
+      && s6.stagePlacements[1].locator === '23–24'
+      && s6.stagePlacements[1].why === 'Check the appendix'
+      && s6.stagePlacements[1].detail === 'Verify edge case n=1.'
+      && s6.stagePlacements[1].resourceIndex === 1);
     check('every placement stays on the stage view for dots and rating guards', s6.placements.length === 4);
     check('a stage without a placement keeps the aggregate', mp.materialAtStage(deck, 's3') === deck);
     check('the unfiltered aggregate does not speak with the first stage’s pages or task',
@@ -171,7 +187,22 @@ module.exports = async function run() {
     const variants = mp.placementVariants(deck);
     check('the aggregate lists every distinct assignment by stage',
       variants.length === 4 && variants.map((v) => v.locator).join() === '3–8,4–6,12–18,23–24'
-      && variants[3].stageIds.join() === 's6');
+      && variants[3].stageIds.join() === 's6' && variants[3].detail === 'Verify edge case n=1.');
+
+    // M2: same locator + same short angle, but DIFFERENT angle_detail must still detect variation!
+    const detailOnly = mp.buildLectureMaterials({
+      stages: [
+        stage('d1', [at('10–15', 'Read carefully', { angle_detail: 'Verify Theorem 2.1 hypotheses.' })]),
+        stage('d2', [at('10–15', 'Read carefully', { angle_detail: 'Reproduce the counterexample in Remark 2.4.' })]),
+      ],
+      options: [], routeOf: () => null, roleOf: () => 'course-material', sourceTypeOf: () => 'lecture',
+    })[0];
+    const detailVariants = mp.placementVariants(detailOnly);
+    check('M2: identical locator + short angle with distinct angle_detail triggers variation and yields 2 placementVariants',
+      detailOnly.why === null && detailOnly.detail === null
+      && detailVariants.length === 2
+      && detailVariants[0].detail === 'Verify Theorem 2.1 hypotheses.'
+      && detailVariants[1].detail === 'Reproduce the counterexample in Remark 2.4.');
   }
 
   heading('Study Desk materials: one lecture, best first (D13)');
@@ -656,6 +687,134 @@ module.exports = async function run() {
       details.allText().slice(0, 240));
     check('browsing a stage writes nothing to Core', calls.envelopes.length === before);
     plugin.onunload();
+  }
+
+  heading('M1 rendered multi-placement stage row: independent open, inspect, and rate actions');
+  {
+    const multiInOneStage = (manifest) => {
+      richLecture(manifest);
+      const studyMap = manifest.study_maps.find((row) => row.unit_id === 'unit-fixture-sad-l04');
+      const targetStage = studyMap.stages.find((row) => row.id === 'stage-fixture-foundations');
+      // Replace deck placement with TWO distinct placements in the SAME stage (12–18 and 23–24).
+      targetStage.resources = targetStage.resources.filter((r) => r.route_id !== 'route-fx-deck');
+      const local = {
+        material_uri: 'material://source-fixture-slides/lecture-slides/VL 04.pdf',
+        material_path: 'materials/fixture/lecture-slides/VL 04.pdf',
+        material_exists: true,
+      };
+      targetStage.resources.push(
+        {
+          id: 'res-deck-bound',
+          route_id: 'route-fx-deck',
+          source_id: 'source-fixture-slides',
+          label: 'Fixture lecture deck',
+          kind: 'read',
+          scope_triage: 'required-now',
+          locator: 'lecture-slides/VL 04.pdf, pp. 12–18',
+          angle: 'Prove the bound',
+          angle_detail: 'Work every inequality in Theorem 3.',
+          is_entry: false,
+          ...local,
+        },
+        {
+          id: 'res-deck-appendix',
+          route_id: 'route-fx-deck',
+          source_id: 'source-fixture-slides',
+          label: 'Fixture lecture deck',
+          kind: 'read',
+          scope_triage: 'required-now',
+          locator: 'lecture-slides/VL 04.pdf, pp. 23–24',
+          angle: 'Check the appendix',
+          angle_detail: 'Verify the edge-case proof in Appendix B.',
+          is_entry: false,
+          ...local,
+        },
+      );
+    };
+    const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest: multiInOneStage });
+    const opened = [];
+    const spanCalls = [];
+    plugin.openResource = (record) => { opened.push(record); };
+    plugin.gateway.materialSpan = async (unitId, routeId, opts) => {
+      spanCalls.push({ unitId, routeId, ...opts });
+      return {
+        contract: 'material-span',
+        unit_id: unitId,
+        route_id: routeId,
+        locator: opts?.resourceIndex === 2 ? 'pp. 23–24' : 'pp. 12–18',
+        pages: [],
+      };
+    };
+    try {
+      await plugin.nav.openUnit('unit-fixture-sad-l04');
+      const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
+      const root = () => view.contentEl;
+      root().findText('los-filter-tab', 'Materials').fire('click');
+      const stageChip = root().find('sd-chip-select-input').find((n) => n.getAttribute('aria-label') === 'Stage');
+      stageChip.value = '0';
+      stageChip.fire('change');
+      await waitFor(() => root().find('sd-mrow-assignments').length === 1);
+
+      const deckRows = root().find('sd-mrow').filter((n) => n.getAttribute('data-material-key') === 'route-fx-deck');
+      check('M1: keeps ONE canonical material row for the shared PDF in Stage 1', deckRows.length === 1);
+      const deckRow = deckRows[0];
+      const subRows = deckRow.find('sd-mrow-assignment');
+      check('M1: exposes BOTH assignments with their distinct locators and rationales right on the row',
+        subRows.length === 2
+        && subRows[0].allText().includes('pp. 12–18') && subRows[0].allText().includes('Prove the bound')
+        && subRows[1].allText().includes('pp. 23–24') && subRows[1].allText().includes('Check the appendix'),
+        subRows.map((s) => s.allText()).join(' | '));
+
+      // Independent Open buttons open their exact respective placement records!
+      subRows[0].find('sd-mrow-assignment-open')[0].fire('click');
+      subRows[1].find('sd-mrow-assignment-open')[0].fire('click');
+      check('M1: each assignment Open button hands its own exact placement record to openResource',
+        opened.length === 2
+        && opened[0].locator === 'lecture-slides/VL 04.pdf, pp. 12–18'
+        && opened[1].locator === 'lecture-slides/VL 04.pdf, pp. 23–24',
+        JSON.stringify(opened.map((o) => o.locator)));
+
+      // Expand details: TWO assignment cards with distinct angle_detail, distinct resourceIndex inspection, and distinct Rate menus!
+      deckRow.find('sd-mrow-expand')[0].fire('click');
+      await waitFor(() => deckRow.find('sd-mrow-assignment-card').length === 2);
+      const cards = deckRow.find('sd-mrow-assignment-card');
+      const idx0 = Number(cards[0].getAttribute('data-resource-index'));
+      const idx1 = Number(cards[1].getAttribute('data-resource-index'));
+      check('M1: expanded Details shows both assignment cards with distinct angle_detail and distinct resourceIndex',
+        cards[0].allText().includes('Work every inequality in Theorem 3.')
+        && cards[1].allText().includes('Verify the edge-case proof in Appendix B.')
+        && Number.isInteger(idx0) && Number.isInteger(idx1) && idx0 !== idx1,
+        `idx0=${idx0} idx1=${idx1}`);
+
+      // Inspect buttons pass distinct resourceIndex to Core!
+      cards[0].findText('los-btn', 'Inspect the pages').fire('click');
+      await waitFor(() => spanCalls.length === 1);
+      const cardsAfterFirst = root().find('sd-mrow').find((n) => n.getAttribute('data-material-key') === 'route-fx-deck')
+        .find('sd-mrow-assignment-card');
+      cardsAfterFirst[1].findText('los-btn', 'Inspect the pages').fire('click');
+      await waitFor(() => spanCalls.length === 2);
+      check('M1: Inspect the pages on Assignment 1 vs 2 requests distinct resourceIndex values',
+        spanCalls.some((c) => c.stageId === 'stage-fixture-foundations' && c.resourceIndex === idx0)
+        && spanCalls.some((c) => c.stageId === 'stage-fixture-foundations' && c.resourceIndex === idx1),
+        JSON.stringify(spanCalls));
+
+      // Each assignment card carries its own Rate overflow menu bound to THAT placement's resource id!
+      const cardsAfterInspect = root().find('sd-mrow').find((n) => n.getAttribute('data-material-key') === 'route-fx-deck')
+        .find('sd-mrow-assignment-card');
+      const menu0 = cardsAfterInspect[0].find('los-overflow-trigger')[0] ?? cardsAfterInspect[0].find('los-overflow')[0];
+      const menu1 = cardsAfterInspect[1].find('los-overflow-trigger')[0] ?? cardsAfterInspect[1].find('los-overflow')[0];
+      check('M1: each assignment card exposes its own independent Rate menu',
+        Boolean(menu0) && Boolean(menu1) && menu0 !== menu1);
+      const beforeRate = calls.envelopes.length;
+      cardsAfterInspect[1].findText('los-btn', 'Helpful').fire('click');
+      await waitFor(() => calls.envelopes.length > beforeRate);
+      const feedbackEnv = calls.envelopes.at(-1);
+      check('M1: rating Assignment 2 submits feedback with Assignment 2 resource id (not Assignment 1)',
+        feedbackEnv?.payload?.resource_id === 'res-deck-appendix',
+        JSON.stringify(feedbackEnv?.payload));
+    } finally {
+      plugin.onunload();
+    }
   }
 };
 

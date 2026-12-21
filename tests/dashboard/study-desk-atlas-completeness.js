@@ -303,10 +303,26 @@ module.exports = async function run() {
         && root().allText().includes('Unassigned topic')
         && root().find('sd-atlas-def-card')[0]?.classes.has('is-compact'));
 
-      // Switching to Courses is remembered per pane across concept navigation and Back.
+      // A1: searching "Probability" ranks exact concept title "Probability" FIRST,
+      // ahead of partial title ("Conditional probability") and topic-only matches ("Bayes theorem").
       await plugin.nav.openAtlas({ concept: null, module: null });
       await waitFor(() => view().getState().concept === null);
       root().findText('los-btn', 'All topics')?.fire('click');
+      const searchInput = () => root().find('sd-atlas-search-input')[0];
+      searchInput().value = 'Probability';
+      searchInput().fire('input');
+      await waitFor(() => root().find('sd-atlas-search-results')[0]?.find('sd-atlas-list-row').length >= 3);
+      const rankedIds = root().find('sd-atlas-search-results')[0].find('sd-atlas-list-row')
+        .map((row) => row.getAttribute('data-preview-concept'));
+      check('A1: searching "Probability" ranks exact concept title first, before partial title and topic-only matches',
+        rankedIds[0] === 'concept-wahrscheinlichkeit'
+        && rankedIds.indexOf('concept-bedingte-wahrscheinlichkeit') < rankedIds.indexOf('concept-bayes'),
+        JSON.stringify(rankedIds));
+      searchInput().value = '';
+      searchInput().fire('input');
+      await waitFor(() => root().find('sd-atlas-topic-card').length > 0);
+
+      // Switching to Courses is remembered per pane across concept navigation and Back.
       root().findText('los-filter-tab', 'Courses').fire('click');
       check('Courses switch renders module cards and updates pane axis',
         view().concepts.homeAxis === 'courses' && root().find('sd-atlas-mod-card').length > 0);

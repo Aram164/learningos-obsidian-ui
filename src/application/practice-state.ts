@@ -328,7 +328,7 @@ export class PracticeSessionStore {
       return;
     }
 
-    if (!state.loading) {
+    if (!state.loading && !state.refreshing) {
       void this.loadNote(noteId, { force: false });
     }
   }

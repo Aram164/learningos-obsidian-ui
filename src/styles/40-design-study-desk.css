@@ -1786,6 +1786,37 @@ body.los-ui-study-desk {
   .sd-notes-excerpt { padding-top: 2px; }
   .sd-notes-section-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
   .sd-notes-details { margin-top: 6px; }
+  /* ── M1: Multi-placement stage assignments inside one canonical material row ── */
+  .sd-mrow-assignments {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 12px 10px 44px;
+  }
+  .sd-mrow-assignment {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 10px;
+    border: 1px solid var(--los-rule);
+    border-radius: 8px;
+    background: var(--los-paper-2);
+  }
+  .sd-mrow-assignment-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .sd-mrow-assignment-label { font-size: 12px; font-weight: 600; color: var(--los-ink); }
+  .sd-mrow-assignment-why { font-size: 12px; color: var(--los-ink-soft); }
+  .sd-mrow-assignment-open { flex: none; white-space: nowrap; }
+  .sd-mrow-assignment-details { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+  .sd-mrow-assignment-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--los-rule);
+    border-radius: 10px;
+    background: var(--los-paper-2);
+  }
   .sd-atlas-def-card.is-compact { padding: 10px 14px; }
   .sd-atlas-def-compact-row {
     display: flex;

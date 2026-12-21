@@ -46,7 +46,7 @@ function patchNotesFixture(manifest) {
   addNote('note-phased-user-working', 'Hypothesis testing — handwritten working notes', {
     authorship: 'user',
     role: 'synthesis',
-    summary: 'Eleven pages working through p-values, Z-test vs t-test, and Type-I/II errors.',
+    summary: 'Eleven pages working through p-values, Chebyshev concentration, Z-test vs t-test, and Type-I/II errors.',
     concepts: ['concept-bayes'],
   });
   manifest.records.find((r) => r.id === 'note-phased-user-working').path =
@@ -195,11 +195,15 @@ module.exports = async function run() {
     search.value = 'Chebyshev';
     search.fire('input');
     await tick();
-    check('searching "Chebyshev" auto-reveals the exact matching fragment inside its collapsed group',
+    const chebOrderedIds = root().find('los-domain-note-row').map((r) => r.getAttribute('data-note-id'));
+    check('N1: searching "Chebyshev" auto-reveals the title-matching L06 fragment BEFORE a user note matching only in summary metadata',
       Boolean(noteRow('note-phased-l06-chebyshev'))
       && groups().length === 1
       && groups()[0].classes.has('is-open')
-      && !noteRow('note-phased-l06-b1'));
+      && !noteRow('note-phased-l06-b1')
+      && chebOrderedIds[0] === 'note-phased-l06-chebyshev'
+      && chebOrderedIds.includes('note-phased-user-working'),
+      JSON.stringify(chebOrderedIds));
 
     // 3. Concept-matched note search: "Riemann" and German alias "Riemannsches".
     search.value = 'Riemann';

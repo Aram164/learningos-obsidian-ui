@@ -538,6 +538,12 @@
                       "array",
                       "null"
                     ]
+                  },
+                  "primary": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "additionalProperties": false,
@@ -553,7 +559,7 @@
           "required": [
             "records"
           ],
-          "description": "Batch of 1 to 20 per-concept topic delta rows naming an existing concept id and explicit add and/or remove lists from sources/topics.yaml."
+          "description": "Batch of 1 to 20 per-concept topic delta rows naming an existing concept id and explicit add, remove, and/or primary topic ids from sources/topics.yaml."
         }
       },
       "oneOf": [
