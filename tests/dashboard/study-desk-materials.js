@@ -341,6 +341,61 @@ module.exports = async function run() {
     await waitFor(() => root().findText('sd-mat-count', '9 of 9') !== null);
     check('the note’s link clears the stage filter', root().findText('sd-mat-count', '9 of 9') !== null);
 
+    // #27: stage filter combined with text, type, and location filters.
+    browserDom(view.contentEl);
+    const chip = (label) => root().find('sd-chip-select-input').find((node) => node.getAttribute('aria-label') === label);
+    const searchBox = () => root().find('sd-mat-search-input')[0];
+    const banner = () => root().find('sd-mat-note')[0];
+
+    // Stage 1 + query matching only outside Stage 1 ("older" is in Stage 3, 0 in Stage 1).
+    chip('Stage').value = '0'; chip('Stage').fire('change');
+    searchBox().value = 'older'; searchBox().fire('input');
+    await waitFor(() => root().findText('sd-mat-count', '0 of 9') !== null);
+    check('#27 banner states 0 match in stage and offers both Clear stage filter (1 match) and Show all 9',
+      banner().allText().includes('0 of ') && banner().allText().includes('match “older”')
+      && banner().findText('los-btn', 'Clear stage filter (1 match)') !== null
+      && banner().findText('los-btn', 'Show all 9') !== null, banner().allText());
+
+    // Clear stage filter keeps the text search, reveals the 1 match outside Stage 1, and keeps focus on Stage.
+    const clearStageBtn = banner().findText('los-btn', 'Clear stage filter (1 match)');
+    clearStageBtn.focus();
+    clearStageBtn.fire('click');
+    await waitFor(() => root().findText('sd-mat-count', '1 of 9') !== null);
+    check('#27 Clear stage filter keeps query, shows the match outside the stage, and returns focus to Stage',
+      searchBox().value === 'older' && chip('Stage').value === ''
+      && global.document.activeElement === chip('Stage'));
+
+    // Combine Stage 1 + query + type + where: Show all 9 clears EVERY restriction and shows all 9.
+    chip('Stage').value = '0'; chip('Stage').fire('change');
+    chip('Type').value = 'slides'; chip('Type').fire('change');
+    chip('Where').value = 'local'; chip('Where').fire('change');
+    searchBox().value = 'older'; searchBox().fire('input');
+    await waitFor(() => root().findText('sd-mat-count', '0 of 9') !== null);
+    const showAllBtn = banner().findText('los-btn', 'Show all 9');
+    showAllBtn.focus();
+    showAllBtn.fire('click');
+    await waitFor(() => root().findText('sd-mat-count', '9 of 9') !== null);
+    check('#27 Show all 9 clears stage, query, type, and where filters and returns focus to Stage',
+      chip('Stage').value === '' && chip('Type').value === '' && chip('Where').value === 'anywhere'
+      && searchBox().value === '' && banner().classes.has('is-empty')
+      && global.document.activeElement === chip('Stage'));
+
+    // Single type filter + stage filter: Show all 9 resets both.
+    chip('Stage').value = '2'; chip('Stage').fire('change');
+    chip('Type').value = 'slides'; chip('Type').fire('change');
+    await waitFor(() => banner().allText().includes('match these filters'));
+    banner().findText('los-btn', 'Show all 9').fire('click');
+    await waitFor(() => root().findText('sd-mat-count', '9 of 9') !== null);
+    check('#27 stage + type filter resets cleanly via Show all 9', chip('Type').value === '' && chip('Stage').value === '');
+
+    // Single where filter + stage filter: Show all 9 resets both.
+    chip('Stage').value = '2'; chip('Stage').fire('change');
+    chip('Where').value = 'web'; chip('Where').fire('change');
+    await waitFor(() => banner().allText().includes('match these filters'));
+    banner().findText('los-btn', 'Show all 9').fire('click');
+    await waitFor(() => root().findText('sd-mat-count', '9 of 9') !== null);
+    check('#27 stage + where filter resets cleanly via Show all 9', chip('Where').value === 'anywhere' && chip('Stage').value === '');
+
     const input = root().find('sd-mat-search-input')[0];
     input.value = 'older'; input.fire('input');
     await waitFor(() => root().findText('sd-mat-count', '1 of 9') !== null);

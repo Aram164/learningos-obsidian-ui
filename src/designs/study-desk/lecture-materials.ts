@@ -24,6 +24,7 @@ import {
   matchesFilter,
   materialTypeDef,
   MATERIAL_TYPES,
+  NO_FILTER,
   purposeDef,
   type LectureMaterial,
   type LectureLayout,
@@ -114,6 +115,7 @@ export function renderLectureMaterials(main: HTMLElement, side: HTMLElement, con
     ['', `Stage: All ${durable.stages.length}`],
     ...durable.stages.map((stage, index): [string, string] => [String(index), `Stage ${index + 1}: ${stage.title}`]),
   ], state.filter.stage === null ? '' : String(state.filter.stage));
+  stageChoice.setAttr('data-los-focus-key', 'mat-stage');
   const typeChoice = chipSelect(toolbar, 'Type', [
     ['', 'Type: All'],
     ...presentTypes.map((type): [string, string] => [type.key, `Type: ${type.plural}`]),
@@ -164,8 +166,9 @@ export function renderLectureMaterials(main: HTMLElement, side: HTMLElement, con
     const shown = (material: LectureMaterial) => !narrowed
       || matchesFilter(material, narrowed, (row) => whereOf(context, row), (row) => haystack(context, row));
     const visible = universe.filter(shown);
+    const allMatchingCount = narrowed ? all.filter(shown).length : all.length;
     count.setText(`${visible.length} of ${all.length}`);
-    renderNote(note, state, context, universe, all.length);
+    renderNote(note, state, context, universe, all.length, visible.length, allMatchingCount, narrowed);
     sheet.empty();
     side.empty();
     const groups = groupByPurpose(universe, stageIndex);
@@ -222,8 +225,17 @@ function chipSelect(parent: HTMLElement, label: string, choices: readonly (reado
   return select;
 }
 
-/** C3's callout: what a stage filter shows, and the way back. */
-function renderNote(note: HTMLElement, state: MaterialsState, context: MaterialRowContext, universe: readonly LectureMaterial[], total: number): void {
+/** C3's callout: what a stage filter shows, and honest actions to widen or reset (#27). */
+function renderNote(
+  note: HTMLElement,
+  state: MaterialsState,
+  context: MaterialRowContext,
+  universe: readonly LectureMaterial[],
+  total: number,
+  visibleCount: number,
+  allMatchingCount: number,
+  narrowed: Narrowed,
+): void {
   note.empty();
   const index = state.filter.stage;
   note.toggleClass('is-empty', index === null);
@@ -232,15 +244,46 @@ function renderNote(note: HTMLElement, state: MaterialsState, context: MaterialR
   const required = uses.filter((use) => use === 'required').length;
   const helps = uses.filter((use) => use === 'helps').length;
   const kept = uses.filter((use) => use === 'deferred' || use === 'reference').length;
+  const breakdown = [
+    required ? `${required} required` : '', helps ? `${helps} that help` : '', kept ? `${kept} kept for reference` : '',
+  ].filter(Boolean).join(', ') || 'nothing yet';
+  const revealAfterRefresh = () => {
+    const root = context.view.contentEl;
+    const nextSheet = root.querySelector?.<HTMLElement>('.sd-mat-sheet');
+    const nextPinned = root.querySelector?.<HTMLElement>('.sd-mat-pinned');
+    if (nextSheet) revealStart(root, nextSheet, nextPinned ?? null);
+  };
   icon(note.createSpan({ cls: 'sd-mat-note-glyph' }), 'info');
   const copy = note.createSpan({ cls: 'sd-mat-note-copy' });
-  copy.createSpan({ text: `Showing what stage ${index + 1} uses: ${[
-    required ? `${required} required` : '', helps ? `${helps} that help` : '', kept ? `${kept} kept for reference` : '',
-  ].filter(Boolean).join(', ') || 'nothing yet'}. ` });
-  textLink(copy, `Show all ${total}`, () => {
+  if (!narrowed) {
+    copy.createSpan({ text: `Showing what stage ${index + 1} uses: ${breakdown}. ` });
+    const showAll = textLink(copy, `Show all ${total}`, () => {
+      setFilter(state, NO_FILTER);
+      context.refresh();
+      revealAfterRefresh();
+    });
+    showAll.setAttrs({ 'data-los-focus-key': 'mat-note-show-all', 'data-los-focus-return': 'mat-stage' });
+    return;
+  }
+  copy.createSpan({
+    text: `Stage ${index + 1} uses ${breakdown}; ${visibleCount} of ${universe.length} match ${matchWords(narrowed)}. `,
+  });
+  const clearLabel = allMatchingCount > visibleCount
+    ? `Clear stage filter (${allMatchingCount} ${allMatchingCount === 1 ? 'match' : 'matches'})`
+    : 'Clear stage filter';
+  const clearStage = textLink(copy, clearLabel, () => {
     setFilter(state, { ...state.filter, stage: null });
     context.refresh();
+    revealAfterRefresh();
   });
+  clearStage.setAttrs({ 'data-los-focus-key': 'mat-note-clear-stage', 'data-los-focus-return': 'mat-stage' });
+  copy.createSpan({ text: ' · ' });
+  const showAll = textLink(copy, `Show all ${total}`, () => {
+    setFilter(state, NO_FILTER);
+    context.refresh();
+    revealAfterRefresh();
+  });
+  showAll.setAttrs({ 'data-los-focus-key': 'mat-note-show-all', 'data-los-focus-return': 'mat-stage' });
 }
 
 /* ───────────────────────────────── groups ──────────────────────────────── */

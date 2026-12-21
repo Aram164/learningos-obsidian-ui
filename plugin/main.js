@@ -60473,6 +60473,7 @@ function renderLectureMaterials(main, side, context) {
     ["", `Stage: All ${durable.stages.length}`],
     ...durable.stages.map((stage, index) => [String(index), `Stage ${index + 1}: ${stage.title}`])
   ], state.filter.stage === null ? "" : String(state.filter.stage));
+  stageChoice.setAttr("data-los-focus-key", "mat-stage");
   const typeChoice = chipSelect(toolbar, "Type", [
     ["", "Type: All"],
     ...presentTypes.map((type) => [type.key, `Type: ${type.plural}`])
@@ -60520,8 +60521,9 @@ function renderLectureMaterials(main, side, context) {
     const narrowed = filter.query.trim() || filter.type || filter.where !== "anywhere" ? { ...filter, stage: null } : null;
     const shown = (material) => !narrowed || matchesFilter(material, narrowed, (row2) => whereOf(context2, row2), (row2) => haystack(context2, row2));
     const visible = universe.filter(shown);
+    const allMatchingCount = narrowed ? all.filter(shown).length : all.length;
     count4.setText(`${visible.length} of ${all.length}`);
-    renderNote(note, state, context2, universe, all.length);
+    renderNote(note, state, context2, universe, all.length, visible.length, allMatchingCount, narrowed);
     sheet.empty();
     side.empty();
     const groups = groupByPurpose(universe, stageIndex);
@@ -60571,7 +60573,7 @@ function chipSelect(parent, label, choices, value) {
   sync();
   return select2;
 }
-function renderNote(note, state, context, universe, total) {
+function renderNote(note, state, context, universe, total, visibleCount, allMatchingCount, narrowed) {
   note.empty();
   const index = state.filter.stage;
   note.toggleClass("is-empty", index === null);
@@ -60580,17 +60582,46 @@ function renderNote(note, state, context, universe, total) {
   const required2 = uses.filter((use) => use === "required").length;
   const helps = uses.filter((use) => use === "helps").length;
   const kept = uses.filter((use) => use === "deferred" || use === "reference").length;
-  icon(note.createSpan({ cls: "sd-mat-note-glyph" }), "info");
-  const copy = note.createSpan({ cls: "sd-mat-note-copy" });
-  copy.createSpan({ text: `Showing what stage ${index + 1} uses: ${[
+  const breakdown = [
     required2 ? `${required2} required` : "",
     helps ? `${helps} that help` : "",
     kept ? `${kept} kept for reference` : ""
-  ].filter(Boolean).join(", ") || "nothing yet"}. ` });
-  textLink(copy, `Show all ${total}`, () => {
+  ].filter(Boolean).join(", ") || "nothing yet";
+  const revealAfterRefresh = () => {
+    const root = context.view.contentEl;
+    const nextSheet = root.querySelector?.(".sd-mat-sheet");
+    const nextPinned = root.querySelector?.(".sd-mat-pinned");
+    if (nextSheet) revealStart(root, nextSheet, nextPinned ?? null);
+  };
+  icon(note.createSpan({ cls: "sd-mat-note-glyph" }), "info");
+  const copy = note.createSpan({ cls: "sd-mat-note-copy" });
+  if (!narrowed) {
+    copy.createSpan({ text: `Showing what stage ${index + 1} uses: ${breakdown}. ` });
+    const showAll2 = textLink(copy, `Show all ${total}`, () => {
+      setFilter(state, NO_FILTER);
+      context.refresh();
+      revealAfterRefresh();
+    });
+    showAll2.setAttrs({ "data-los-focus-key": "mat-note-show-all", "data-los-focus-return": "mat-stage" });
+    return;
+  }
+  copy.createSpan({
+    text: `Stage ${index + 1} uses ${breakdown}; ${visibleCount} of ${universe.length} match ${matchWords(narrowed)}. `
+  });
+  const clearLabel = allMatchingCount > visibleCount ? `Clear stage filter (${allMatchingCount} ${allMatchingCount === 1 ? "match" : "matches"})` : "Clear stage filter";
+  const clearStage = textLink(copy, clearLabel, () => {
     setFilter(state, { ...state.filter, stage: null });
     context.refresh();
+    revealAfterRefresh();
   });
+  clearStage.setAttrs({ "data-los-focus-key": "mat-note-clear-stage", "data-los-focus-return": "mat-stage" });
+  copy.createSpan({ text: " \xB7 " });
+  const showAll = textLink(copy, `Show all ${total}`, () => {
+    setFilter(state, NO_FILTER);
+    context.refresh();
+    revealAfterRefresh();
+  });
+  showAll.setAttrs({ "data-los-focus-key": "mat-note-show-all", "data-los-focus-return": "mat-stage" });
 }
 function matchWords(filter) {
   const query = filter.query.trim();
@@ -69542,7 +69573,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:825c377e7d811d31bcb55daa40dbfec06928dfccc3c41e2476e450c111e10c76" : "unavailable";
+  return true ? "sha256:fd30be75341b03db835cdc3c3a6329539e13abe1b3238fface9eebccee661b58" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
