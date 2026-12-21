@@ -22,6 +22,9 @@ import { coverOf, deskHead, deskPage, moduleName, sideGroup, textLink } from './
 import { setUnitMode } from './unit-mode';
 
 
+const PEER_INITIAL_LIMIT = 12;
+const expandedPeersByLeaf = new WeakMap<object, Set<string>>();
+
 function evidenceUnitId(row: ModuleConceptEvidence): string | null {
   return 'unit_id' in row && typeof row.unit_id === 'string' && row.unit_id ? row.unit_id : null;
 }
@@ -400,8 +403,9 @@ export function renderDeskAtlasConcept(
   const sameLectureIds = new Set<string>();
   for (const modId of conceptModules) {
     for (const otherId of graph.conceptsByModule.get(modId) ?? []) {
-      if (otherId === conceptId || prereqEdges.some((edge) => edge.to === otherId)
-          || depEdges.some((edge) => edge.from === otherId)
+      if (otherId === conceptId
+          || prereqEdges.some((edge) => edge.to === otherId || edge.prerequisiteId === otherId)
+          || depEdges.some((edge) => edge.from === otherId || edge.dependentId === otherId)
           || semanticEdges.some((edge) => edge.from === otherId || edge.to === otherId)) continue;
       if (evidenceFor(graph, modId, otherId).some((row) => {
         const uid = evidenceUnitId(row);
@@ -412,13 +416,54 @@ export function renderDeskAtlasConcept(
     }
   }
   if (sameLectureIds.size) {
+    const peers = [...sameLectureIds];
+    let expandedSet = expandedPeersByLeaf.get(view.leaf);
+    if (!expandedSet) {
+      expandedSet = new Set();
+      expandedPeersByLeaf.set(view.leaf, expandedSet);
+    }
+    const expandedForLeaf = expandedSet;
     const tray = sits.createDiv({ cls: 'sd-atlas-tray is-dashed' });
-    tray.createDiv({ cls: 'sd-eyebrow', text: `Also in the same lecture · ${sameLectureIds.size}` });
+    tray.createDiv({ cls: 'sd-eyebrow', text: `Also in the same lecture · ${peers.length}` });
     tray.createDiv({ cls: 'sd-row-facts', text: 'Shared lecture only — no prerequisite order is implied.' });
     const chips = tray.createDiv({ cls: 'sd-concept-chips' });
-    for (const id of [...sameLectureIds].slice(0, 12)) {
-      button(chips, conceptLabel(graph, id), () => view.go({ concept: id }), 'quiet').addClass('sd-concept-chip');
-    }
+    // #34: expose remaining same-lecture peers on demand rather than silently truncating at 12.
+    const drawPeers = (focusTarget?: 'first-new' | 'toggle') => {
+      chips.empty();
+      const expanded = expandedForLeaf.has(conceptId);
+      const visible = expanded ? peers : peers.slice(0, PEER_INITIAL_LIMIT);
+      const rendered: HTMLButtonElement[] = [];
+      for (const id of visible) {
+        const chip = button(chips, conceptLabel(graph, id), () => view.go({ concept: id }), 'quiet');
+        chip.addClass('sd-concept-chip');
+        chip.setAttr('data-peer-concept', id);
+        rendered.push(chip);
+      }
+      if (peers.length > PEER_INITIAL_LIMIT) {
+        const remaining = peers.length - PEER_INITIAL_LIMIT;
+        const toggle = button(
+          chips,
+          expanded ? 'Show fewer' : `Show ${remaining} more`,
+          () => {
+            if (expanded) {
+              expandedForLeaf.delete(conceptId);
+              drawPeers('toggle');
+            } else {
+              expandedForLeaf.add(conceptId);
+              drawPeers('first-new');
+            }
+          },
+          'quiet',
+        );
+        toggle.addClass('sd-concept-chip', 'sd-concept-chip-more');
+        toggle.setAttr('aria-expanded', String(expanded));
+        if (focusTarget === 'toggle') toggle.focus({ preventScroll: true });
+      }
+      if (focusTarget === 'first-new') {
+        rendered[PEER_INITIAL_LIMIT]?.focus({ preventScroll: true });
+      }
+    };
+    drawPeers();
   }
 
   // 3. STUDY IT (Teaching evidence + Linked notes + Practice)

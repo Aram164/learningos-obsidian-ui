@@ -135,4 +135,101 @@ module.exports = async function run() {
       plugin.onunload();
     }
   }
+
+  heading('#34 Concept page exposes all same-lecture peers past 12 (12/13 boundary and 16 peers)');
+  {
+    const runPeersCheck = async (extraPeerCount, label) => {
+      const { app, plugin } = await boot({
+        settings: { uiDesign: 'study-desk', pinHome: false },
+        patchManifest(manifest) {
+          // Place a dedicated focal concept + N same-lecture peers + 1 explicit prerequisite in a fresh unit.
+          manifest.records.push({
+            id: 'concept-focal', type: 'concept', title: 'Focal Idea',
+            path: 'knowledge/concepts.yaml', aliases: [], deprecated: false,
+          });
+          manifest.records.push({
+            id: 'concept-explicit-pre', type: 'concept', title: 'Explicit Prereq',
+            path: 'knowledge/concepts.yaml', aliases: [], deprecated: false,
+          });
+          manifest.indexes.concept_to_modules['concept-focal'] = ['module-fixture-m2'];
+          manifest.indexes.concept_to_modules['concept-explicit-pre'] = ['module-fixture-m2'];
+          manifest.module_concept_edges.push(
+            {
+              module_id: 'module-fixture-m2', concept_id: 'concept-focal',
+              evidence: [{ kind: 'stage-concept', study_map_id: 'study-map-fixture-sad-l04', unit_id: 'unit-synth-peers', stage_id: 'stage-synth-1' }],
+            },
+            {
+              module_id: 'module-fixture-m2', concept_id: 'concept-explicit-pre',
+              evidence: [{ kind: 'stage-concept', study_map_id: 'study-map-fixture-sad-l04', unit_id: 'unit-synth-peers', stage_id: 'stage-synth-1' }],
+            },
+          );
+          manifest.relations = manifest.relations ?? [];
+          manifest.relations.push({
+            from: 'concept-focal', to: 'concept-explicit-pre', type: 'requires',
+            source: 'source-fixture-book', origin: 'pilot',
+            status: 'active', pinned: false, status_reason: null,
+            evidence_disputed: false, evidence_state: 'missing',
+            context: 'Explicit prerequisite should never appear as an unordered peer.',
+            evidence: [],
+          });
+          for (let i = 1; i <= extraPeerCount; i += 1) {
+            const pad = String(i).padStart(2, '0');
+            const id = `concept-peer-${pad}`;
+            manifest.records.push({
+              id, type: 'concept', title: `Lecture Peer ${pad}`,
+              path: 'knowledge/concepts.yaml', aliases: [], deprecated: false,
+            });
+            manifest.indexes.concept_to_modules[id] = ['module-fixture-m2'];
+            manifest.module_concept_edges.push({
+              module_id: 'module-fixture-m2', concept_id: id,
+              evidence: [{ kind: 'stage-concept', study_map_id: 'study-map-fixture-sad-l04', unit_id: 'unit-synth-peers', stage_id: 'stage-synth-1' }],
+            });
+          }
+        },
+      });
+      try {
+        await plugin.nav.openAtlas({ concept: 'concept-focal' });
+        const view = () => app.workspace.getLeavesOfType(VIEW.atlas)[0].view;
+        browserDom(view().contentEl);
+        const root = () => view().contentEl;
+        const tray = () => root().find('sd-atlas-tray').find((node) => node.allText().includes('Also in the same lecture'));
+        const peerChips = () => tray().find('sd-concept-chip').filter((node) => node.getAttribute('data-peer-concept'));
+        const toggle = () => tray().find('sd-concept-chip-more')[0];
+
+        check(`${label}: counts ${extraPeerCount} peers, excludes explicit prerequisite, and states non-ordering`,
+          tray().allText().includes(`Also in the same lecture · ${extraPeerCount}`)
+          && tray().allText().includes('Shared lecture only — no prerequisite order is implied.')
+          && !tray().allText().includes('Explicit Prereq'));
+
+        if (extraPeerCount <= 12) {
+          check(`${label}: renders all ${extraPeerCount} peers with no expansion button`,
+            peerChips().length === extraPeerCount && !toggle());
+        } else {
+          const remaining = extraPeerCount - 12;
+          check(`${label}: starts with 12 chips and Show ${remaining} more`,
+            peerChips().length === 12 && toggle()?.text === `Show ${remaining} more`
+            && toggle().getAttribute('aria-expanded') === 'false', toggle()?.text);
+          toggle().focus();
+          toggle().fire('click');
+          check(`${label}: expanding shows all ${extraPeerCount} peers, moves focus to chip 13, and offers Show fewer`,
+            peerChips().length === extraPeerCount
+            && global.document.activeElement === peerChips()[12]
+            && toggle()?.text === 'Show fewer'
+            && toggle().getAttribute('aria-expanded') === 'true');
+          toggle().focus();
+          toggle().fire('click');
+          check(`${label}: Show fewer collapses back to 12 and returns focus to Show ${remaining} more`,
+            peerChips().length === 12
+            && toggle()?.text === `Show ${remaining} more`
+            && global.document.activeElement === toggle());
+        }
+      } finally {
+        plugin.onunload();
+      }
+    };
+
+    await runPeersCheck(12, '12 peers');
+    await runPeersCheck(13, '13 peers');
+    await runPeersCheck(16, '16 peers');
+  }
 };

@@ -52941,6 +52941,8 @@ function sideGroup(parent, title2) {
 }
 
 // src/designs/study-desk/atlas-concept.ts
+var PEER_INITIAL_LIMIT = 12;
+var expandedPeersByLeaf = /* @__PURE__ */ new WeakMap();
 function evidenceUnitId(row2) {
   return "unit_id" in row2 && typeof row2.unit_id === "string" && row2.unit_id ? row2.unit_id : null;
 }
@@ -53257,7 +53259,7 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
   const sameLectureIds = /* @__PURE__ */ new Set();
   for (const modId of conceptModules) {
     for (const otherId of graph.conceptsByModule.get(modId) ?? []) {
-      if (otherId === conceptId || prereqEdges.some((edge) => edge.to === otherId) || depEdges.some((edge) => edge.from === otherId) || semanticEdges.some((edge) => edge.from === otherId || edge.to === otherId)) continue;
+      if (otherId === conceptId || prereqEdges.some((edge) => edge.to === otherId || edge.prerequisiteId === otherId) || depEdges.some((edge) => edge.from === otherId || edge.dependentId === otherId) || semanticEdges.some((edge) => edge.from === otherId || edge.to === otherId)) continue;
       if (evidenceFor(graph, modId, otherId).some((row2) => {
         const uid = evidenceUnitId(row2);
         return Boolean(uid && teachingUnits.has(uid));
@@ -53267,13 +53269,53 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
     }
   }
   if (sameLectureIds.size) {
+    const peers = [...sameLectureIds];
+    let expandedSet = expandedPeersByLeaf.get(view.leaf);
+    if (!expandedSet) {
+      expandedSet = /* @__PURE__ */ new Set();
+      expandedPeersByLeaf.set(view.leaf, expandedSet);
+    }
+    const expandedForLeaf = expandedSet;
     const tray = sits.createDiv({ cls: "sd-atlas-tray is-dashed" });
-    tray.createDiv({ cls: "sd-eyebrow", text: `Also in the same lecture \xB7 ${sameLectureIds.size}` });
+    tray.createDiv({ cls: "sd-eyebrow", text: `Also in the same lecture \xB7 ${peers.length}` });
     tray.createDiv({ cls: "sd-row-facts", text: "Shared lecture only \u2014 no prerequisite order is implied." });
     const chips = tray.createDiv({ cls: "sd-concept-chips" });
-    for (const id of [...sameLectureIds].slice(0, 12)) {
-      button(chips, conceptLabel(graph, id), () => view.go({ concept: id }), "quiet").addClass("sd-concept-chip");
-    }
+    const drawPeers = (focusTarget) => {
+      chips.empty();
+      const expanded = expandedForLeaf.has(conceptId);
+      const visible = expanded ? peers : peers.slice(0, PEER_INITIAL_LIMIT);
+      const rendered = [];
+      for (const id of visible) {
+        const chip2 = button(chips, conceptLabel(graph, id), () => view.go({ concept: id }), "quiet");
+        chip2.addClass("sd-concept-chip");
+        chip2.setAttr("data-peer-concept", id);
+        rendered.push(chip2);
+      }
+      if (peers.length > PEER_INITIAL_LIMIT) {
+        const remaining = peers.length - PEER_INITIAL_LIMIT;
+        const toggle = button(
+          chips,
+          expanded ? "Show fewer" : `Show ${remaining} more`,
+          () => {
+            if (expanded) {
+              expandedForLeaf.delete(conceptId);
+              drawPeers("toggle");
+            } else {
+              expandedForLeaf.add(conceptId);
+              drawPeers("first-new");
+            }
+          },
+          "quiet"
+        );
+        toggle.addClass("sd-concept-chip", "sd-concept-chip-more");
+        toggle.setAttr("aria-expanded", String(expanded));
+        if (focusTarget === "toggle") toggle.focus({ preventScroll: true });
+      }
+      if (focusTarget === "first-new") {
+        rendered[PEER_INITIAL_LIMIT]?.focus({ preventScroll: true });
+      }
+    };
+    drawPeers();
   }
   const studySection = main.createDiv({ cls: "sd-atlas-study" });
   studySection.createEl("h2", { cls: "sd-heading", text: "Study it" });
@@ -69612,7 +69654,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:3bf0e2aebafe8149140eae7dddd59f6e1b19a25007e39eddcc01ce5b219222e6" : "unavailable";
+  return true ? "sha256:7ee73643a544eacb050a3a95d8007793aed5aa52291a4748d652dc978bb43bce" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;
