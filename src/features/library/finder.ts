@@ -8,6 +8,7 @@ import {
   trailFor,
 } from './finder-tree';
 import { enableButtonGroupKeyboardNavigation } from '../../accessibility/button-group';
+import { revealHorizontally } from '../../accessibility/reveal';
 
 /**
  * The Library's folder browser — a file manager over the projection.
@@ -397,7 +398,7 @@ function renderColumns(
 ): void {
   const columns = parent.createDiv({
     cls: 'los-finder-columns',
-    attr: { 'aria-label': 'Folder columns' },
+    attr: { 'aria-label': 'Folder columns', 'data-los-scroll': 'finder-columns' },
   });
 
   trail.forEach((folder, depth) => {
@@ -433,6 +434,7 @@ function renderColumns(
         attr: {
           type: 'button',
           'data-segment': entry.segment,
+          'data-los-focus-key': `finder-col:${folder.path.join('/')}:${entry.segment}`,
           'aria-label': `${opensOnEnter ? 'Open' : 'Preview'} ${entry.name}, ${entry.kindLabel}. Enter to ${opensOnEnter ? 'open' : 'select'}.`,
         },
       });
@@ -478,7 +480,7 @@ function renderColumns(
         if (active && active !== hostDocument.body && active !== row) return;
         root.querySelector<HTMLButtonElement>(
           '.los-finder-column.is-current .los-finder-column-row[aria-current="true"]',
-        )?.focus();
+        )?.focus({ preventScroll: true });
       });
     }
   });
@@ -642,6 +644,7 @@ export function renderFinder(
 
   const renderBody = (focusSelection: boolean): void => {
     if (!body) return;
+    const priorColumnsLeft = body.querySelector?.<HTMLElement>('.los-finder-columns')?.scrollLeft ?? null;
     body.empty();
     const words = filterWords(view.query);
     const entries = folder.entries.filter((entry) => matches(entry, words));
@@ -660,6 +663,10 @@ export function renderFinder(
 
     if (view.folderLayout === 'columns') {
       renderColumns(view, root, body, trail, words);
+      if (priorColumnsLeft !== null) {
+        const nextColumns = body.querySelector?.<HTMLElement>('.los-finder-columns');
+        if (nextColumns) nextColumns.scrollLeft = priorColumnsLeft;
+      }
     } else if (!folder.entries.length) {
       empty(
         body,
@@ -767,4 +774,12 @@ export function renderFinder(
   if (!view.folderPath.length) renderCoverage(view, main);
 
   return toolbar.input;
+}
+
+/** #36: reveal the active column inside the column trail without moving vertical scroll. */
+export function revealActiveColumn(root: HTMLElement): number {
+  const columns = root.querySelector?.<HTMLElement>('.los-finder-columns');
+  const active = columns?.querySelector?.<HTMLElement>('.los-finder-column.is-current');
+  if (!columns || !active) return 0;
+  return revealHorizontally(columns, active);
 }

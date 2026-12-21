@@ -94,6 +94,6 @@ export function revealHorizontally(root: Scroller, target: Box): number {
   const box = rect(target);
   if (!view || !box) return 0;
   const delta = revealDelta({ viewTop: view.left, viewBottom: view.right, top: box.left, bottom: box.right });
-  if (delta) root.scrollLeft += delta;
+  if (delta) root.scrollLeft = (root.scrollLeft || 0) + delta;
   return delta;
 }

@@ -1,8 +1,9 @@
 import { manifestFreshness } from '../components';
+import { withRenderFocus } from '../accessibility/render-focus';
 import { renderRecordActions, renderAttachments, renderRelated, renderSourceDetail, renderTechnical } from '../features/library/detail';
 import { renderRecordRow, renderSourcePage, renderTopicPackPage, renderCataloguePage, renderOrderedCollection, renderLegacyList } from '../features/library/collections';
 import { renderHome, renderCollectionSwitch, renderGroup } from '../features/library/home';
-import { renderFinder } from '../features/library/finder';
+import { renderFinder, revealActiveColumn } from '../features/library/finder';
 import {
   createFinderContext,
   reachableSourceIds,
@@ -90,6 +91,10 @@ export class LibraryView extends ItemView {
 
   private _focusSelection = false;
 
+  private _revealActiveColumn = false;
+
+  private _renderedScreen: LibraryScreen | null = null;
+
   private _shelfIndex:
     Map<string, ShelfMembership[]> | null = null;
 
@@ -124,6 +129,10 @@ export class LibraryView extends ItemView {
       this.recordType,
     );
 
+    const revealOnApply = parsed.screen === 'folder' && parsed.folderLayout === 'columns'
+      && (this.screen !== 'folder' || this.folderLayout !== 'columns'
+        || this.folderPath.join('\0') !== parsed.folderPath.join('\0'));
+
     this.screen = parsed.screen;
     this.collection = parsed.collection;
     this.groupId = parsed.groupId;
@@ -138,6 +147,7 @@ export class LibraryView extends ItemView {
     this.folderPath = parsed.folderPath;
     this.folderSelection = parsed.folderSelection;
     this.folderLayout = parsed.folderLayout;
+    if (revealOnApply) this._revealActiveColumn = true;
   }
 
   async setState(
@@ -246,14 +256,14 @@ export class LibraryView extends ItemView {
       }
       : null;
 
-    root.empty();
-    manifestFreshness(root, this.plugin.store);
-    root.addClass(
-      'los-root',
-      'los-library-view',
-    );
-
     if (!this.plugin.store.ready) {
+      this._renderedScreen = null;
+      root.empty();
+      manifestFreshness(root, this.plugin.store);
+      root.addClass(
+        'los-root',
+        'los-library-view',
+      );
       pageHeader(
         root,
         'Library',
@@ -271,20 +281,46 @@ export class LibraryView extends ItemView {
       return;
     }
 
+    const prevScreen = this._renderedScreen;
+    this._renderedScreen = this.screen;
+
     if (this.screen === 'folder') {
-      const filter = this.renderFinder(root);
-      if (finderCaret) {
-        filter.focus();
-        const start = finderCaret.start ?? filter.value.length;
+      const verticalTop = prevScreen === 'folder' ? root.scrollTop : 0;
+      const revealColumn = this.takeColumnReveal();
+      let filter: HTMLInputElement | null = null;
+      withRenderFocus(root, () => {
+        root.empty();
+        manifestFreshness(root, this.plugin.store);
+        root.addClass(
+          'los-root',
+          'los-library-view',
+        );
+        filter = this.renderFinder(root);
+      });
+      if (prevScreen === 'folder') root.scrollTop = verticalTop;
+      if (finderCaret && filter) {
+        const input = filter as HTMLInputElement;
+        input.focus({ preventScroll: true });
+        const start = finderCaret.start ?? input.value.length;
         const end = finderCaret.end ?? start;
         try {
-          filter.setSelectionRange?.(start, end, finderCaret.direction ?? 'none');
+          input.setSelectionRange?.(start, end, finderCaret.direction ?? 'none');
         } catch {
           /* a host without selection support keeps focus and loses only the caret */
         }
       }
+      if (revealColumn && this.folderLayout === 'columns') {
+        revealActiveColumn(root);
+      }
       return;
     }
+
+    root.empty();
+    manifestFreshness(root, this.plugin.store);
+    root.addClass(
+      'los-root',
+      'los-library-view',
+    );
 
     if (drawDesignScreen(this.plugin, 'library', this)) return;
 
@@ -562,10 +598,19 @@ export class LibraryView extends ItemView {
     return focus;
   }
 
+  takeColumnReveal(): boolean {
+    const reveal = this._revealActiveColumn;
+    this._revealActiveColumn = false;
+    return reveal;
+  }
+
   async openFolder(
     path: readonly string[],
     selected: string | null = null,
   ): Promise<void> {
+    if (this.folderPath.join('\0') !== path.join('\0')) {
+      this._revealActiveColumn = true;
+    }
     this.folderPath = [...path];
     this.folderSelection = selected;
     // The filter is scoped to a folder, so it does not travel to the next one.
@@ -606,12 +651,13 @@ export class LibraryView extends ItemView {
       : null;
     const restoreFocus = active != null && controls?.contains(active);
     this.folderLayout = layout;
+    if (layout === 'columns') this._revealActiveColumn = true;
     await this.rememberFolder();
     this.render();
     if (restoreFocus) {
       this.contentEl.querySelector<HTMLButtonElement>(
         '.los-finder-layouts button[aria-pressed="true"]',
-      )?.focus();
+      )?.focus({ preventScroll: true });
     }
   }
 

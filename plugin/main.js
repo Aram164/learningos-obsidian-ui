@@ -44294,6 +44294,14 @@ function scrollParent(node) {
   }
   return null;
 }
+function revealHorizontally(root, target) {
+  const view = rect(root);
+  const box = rect(target);
+  if (!view || !box) return 0;
+  const delta = revealDelta({ viewTop: view.left, viewBottom: view.right, top: box.left, bottom: box.right });
+  if (delta) root.scrollLeft = (root.scrollLeft || 0) + delta;
+  return delta;
+}
 
 // src/features/abilities/model.ts
 var PLANE = {
@@ -65625,7 +65633,7 @@ function renderList2(view, parent, entries2, focusSelection) {
 function renderColumns(view, root, parent, trail, words2) {
   const columns = parent.createDiv({
     cls: "los-finder-columns",
-    attr: { "aria-label": "Folder columns" }
+    attr: { "aria-label": "Folder columns", "data-los-scroll": "finder-columns" }
   });
   trail.forEach((folder2, depth) => {
     const openedSegment = view.folderPath[depth] ?? null;
@@ -65651,6 +65659,7 @@ function renderColumns(view, root, parent, trail, words2) {
         attr: {
           type: "button",
           "data-segment": entry.segment,
+          "data-los-focus-key": `finder-col:${folder2.path.join("/")}:${entry.segment}`,
           "aria-label": `${opensOnEnter ? "Open" : "Preview"} ${entry.name}, ${entry.kindLabel}. Enter to ${opensOnEnter ? "open" : "select"}.`
         }
       });
@@ -65689,7 +65698,7 @@ function renderColumns(view, root, parent, trail, words2) {
         if (active && active !== hostDocument.body && active !== row2) return;
         root.querySelector(
           '.los-finder-column.is-current .los-finder-column-row[aria-current="true"]'
-        )?.focus();
+        )?.focus({ preventScroll: true });
       });
     }
   });
@@ -65799,6 +65808,7 @@ function renderFinder(view, root) {
   let input = null;
   const renderBody = (focusSelection) => {
     if (!body) return;
+    const priorColumnsLeft = body.querySelector?.(".los-finder-columns")?.scrollLeft ?? null;
     body.empty();
     const words3 = filterWords(view.query);
     const entries3 = folder2.entries.filter((entry) => matches2(entry, words3));
@@ -65814,6 +65824,10 @@ function renderFinder(view, root) {
     }
     if (view.folderLayout === "columns") {
       renderColumns(view, root, body, trail, words3);
+      if (priorColumnsLeft !== null) {
+        const nextColumns = body.querySelector?.(".los-finder-columns");
+        if (nextColumns) nextColumns.scrollLeft = priorColumnsLeft;
+      }
     } else if (!folder2.entries.length) {
       empty(
         body,
@@ -65901,6 +65915,12 @@ function renderFinder(view, root) {
   updateResults(view.takeFolderFocus());
   if (!view.folderPath.length) renderCoverage(view, main);
   return toolbar.input;
+}
+function revealActiveColumn(root) {
+  const columns = root.querySelector?.(".los-finder-columns");
+  const active = columns?.querySelector?.(".los-finder-column.is-current");
+  if (!columns || !active) return 0;
+  return revealHorizontally(columns, active);
 }
 
 // src/features/library/filters.ts
@@ -66293,6 +66313,8 @@ var LibraryView = class extends import_obsidian19.ItemView {
    */
   _coverageData = null;
   _focusSelection = false;
+  _revealActiveColumn = false;
+  _renderedScreen = null;
   _shelfIndex = null;
   _shelfSnapshot = null;
   _shelfData = null;
@@ -66312,6 +66334,7 @@ var LibraryView = class extends import_obsidian19.ItemView {
       this.collection,
       this.recordType
     );
+    const revealOnApply = parsed.screen === "folder" && parsed.folderLayout === "columns" && (this.screen !== "folder" || this.folderLayout !== "columns" || this.folderPath.join("\0") !== parsed.folderPath.join("\0"));
     this.screen = parsed.screen;
     this.collection = parsed.collection;
     this.groupId = parsed.groupId;
@@ -66326,6 +66349,7 @@ var LibraryView = class extends import_obsidian19.ItemView {
     this.folderPath = parsed.folderPath;
     this.folderSelection = parsed.folderSelection;
     this.folderLayout = parsed.folderLayout;
+    if (revealOnApply) this._revealActiveColumn = true;
   }
   async setState(state = {}) {
     this.applyState(state);
@@ -66397,13 +66421,14 @@ var LibraryView = class extends import_obsidian19.ItemView {
       end: active.selectionEnd,
       direction: active.selectionDirection
     } : null;
-    root.empty();
-    manifestFreshness(root, this.plugin.store);
-    root.addClass(
-      "los-root",
-      "los-library-view"
-    );
     if (!this.plugin.store.ready) {
+      this._renderedScreen = null;
+      root.empty();
+      manifestFreshness(root, this.plugin.store);
+      root.addClass(
+        "los-root",
+        "los-library-view"
+      );
       pageHeader(
         root,
         "Library",
@@ -66418,19 +66443,43 @@ var LibraryView = class extends import_obsidian19.ItemView {
       );
       return;
     }
+    const prevScreen = this._renderedScreen;
+    this._renderedScreen = this.screen;
     if (this.screen === "folder") {
-      const filter = this.renderFinder(root);
-      if (finderCaret) {
-        filter.focus();
-        const start2 = finderCaret.start ?? filter.value.length;
+      const verticalTop = prevScreen === "folder" ? root.scrollTop : 0;
+      const revealColumn = this.takeColumnReveal();
+      let filter = null;
+      withRenderFocus(root, () => {
+        root.empty();
+        manifestFreshness(root, this.plugin.store);
+        root.addClass(
+          "los-root",
+          "los-library-view"
+        );
+        filter = this.renderFinder(root);
+      });
+      if (prevScreen === "folder") root.scrollTop = verticalTop;
+      if (finderCaret && filter) {
+        const input = filter;
+        input.focus({ preventScroll: true });
+        const start2 = finderCaret.start ?? input.value.length;
         const end = finderCaret.end ?? start2;
         try {
-          filter.setSelectionRange?.(start2, end, finderCaret.direction ?? "none");
+          input.setSelectionRange?.(start2, end, finderCaret.direction ?? "none");
         } catch {
         }
       }
+      if (revealColumn && this.folderLayout === "columns") {
+        revealActiveColumn(root);
+      }
       return;
     }
+    root.empty();
+    manifestFreshness(root, this.plugin.store);
+    root.addClass(
+      "los-root",
+      "los-library-view"
+    );
     if (drawDesignScreen(this.plugin, "library", this)) return;
     if (this.screen === "group") {
       if (this.collection === "sources") {
@@ -66599,7 +66648,15 @@ var LibraryView = class extends import_obsidian19.ItemView {
     this._focusSelection = false;
     return focus;
   }
+  takeColumnReveal() {
+    const reveal = this._revealActiveColumn;
+    this._revealActiveColumn = false;
+    return reveal;
+  }
   async openFolder(path, selected = null) {
+    if (this.folderPath.join("\0") !== path.join("\0")) {
+      this._revealActiveColumn = true;
+    }
     this.folderPath = [...path];
     this.folderSelection = selected;
     this.query = "";
@@ -66630,12 +66687,13 @@ var LibraryView = class extends import_obsidian19.ItemView {
     const controls = typeof this.contentEl.querySelector === "function" ? this.contentEl.querySelector(".los-finder-layouts") : null;
     const restoreFocus = active != null && controls?.contains(active);
     this.folderLayout = layout;
+    if (layout === "columns") this._revealActiveColumn = true;
     await this.rememberFolder();
     this.render();
     if (restoreFocus) {
       this.contentEl.querySelector(
         '.los-finder-layouts button[aria-pressed="true"]'
-      )?.focus();
+      )?.focus({ preventScroll: true });
     }
   }
   async setFolderQuery(query) {
@@ -69484,7 +69542,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:aee1b9891e8c26250fd7c9dc93e01f857bb90df89c3ae4cb76e7cec97638ce43" : "unavailable";
+  return true ? "sha256:825c377e7d811d31bcb55daa40dbfec06928dfccc3c41e2476e450c111e10c76" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;

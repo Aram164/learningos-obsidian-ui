@@ -198,4 +198,84 @@ module.exports = async function run() {
       plugin.onunload();
     }
   }
+
+  heading('#36 opening a folder or switching to Columns reveals the active column without moving vertical scroll');
+  {
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk', pinHome: false } });
+    try {
+      await plugin.nav.openLibraryFolder(['domain:thematic-group-mathematics'], null, 'columns');
+      const view = () => app.workspace.getLeavesOfType(VIEW.library)[0].view;
+      browserDom(view().contentEl);
+      const root = () => view().contentEl;
+      const trail = () => root().find('los-finder-columns')[0];
+      const cols = () => root().find('los-finder-column');
+      await waitFor(() => Boolean(trail()) && cols().length === 2);
+
+      // Stub horizontal layout: each column is 236px wide, shifting with trail.scrollLeft.
+      let trailWidth = 480;
+      const proto = Object.getPrototypeOf(view().contentEl);
+      proto.getBoundingClientRect = function () {
+        if (this.classes?.has?.('los-finder-columns')) {
+          return { top: 0, bottom: 460, left: 0, right: trailWidth };
+        }
+        if (this.classes?.has?.('los-finder-column')) {
+          const parent = this.parentElement;
+          const index = parent ? parent.children.indexOf(this) : 0;
+          const scrollLeft = parent?.scrollLeft ?? 0;
+          const left = index * 236 - scrollLeft;
+          return { top: 0, bottom: 460, left, right: left + 236 };
+        }
+        return { top: 0, bottom: 600, left: 0, right: 800 };
+      };
+
+      // Descend into a child folder via keyboard Enter with vertical scroll set.
+      view().contentEl.scrollTop = 140;
+      const childRow = () => cols()[1].find('los-finder-column-row').find((node) => node.getAttribute('data-segment')?.startsWith('type:'));
+      const childSeg = childRow().getAttribute('data-segment');
+      const childKey = childRow().getAttribute('data-los-focus-key');
+      childRow().focus();
+      childRow().fire('keydown', { key: 'Enter', preventDefault() {} });
+      await waitFor(() => cols().length === 3);
+      check('descending into a 3rd column scrolls the column trail horizontally to reveal it',
+        trail().scrollLeft === 236 * 3 - 480 + 8, String(trail().scrollLeft));
+      check('vertical scroll, ancestor selections and keyboard focus stay intact',
+        view().contentEl.scrollTop === 140
+        && cols()[0].find('los-finder-column-row').some((node) => node.classes.has('is-open'))
+        && cols()[1].find('los-finder-column-row').some((node) => node.getAttribute('data-segment') === childSeg && node.classes.has('is-open'))
+        && global.document.activeElement?.getAttribute?.('data-los-focus-key') === childKey,
+        `top=${view().contentEl.scrollTop} active=${global.document.activeElement?.getAttribute?.('data-los-focus-key')}`);
+
+      // Manual scroll back to the left survives a plain redraw.
+      trail().scrollLeft = 0;
+      view().render();
+      check('a plain redraw preserves manual horizontal scroll back', trail().scrollLeft === 0, String(trail().scrollLeft));
+
+      // Switching from List to Columns on a deep path reveals the deepest column and keeps focus on Columns.
+      const listBtn = root().find('los-finder-layouts')[0].findText('los-btn', 'List');
+      listBtn.focus();
+      listBtn.fire('click');
+      await waitFor(() => view().folderLayout === 'list' && root().find('los-finder-list').length === 1);
+      const colsBtn = root().find('los-finder-layouts')[0].findText('los-btn', 'Columns');
+      colsBtn.focus();
+      colsBtn.fire('click');
+      await waitFor(() => view().folderLayout === 'columns' && cols().length === 3);
+      check('switching from List to Columns on a deep path reveals the active column and keeps vertical scroll + button focus',
+        trail().scrollLeft === 236 * 3 - 480 + 8 && view().contentEl.scrollTop === 140
+        && global.document.activeElement?.text === 'Columns', String(trail().scrollLeft));
+
+      // Wide pane: active column already fits, so navigating to a sibling does not move scrollLeft.
+      trailWidth = 1000;
+      trail().scrollLeft = 0;
+      const sibling = cols()[1].find('los-finder-column-row').find((node) => node.getAttribute('data-segment') !== childSeg);
+      if (sibling) {
+        const siblingSeg = sibling.getAttribute('data-segment');
+        sibling.fire('click', { detail: 1 });
+        await waitFor(() => view().folderPath.at(-1) === siblingSeg);
+        check('in a wide pane where the active column already fits, scrollLeft stays 0', trail().scrollLeft === 0);
+      }
+      delete proto.getBoundingClientRect;
+    } finally {
+      plugin.onunload();
+    }
+  }
 };
