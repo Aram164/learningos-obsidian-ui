@@ -62197,8 +62197,17 @@ var AtlasView = class extends import_obsidian14.ItemView {
     }
   }
   async setState(state = {}) {
+    const previous = this.state;
+    const wasAdopted = this.routeAdopted;
     this.adopt(state);
     this.render();
+    const isCorpus = (lens) => lens === "domains" || lens === "bridges" || lens === "diagnostics";
+    const destinationChanged = wasAdopted && (this.concept !== previous.concept || this.module !== previous.module || isCorpus(this.lens) !== isCorpus(previous.lens) || isCorpus(this.lens) && this.lens !== previous.lens);
+    if (destinationChanged) {
+      this.contentEl.scrollTop = 0;
+      const parent = scrollParent(this.contentEl);
+      if (parent && parent !== this.contentEl) parent.scrollTop = 0;
+    }
   }
   getState() {
     return {
@@ -69475,7 +69484,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:6a06feea7e02f8dc2603dfb4630d8a17bcebaaa7d5183638dbe59ace809a99e5" : "unavailable";
+  return true ? "sha256:aee1b9891e8c26250fd7c9dc93e01f857bb90df89c3ae4cb76e7cec97638ce43" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 24 : 0;

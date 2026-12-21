@@ -130,4 +130,72 @@ module.exports = async function run() {
       plugin.onunload();
     }
   }
+
+  heading('#35 opening a module map from low in Atlas lands at its heading, and Back keeps the old scroll');
+  {
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk', pinHome: false } });
+    try {
+      await plugin.nav.openAtlas({});
+      const leaf = () => app.workspace.getLeavesOfType(VIEW.atlas)[0];
+      const view = () => leaf().view;
+      const root = () => browserDom(view().contentEl);
+      const cards = () => root().find('sd-atlas-mod-card');
+      check('Atlas home renders module cards', cards().length > 0);
+      const modId = cards().at(-1).getAttribute('data-module-id');
+
+      // Low card: scrolled deep in Atlas home before pressing Open map.
+      view().contentEl.scrollTop = 1200;
+      cards().at(-1).findText('los-btn', 'Open map').fire('click');
+      await waitFor(() => view().getState().module === modId);
+      check('opening a module map from low in Atlas resets scroll to the top so toolbar and heading are visible',
+        view().contentEl.scrollTop === 0 && root().find('sd-atlas-mod-head').length === 1
+        && root().find('sd-toolbar').length === 1, String(view().contentEl.scrollTop));
+
+      // Same-map hover, redraw, and Map/List interactions keep scroll position.
+      view().contentEl.scrollTop = 340;
+      const firstNode = root().find('sd-atlas-node-card')[0];
+      if (firstNode) {
+        firstNode.fire('mouseenter');
+        firstNode.fire('mouseleave');
+      }
+      view().render();
+      check('same-map hover and redraw do not jump scroll', view().contentEl.scrollTop === 340, String(view().contentEl.scrollTop));
+
+      // Opening a concept from scrolled map starts at top; toggling depth or inline path keeps scroll.
+      const conceptId = firstNode?.getAttribute('data-concept-id') ?? 'concept-bayes';
+      view().go({ concept: conceptId, module: modId, lens: 'prerequisites' });
+      await waitFor(() => view().getState().concept === conceptId);
+      check('opening a concept from a scrolled map starts at the top', view().contentEl.scrollTop === 0);
+      view().contentEl.scrollTop = 260;
+      view().go({ depth: 2 });
+      await waitFor(() => view().getState().depth === 2);
+      check('toggling two-step depth on the same concept keeps scroll', view().contentEl.scrollTop === 260, String(view().contentEl.scrollTop));
+      view().go({ lens: 'path' });
+      await waitFor(() => view().getState().lens === 'path');
+      check('toggling inline learning path on the same concept keeps scroll', view().contentEl.scrollTop === 260, String(view().contentEl.scrollTop));
+
+      // Back from inline path returns to the concept (depth does not push history);
+      // Back again restores the module map scroll; Back again restores Atlas home's deep scroll.
+      await plugin.router.movePaneHistory(leaf(), 'back');
+      await waitFor(() => view().getState().lens === 'prerequisites');
+      check('Back from inline learning path stays on the concept at its scroll', view().contentEl.scrollTop === 260, String(view().contentEl.scrollTop));
+      await plugin.router.movePaneHistory(leaf(), 'back');
+      await waitFor(() => view().getState().concept === null && view().getState().module === modId);
+      check('Back from concept restores the module map scroll position', view().contentEl.scrollTop === 340, String(view().contentEl.scrollTop));
+      await plugin.router.movePaneHistory(leaf(), 'back');
+      await waitFor(() => view().getState().module === null);
+      check('Back from the module map restores the low Atlas home scroll position',
+        view().contentEl.scrollTop === 1200, String(view().contentEl.scrollTop));
+
+      // Top card: scrollTop 0 stays at 0 on open.
+      view().contentEl.scrollTop = 0;
+      const topCard = cards()[0];
+      const topModId = topCard.getAttribute('data-module-id');
+      topCard.findText('los-btn', 'Open map').fire('click');
+      await waitFor(() => view().getState().module === topModId);
+      check('opening a module map from a top card also starts at the top', view().contentEl.scrollTop === 0);
+    } finally {
+      plugin.onunload();
+    }
+  }
 };

@@ -1,4 +1,5 @@
 import { withRenderFocus } from '../accessibility/render-focus';
+import { scrollParent } from '../accessibility/reveal';
 import {
   ItemView,
   Notice,
@@ -750,8 +751,28 @@ export class AtlasView extends ItemView implements AtlasHost {
   async setState(
     state: AtlasViewState = {},
   ): Promise<void> {
+    const previous = this.state;
+    const wasAdopted = this.routeAdopted;
     this.adopt(state);
     this.render();
+    // #35: navigating to a new Atlas destination (home, module map, concept,
+    // or a different corpus lens) starts at the top so its toolbar, heading,
+    // and controls are in view. Same-page updates (depth 1 ↔ 2, toggling the
+    // inline learning path on the same concept) and redraws keep their scroll,
+    // and Back/Forward restore the saved scrollTop right after setViewState.
+    const isCorpus = (lens: AtlasLensV1): boolean =>
+      lens === 'domains' || lens === 'bridges' || lens === 'diagnostics';
+    const destinationChanged = wasAdopted && (
+      this.concept !== previous.concept
+      || this.module !== previous.module
+      || isCorpus(this.lens) !== isCorpus(previous.lens)
+      || (isCorpus(this.lens) && this.lens !== previous.lens)
+    );
+    if (destinationChanged) {
+      this.contentEl.scrollTop = 0;
+      const parent = scrollParent(this.contentEl);
+      if (parent && parent !== this.contentEl) parent.scrollTop = 0;
+    }
   }
 
   getState(): AtlasViewState {
