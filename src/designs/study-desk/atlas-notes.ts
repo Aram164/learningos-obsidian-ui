@@ -2,7 +2,12 @@ import { enableButtonGroupKeyboardNavigation } from '../../accessibility/button-
 import { withRenderFocus } from '../../accessibility/render-focus';
 import { button, empty, factList, filterTabs, icon, plural, projectedExcerpt } from '../../components';
 import type { ProjectionRecord } from '../../contracts/manifest';
-import { CROSS_DOMAIN, domainLabel, domainRank, noteDomain, readDomainCatalog } from '../../features/atlas/domain-model';
+import {
+  buildDomainReadModel,
+  shelfCardinality,
+  type DomainGroupRow,
+  type DomainReadModel,
+} from '../../features/atlas/domain-model';
 import { renderAtlasVariants } from '../../features/atlas/domains';
 import {
   matchNoteWithReasons,
@@ -27,17 +32,9 @@ import { deskHead, deskPage } from './parts';
 const INITIAL_STANDALONE_ROWS = 24;
 const INITIAL_SHELF_ENTRIES = 20;
 
-interface DomainRow {
-  readonly id: string;
-  readonly title: string;
-  readonly notes: ProjectionRecord[];
-  readonly shelves: ProjectionRecord[];
-}
+type DomainRow = DomainGroupRow;
 
-interface DeskDomainIndex {
-  readonly domains: DomainRow[];
-  readonly notes: readonly ProjectionRecord[];
-  readonly sources: ReadonlyMap<string, ProjectionRecord>;
+interface DeskDomainIndex extends DomainReadModel {
   readonly concepts: ReadonlyMap<string, ProjectionRecord>;
 }
 
@@ -48,43 +45,15 @@ const count = (amount: number, singular: string, pluralWord?: string): string =>
     : plural(amount, singular);
 };
 
-const byTitle = (a: ProjectionRecord, b: ProjectionRecord) =>
-  compareStrings(noteTitle(a), noteTitle(b))
-  || compareStrings(asText(a.id) ?? '', asText(b.id) ?? '');
-
 function buildDeskDomainIndex(host: AtlasScreenHost): DeskDomainIndex {
   const { store } = host.plugin;
-  const notes = store.of('note');
-  const shelves = [...store.catalogues(), ...store.topicPacks()];
-  const catalog = readDomainCatalog(store);
-  const rank = domainRank(catalog);
-  const ids = new Set(catalog.map((row) => row.id));
-  for (const note of notes) ids.add(noteDomain(note));
-  for (const shelf of shelves) ids.add(asText(shelf.domain) ?? CROSS_DOMAIN);
-  const ordered = [...ids].sort((a, b) => rank(a) - rank(b) || compareStrings(a, b));
-
-  const sources = new Map<string, ProjectionRecord>();
-  for (const source of store.sources()) {
-    const id = asText(source.id);
-    if (id) sources.set(id, source);
-  }
+  const base = buildDomainReadModel(store);
   const concepts = new Map<string, ProjectionRecord>();
   for (const concept of store.of('concept')) {
     const id = asText(concept.id);
     if (id) concepts.set(id, concept);
   }
-
-  return {
-    notes,
-    domains: ordered.map((id) => ({
-      id,
-      title: domainLabel(catalog, id),
-      notes: notes.filter((note) => noteDomain(note) === id).sort(byTitle),
-      shelves: shelves.filter((shelf) => (asText(shelf.domain) ?? CROSS_DOMAIN) === id).sort(byTitle),
-    })),
-    sources,
-    concepts,
-  };
+  return { ...base, concepts };
 }
 
 function shelfEntries(shelf: ProjectionRecord): ReadonlyArray<Record<string, unknown>> {
@@ -92,9 +61,8 @@ function shelfEntries(shelf: ProjectionRecord): ReadonlyArray<Record<string, unk
 }
 
 function shelfCounts(shelf: ProjectionRecord): string {
-  const rows = shelfEntries(shelf);
-  const distinct = new Set(rows.map((row) => asText(row.source)).filter(Boolean)).size;
-  return `${count(rows.length, 'ordered entry', 'ordered entries')} · ${plural(distinct, 'source')}`;
+  const { placements, distinctSources } = shelfCardinality(shelf);
+  return `${count(placements, 'ordered entry', 'ordered entries')} · ${plural(distinctSources, 'source')}`;
 }
 
 function textMatches(query: string, fields: readonly unknown[]): boolean {

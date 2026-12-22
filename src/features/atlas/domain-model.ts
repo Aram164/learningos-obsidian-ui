@@ -6,13 +6,14 @@
  * UI reads them: labels, order and the per-note bucket come from the
  * projection, and the note's path on disk is only a fallback for a record that
  * predates the published field. Browsing membership — the union of buckets
- * over a concept's linked notes — also lives here. Drawing placement (where
- * most of a concept's notes live) is a different membership and stays in
- * study-desk/atlas-model.ts.
+ * over a concept's linked notes — also lives here. Drawing placement (each
+ * concept's initial global board group) is projected by Core's atlas_boards.py
+ * rather than derived in the UI.
  */
 import type { ProjectionRecord } from '../../contracts/manifest';
-import { asStrings, asText } from '../../projection/readers';
+import { asStrings, asText, isRecord } from '../../projection/readers';
 import { compareStrings } from '../../sorting';
+import { noteTitle } from './notes-organization';
 
 export interface DomainCatalogEntry {
   readonly id: string;
@@ -85,4 +86,70 @@ export function browsingDomains(
     }
   }
   return membership;
+}
+
+export interface ShelfCardinality {
+  readonly placements: number;
+  readonly distinctSources: number;
+}
+
+export interface DomainGroupRow {
+  readonly id: string;
+  readonly title: string;
+  readonly notes: ProjectionRecord[];
+  readonly shelves: ProjectionRecord[];
+}
+
+export interface DomainReadStore {
+  rows(group: string): readonly ProjectionRecord[];
+  of(type: string): readonly ProjectionRecord[];
+  catalogues(): readonly ProjectionRecord[];
+  topicPacks(): readonly ProjectionRecord[];
+  sources(): readonly ProjectionRecord[];
+}
+
+export interface DomainReadModel {
+  readonly domains: DomainGroupRow[];
+  readonly notes: readonly ProjectionRecord[];
+  readonly sources: ReadonlyMap<string, ProjectionRecord>;
+}
+
+const byTitle = (a: ProjectionRecord, b: ProjectionRecord): number =>
+  compareStrings(noteTitle(a), noteTitle(b))
+  || compareStrings(asText(a.id) ?? '', asText(b.id) ?? '');
+
+/** Count ordered entry placements alongside distinct non-blank source references. */
+export function shelfCardinality(shelf: ProjectionRecord): ShelfCardinality {
+  const rows = Array.isArray(shelf.entries) ? shelf.entries.filter(isRecord) : [];
+  return {
+    placements: rows.length,
+    distinctSources: new Set(rows.map((row) => asText(row.source)).filter(Boolean)).size,
+  };
+}
+
+/** Pure Notes & shelves domain grouping shared by classic Atlas and Study Desk. */
+export function buildDomainReadModel(store: DomainReadStore): DomainReadModel {
+  const notes = store.of('note');
+  const shelves = [...store.catalogues(), ...store.topicPacks()];
+  const catalog = readDomainCatalog(store);
+  const rank = domainRank(catalog);
+  const ids = new Set(catalog.map((row) => row.id));
+  for (const note of notes) ids.add(noteDomain(note));
+  for (const shelf of shelves) ids.add(asText(shelf.domain) ?? CROSS_DOMAIN);
+  const ordered = [...ids].sort((a, b) => rank(a) - rank(b) || compareStrings(a, b));
+  const sources = new Map<string, ProjectionRecord>();
+  for (const source of store.sources()) {
+    const id = asText(source.id);
+    if (id) sources.set(id, source);
+  }
+  return {
+    notes,
+    domains: ordered.map((id) => ({
+      id,
+      title: domainLabel(catalog, id),
+      notes: notes.filter((note) => noteDomain(note) === id).sort(byTitle),
+      shelves: shelves.filter((shelf) => (asText(shelf.domain) ?? CROSS_DOMAIN) === id).sort(byTitle),
+    })),
+    sources,
+  };
 }

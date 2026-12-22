@@ -7,72 +7,41 @@ import type { AppNavigator } from '../../app/navigator';
 import type { ProjectionRecord } from '../../contracts/manifest';
 import { asStrings, asText, isRecord } from '../../projection/readers';
 import { compareStrings, foldCase } from '../../sorting';
-import { CROSS_DOMAIN, domainLabel, domainRank, noteDomain, readDomainCatalog } from './domain-model';
+import {
+  buildDomainReadModel,
+  shelfCardinality,
+  type DomainGroupRow,
+  type DomainReadModel,
+} from './domain-model';
+import {
+  noteAuthorOf,
+  noteProse,
+  noteRoleLabel,
+  noteRoleOf,
+  noteTitle,
+} from './notes-organization';
 import type { AtlasHost, DomainAtlasState } from './ports';
 
-const ROLE_LABELS: Readonly<Record<string, string>> = {
-  crosswalk: 'Crosswalk', reference: 'Reference', synthesis: 'Synthesis', derivation: 'Derivation',
-  'exercise-bank': 'Exercise bank', 'mock-exam': 'Mock exam', implementation: 'Implementation', question: 'Question',
-};
 const AUTHOR_LABELS: Readonly<Record<string, string>> = {
   user: 'User authored', mixed: 'Mixed authorship', 'operator-drafted': 'Operator draft',
   external: 'External authorship',
   unrecorded: 'Authorship unrecorded',
 };
 const INITIAL_ROWS = 20;
-interface DomainRow {
-  readonly id: string;
-  readonly title: string;
-  readonly notes: ProjectionRecord[];
-  readonly shelves: ProjectionRecord[];
-}
-interface DomainIndex {
-  readonly domains: DomainRow[];
-  readonly notes: readonly ProjectionRecord[];
-  readonly sources: ReadonlyMap<string, ProjectionRecord>;
-}
+type DomainRow = DomainGroupRow;
+type DomainIndex = DomainReadModel;
 const count = (amount: number, singular: string, plural = singular.endsWith('shelf') ? `${singular.slice(0, -5)}shelves` : `${singular}s`) => `${amount} ${amount === 1 ? singular : plural}`;
-const roleOf = (record: ProjectionRecord) => asText(record.role) ?? 'unrecorded';
-const authorOf = (record: ProjectionRecord) => asText(record.authorship) ?? 'unrecorded';
-const roleLabel = (role: string) => ROLE_LABELS[role] ?? role;
 const authorLabel = (author: string) => AUTHOR_LABELS[author] ?? author;
-const title = (record: ProjectionRecord) => asText(record.title) ?? asText(record.id) ?? 'Untitled record';
-const prose = (value: unknown) => {
-  const text = asText(value)?.trim() ?? '';
-  return text.startsWith('<!--') ? '' : text;
-};
-const byTitle = (a: ProjectionRecord, b: ProjectionRecord) => compareStrings(title(a), title(b))
-  || compareStrings(asText(a.id) ?? '', asText(b.id) ?? '');
 
 function domainIndex(host: AtlasHost): DomainIndex {
-  const notes = host.plugin.store.of('note');
-  const shelves = [...host.plugin.store.catalogues(), ...host.plugin.store.topicPacks()];
-  // Labels and order are Core's published catalog; the UI never re-derives a
-  // bucket when the projection published one.
-  const catalog = readDomainCatalog(host.plugin.store);
-  const rank = domainRank(catalog);
-  const ids = new Set(catalog.map((row) => row.id));
-  for (const note of notes) ids.add(noteDomain(note));
-  for (const shelf of shelves) ids.add(asText(shelf.domain) ?? CROSS_DOMAIN);
-  const ordered = [...ids].sort((a, b) => rank(a) - rank(b) || compareStrings(a, b));
-  return {
-    notes,
-    domains: ordered.map((id) => ({ id, title: domainLabel(catalog, id),
-      notes: notes.filter((note) => noteDomain(note) === id).sort(byTitle),
-      shelves: shelves.filter((shelf) => (asText(shelf.domain) ?? CROSS_DOMAIN) === id).sort(byTitle),
-    })),
-    sources: new Map(host.plugin.store.sources().flatMap((source) => {
-      const id = asText(source.id);
-      return id ? [[id, source] as const] : [];
-    })),
-  };
+  return buildDomainReadModel(host.plugin.store);
 }
 function entries(shelf: ProjectionRecord): ReadonlyArray<Record<string, unknown>> {
   return Array.isArray(shelf.entries) ? shelf.entries.filter(isRecord) : [];
 }
 function shelfCounts(shelf: ProjectionRecord): string {
-  const rows = entries(shelf);
-  return `${count(rows.length, 'ordered entry', 'ordered entries')} · ${count(new Set(rows.map((row) => asText(row.source)).filter(Boolean)).size, 'source')}`;
+  const { placements, distinctSources } = shelfCardinality(shelf);
+  return `${count(placements, 'ordered entry', 'ordered entries')} · ${count(distinctSources, 'source')}`;
 }
 function matches(query: string, fields: unknown[]): boolean {
   const words = foldCase(query).split(/\s+/).filter(Boolean);
@@ -80,15 +49,15 @@ function matches(query: string, fields: unknown[]): boolean {
   return words.every((word) => haystack.includes(word));
 }
 function noteMatches(note: ProjectionRecord, state: DomainAtlasState, wholeDomainMatches: boolean): boolean {
-  return (!state.role || roleOf(note) === state.role) && (!state.authorship || authorOf(note) === state.authorship)
-    && (wholeDomainMatches || matches(state.query, [title(note), note.domain, note.role, roleLabel(roleOf(note)),
-      authorLabel(authorOf(note)), note.state, prose(note.summary)]));
+  return (!state.role || noteRoleOf(note) === state.role) && (!state.authorship || noteAuthorOf(note) === state.authorship)
+    && (wholeDomainMatches || matches(state.query, [noteTitle(note), note.domain, note.role, noteRoleLabel(noteRoleOf(note)),
+      authorLabel(noteAuthorOf(note)), note.state, noteProse(note.summary)]));
 }
 function shelfMatches(shelf: ProjectionRecord, query: string, index: DomainIndex): boolean {
-  return matches(query, [title(shelf), shelf.domain, shelf.purpose, prose(shelf.summary),
+  return matches(query, [noteTitle(shelf), shelf.domain, shelf.purpose, noteProse(shelf.summary),
     ...entries(shelf).flatMap((entry) => {
       const source = index.sources.get(asText(entry.source) ?? '');
-      return [entry.group, entry.why, source ? title(source) : entry.source, ...asStrings(source?.authors)];
+      return [entry.group, entry.why, source ? noteTitle(source) : entry.source, ...asStrings(source?.authors)];
     })]);
 }
 
@@ -143,8 +112,8 @@ function renderNoteInspector(
     redraw(noteId);
   });
   panel.createDiv({ cls: 'los-domain-inspector-kicker', text: 'Details & practice' });
-  panel.createEl('h3', { text: title(note) });
-  panel.createDiv({ cls: 'los-domain-note-meta', text: [roleLabel(roleOf(note)), authorLabel(authorOf(note)), asText(note.state)].filter(Boolean).join(' · ') });
+  panel.createEl('h3', { text: noteTitle(note) });
+  panel.createDiv({ cls: 'los-domain-note-meta', text: [noteRoleLabel(noteRoleOf(note)), authorLabel(noteAuthorOf(note)), asText(note.state)].filter(Boolean).join(' · ') });
   const outsideNotice = panel.createDiv({
     cls: 'los-domain-empty los-domain-outside-filter',
     text: 'This selected note is outside the current filters.',
@@ -169,21 +138,21 @@ function renderNoteInspector(
   if (!ids.length) concepts.createDiv({ cls: 'los-domain-empty', text: 'No explicit concept links are recorded.' });
   for (const id of ids) {
     const concept = host.plugin.store.get(id);
-    if (concept?.type === 'concept') button(concepts, title(concept), () => host.go({ concept: id, module: null, lens: 'prerequisites', depth: 1 }), 'tertiary')
+    if (concept?.type === 'concept') button(concepts, noteTitle(concept), () => host.go({ concept: id, module: null, lens: 'prerequisites', depth: 1 }), 'tertiary')
       .addClass('los-domain-open-concept');
     else concepts.createDiv({ cls: 'los-domain-source-unavailable', text: `${id} · unavailable in this projection` });
   }
   const body = disclosure(panel, host.domains, `note:${note.id}:provenance`, 'Sources and provenance', 'los-domain-note-provenance');
-  const summary = prose(note.summary);
+  const summary = noteProse(note.summary);
   if (summary) body.createEl('p', { text: summary });
-  factList(body, [['Authorship', authorLabel(authorOf(note))], ['Lifecycle', asText(note.state)],
+  factList(body, [['Authorship', authorLabel(noteAuthorOf(note))], ['Lifecycle', asText(note.state)],
     ['Semantic review', asText(note.semantic_review)], ['Reviewed', asText(note.reviewed)]]);
   const sourceIds = asStrings(note.sources);
   body.createEl('h4', { text: `Recorded sources · ${sourceIds.length}` });
   if (!sourceIds.length) body.createDiv({ cls: 'los-domain-empty', text: 'No direct note sources recorded.' });
   for (const id of sourceIds) {
     const source = index.sources.get(id);
-    if (source) button(body, title(source), () => host.plugin.nav.openSourceDetail(id), 'tertiary').addClass('los-domain-note-source');
+    if (source) button(body, noteTitle(source), () => host.plugin.nav.openSourceDetail(id), 'tertiary').addClass('los-domain-note-source');
     else body.createDiv({ cls: 'los-domain-source-unavailable', text: `${id} · unavailable in this projection` });
   }
   if (isRecord(note.material_analysis)) {
@@ -207,7 +176,7 @@ function renderNoteInspector(
     const sourceId = asText(analysis.source_id);
     if (sourceId) {
       const source = index.sources.get(sourceId);
-      if (source) button(body, `Open analysis source: ${title(source)}`, () => host.plugin.nav.openSourceDetail(sourceId), 'tertiary')
+      if (source) button(body, `Open analysis source: ${noteTitle(source)}`, () => host.plugin.nav.openSourceDetail(sourceId), 'tertiary')
         .addClass('los-domain-analysis-source');
       else body.createDiv({ cls: 'los-domain-source-unavailable', text: `${sourceId} · unavailable in this projection` });
     }
@@ -242,21 +211,21 @@ function renderNoteRows(
     const id = asText(note.id) ?? '';
     const row = list.createDiv({ cls: 'los-domain-note-row', attr: { 'data-note-id': id } });
     row.toggleClass('is-selected', note === selected);
-    const choice = button(row, title(note), () => { state.selectedNote = id; redraw(); }, 'quiet');
+    const choice = button(row, noteTitle(note), () => { state.selectedNote = id; redraw(); }, 'quiet');
     choice.addClass('los-domain-select-note');
     choice.setAttrs({
       'aria-pressed': String(note === selected),
       'data-los-tab': id,
       'data-row-key': `note:${id}`,
-      'aria-label': `Details and practice: ${title(note)}`,
+      'aria-label': `Details and practice: ${noteTitle(note)}`,
     });
-    choice.createSpan({ cls: 'los-domain-note-meta', text: `${roleLabel(roleOf(note))} · ${authorLabel(authorOf(note))}` });
+    choice.createSpan({ cls: 'los-domain-note-meta', text: `${noteRoleLabel(noteRoleOf(note))} · ${authorLabel(noteAuthorOf(note))}` });
     // One open action per note on screen (UI audit NTS-02): the selected
     // note's lives in its details panel, so its row does not repeat it.
     if (note !== selected) {
       const open = button(row, 'Open', () => host.plugin.nav.openRecord(note), 'tertiary');
       open.addClass('los-domain-row-open');
-      open.setAttr('aria-label', `Open note: ${title(note)}`);
+      open.setAttr('aria-label', `Open note: ${noteTitle(note)}`);
     }
   }
   const footer = list.createDiv({ cls: 'los-domain-list-footer', text: `${Math.min(limit, notes.length)} of ${count(notes.length, 'note')} shown` });
@@ -277,7 +246,7 @@ function renderShelves(parent: HTMLElement, host: AtlasHost, index: DomainIndex,
     enableButtonGroupKeyboardNavigation(choices, 'vertical');
     for (const shelf of shelves) {
       const id = asText(shelf.id) ?? '';
-      const choice = button(choices, title(shelf), () => { state.selectedShelf = id; redraw(); }, 'quiet');
+      const choice = button(choices, noteTitle(shelf), () => { state.selectedShelf = id; redraw(); }, 'quiet');
       choice.addClass('los-domain-shelf-choice');
       choice.setAttrs({ 'aria-pressed': String(shelf.id === state.selectedShelf), 'data-los-tab': id });
       choice.toggleClass('is-active', shelf.id === state.selectedShelf);
@@ -287,12 +256,12 @@ function renderShelves(parent: HTMLElement, host: AtlasHost, index: DomainIndex,
   const shelf = shelves.find((row) => row.id === state.selectedShelf) ?? first;
   const shelfId = asText(shelf.id) ?? '';
   const body = section.createDiv({ cls: 'los-domain-shelf', attr: { 'data-shelf-id': shelfId, 'data-los-scroll': `shelf:${shelfId}` } });
-  body.createEl('h3', { text: title(shelf) });
+  body.createEl('h3', { text: noteTitle(shelf) });
   body.createDiv({ cls: 'los-domain-counts', text: shelfCounts(shelf) });
   const actions = body.createDiv({ cls: 'los-actions' });
   button(actions, 'Open shelf', () => host.plugin.nav.openRecord(shelf), 'tertiary').addClass('los-domain-open-shelf');
   const about = disclosure(body, state, `shelf:${shelfId}:about`, 'About this source shelf', 'los-domain-shelf-about');
-  for (const text of new Set([prose(shelf.purpose), prose(shelf.summary)].filter(Boolean))) about.createEl('p', { text });
+  for (const text of new Set([noteProse(shelf.purpose), noteProse(shelf.summary)].filter(Boolean))) about.createEl('p', { text });
   const rows = entries(shelf);
   const key = `shelf:${shelfId}:entries`;
   const limit = state.limits.get(key) ?? INITIAL_ROWS;
@@ -302,13 +271,13 @@ function renderShelves(parent: HTMLElement, host: AtlasHost, index: DomainIndex,
     const source = index.sources.get(id);
     const row = body.createDiv({ cls: 'los-domain-entry-row', attr: { 'data-entry-index': String(position), 'data-source-id': id } });
     row.createSpan({ cls: 'los-domain-entry-number', text: String(position + 1), attr: { 'aria-label': `Position ${position + 1}` } });
-    row.createEl('h4', { text: source ? title(source) : `${id || 'Source'} · unavailable in this projection`,
+    row.createEl('h4', { text: source ? noteTitle(source) : `${id || 'Source'} · unavailable in this projection`,
       cls: source ? 'los-domain-entry-title' : 'los-domain-source-unavailable' });
     const controls = row.createDiv({ cls: 'los-domain-entry-actions' });
-    const group = prose(entry.group);
+    const group = noteProse(entry.group);
     if (group) controls.createSpan({ cls: 'los-domain-entry-group', text: group });
     const why = disclosure(controls, state, `shelf:${shelfId}:entry:${position}:why`, 'Why this source', 'los-domain-entry-rationale');
-    why.createEl('p', { cls: 'los-domain-entry-why', text: prose(entry.why) || 'No rationale recorded for this placement.' });
+    why.createEl('p', { cls: 'los-domain-entry-why', text: noteProse(entry.why) || 'No rationale recorded for this placement.' });
     if (source) button(controls, 'Open source', () => host.plugin.nav.openSourceDetail(id), 'tertiary').addClass('los-domain-open-source');
   }
   const footer = body.createDiv({ cls: 'los-domain-list-footer', text: `${Math.min(limit, rows.length)} of ${count(rows.length, 'ordered entry', 'ordered entries')} shown` });
@@ -486,7 +455,7 @@ function renderSourceDomains(root: HTMLElement, host: AtlasHost, index: DomainIn
     const id = asText(group.id);
     if (!id) continue;
     const amount = [...index.sources.values()].filter((source) => asStrings(source.thematic_group_ids).includes(id)).length;
-    button(list, `${title(group)} · ${count(amount, 'source')}`,
+    button(list, `${noteTitle(group)} · ${count(amount, 'source')}`,
       () => host.plugin.nav.openLibraryFolder([`domain:${id}`]), 'quiet').addClass('los-domain-source-group');
   }
   const unfiled = [...index.sources.values()].filter((source) => !asStrings(source.thematic_group_ids).some((id) => groupIds.has(id))).length;
@@ -516,8 +485,8 @@ export function renderDomains(root: HTMLElement, host: AtlasHost): void {
   const index = domainIndex(host), state = host.domains;
   if (!index.domains.some((domain) => domain.id === state.selected)) state.selected = index.domains.find((domain) => domain.notes.length || domain.shelves.length)?.id ?? index.domains[0]?.id ?? null;
   if (!index.notes.some((note) => note.id === state.selectedNote)) state.selectedNote = null;
-  if (state.role && !index.notes.some((note) => roleOf(note) === state.role)) state.role = null;
-  if (state.authorship && !index.notes.some((note) => authorOf(note) === state.authorship)) state.authorship = null;
+  if (state.role && !index.notes.some((note) => noteRoleOf(note) === state.role)) state.role = null;
+  if (state.authorship && !index.notes.some((note) => noteAuthorOf(note) === state.authorship)) state.authorship = null;
   const controls = root.createDiv({ cls: 'los-domain-controls' });
   const search = controls.createEl('input', { cls: 'los-domain-search', attr: { type: 'search', placeholder: 'Find a note or source shelf', 'aria-label': 'Search Notes & shelves' } });
   search.value = state.query;
@@ -530,9 +499,9 @@ export function renderDomains(root: HTMLElement, host: AtlasHost): void {
   domainSelect.addEventListener('change', () => {
     state.selected = domainSelect.value; state.selectedNote = null; state.selectedShelf = null; update();
   });
-  noteFilter(controls, 'los-domain-author-filter', 'Note authorship', 'All authors', [...new Set(index.notes.map(authorOf))].sort(compareStrings), state.authorship, authorLabel,
+  noteFilter(controls, 'los-domain-author-filter', 'Note authorship', 'All authors', [...new Set(index.notes.map(noteAuthorOf))].sort(compareStrings), state.authorship, authorLabel,
     (value) => { state.authorship = value; update(); }, state.collection === 'shelves');
-  noteFilter(controls, 'los-domain-role-filter', 'Note type', 'All note types', [...new Set(index.notes.map(roleOf))].sort(compareStrings), state.role, roleLabel,
+  noteFilter(controls, 'los-domain-role-filter', 'Note type', 'All note types', [...new Set(index.notes.map(noteRoleOf))].sort(compareStrings), state.role, noteRoleLabel,
     (value) => { state.role = value; update(); }, state.collection === 'shelves');
   renderSourceDomains(root, host, index);
 }

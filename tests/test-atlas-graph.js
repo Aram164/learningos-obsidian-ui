@@ -820,4 +820,73 @@ assert.equal(depDiag.count, 2);
   }
 }
 
+{
+  // Shared DomainReadModel & shelfCardinality synthetic 9-boundary verification (Phase 2).
+  const { buildDomainReadModel, shelfCardinality } = load('src/features/atlas/domain-model.ts');
+  const rowsByGroup = {
+    domains: [
+      { id: 'mathematics', label: 'Mathematics', order: 1 },
+      { id: 'systems', label: 'Systems', order: 2 },
+      { id: 'empty-catalog-domain', label: 'Empty Catalog Domain', order: 3 },
+    ],
+  };
+  const notes = [
+    { id: 'note-b', type: 'note', title: 'Shared Title', domain_bucket: 'mathematics' },
+    { id: 'note-a', type: 'note', title: 'Shared Title', domain_bucket: 'mathematics' },
+    { id: 'note-future', type: 'note', title: 'Future Note', domain_bucket: 'future-biophysics' },
+    { id: 'note-missing-domain', type: 'note', title: 'Fallback Note' },
+  ];
+  const catalogues = [
+    {
+      id: 'cat-b',
+      type: 'collection',
+      title: 'Shared Shelf',
+      domain: 'mathematics',
+      entries: [
+        { source: 'source-1', why: 'first' },
+        { source: 'source-2', why: 'second' },
+        { source: 'source-1', why: 'repeated placement' },
+        { source: 'source-missing', why: 'dangling ref' },
+        { source: '', why: 'blank ref' },
+      ],
+    },
+    { id: 'cat-a', type: 'collection', title: 'Shared Shelf', domain: 'mathematics', entries: [] },
+  ];
+  const topicPacks = [{ id: 'tp-missing-domain', type: 'topic-pack', title: 'Pack Fallback' }];
+  const sources = [
+    { id: 'source-1', type: 'source', title: 'First Copy' },
+    { id: 'source-1', type: 'source', title: 'Second Copy Wins' },
+    { id: 'source-2', type: 'source', title: 'Distinct Source' },
+    { type: 'source', title: 'No Id' },
+  ];
+  const store = {
+    rows: (group) => rowsByGroup[group] ?? [],
+    of: (type) => (type === 'note' ? notes : []),
+    catalogues: () => catalogues,
+    topicPacks: () => topicPacks,
+    sources: () => sources,
+  };
+  const before = JSON.stringify({ rowsByGroup, notes, catalogues, topicPacks, sources });
+  const model = buildDomainReadModel(store);
+  assert.equal(
+    JSON.stringify({ rowsByGroup, notes, catalogues, topicPacks, sources }),
+    before,
+    'buildDomainReadModel must not mutate store records',
+  );
+  assert.deepEqual(
+    model.domains.map((d) => d.id),
+    ['mathematics', 'systems', 'empty-catalog-domain', 'cross-domain', 'future-biophysics'],
+  );
+  const math = model.domains.find((d) => d.id === 'mathematics');
+  assert.deepEqual(math.notes.map((n) => n.id), ['note-a', 'note-b']);
+  assert.deepEqual(math.shelves.map((s) => s.id), ['cat-a', 'cat-b']);
+  const cross = model.domains.find((d) => d.id === 'cross-domain');
+  assert.deepEqual(cross.notes.map((n) => n.id), ['note-missing-domain']);
+  assert.deepEqual(cross.shelves.map((s) => s.id), ['tp-missing-domain']);
+  assert.equal(model.sources.get('source-1').title, 'Second Copy Wins');
+  assert.equal(model.sources.size, 2);
+  assert.deepEqual(shelfCardinality(catalogues[0]), { placements: 5, distinctSources: 3 });
+  assert.deepEqual(shelfCardinality(catalogues[1]), { placements: 0, distinctSources: 0 });
+}
+
 console.log('Atlas graph OK: layers, direction, provenance, remainders, cycles, and determinism.');

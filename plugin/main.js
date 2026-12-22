@@ -40588,17 +40588,17 @@ function chip(parent, record6, onClick) {
   if (onClick) el.addEventListener("click", () => onClick(record6));
   return el;
 }
-function pageHeader(parent, kicker, title2, description = "", headingId = "") {
+function pageHeader(parent, kicker, title, description = "", headingId = "") {
   const header = parent.createDiv({ cls: "los-page-header" });
   if (kicker) header.createDiv({ cls: "los-kicker", text: kicker });
-  const heading = header.createEl("h1", { text: title2 });
+  const heading = header.createEl("h1", { text: title });
   if (headingId) heading.setAttribute("id", headingId);
   if (description) header.createEl("p", { text: description });
   return header;
 }
-function section(parent, title2, description = "") {
+function section(parent, title, description = "") {
   const wrap = parent.createDiv({ cls: "los-section" });
-  wrap.createEl("h2", { text: title2 });
+  wrap.createEl("h2", { text: title });
   if (description) wrap.createEl("p", { cls: "los-muted", text: description });
   return wrap;
 }
@@ -40654,9 +40654,9 @@ function overflowMenu(parent, items, label = "More actions") {
   }
   return details;
 }
-function empty(parent, title2, detail, actionLabel = "", action = null) {
+function empty(parent, title, detail, actionLabel = "", action = null) {
   const el = parent.createDiv({ cls: "los-empty" });
-  el.createEl("h3", { text: title2 });
+  el.createEl("h3", { text: title });
   el.createEl("p", { text: detail });
   if (actionLabel) button(el, actionLabel, action, "quiet");
   return el;
@@ -41078,16 +41078,16 @@ function readable(candidate2) {
   const value = candidate2?.trim();
   return value && SHORT_LABEL.test(value) ? value : null;
 }
-function unifiedShortModuleLabel(title2, code) {
-  const balanced = (title2.match(/\(/g)?.length ?? 0) === (title2.match(/\)/g)?.length ?? 0);
-  const bracket = (pattern) => balanced ? readable(pattern.exec(title2)?.[1]) : null;
+function unifiedShortModuleLabel(title, code) {
+  const balanced = (title.match(/\(/g)?.length ?? 0) === (title.match(/\)/g)?.length ?? 0);
+  const bracket = (pattern) => balanced ? readable(pattern.exec(title)?.[1]) : null;
   const upper = bracket(/\(([A-Za-z][A-Za-z0-9&]{1,7})\)\s*$/);
   if (upper && upper === upper.toUpperCase()) return upper;
   const authored = readable(code);
   if (authored) return authored;
   const anyBracket = bracket(/\(([^()]{2,10})\)\s*$/);
   if (anyBracket) return anyBracket;
-  const initials = readable(title2.split(/\s+/).filter((word) => /^[A-ZÄÖÜ]/.test(word)).map((word) => word[0]).join("").slice(0, 4));
+  const initials = readable(title.split(/\s+/).filter((word) => /^[A-ZÄÖÜ]/.test(word)).map((word) => word[0]).join("").slice(0, 4));
   if (initials) return initials;
   return null;
 }
@@ -41556,13 +41556,13 @@ function bridges(graph) {
     return modules.length > 1 ? [{ concept, modules, moduleCount: modules.length }] : [];
   }).sort((left, right) => right.moduleCount - left.moduleCount || compareConcepts(left.concept, right.concept));
 }
-function diagnostic(id, title2, meaning, kind, records) {
+function diagnostic(id, title, meaning, kind, records) {
   const conceptIds2 = records.conceptIds ?? [];
   const edgeIds = records.edgeIds ?? [];
   const moduleIds = records.moduleIds ?? [];
   return {
     id,
-    title: title2,
+    title,
     meaning,
     kind,
     count: kind === "concepts" ? conceptIds2.length : kind === "relations" ? edgeIds.length : moduleIds.length,
@@ -42823,7 +42823,7 @@ function populatePickerForSource(plugin, picker, sourceId) {
   return null;
 }
 function renderVerification(parent, ctx) {
-  const { plugin, note, noteId, item, formState, title: title2, contextUnavailable, listenerToken } = ctx;
+  const { plugin, note, noteId, item, formState, title, contextUnavailable, listenerToken } = ctx;
   const locked = formState.phase === "submitting" || formState.phase === "uncertain" || formState.removed;
   const fields = parent.createDiv({ cls: "los-atlas-practice-fields" });
   const answer = button(fields, `Open ${item.label}'s answer in the note`, () => {
@@ -42956,7 +42956,7 @@ function renderVerification(parent, ctx) {
       facts.createEl("dt", { text: term });
       facts.createEl("dd", { text: value });
     };
-    fact2("Item", `${item.label} \xB7 ${title2}`);
+    fact2("Item", `${item.label} \xB7 ${title}`);
     fact2("Result", summary2.methodTitle);
     fact2("Recorded now", summary2.recordedNow);
     if (summary2.binding) {
@@ -43155,11 +43155,11 @@ function renderVerification(parent, ctx) {
   };
 }
 function renderItem(list3, base, focusItemId) {
-  const { plugin, noteId, item, title: title2, listenerToken } = base;
+  const { plugin, noteId, item, title, listenerToken } = base;
   const formState = plugin.practiceState.formState(noteId, item);
   const row2 = list3.createDiv({ cls: "los-atlas-practice-item", attr: { "data-practice-item": item.item_id } });
   const head = row2.createDiv({ cls: "los-atlas-practice-head" });
-  head.createEl("strong", { cls: "los-atlas-practice-title", text: `${item.label} \xB7 ${title2}` });
+  head.createEl("strong", { cls: "los-atlas-practice-title", text: `${item.label} \xB7 ${title}` });
   const meta = head.createDiv({ cls: "los-micro los-atlas-practice-meta" });
   meta.createSpan({ text: `${capitalized(item.kind)} \xB7 ${capitalized(item.status)}` });
   const draftMark = meta.createSpan({ cls: "los-atlas-practice-draft", text: " \xB7 Draft kept" });
@@ -43185,7 +43185,7 @@ function renderItem(list3, base, focusItemId) {
     if (!attempt.hidden) prompt.focus?.();
   }, "quiet");
   practise.addClass("los-atlas-practice-attempt-toggle");
-  practise.setAttribute("aria-label", `Practise ${item.label}: ${title2}`);
+  practise.setAttribute("aria-label", `Practise ${item.label}: ${title}`);
   practise.setAttribute("aria-expanded", String(formState.practising));
   const toggle = button(actions, `Verify ${item.label}`, () => {
     if (!form.hidden && formState.phase === "submitting") return;
@@ -43203,7 +43203,7 @@ function renderItem(list3, base, focusItemId) {
     verification.focusFirst();
   }, "tertiary");
   toggle.addClass("los-atlas-practice-toggle");
-  toggle.setAttribute("aria-label", `Verify ${item.label}: ${title2}`);
+  toggle.setAttribute("aria-label", `Verify ${item.label}: ${title}`);
   toggle.setAttribute("aria-expanded", String(formState.open));
   toggle.setAttribute("data-practice-toggle", item.item_id);
   const attempt = row2.createDiv({ cls: "los-atlas-practice-attempt" });
@@ -43724,6 +43724,215 @@ function renderClaimReview(parent, host, note) {
   }
 }
 
+// src/features/atlas/notes-organization.ts
+var NOTE_ROLE_LABELS = {
+  crosswalk: "Crosswalk",
+  reference: "Reference",
+  synthesis: "Synthesis",
+  derivation: "Derivation",
+  "exercise-bank": "Exercise bank",
+  "mock-exam": "Mock exam",
+  implementation: "Implementation",
+  question: "Question"
+};
+var NOTE_AUTHOR_LABELS = {
+  user: "My note",
+  mixed: "Mixed authorship",
+  "operator-drafted": "Operator draft",
+  external: "External authorship",
+  unrecorded: "Authorship unrecorded"
+};
+function noteRoleOf(record6) {
+  return asText(record6.role) ?? "unrecorded";
+}
+function noteAuthorOf(record6) {
+  return asText(record6.authorship) ?? "unrecorded";
+}
+function noteRoleLabel(role) {
+  return NOTE_ROLE_LABELS[role] ?? role;
+}
+function noteAuthorLabel(author) {
+  return NOTE_AUTHOR_LABELS[author] ?? author;
+}
+function noteTitle(record6) {
+  return asText(record6.title) ?? asText(record6.id) ?? "Untitled record";
+}
+function noteProse(value) {
+  const text5 = asText(value)?.trim() ?? "";
+  return text5.startsWith("<!--") ? "" : text5;
+}
+function wordsMatch(words2, parts) {
+  if (!words2.length) return true;
+  const hay = foldCase(parts.map((part2) => typeof part2 === "string" ? part2 : "").join(" "));
+  return words2.every((word) => hay.includes(word));
+}
+function matchNoteWithReasons(note, query, conceptById, wholeDomainMatches) {
+  const trimmed = query.trim();
+  const words2 = foldCase(trimmed).split(/\s+/).filter(Boolean);
+  if (!words2.length) {
+    return { note, rank: 0, matchedConcepts: [] };
+  }
+  const foldedTitle = foldCase(noteTitle(note));
+  const exactTitleMatched = foldedTitle === foldCase(trimmed);
+  const titleMatched = exactTitleMatched || wordsMatch(words2, [noteTitle(note)]);
+  const matchedConcepts = [];
+  for (const cid of asStrings(note.concepts)) {
+    const concept = conceptById.get(cid);
+    if (!concept || concept.type !== "concept") continue;
+    const cTitle = noteTitle(concept);
+    const aliases = asStrings(concept.aliases);
+    if (wordsMatch(words2, [cTitle, ...aliases])) {
+      if (!matchedConcepts.includes(cTitle)) matchedConcepts.push(cTitle);
+    }
+  }
+  if (exactTitleMatched) {
+    return { note, rank: 1, matchedConcepts: [] };
+  }
+  if (titleMatched) {
+    return { note, rank: 2, matchedConcepts: [] };
+  }
+  if (matchedConcepts.length > 0) {
+    return { note, rank: 3, matchedConcepts };
+  }
+  const material = isRecord(note.material_analysis) ? asText(note.material_analysis.material) : null;
+  const metadataMatched = wholeDomainMatches || wordsMatch(words2, [
+    note.domain,
+    note.role,
+    noteRoleLabel(noteRoleOf(note)),
+    noteAuthorLabel(noteAuthorOf(note)),
+    note.state,
+    noteProse(note.summary),
+    material
+  ]);
+  if (metadataMatched) {
+    return { note, rank: 4, matchedConcepts: [] };
+  }
+  return null;
+}
+function readFragmentMeta(note) {
+  if (noteRoleOf(note) !== "reference") return null;
+  if (!isRecord(note.material_analysis)) return null;
+  const sourceId = asText(note.material_analysis.source_id)?.trim() ?? "";
+  const material = asText(note.material_analysis.material)?.trim() ?? "";
+  const range = note.material_analysis.inspected_range;
+  if (!sourceId || !material || !isRecord(range)) return null;
+  const start2 = typeof range.start === "number" && Number.isFinite(range.start) ? range.start : null;
+  if (start2 === null) return null;
+  const end = typeof range.end === "number" && Number.isFinite(range.end) ? range.end : start2;
+  const contexts = [...asStrings(note.contexts)].sort(compareStrings);
+  const key = JSON.stringify([sourceId, material, contexts]);
+  return { key, sourceId, material, contexts, startPage: start2, endPage: end };
+}
+function humanDocumentTitle(material, fragments) {
+  const base = material.split("/").pop() ?? material;
+  const stem = base.replace(/\.pdf$/i, "").replace(/\s*\(\d+\)\s*$/, "").replace(/\.pptx$/i, "").trim();
+  const numMatch = /^(\d+)[_\-\s]+(.+)$/.exec(stem);
+  const cleanWords = (raw) => {
+    const spaced = raw.replace(/[_\-]+/g, " ").replace(/\s+/g, " ").trim();
+    return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : stem;
+  };
+  if (numMatch) {
+    const num = numMatch[1] ?? "";
+    const rest = cleanWords(numMatch[2] ?? "");
+    const allShareLCode = fragments.every((hit) => new RegExp(`\\bL0?${Number(num)}\\b`, "i").test(noteTitle(hit.note)));
+    if (allShareLCode) return `L${num.padStart(2, "0")} \xB7 ${rest}`;
+    return `${num} \xB7 ${rest}`;
+  }
+  return cleanWords(stem) || base;
+}
+function authorPriority(note) {
+  const a = noteAuthorOf(note);
+  if (a === "user") return 0;
+  if (a === "mixed") return 1;
+  if (a === "operator-drafted") return 2;
+  if (a === "external") return 3;
+  return 4;
+}
+function compareHits(a, b, searching) {
+  if (searching && a.rank !== b.rank) return a.rank - b.rank;
+  const pa = authorPriority(a.note);
+  const pb = authorPriority(b.note);
+  if (pa !== pb) return pa - pb;
+  return compareStrings(noteTitle(a.note), noteTitle(b.note)) || compareStrings(asText(a.note.id) ?? "", asText(b.note.id) ?? "");
+}
+function organizeDomainNotes(domainId, allDomainNotes, hits, sourcesById, searching) {
+  const fullGroupCounts = /* @__PURE__ */ new Map();
+  for (const note of allDomainNotes) {
+    if (noteAuthorOf(note) === "user") continue;
+    const meta = readFragmentMeta(note);
+    if (!meta) continue;
+    fullGroupCounts.set(meta.key, (fullGroupCounts.get(meta.key) ?? 0) + 1);
+  }
+  const working = [];
+  const rest = [];
+  const buckets = /* @__PURE__ */ new Map();
+  for (const hit of hits) {
+    if (noteAuthorOf(hit.note) === "user") {
+      working.push(hit);
+      continue;
+    }
+    const meta = readFragmentMeta(hit.note);
+    if (meta && (fullGroupCounts.get(meta.key) ?? 0) >= 2) {
+      const list3 = buckets.get(meta.key) ?? [];
+      list3.push({ hit, meta });
+      buckets.set(meta.key, list3);
+    } else {
+      rest.push(hit);
+    }
+  }
+  const fragmentGroups = [];
+  for (const [key, items] of buckets.entries()) {
+    const totalInGroup = fullGroupCounts.get(key) ?? items.length;
+    if (totalInGroup < 2) {
+      for (const item of items) rest.push(item.hit);
+      continue;
+    }
+    items.sort((a, b) => a.meta.startPage - b.meta.startPage || a.meta.endPage - b.meta.endPage || compareStrings(noteTitle(a.hit.note), noteTitle(b.hit.note)));
+    const first = items[0].meta;
+    const minStart = Math.min(...items.map((item) => item.meta.startPage));
+    const maxEnd = Math.max(...items.map((item) => item.meta.endPage));
+    const source = sourcesById.get(first.sourceId);
+    const ctxSuffix = first.contexts.length ? `:${first.contexts.join(",")}` : "";
+    const fragments = items.map((item) => item.hit);
+    fragmentGroups.push({
+      key,
+      disclosureKey: `frag:${domainId}:${first.sourceId}:${first.material}${ctxSuffix}`,
+      title: humanDocumentTitle(first.material, fragments),
+      sourceId: first.sourceId,
+      sourceTitle: source ? noteTitle(source) : null,
+      material: first.material,
+      pageSpan: `pp. ${minStart}\u2013${maxEnd}`,
+      fragments,
+      totalInGroup,
+      autoExpand: searching
+    });
+  }
+  working.sort((a, b) => compareHits(a, b, searching));
+  rest.sort((a, b) => compareHits(a, b, searching));
+  fragmentGroups.sort((a, b) => compareStrings(a.title, b.title) || compareStrings(a.material, b.material));
+  const rankedSearchItems = [];
+  if (searching) {
+    for (const hit of working) {
+      rankedSearchItems.push({ kind: "note", rank: hit.rank, label: noteTitle(hit.note), hit });
+    }
+    for (const hit of rest) {
+      rankedSearchItems.push({ kind: "note", rank: hit.rank, label: noteTitle(hit.note), hit });
+    }
+    for (const group of fragmentGroups) {
+      const bestRank = Math.min(...group.fragments.map((f) => f.rank));
+      rankedSearchItems.push({ kind: "group", rank: bestRank, label: group.title, group });
+    }
+    rankedSearchItems.sort((a, b) => a.rank - b.rank || compareStrings(a.label, b.label));
+  }
+  return {
+    working,
+    standalone: rest,
+    fragmentGroups,
+    rankedSearchItems,
+    totalNotes: hits.length
+  };
+}
+
 // src/features/atlas/domain-model.ts
 var CROSS_DOMAIN = "cross-domain";
 function fallbackLabel(id) {
@@ -43750,18 +43959,41 @@ function domainRank(catalog) {
 function noteDomain(record6) {
   return asText(record6.domain_bucket) ?? CROSS_DOMAIN;
 }
+var byTitle = (a, b) => compareStrings(noteTitle(a), noteTitle(b)) || compareStrings(asText(a.id) ?? "", asText(b.id) ?? "");
+function shelfCardinality(shelf) {
+  const rows2 = Array.isArray(shelf.entries) ? shelf.entries.filter(isRecord) : [];
+  return {
+    placements: rows2.length,
+    distinctSources: new Set(rows2.map((row2) => asText(row2.source)).filter(Boolean)).size
+  };
+}
+function buildDomainReadModel(store) {
+  const notes = store.of("note");
+  const shelves = [...store.catalogues(), ...store.topicPacks()];
+  const catalog = readDomainCatalog(store);
+  const rank = domainRank(catalog);
+  const ids = new Set(catalog.map((row2) => row2.id));
+  for (const note of notes) ids.add(noteDomain(note));
+  for (const shelf of shelves) ids.add(asText(shelf.domain) ?? CROSS_DOMAIN);
+  const ordered = [...ids].sort((a, b) => rank(a) - rank(b) || compareStrings(a, b));
+  const sources = /* @__PURE__ */ new Map();
+  for (const source of store.sources()) {
+    const id = asText(source.id);
+    if (id) sources.set(id, source);
+  }
+  return {
+    notes,
+    domains: ordered.map((id) => ({
+      id,
+      title: domainLabel(catalog, id),
+      notes: notes.filter((note) => noteDomain(note) === id).sort(byTitle),
+      shelves: shelves.filter((shelf) => (asText(shelf.domain) ?? CROSS_DOMAIN) === id).sort(byTitle)
+    })),
+    sources
+  };
+}
 
 // src/features/atlas/domains.ts
-var ROLE_LABELS = {
-  crosswalk: "Crosswalk",
-  reference: "Reference",
-  synthesis: "Synthesis",
-  derivation: "Derivation",
-  "exercise-bank": "Exercise bank",
-  "mock-exam": "Mock exam",
-  implementation: "Implementation",
-  question: "Question"
-};
 var AUTHOR_LABELS = {
   user: "User authored",
   mixed: "Mixed authorship",
@@ -43771,45 +44003,16 @@ var AUTHOR_LABELS = {
 };
 var INITIAL_ROWS = 20;
 var count = (amount, singular, plural4 = singular.endsWith("shelf") ? `${singular.slice(0, -5)}shelves` : `${singular}s`) => `${amount} ${amount === 1 ? singular : plural4}`;
-var roleOf = (record6) => asText(record6.role) ?? "unrecorded";
-var authorOf = (record6) => asText(record6.authorship) ?? "unrecorded";
-var roleLabel = (role) => ROLE_LABELS[role] ?? role;
 var authorLabel = (author) => AUTHOR_LABELS[author] ?? author;
-var title = (record6) => asText(record6.title) ?? asText(record6.id) ?? "Untitled record";
-var prose = (value) => {
-  const text5 = asText(value)?.trim() ?? "";
-  return text5.startsWith("<!--") ? "" : text5;
-};
-var byTitle = (a, b) => compareStrings(title(a), title(b)) || compareStrings(asText(a.id) ?? "", asText(b.id) ?? "");
 function domainIndex(host) {
-  const notes = host.plugin.store.of("note");
-  const shelves = [...host.plugin.store.catalogues(), ...host.plugin.store.topicPacks()];
-  const catalog = readDomainCatalog(host.plugin.store);
-  const rank = domainRank(catalog);
-  const ids = new Set(catalog.map((row2) => row2.id));
-  for (const note of notes) ids.add(noteDomain(note));
-  for (const shelf of shelves) ids.add(asText(shelf.domain) ?? CROSS_DOMAIN);
-  const ordered = [...ids].sort((a, b) => rank(a) - rank(b) || compareStrings(a, b));
-  return {
-    notes,
-    domains: ordered.map((id) => ({
-      id,
-      title: domainLabel(catalog, id),
-      notes: notes.filter((note) => noteDomain(note) === id).sort(byTitle),
-      shelves: shelves.filter((shelf) => (asText(shelf.domain) ?? CROSS_DOMAIN) === id).sort(byTitle)
-    })),
-    sources: new Map(host.plugin.store.sources().flatMap((source) => {
-      const id = asText(source.id);
-      return id ? [[id, source]] : [];
-    }))
-  };
+  return buildDomainReadModel(host.plugin.store);
 }
 function entries(shelf) {
   return Array.isArray(shelf.entries) ? shelf.entries.filter(isRecord) : [];
 }
 function shelfCounts(shelf) {
-  const rows2 = entries(shelf);
-  return `${count(rows2.length, "ordered entry", "ordered entries")} \xB7 ${count(new Set(rows2.map((row2) => asText(row2.source)).filter(Boolean)).size, "source")}`;
+  const { placements, distinctSources } = shelfCardinality(shelf);
+  return `${count(placements, "ordered entry", "ordered entries")} \xB7 ${count(distinctSources, "source")}`;
 }
 function matches(query, fields) {
   const words2 = foldCase(query).split(/\s+/).filter(Boolean);
@@ -43817,25 +44020,25 @@ function matches(query, fields) {
   return words2.every((word) => haystack2.includes(word));
 }
 function noteMatches(note, state, wholeDomainMatches) {
-  return (!state.role || roleOf(note) === state.role) && (!state.authorship || authorOf(note) === state.authorship) && (wholeDomainMatches || matches(state.query, [
-    title(note),
+  return (!state.role || noteRoleOf(note) === state.role) && (!state.authorship || noteAuthorOf(note) === state.authorship) && (wholeDomainMatches || matches(state.query, [
+    noteTitle(note),
     note.domain,
     note.role,
-    roleLabel(roleOf(note)),
-    authorLabel(authorOf(note)),
+    noteRoleLabel(noteRoleOf(note)),
+    authorLabel(noteAuthorOf(note)),
     note.state,
-    prose(note.summary)
+    noteProse(note.summary)
   ]));
 }
 function shelfMatches(shelf, query, index) {
   return matches(query, [
-    title(shelf),
+    noteTitle(shelf),
     shelf.domain,
     shelf.purpose,
-    prose(shelf.summary),
+    noteProse(shelf.summary),
     ...entries(shelf).flatMap((entry) => {
       const source = index.sources.get(asText(entry.source) ?? "");
-      return [entry.group, entry.why, source ? title(source) : entry.source, ...asStrings(source?.authors)];
+      return [entry.group, entry.why, source ? noteTitle(source) : entry.source, ...asStrings(source?.authors)];
     })
   ]);
 }
@@ -43881,8 +44084,8 @@ function renderNoteInspector(parent, host, index, note, outsideFilter, redraw) {
     redraw(noteId);
   });
   panel.createDiv({ cls: "los-domain-inspector-kicker", text: "Details & practice" });
-  panel.createEl("h3", { text: title(note) });
-  panel.createDiv({ cls: "los-domain-note-meta", text: [roleLabel(roleOf(note)), authorLabel(authorOf(note)), asText(note.state)].filter(Boolean).join(" \xB7 ") });
+  panel.createEl("h3", { text: noteTitle(note) });
+  panel.createDiv({ cls: "los-domain-note-meta", text: [noteRoleLabel(noteRoleOf(note)), authorLabel(noteAuthorOf(note)), asText(note.state)].filter(Boolean).join(" \xB7 ") });
   const outsideNotice = panel.createDiv({
     cls: "los-domain-empty los-domain-outside-filter",
     text: "This selected note is outside the current filters."
@@ -43909,14 +44112,14 @@ function renderNoteInspector(parent, host, index, note, outsideFilter, redraw) {
   if (!ids.length) concepts.createDiv({ cls: "los-domain-empty", text: "No explicit concept links are recorded." });
   for (const id of ids) {
     const concept = host.plugin.store.get(id);
-    if (concept?.type === "concept") button(concepts, title(concept), () => host.go({ concept: id, module: null, lens: "prerequisites", depth: 1 }), "tertiary").addClass("los-domain-open-concept");
+    if (concept?.type === "concept") button(concepts, noteTitle(concept), () => host.go({ concept: id, module: null, lens: "prerequisites", depth: 1 }), "tertiary").addClass("los-domain-open-concept");
     else concepts.createDiv({ cls: "los-domain-source-unavailable", text: `${id} \xB7 unavailable in this projection` });
   }
   const body = disclosure2(panel, host.domains, `note:${note.id}:provenance`, "Sources and provenance", "los-domain-note-provenance");
-  const summary = prose(note.summary);
+  const summary = noteProse(note.summary);
   if (summary) body.createEl("p", { text: summary });
   factList(body, [
-    ["Authorship", authorLabel(authorOf(note))],
+    ["Authorship", authorLabel(noteAuthorOf(note))],
     ["Lifecycle", asText(note.state)],
     ["Semantic review", asText(note.semantic_review)],
     ["Reviewed", asText(note.reviewed)]
@@ -43926,7 +44129,7 @@ function renderNoteInspector(parent, host, index, note, outsideFilter, redraw) {
   if (!sourceIds.length) body.createDiv({ cls: "los-domain-empty", text: "No direct note sources recorded." });
   for (const id of sourceIds) {
     const source = index.sources.get(id);
-    if (source) button(body, title(source), () => host.plugin.nav.openSourceDetail(id), "tertiary").addClass("los-domain-note-source");
+    if (source) button(body, noteTitle(source), () => host.plugin.nav.openSourceDetail(id), "tertiary").addClass("los-domain-note-source");
     else body.createDiv({ cls: "los-domain-source-unavailable", text: `${id} \xB7 unavailable in this projection` });
   }
   if (isRecord(note.material_analysis)) {
@@ -43950,7 +44153,7 @@ function renderNoteInspector(parent, host, index, note, outsideFilter, redraw) {
     const sourceId = asText(analysis.source_id);
     if (sourceId) {
       const source = index.sources.get(sourceId);
-      if (source) button(body, `Open analysis source: ${title(source)}`, () => host.plugin.nav.openSourceDetail(sourceId), "tertiary").addClass("los-domain-analysis-source");
+      if (source) button(body, `Open analysis source: ${noteTitle(source)}`, () => host.plugin.nav.openSourceDetail(sourceId), "tertiary").addClass("los-domain-analysis-source");
       else body.createDiv({ cls: "los-domain-source-unavailable", text: `${sourceId} \xB7 unavailable in this projection` });
     }
   }
@@ -43979,7 +44182,7 @@ function renderNoteRows(list3, host, domain, notes, selected, redraw) {
     const id = asText(note.id) ?? "";
     const row2 = list3.createDiv({ cls: "los-domain-note-row", attr: { "data-note-id": id } });
     row2.toggleClass("is-selected", note === selected);
-    const choice = button(row2, title(note), () => {
+    const choice = button(row2, noteTitle(note), () => {
       state.selectedNote = id;
       redraw();
     }, "quiet");
@@ -43988,13 +44191,13 @@ function renderNoteRows(list3, host, domain, notes, selected, redraw) {
       "aria-pressed": String(note === selected),
       "data-los-tab": id,
       "data-row-key": `note:${id}`,
-      "aria-label": `Details and practice: ${title(note)}`
+      "aria-label": `Details and practice: ${noteTitle(note)}`
     });
-    choice.createSpan({ cls: "los-domain-note-meta", text: `${roleLabel(roleOf(note))} \xB7 ${authorLabel(authorOf(note))}` });
+    choice.createSpan({ cls: "los-domain-note-meta", text: `${noteRoleLabel(noteRoleOf(note))} \xB7 ${authorLabel(noteAuthorOf(note))}` });
     if (note !== selected) {
       const open5 = button(row2, "Open", () => host.plugin.nav.openRecord(note), "tertiary");
       open5.addClass("los-domain-row-open");
-      open5.setAttr("aria-label", `Open note: ${title(note)}`);
+      open5.setAttr("aria-label", `Open note: ${noteTitle(note)}`);
     }
   }
   const footer = list3.createDiv({ cls: "los-domain-list-footer", text: `${Math.min(limit, notes.length)} of ${count(notes.length, "note")} shown` });
@@ -44018,7 +44221,7 @@ function renderShelves(parent, host, index, domain, shelves, redraw) {
     enableButtonGroupKeyboardNavigation(choices, "vertical");
     for (const shelf2 of shelves) {
       const id = asText(shelf2.id) ?? "";
-      const choice = button(choices, title(shelf2), () => {
+      const choice = button(choices, noteTitle(shelf2), () => {
         state.selectedShelf = id;
         redraw();
       }, "quiet");
@@ -44031,12 +44234,12 @@ function renderShelves(parent, host, index, domain, shelves, redraw) {
   const shelf = shelves.find((row2) => row2.id === state.selectedShelf) ?? first;
   const shelfId = asText(shelf.id) ?? "";
   const body = section4.createDiv({ cls: "los-domain-shelf", attr: { "data-shelf-id": shelfId, "data-los-scroll": `shelf:${shelfId}` } });
-  body.createEl("h3", { text: title(shelf) });
+  body.createEl("h3", { text: noteTitle(shelf) });
   body.createDiv({ cls: "los-domain-counts", text: shelfCounts(shelf) });
   const actions = body.createDiv({ cls: "los-actions" });
   button(actions, "Open shelf", () => host.plugin.nav.openRecord(shelf), "tertiary").addClass("los-domain-open-shelf");
   const about = disclosure2(body, state, `shelf:${shelfId}:about`, "About this source shelf", "los-domain-shelf-about");
-  for (const text5 of new Set([prose(shelf.purpose), prose(shelf.summary)].filter(Boolean))) about.createEl("p", { text: text5 });
+  for (const text5 of new Set([noteProse(shelf.purpose), noteProse(shelf.summary)].filter(Boolean))) about.createEl("p", { text: text5 });
   const rows2 = entries(shelf);
   const key = `shelf:${shelfId}:entries`;
   const limit = state.limits.get(key) ?? INITIAL_ROWS;
@@ -44046,14 +44249,14 @@ function renderShelves(parent, host, index, domain, shelves, redraw) {
     const row2 = body.createDiv({ cls: "los-domain-entry-row", attr: { "data-entry-index": String(position), "data-source-id": id } });
     row2.createSpan({ cls: "los-domain-entry-number", text: String(position + 1), attr: { "aria-label": `Position ${position + 1}` } });
     row2.createEl("h4", {
-      text: source ? title(source) : `${id || "Source"} \xB7 unavailable in this projection`,
+      text: source ? noteTitle(source) : `${id || "Source"} \xB7 unavailable in this projection`,
       cls: source ? "los-domain-entry-title" : "los-domain-source-unavailable"
     });
     const controls = row2.createDiv({ cls: "los-domain-entry-actions" });
-    const group = prose(entry.group);
+    const group = noteProse(entry.group);
     if (group) controls.createSpan({ cls: "los-domain-entry-group", text: group });
     const why = disclosure2(controls, state, `shelf:${shelfId}:entry:${position}:why`, "Why this source", "los-domain-entry-rationale");
-    why.createEl("p", { cls: "los-domain-entry-why", text: prose(entry.why) || "No rationale recorded for this placement." });
+    why.createEl("p", { cls: "los-domain-entry-why", text: noteProse(entry.why) || "No rationale recorded for this placement." });
     if (source) button(controls, "Open source", () => host.plugin.nav.openSourceDetail(id), "tertiary").addClass("los-domain-open-source");
   }
   const footer = body.createDiv({ cls: "los-domain-list-footer", text: `${Math.min(limit, rows2.length)} of ${count(rows2.length, "ordered entry", "ordered entries")} shown` });
@@ -44220,7 +44423,7 @@ function renderSourceDomains(root, host, index) {
     const amount = [...index.sources.values()].filter((source) => asStrings(source.thematic_group_ids).includes(id)).length;
     button(
       list3,
-      `${title(group)} \xB7 ${count(amount, "source")}`,
+      `${noteTitle(group)} \xB7 ${count(amount, "source")}`,
       () => host.plugin.nav.openLibraryFolder([`domain:${id}`]),
       "quiet"
     ).addClass("los-domain-source-group");
@@ -44255,8 +44458,8 @@ function renderDomains(root, host) {
   const index = domainIndex(host), state = host.domains;
   if (!index.domains.some((domain) => domain.id === state.selected)) state.selected = index.domains.find((domain) => domain.notes.length || domain.shelves.length)?.id ?? index.domains[0]?.id ?? null;
   if (!index.notes.some((note) => note.id === state.selectedNote)) state.selectedNote = null;
-  if (state.role && !index.notes.some((note) => roleOf(note) === state.role)) state.role = null;
-  if (state.authorship && !index.notes.some((note) => authorOf(note) === state.authorship)) state.authorship = null;
+  if (state.role && !index.notes.some((note) => noteRoleOf(note) === state.role)) state.role = null;
+  if (state.authorship && !index.notes.some((note) => noteAuthorOf(note) === state.authorship)) state.authorship = null;
   const controls = root.createDiv({ cls: "los-domain-controls" });
   const search = controls.createEl("input", { cls: "los-domain-search", attr: { type: "search", placeholder: "Find a note or source shelf", "aria-label": "Search Notes & shelves" } });
   search.value = state.query;
@@ -44280,7 +44483,7 @@ function renderDomains(root, host) {
     "los-domain-author-filter",
     "Note authorship",
     "All authors",
-    [...new Set(index.notes.map(authorOf))].sort(compareStrings),
+    [...new Set(index.notes.map(noteAuthorOf))].sort(compareStrings),
     state.authorship,
     authorLabel,
     (value) => {
@@ -44294,9 +44497,9 @@ function renderDomains(root, host) {
     "los-domain-role-filter",
     "Note type",
     "All note types",
-    [...new Set(index.notes.map(roleOf))].sort(compareStrings),
+    [...new Set(index.notes.map(noteRoleOf))].sort(compareStrings),
     state.role,
-    roleLabel,
+    noteRoleLabel,
     (value) => {
       state.role = value;
       update();
@@ -44836,8 +45039,8 @@ function sentence(reason) {
   const trimmed = reason.trim();
   return trimmed ? trimmed.charAt(0).toUpperCase() + trimmed.slice(1) : trimmed;
 }
-function shortModuleLabel2(title2, code, fallback) {
-  return unifiedShortModuleLabel(title2 ?? "", code) ?? (title2?.trim() ? title2 : fallback);
+function shortModuleLabel2(title, code, fallback) {
+  return unifiedShortModuleLabel(title ?? "", code) ?? (title?.trim() ? title : fallback);
 }
 
 // src/features/abilities/labels.ts
@@ -45415,7 +45618,7 @@ function abilityWorkspaces(store, row2) {
       seen.set(id, asLabel(workspace, id));
     }
   }
-  return [...seen].map(([id, title2]) => ({ id, title: title2 }));
+  return [...seen].map(([id, title]) => ({ id, title }));
 }
 function abilityWorkPointers(store, focus) {
   const options = [];
@@ -45457,9 +45660,9 @@ function openConnection(host, row2, brief) {
     onSaved: () => host.render()
   }).open();
 }
-function block(parent, title2, lede = "") {
+function block(parent, title, lede = "") {
   const wrap = parent.createEl("section", { cls: "los-ability-detail-section" });
-  wrap.createEl("h2", { text: title2 });
+  wrap.createEl("h2", { text: title });
   if (lede) wrap.createEl("p", { cls: "los-micro", text: lede });
   return wrap;
 }
@@ -45952,9 +46155,9 @@ function renderAbilityMap(root, host) {
     renderAbilityDetail(root, host, brief, plane, selected);
     return;
   }
-  const title2 = root.createDiv({ cls: "los-ability-title" });
-  title2.createEl("h1", { text: "Atlas" });
-  title2.createEl("p", {
+  const title = root.createDiv({ cls: "los-ability-title" });
+  title.createEl("h1", { text: "Atlas" });
+  title.createEl("p", {
     text: selected ? "The selected ability and its immediate preparation neighbours are highlighted." : "Select an ability to highlight its immediate neighbours. Details and complete routes open on request."
   });
   renderToolbar(root, host, plane);
@@ -46590,9 +46793,9 @@ function renderStatus(parent, row2) {
   status.createEl("strong", { text: headline2 });
   for (const reason of row2.reasons) status.createDiv({ cls: "los-micro", text: sentence(reason) });
 }
-function section2(parent, title2) {
+function section2(parent, title) {
   const block2 = parent.createDiv({ cls: "los-ability-inspector-section" });
-  block2.createEl("h3", { text: title2 });
+  block2.createEl("h3", { text: title });
   return block2;
 }
 function renderBridgeInspector(surface, host, plane, bridge2) {
@@ -47545,10 +47748,10 @@ function renderDeprecatedConcept(parent, host, concept) {
   renderReplacement(parent, host, record6);
   renderDescriptionEvidence(parent, host, record6);
 }
-function section3(parent, title2) {
+function section3(parent, title) {
   const wrap = parent.createDiv({ cls: "los-atlas-inspector-section" });
-  wrap.setAttr("data-atlas-section", title2.toLowerCase().replace(/\s+/g, "-"));
-  wrap.createEl("h3", { cls: "los-atlas-section-title", text: title2 }).setAttr("tabindex", "-1");
+  wrap.setAttr("data-atlas-section", title.toLowerCase().replace(/\s+/g, "-"));
+  wrap.createEl("h3", { cls: "los-atlas-section-title", text: title }).setAttr("tabindex", "-1");
   return wrap;
 }
 function bestReference(notes, label) {
@@ -47615,18 +47818,18 @@ function renderEvidenceItem(parent, host, evidence2) {
     ) : () => host.plugin.nav.openUnit(evidence2.unit_id)
   );
   const copy = item.createDiv({ cls: "los-item-copy" });
-  let title2;
+  let title;
   if (evidence2.kind === "stage-concept") {
     const stage = host.plugin.store.get(evidence2.stage_id) ?? host.plugin.store.stage(evidence2.stage_id);
-    title2 = stage ? asLabel(stage) : evidence2.stage_id;
-    copy.createDiv({ cls: "los-item-title", text: title2 });
+    title = stage ? asLabel(stage) : evidence2.stage_id;
+    copy.createDiv({ cls: "los-item-title", text: title });
     copy.createDiv({ cls: "los-micro", text: "Stage tag" });
   } else {
-    title2 = evidence2.node_id;
-    copy.createDiv({ cls: "los-item-title", text: title2 });
+    title = evidence2.node_id;
+    copy.createDiv({ cls: "los-item-title", text: title });
     copy.createDiv({ cls: "los-micro", text: "Reviewed knowledge-map node" });
   }
-  item.setAttr("aria-label", `${unitLabel2}: ${evidence2.kind === "stage-concept" ? "stage" : "knowledge-map node"} ${title2}`);
+  item.setAttr("aria-label", `${unitLabel2}: ${evidence2.kind === "stage-concept" ? "stage" : "knowledge-map node"} ${title}`);
 }
 function renderModuleEvidence(parent, host, graph, conceptId) {
   const modules = modulesFor(graph, conceptId);
@@ -51106,12 +51309,12 @@ function previewConcept(parent, host, graph, id) {
   button(panel, "Open concept map", () => host.go({ concept: id, lens: "prerequisites" }), "cta").setAttr("data-row-key", `preview-map:${id}`);
   const prerequisites = graph.prerequisiteEdges.get(id) ?? [];
   const dependents = graph.dependentEdges.get(id) ?? [];
-  for (const [title2, edges, endpoint] of [
+  for (const [title, edges, endpoint] of [
     ["Before this", prerequisites, "prerequisiteId"],
     ["Builds on this", dependents, "dependentId"]
   ]) {
-    panel.createEl("h4", { text: title2 });
-    if (!edges.length) panel.createDiv({ cls: "los-micro", text: `No authored ${title2 === "Before this" ? "prerequisites" : "dependents"} recorded.` });
+    panel.createEl("h4", { text: title });
+    if (!edges.length) panel.createDiv({ cls: "los-micro", text: `No authored ${title === "Before this" ? "prerequisites" : "dependents"} recorded.` });
     for (const edge of edges) {
       const target = edge[endpoint];
       if (target) button(
@@ -51178,8 +51381,8 @@ function renderConceptBrowser(parent, host, graph) {
   const heading = query ? "Concept results" : host.concepts.recentsOnly ? "Recently visited" : host.concepts.subdomain ? placeLabel(host, host.concepts.subdomain) : place?.title ?? "Browse concepts";
   content.createEl("h2", { text: heading });
   const related = content.createDiv({ cls: "los-actions los-atlas-browser-related" });
-  if (place && place.id !== "ungrouped") for (const [collection, title2] of [["notes", "Notes"], ["shelves", "Source shelves"]]) {
-    button(related, title2, () => {
+  if (place && place.id !== "ungrouped") for (const [collection, title] of [["notes", "Notes"], ["shelves", "Source shelves"]]) {
+    button(related, title, () => {
       host.domains.selected = place.id;
       host.domains.collection = collection;
       host.go({ concept: null, lens: "domains" });
@@ -52744,20 +52947,20 @@ function normalizeUnitRecord(record6) {
   if (!id) {
     return null;
   }
-  const title2 = asString(record6.title) ?? id;
+  const title = asString(record6.title) ?? id;
   const status = asString(record6.status) ?? "unspecified";
   const order = asCount(record6.order);
   const normalized = {
     ...record6,
     id,
-    title: title2,
+    title,
     status,
     scope: asText(record6.scope) ?? ""
   };
   return {
     record: normalized,
     id,
-    title: title2,
+    title,
     status,
     order
   };
@@ -53043,9 +53246,9 @@ function coverOf(module2) {
   return ACADEMIC_COVERS[hash % ACADEMIC_COVERS.length] ?? "wine";
 }
 function moduleShort(module2) {
-  const title2 = asLabel(module2);
+  const title = asLabel(module2);
   const code = asString(module2?.code);
-  return unifiedShortModuleLabel(title2, code) ?? title2.slice(0, 3);
+  return unifiedShortModuleLabel(title, code) ?? title.slice(0, 3);
 }
 function moduleName(module2) {
   const authored = /\(([^)]{2,10})\)\s*$/.test(asLabel(module2)) || Boolean(asString(module2?.code));
@@ -53055,13 +53258,13 @@ function moduleLongTitle(module2) {
   return asLabel(module2).replace(/\s*\([^)]{2,10}\)\s*$/, "");
 }
 function unitLabel(unit, module2) {
-  const title2 = asLabel(unit);
-  const lecture = /(?:^|\s)(Lecture|Vorlesung|VL|Chapter|Week)\s+(\d+)\s*[—–:-]\s*(.+)$/i.exec(title2);
+  const title = asLabel(unit);
+  const lecture = /(?:^|\s)(Lecture|Vorlesung|VL|Chapter|Week)\s+(\d+)\s*[—–:-]\s*(.+)$/i.exec(title);
   if (lecture?.[1] && lecture[2] && lecture[3]) {
     return { number: lecture[2], place: `${lecture[1]} ${lecture[2]}`, title: lecture[3] };
   }
   const short = module2 ? moduleShort(module2) : "";
-  const bare = short && title2.startsWith(`${short} `) ? title2.slice(short.length + 1) : title2;
+  const bare = short && title.startsWith(`${short} `) ? title.slice(short.length + 1) : title;
   const cased = bare.charAt(0).toUpperCase() + bare.slice(1);
   return { number: null, place: cased.split(/\s*[—–:]\s*/)[0] ?? cased, title: cased };
 }
@@ -53145,12 +53348,12 @@ function stageBars(parent, total, done, current = null) {
   return bars;
 }
 function moduleRow(parent, store, module2, open5, state = moduleState(store, module2)) {
-  const title2 = asLabel(module2);
-  const row2 = deskRow(parent, "sd-module-row", `Open module: ${title2}${state ? `. ${state}` : ""}`, open5);
+  const title = asLabel(module2);
+  const row2 = deskRow(parent, "sd-module-row", `Open module: ${title}${state ? `. ${state}` : ""}`, open5);
   row2.setAttrs({ "data-cover": coverOf(module2), "data-record-id": asString(module2.id) ?? "" });
   row2.createSpan({ cls: "sd-spine" });
   const copy = row2.createDiv({ cls: "sd-row-copy" });
-  copy.createEl("strong", { cls: "sd-row-title", text: title2 });
+  copy.createEl("strong", { cls: "sd-row-title", text: title });
   const facts = moduleFacts(store, module2);
   if (facts) copy.createDiv({ cls: "sd-row-facts", text: facts });
   const progress = store.progress(asString(module2.id) ?? "");
@@ -53171,9 +53374,9 @@ function textLink(parent, label, go) {
   link2.addClass("sd-link");
   return link2;
 }
-function sideGroup(parent, title2) {
+function sideGroup(parent, title) {
   const group = parent.createDiv({ cls: "sd-side-group" });
-  group.createDiv({ cls: "sd-eyebrow", text: title2 });
+  group.createDiv({ cls: "sd-eyebrow", text: title });
   return group;
 }
 
@@ -53196,7 +53399,7 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
   const { plugin } = view;
   const { store, nav } = plugin;
   const concept = graph.conceptById.get(conceptId) ?? null;
-  const title2 = concept?.label ?? conceptLabel(graph, conceptId);
+  const title = concept?.label ?? conceptLabel(graph, conceptId);
   const record6 = concept?.record ?? null;
   const moduleContextId = view.state.module;
   const moduleContext = moduleContextId ? store.get(moduleContextId) : null;
@@ -53204,7 +53407,7 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
   const crumbs = [
     { label: "Atlas", go: () => view.go({ concept: null, module: null, lens: "prerequisites" }) },
     ...moduleContext && moduleContextId ? [{ label: moduleName(moduleContext), go: () => view.go({ concept: null, module: moduleContextId, lens: "prerequisites" }) }] : [],
-    { label: title2 }
+    { label: title }
   ];
   const actions = deskHead(root, crumbs, view);
   const cBack = button(actions, "\u2039 Prev concept", () => view.conceptBack(), "quiet");
@@ -53223,13 +53426,13 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
   });
   const agentMenu = actions.createEl("details", { cls: "sd-agent-menu" });
   agentMenu.createEl("summary", { cls: "los-btn los-btn--cta sd-agent-menu-trigger", text: "Ask the agent \u25BE" });
-  const menuList = agentMenu.createDiv({ cls: "sd-agent-menu-list", attr: { role: "menu", "aria-label": `Ask the agent about ${title2}` } });
+  const menuList = agentMenu.createDiv({ cls: "sd-agent-menu-list", attr: { role: "menu", "aria-label": `Ask the agent about ${title}` } });
   const closeAndAsk = (request, kind) => {
     agentMenu.removeAttribute("open");
     void plugin.askAiScoped(request, {
       kind,
       concept_id: conceptId,
-      concept_title: title2,
+      concept_title: title,
       modules: moduleNames.join(", "),
       aliases: (concept?.aliases ?? []).join(", "),
       prerequisites: prereqEdges.map((e) => e.prerequisiteId ?? e.from).join(", "),
@@ -53248,22 +53451,22 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
   addMenuItem(
     "Draft definition",
     "Write a short cited definition grounded in your module materials.",
-    () => closeAndAsk(`Draft a concise, cited definition for the concept "${title2}" (${conceptId}) using my linked materials.`, "atlas-draft-definition")
+    () => closeAndAsk(`Draft a concise, cited definition for the concept "${title}" (${conceptId}) using my linked materials.`, "atlas-draft-definition")
   );
   addMenuItem(
     "Check connections",
     "Review prerequisite and semantic links around this concept.",
-    () => closeAndAsk(`Review the prerequisites, dependents, and semantic links for "${title2}" (${conceptId}) and suggest any missing or misordered connections.`, "atlas-check-connections")
+    () => closeAndAsk(`Review the prerequisites, dependents, and semantic links for "${title}" (${conceptId}) and suggest any missing or misordered connections.`, "atlas-check-connections")
   );
   addMenuItem(
     "Explain in chat",
     "Walk through this idea in the context of your lectures.",
-    () => closeAndAsk(`Explain "${title2}" (${conceptId}) in the context of my modules (${moduleNames.join(", ") || "Atlas"}).`, "atlas-explain-concept")
+    () => closeAndAsk(`Explain "${title}" (${conceptId}) in the context of my modules (${moduleNames.join(", ") || "Atlas"}).`, "atlas-explain-concept")
   );
   addMenuItem(
     "Audit aliases",
     "Check alternative names and potential duplicates in the registry.",
-    () => closeAndAsk(`Audit the aliases and possible duplicate concept entries for "${title2}" (${conceptId}). Current aliases: ${(concept?.aliases ?? []).join(", ") || "none"}.`, "atlas-audit-aliases")
+    () => closeAndAsk(`Audit the aliases and possible duplicate concept entries for "${title}" (${conceptId}). Current aliases: ${(concept?.aliases ?? []).join(", ") || "none"}.`, "atlas-audit-aliases")
   );
   menuList.createDiv({ cls: "sd-agent-menu-sep", attr: { role: "separator" } });
   addMenuItem(
@@ -53294,7 +53497,7 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
       kicker.createSpan({ cls: "sd-row-facts", text: `\xB7 ${primaryTopic.domainTitle}` });
     }
   }
-  const heading = head.createEl("h1", { cls: "sd-title", text: title2 });
+  const heading = head.createEl("h1", { cls: "sd-title", text: title });
   heading.setAttr("data-atlas-focus-heading", "true");
   head.createDiv({
     cls: "sd-facts",
@@ -53357,7 +53560,7 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
     copy.createSpan({ cls: "sd-note", text: "No definition is written for this concept yet." });
     if (plugin.settings.showAiRecommendation) {
       button(compact, "Ask the agent to draft it", () => {
-        closeAndAsk(`Draft a concise, cited definition for "${title2}" (${conceptId}) using my linked materials.`, "atlas-draft-definition");
+        closeAndAsk(`Draft a concise, cited definition for "${title}" (${conceptId}) using my linked materials.`, "atlas-draft-definition");
       }, "quiet");
     }
   }
@@ -53423,7 +53626,7 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
   const colCenter = grid.createDiv({ cls: "sd-atlas-hood-col is-center" });
   colCenter.createDiv({ cls: "sd-eyebrow", text: "This concept" });
   const centerCard = colCenter.createDiv({ cls: "sd-atlas-center-card" });
-  centerCard.createEl("strong", { cls: "sd-heading", text: title2 });
+  centerCard.createEl("strong", { cls: "sd-heading", text: title });
   if (moduleNames.length) {
     centerCard.createDiv({ cls: "sd-row-facts", text: moduleNames.join(" \xB7 ") });
   }
@@ -53751,7 +53954,7 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
   }
   const gardenSeeds = store.gardenEntries().filter((entry) => {
     const text5 = foldCase(`${asLabel(entry)} ${asString(entry.summary) ?? ""}`);
-    return text5.includes(foldCase(title2));
+    return text5.includes(foldCase(title));
   });
   const gardenGroup = sideGroup(side, "Garden");
   if (gardenSeeds.length) {
@@ -54246,10 +54449,10 @@ function renderModuleListView(root, view, graph, moduleId, modConceptIds, connec
         byUnit.set(primary, list3);
       }
     }
-    const renderGroup3 = (title2, ids) => {
+    const renderGroup3 = (title, ids) => {
       if (!ids.length) return;
       const sheet = body.createDiv({ cls: "sd-sheet" });
-      sheet.createEl("h2", { cls: "sd-group-head", text: `${title2} \xB7 ${ids.length}` });
+      sheet.createEl("h2", { cls: "sd-group-head", text: `${title} \xB7 ${ids.length}` });
       for (const id of ids.slice().sort((a, b) => compareStrings(conceptLabel(graph, a), conceptLabel(graph, b)))) {
         const label = conceptLabel(graph, id);
         const defined = isDefinedConcept(graph, id);
@@ -54290,215 +54493,6 @@ function renderModuleListView(root, view, graph, moduleId, modConceptIds, connec
   drawRows();
 }
 
-// src/features/atlas/notes-organization.ts
-var NOTE_ROLE_LABELS = {
-  crosswalk: "Crosswalk",
-  reference: "Reference",
-  synthesis: "Synthesis",
-  derivation: "Derivation",
-  "exercise-bank": "Exercise bank",
-  "mock-exam": "Mock exam",
-  implementation: "Implementation",
-  question: "Question"
-};
-var NOTE_AUTHOR_LABELS = {
-  user: "My note",
-  mixed: "Mixed authorship",
-  "operator-drafted": "Operator draft",
-  external: "External authorship",
-  unrecorded: "Authorship unrecorded"
-};
-function noteRoleOf(record6) {
-  return asText(record6.role) ?? "unrecorded";
-}
-function noteAuthorOf(record6) {
-  return asText(record6.authorship) ?? "unrecorded";
-}
-function noteRoleLabel(role) {
-  return NOTE_ROLE_LABELS[role] ?? role;
-}
-function noteAuthorLabel(author) {
-  return NOTE_AUTHOR_LABELS[author] ?? author;
-}
-function noteTitle(record6) {
-  return asText(record6.title) ?? asText(record6.id) ?? "Untitled record";
-}
-function noteProse(value) {
-  const text5 = asText(value)?.trim() ?? "";
-  return text5.startsWith("<!--") ? "" : text5;
-}
-function wordsMatch(words2, parts) {
-  if (!words2.length) return true;
-  const hay = foldCase(parts.map((part2) => typeof part2 === "string" ? part2 : "").join(" "));
-  return words2.every((word) => hay.includes(word));
-}
-function matchNoteWithReasons(note, query, conceptById, wholeDomainMatches) {
-  const trimmed = query.trim();
-  const words2 = foldCase(trimmed).split(/\s+/).filter(Boolean);
-  if (!words2.length) {
-    return { note, rank: 0, matchedConcepts: [] };
-  }
-  const foldedTitle = foldCase(noteTitle(note));
-  const exactTitleMatched = foldedTitle === foldCase(trimmed);
-  const titleMatched = exactTitleMatched || wordsMatch(words2, [noteTitle(note)]);
-  const matchedConcepts = [];
-  for (const cid of asStrings(note.concepts)) {
-    const concept = conceptById.get(cid);
-    if (!concept || concept.type !== "concept") continue;
-    const cTitle = noteTitle(concept);
-    const aliases = asStrings(concept.aliases);
-    if (wordsMatch(words2, [cTitle, ...aliases])) {
-      if (!matchedConcepts.includes(cTitle)) matchedConcepts.push(cTitle);
-    }
-  }
-  if (exactTitleMatched) {
-    return { note, rank: 1, matchedConcepts: [] };
-  }
-  if (titleMatched) {
-    return { note, rank: 2, matchedConcepts: [] };
-  }
-  if (matchedConcepts.length > 0) {
-    return { note, rank: 3, matchedConcepts };
-  }
-  const material = isRecord(note.material_analysis) ? asText(note.material_analysis.material) : null;
-  const metadataMatched = wholeDomainMatches || wordsMatch(words2, [
-    note.domain,
-    note.role,
-    noteRoleLabel(noteRoleOf(note)),
-    noteAuthorLabel(noteAuthorOf(note)),
-    note.state,
-    noteProse(note.summary),
-    material
-  ]);
-  if (metadataMatched) {
-    return { note, rank: 4, matchedConcepts: [] };
-  }
-  return null;
-}
-function readFragmentMeta(note) {
-  if (noteRoleOf(note) !== "reference") return null;
-  if (!isRecord(note.material_analysis)) return null;
-  const sourceId = asText(note.material_analysis.source_id)?.trim() ?? "";
-  const material = asText(note.material_analysis.material)?.trim() ?? "";
-  const range = note.material_analysis.inspected_range;
-  if (!sourceId || !material || !isRecord(range)) return null;
-  const start2 = typeof range.start === "number" && Number.isFinite(range.start) ? range.start : null;
-  if (start2 === null) return null;
-  const end = typeof range.end === "number" && Number.isFinite(range.end) ? range.end : start2;
-  const contexts = [...asStrings(note.contexts)].sort(compareStrings);
-  const key = JSON.stringify([sourceId, material, contexts]);
-  return { key, sourceId, material, contexts, startPage: start2, endPage: end };
-}
-function humanDocumentTitle(material, fragments) {
-  const base = material.split("/").pop() ?? material;
-  const stem = base.replace(/\.pdf$/i, "").replace(/\s*\(\d+\)\s*$/, "").replace(/\.pptx$/i, "").trim();
-  const numMatch = /^(\d+)[_\-\s]+(.+)$/.exec(stem);
-  const cleanWords = (raw) => {
-    const spaced = raw.replace(/[_\-]+/g, " ").replace(/\s+/g, " ").trim();
-    return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : stem;
-  };
-  if (numMatch) {
-    const num = numMatch[1] ?? "";
-    const rest = cleanWords(numMatch[2] ?? "");
-    const allShareLCode = fragments.every((hit) => new RegExp(`\\bL0?${Number(num)}\\b`, "i").test(noteTitle(hit.note)));
-    if (allShareLCode) return `L${num.padStart(2, "0")} \xB7 ${rest}`;
-    return `${num} \xB7 ${rest}`;
-  }
-  return cleanWords(stem) || base;
-}
-function authorPriority(note) {
-  const a = noteAuthorOf(note);
-  if (a === "user") return 0;
-  if (a === "mixed") return 1;
-  if (a === "operator-drafted") return 2;
-  if (a === "external") return 3;
-  return 4;
-}
-function compareHits(a, b, searching) {
-  if (searching && a.rank !== b.rank) return a.rank - b.rank;
-  const pa = authorPriority(a.note);
-  const pb = authorPriority(b.note);
-  if (pa !== pb) return pa - pb;
-  return compareStrings(noteTitle(a.note), noteTitle(b.note)) || compareStrings(asText(a.note.id) ?? "", asText(b.note.id) ?? "");
-}
-function organizeDomainNotes(domainId, allDomainNotes, hits, sourcesById, searching) {
-  const fullGroupCounts = /* @__PURE__ */ new Map();
-  for (const note of allDomainNotes) {
-    if (noteAuthorOf(note) === "user") continue;
-    const meta = readFragmentMeta(note);
-    if (!meta) continue;
-    fullGroupCounts.set(meta.key, (fullGroupCounts.get(meta.key) ?? 0) + 1);
-  }
-  const working = [];
-  const rest = [];
-  const buckets = /* @__PURE__ */ new Map();
-  for (const hit of hits) {
-    if (noteAuthorOf(hit.note) === "user") {
-      working.push(hit);
-      continue;
-    }
-    const meta = readFragmentMeta(hit.note);
-    if (meta && (fullGroupCounts.get(meta.key) ?? 0) >= 2) {
-      const list3 = buckets.get(meta.key) ?? [];
-      list3.push({ hit, meta });
-      buckets.set(meta.key, list3);
-    } else {
-      rest.push(hit);
-    }
-  }
-  const fragmentGroups = [];
-  for (const [key, items] of buckets.entries()) {
-    const totalInGroup = fullGroupCounts.get(key) ?? items.length;
-    if (totalInGroup < 2) {
-      for (const item of items) rest.push(item.hit);
-      continue;
-    }
-    items.sort((a, b) => a.meta.startPage - b.meta.startPage || a.meta.endPage - b.meta.endPage || compareStrings(noteTitle(a.hit.note), noteTitle(b.hit.note)));
-    const first = items[0].meta;
-    const minStart = Math.min(...items.map((item) => item.meta.startPage));
-    const maxEnd = Math.max(...items.map((item) => item.meta.endPage));
-    const source = sourcesById.get(first.sourceId);
-    const ctxSuffix = first.contexts.length ? `:${first.contexts.join(",")}` : "";
-    const fragments = items.map((item) => item.hit);
-    fragmentGroups.push({
-      key,
-      disclosureKey: `frag:${domainId}:${first.sourceId}:${first.material}${ctxSuffix}`,
-      title: humanDocumentTitle(first.material, fragments),
-      sourceId: first.sourceId,
-      sourceTitle: source ? noteTitle(source) : null,
-      material: first.material,
-      pageSpan: `pp. ${minStart}\u2013${maxEnd}`,
-      fragments,
-      totalInGroup,
-      autoExpand: searching
-    });
-  }
-  working.sort((a, b) => compareHits(a, b, searching));
-  rest.sort((a, b) => compareHits(a, b, searching));
-  fragmentGroups.sort((a, b) => compareStrings(a.title, b.title) || compareStrings(a.material, b.material));
-  const rankedSearchItems = [];
-  if (searching) {
-    for (const hit of working) {
-      rankedSearchItems.push({ kind: "note", rank: hit.rank, label: noteTitle(hit.note), hit });
-    }
-    for (const hit of rest) {
-      rankedSearchItems.push({ kind: "note", rank: hit.rank, label: noteTitle(hit.note), hit });
-    }
-    for (const group of fragmentGroups) {
-      const bestRank = Math.min(...group.fragments.map((f) => f.rank));
-      rankedSearchItems.push({ kind: "group", rank: bestRank, label: group.title, group });
-    }
-    rankedSearchItems.sort((a, b) => a.rank - b.rank || compareStrings(a.label, b.label));
-  }
-  return {
-    working,
-    standalone: rest,
-    fragmentGroups,
-    rankedSearchItems,
-    totalNotes: hits.length
-  };
-}
-
 // src/designs/study-desk/atlas-notes.ts
 var INITIAL_STANDALONE_ROWS = 24;
 var INITIAL_SHELF_ENTRIES = 20;
@@ -54506,46 +54500,22 @@ var count2 = (amount, singular, pluralWord) => {
   if (pluralWord) return `${amount} ${amount === 1 ? singular : pluralWord}`;
   return singular.endsWith("shelf") ? `${amount} ${amount === 1 ? singular : `${singular.slice(0, -5)}shelves`}` : plural(amount, singular);
 };
-var byTitle3 = (a, b) => compareStrings(noteTitle(a), noteTitle(b)) || compareStrings(asText(a.id) ?? "", asText(b.id) ?? "");
 function buildDeskDomainIndex(host) {
   const { store } = host.plugin;
-  const notes = store.of("note");
-  const shelves = [...store.catalogues(), ...store.topicPacks()];
-  const catalog = readDomainCatalog(store);
-  const rank = domainRank(catalog);
-  const ids = new Set(catalog.map((row2) => row2.id));
-  for (const note of notes) ids.add(noteDomain(note));
-  for (const shelf of shelves) ids.add(asText(shelf.domain) ?? CROSS_DOMAIN);
-  const ordered = [...ids].sort((a, b) => rank(a) - rank(b) || compareStrings(a, b));
-  const sources = /* @__PURE__ */ new Map();
-  for (const source of store.sources()) {
-    const id = asText(source.id);
-    if (id) sources.set(id, source);
-  }
+  const base = buildDomainReadModel(store);
   const concepts = /* @__PURE__ */ new Map();
   for (const concept of store.of("concept")) {
     const id = asText(concept.id);
     if (id) concepts.set(id, concept);
   }
-  return {
-    notes,
-    domains: ordered.map((id) => ({
-      id,
-      title: domainLabel(catalog, id),
-      notes: notes.filter((note) => noteDomain(note) === id).sort(byTitle3),
-      shelves: shelves.filter((shelf) => (asText(shelf.domain) ?? CROSS_DOMAIN) === id).sort(byTitle3)
-    })),
-    sources,
-    concepts
-  };
+  return { ...base, concepts };
 }
 function shelfEntries(shelf) {
   return Array.isArray(shelf.entries) ? shelf.entries.filter(isRecord) : [];
 }
 function shelfCounts2(shelf) {
-  const rows2 = shelfEntries(shelf);
-  const distinct = new Set(rows2.map((row2) => asText(row2.source)).filter(Boolean)).size;
-  return `${count2(rows2.length, "ordered entry", "ordered entries")} \xB7 ${plural(distinct, "source")}`;
+  const { placements, distinctSources } = shelfCardinality(shelf);
+  return `${count2(placements, "ordered entry", "ordered entries")} \xB7 ${plural(distinctSources, "source")}`;
 }
 function textMatches(query, fields) {
   const words2 = foldCase(query).split(/\s+/).filter(Boolean);
@@ -55882,7 +55852,7 @@ function renderDeskGarden(view) {
     nextSlot.createEl("p", { cls: "sd-note", text: "Add a seed above whenever an idea keeps returning." });
   }
   const how = sideGroup(side, "How an idea grows");
-  for (const [step, title2, detail] of [
+  for (const [step, title, detail] of [
     ["1", "Growing", "Stays quiet here while you keep noticing links and examples."],
     ["2", "Review due", "Surfaces in Review when it is time to decide what it wants to become."],
     ["3", "Harvest candidate", "Ready to grow into a note, concept, or project when you approve it."]
@@ -55890,7 +55860,7 @@ function renderDeskGarden(view) {
     const item = how.createDiv({ cls: "sd-garden-step" });
     item.createSpan({ cls: "sd-garden-step-num", text: step });
     const copy = item.createDiv({ cls: "sd-row-copy" });
-    copy.createEl("strong", { text: title2 });
+    copy.createEl("strong", { text: title });
     copy.createDiv({ cls: "sd-row-facts", text: detail });
   }
   const inbox = sideGroup(side, "Not the inbox");
@@ -56093,7 +56063,7 @@ function todayItems(view) {
     );
     const kind = asString(deadline.kind);
     const label = asString(deadline.label);
-    const title2 = kind === "registration-window" ? label ?? asLabel(deadline) : asString(deadline.title) ?? label ?? asLabel(deadline);
+    const title = kind === "registration-window" ? label ?? asLabel(deadline) : asString(deadline.title) ?? label ?? asLabel(deadline);
     const startDate = asString(deadline.start_date);
     const endDate = asString(deadline.end_date);
     const date = endDate && startDate && endDate !== startDate ? `${startDate} \u2192 ${endDate}` : startDate ?? endDate ?? "Date pending";
@@ -56102,7 +56072,7 @@ function todayItems(view) {
     );
     const registrationDetail = registrationState && registrationState !== "registered" ? ` \xB7 ${registrationState}` : "";
     items.push({
-      title: title2,
+      title,
       detail: `${date}${registrationDetail}`,
       actionLabel: moduleId ? "Open module" : "",
       action: moduleId ? () => view.plugin.nav.openModule(
@@ -56491,14 +56461,14 @@ function readUnitRecord(record6, fallbackId) {
     knowledgeMap?.nodes
   ).map((node) => {
     const nodeId = asString(node.id);
-    const title2 = asString(node.title);
+    const title = asString(node.title);
     const summary = asText(node.summary);
-    if (!nodeId || !title2 || !summary) {
+    if (!nodeId || !title || !summary) {
       return null;
     }
     return {
       id: nodeId,
-      title: title2,
+      title,
       summary,
       buildsOn: asStrings(
         node.builds_on
@@ -56540,18 +56510,18 @@ function readMaterialOptions(value, unitId, selectionsValue) {
       if (asString(route2.unit_id) !== unitId) {
         continue;
       }
-      const title2 = asString(route2.title);
+      const title = asString(route2.title);
       const format = asString(route2.format);
       const angle = asText(route2.angle);
       const routeId = asString(route2.id);
-      if (!routeId || !title2 || !format || !angle) {
+      if (!routeId || !title || !format || !angle) {
         continue;
       }
       const sourceId = asString(route2.source_id) ?? asString(entry.source_id);
       const locator = asText(route2.locator);
       options.push({
         record: route2,
-        title: title2,
+        title,
         format,
         angle,
         covers: asStrings(route2.covers),
@@ -58638,10 +58608,10 @@ function renderModules(view, initial, query = "", onQuery) {
       ["Skills and job", tracks],
       ["Thesis and projects", projects]
     ];
-    for (const [title2, rows2] of groups) {
+    for (const [title, rows2] of groups) {
       if (!rows2.length) continue;
       const group = body.createDiv({ cls: "sd-sheet sd-module-list" });
-      group.createEl("h2", { cls: "sd-group-head", text: `${title2} \xB7 ${rows2.length}` });
+      group.createEl("h2", { cls: "sd-group-head", text: `${title} \xB7 ${rows2.length}` });
       append(group, rows2);
     }
     if (closed.length) {
@@ -59001,8 +58971,8 @@ function renderDeskNav(view) {
     enableButtonGroupKeyboardNavigation(shortcuts, "vertical");
     for (const { module: module2, unit, unitId, done, total, next } of work) {
       const item = shortcuts.createEl("button", { cls: "sd-nav-item sd-nav-shortcut", attr: { type: "button", "data-cover": coverOf(module2) } });
-      const title2 = `${moduleName(module2)} \xB7 ${unitLabel(unit, module2).title}`;
-      item.createSpan({ cls: "sd-nav-label", text: title2, attr: { title: title2 } });
+      const title = `${moduleName(module2)} \xB7 ${unitLabel(unit, module2).title}`;
+      item.createSpan({ cls: "sd-nav-label", text: title, attr: { title } });
       item.createSpan({ cls: "sd-nav-count", text: `${done}/${total}` });
       item.addEventListener("click", () => {
         void plugin.nav.openUnit(unitId, next?.id, (leaf) => setUnitMode(leaf, unitId, next ? "session" : "plan"));
@@ -59516,7 +59486,7 @@ function renderMaterialOverview(view, root, unit, options, synthesis, includeMen
       const card = nodes.createDiv({ cls: "los-knowledge-node" });
       card.createEl("h3", { text: node.title });
       card.createEl("p", { text: node.summary });
-      const dependencies = node.buildsOn.map((id) => titleById.get(id)).filter((title2) => Boolean(title2));
+      const dependencies = node.buildsOn.map((id) => titleById.get(id)).filter((title) => Boolean(title));
       if (dependencies.length) {
         card.createDiv({
           cls: "los-micro",
@@ -61237,7 +61207,7 @@ var MaterialComparisonModal = class extends import_obsidian11.Modal {
             const source = option.sourceId ? this.options.renderer.sourceRecord?.(option.sourceId) ?? null : null;
             const detail = row2.createDiv({ cls: "los-material-list-detail" });
             renderRouteCard(detail, option, source, { ...this.deps, unitId: owner.id }, {
-              coverage: option.covers.map((id) => owner.knowledgeNodes.find((node) => node.id === id)?.title).filter((title2) => Boolean(title2)),
+              coverage: option.covers.map((id) => owner.knowledgeNodes.find((node) => node.id === id)?.title).filter((title) => Boolean(title)),
               actions: (actions) => {
                 if (owner.id === this.options.unit.id) this.renderChoose(actions, option);
                 else button(actions, "Go to lecture", () => {
@@ -61854,7 +61824,7 @@ function placementKey(resource, route2) {
   return route2?.routeId ?? asString(resource.record.route_id) ?? `${resource.sourceId ?? ""}\0${resource.locator ?? ""}\0${resource.label}`;
 }
 function buildLectureMaterials(inputs) {
-  const { stages, options, routeOf, roleOf: roleOf2, sourceTypeOf: sourceTypeOf2 } = inputs;
+  const { stages, options, routeOf, roleOf, sourceTypeOf: sourceTypeOf2 } = inputs;
   const drafts = /* @__PURE__ */ new Map();
   let order = 0;
   stages.forEach((stage, index) => {
@@ -61902,7 +61872,7 @@ function buildLectureMaterials(inputs) {
       format: lower(asString(route2?.record.format) ?? asString(first?.record.format)),
       depth: lower(asString(route2?.record.depth) ?? asString(first?.record.depth)),
       scope: lower(asString(route2?.record.scope) ?? asString(first?.record.scope)),
-      role: lower(draft.sourceId ? roleOf2(draft.sourceId) : null),
+      role: lower(draft.sourceId ? roleOf(draft.sourceId) : null),
       sourceType: lower(draft.sourceId ? sourceTypeOf2(draft.sourceId) : null),
       kind: lower(first?.kind),
       triages: draft.triages,
@@ -62133,9 +62103,9 @@ function namesOf(materials) {
   if (titles.length <= 2) return titles.join(" and ");
   return `${titles.slice(0, 2).join(", ")} and ${titles.length - 2} more`;
 }
-function shortTitle(title2) {
-  const cut = title2.split(/\s+[—–]\s+|:\s+|\s+\(/)[0]?.trim();
-  return cut || title2;
+function shortTitle(title) {
+  const cut = title.split(/\s+[—–]\s+|:\s+|\s+\(/)[0]?.trim();
+  return cut || title;
 }
 var FILE_NAME = /\.(?:pdf|tex|md|html?|ipynb|py|txt|epub|djvu|zip)(?=$|[\s,;:)])/i;
 function shortLocator(locator) {
@@ -63058,15 +63028,15 @@ function renderSessionMaterials(parent, context, current, links) {
   const split = splitStage(context.materials, context.durable, stage);
   const also = split.required.filter((material) => !isCurrent(material, stage.id, current));
   if (also.length) {
-    const title3 = parent.createDiv({ cls: "sd-section-title" });
-    title3.createEl("h2", { cls: "sd-heading", text: current ? "Also required" : "Required for this stage" });
-    title3.createSpan({ cls: "sd-row-facts", text: current ? `${also.length} more this stage asks for` : plural(also.length, "material") });
+    const title2 = parent.createDiv({ cls: "sd-section-title" });
+    title2.createEl("h2", { cls: "sd-heading", text: current ? "Also required" : "Required for this stage" });
+    title2.createSpan({ cls: "sd-row-facts", text: current ? `${also.length} more this stage asks for` : plural(also.length, "material") });
     rows(parent, also, row2);
   }
   const head = parent.createDiv({ cls: "sd-section-head" });
-  const title2 = head.createDiv({ cls: "sd-section-title" });
-  title2.createEl("h2", { cls: "sd-heading", text: "If you get stuck" });
-  title2.createSpan({
+  const title = head.createDiv({ cls: "sd-section-title" });
+  title.createEl("h2", { cls: "sd-heading", text: "If you get stuck" });
+  title.createSpan({
     cls: "sd-row-facts",
     text: split.helps.length ? `${split.helps.length} that ${split.helps.length === 1 ? "helps" : "help"}, by what they are for` : "Nothing else is placed to help with this stage"
   });
@@ -63376,8 +63346,8 @@ function renderPlanSide(layout, context) {
   if (concepts.length) {
     const group = sideGroup(side, "Concepts in this lecture");
     const chips = group.createDiv({ cls: "sd-concept-chips" });
-    for (const { id, title: title2 } of concepts) {
-      button(chips, title2, () => nav.openAtlas({ concept: id, module: unit.moduleId, lens: "prerequisites" }), "quiet").addClass("sd-concept-chip");
+    for (const { id, title } of concepts) {
+      button(chips, title, () => nav.openAtlas({ concept: id, module: unit.moduleId, lens: "prerequisites" }), "quiet").addClass("sd-concept-chip");
     }
     textLink(group, "Open module map in Atlas", () => nav.openAtlas({ concept: null, module: unit.moduleId, lens: "prerequisites" }));
   }
@@ -63629,9 +63599,9 @@ function drawDesignScreen(plugin, key, host) {
 // src/features/atlas/board-preview.ts
 var import_obsidian12 = require("obsidian");
 var BoardRefreshModal = class extends import_obsidian12.Modal {
-  constructor(app, title2, preview, apply) {
+  constructor(app, title, preview, apply) {
     super(app);
-    this.title = title2;
+    this.title = title;
     this.preview = preview;
     this.apply = apply;
   }
@@ -63675,9 +63645,9 @@ var BoardRefreshModal = class extends import_obsidian12.Modal {
   }
 };
 var BoardReconcileModal = class extends import_obsidian12.Modal {
-  constructor(app, title2, preview, apply) {
+  constructor(app, title, preview, apply) {
     super(app);
-    this.title = title2;
+    this.title = title;
     this.preview = preview;
     this.apply = apply;
   }
@@ -64950,12 +64920,12 @@ var BoundaryView = class extends import_obsidian15.ItemView {
         const evidence2 = row2.createDiv({ cls: "los-masters-evidence" });
         const leftTitle = sourceTitle.get(pair.left_candidate_source_id) || pair.left_candidate_source_id;
         const rightTitle = sourceTitle.get(pair.right_candidate_source_id) || pair.right_candidate_source_id;
-        for (const [side, title2] of [
+        for (const [side, title] of [
           [pair.evidence.left, leftTitle],
           [pair.evidence.right, rightTitle]
         ]) {
           const list3 = evidence2.createDiv({ cls: "los-masters-evidence-side" });
-          list3.createEl("strong", { text: `${title2} evidence` });
+          list3.createEl("strong", { text: `${title} evidence` });
           for (const item of side) {
             list3.createDiv({
               cls: "los-micro",
@@ -65185,14 +65155,14 @@ var GardenView = class extends import_obsidian17.ItemView {
     editor.addEventListener(
       "input",
       () => {
-        this.plugin.setGardenDraft(title2.value, editor.value);
+        this.plugin.setGardenDraft(title.value, editor.value);
         syncAddState();
       }
     );
     const actions = composer.createDiv({
       cls: "los-actions los-garden-composer-actions"
     });
-    const title2 = actions.createEl(
+    const title = actions.createEl(
       "input",
       {
         cls: "los-garden-seed-title",
@@ -65203,11 +65173,11 @@ var GardenView = class extends import_obsidian17.ItemView {
         }
       }
     );
-    title2.value = this.seedTitle;
-    title2.addEventListener(
+    title.value = this.seedTitle;
+    title.addEventListener(
       "input",
       () => {
-        this.plugin.setGardenDraft(title2.value, editor.value);
+        this.plugin.setGardenDraft(title.value, editor.value);
         syncAddState();
       }
     );
@@ -65233,7 +65203,7 @@ var GardenView = class extends import_obsidian17.ItemView {
       return;
     }
     const text5 = this.seedText;
-    const title2 = this.seedTitle.trim();
+    const title = this.seedTitle.trim();
     if (!text5.trim()) {
       new import_obsidian17.Notice(
         "Write something before adding the seed."
@@ -65246,10 +65216,10 @@ var GardenView = class extends import_obsidian17.ItemView {
       await this.plugin.mutate(
         () => this.plugin.gateway.createGardenSeed(
           text5,
-          title2
+          title
         )
       );
-      this.plugin.clearGardenDraft({ title: title2, text: text5 });
+      this.plugin.clearGardenDraft({ title, text: text5 });
       new import_obsidian17.Notice("Garden seed added.");
     } catch (error) {
       new import_obsidian17.Notice(errorMessage(error));
@@ -65864,8 +65834,8 @@ function renderSourceDetail(view, detail, record6) {
   if (knownLinks.length) {
     const links = disclosure(detail, `Known links (${knownLinks.length})`);
     for (const [label, address] of knownLinks) {
-      const title2 = typeof titles[label] === "string" ? titles[label] : label;
-      button(links, title2, () => view.plugin.openResource({ url: address }), "info");
+      const title = typeof titles[label] === "string" ? titles[label] : label;
+      button(links, title, () => view.plugin.openResource({ url: address }), "info");
     }
   }
   const memberships = view.shelfIndex().get(
@@ -66244,11 +66214,11 @@ function renderCataloguePage(view, root) {
     catalogue
   );
 }
-function renderOrderedCollection(view, detail, collection, title2) {
+function renderOrderedCollection(view, detail, collection, title) {
   const entries2 = collection.entries;
   const wrap = section(
     detail,
-    `${title2} (${entries2.length})`,
+    `${title} (${entries2.length})`,
     "The order and grouping shown here come directly from the canonical collection."
   );
   if (!entries2.length) {
@@ -66335,11 +66305,11 @@ function renderLegacyList(view, root) {
     "quiet"
   );
   back.addClass("los-route-back");
-  const title2 = `${view.recordType.charAt(0).toUpperCase()}${view.recordType.slice(1)} records`;
+  const title = `${view.recordType.charAt(0).toUpperCase()}${view.recordType.slice(1)} records`;
   pageHeader(
     root,
     "Compatibility view",
-    title2,
+    title,
     view.domain ? `Domain: ${view.domain}` : "Legacy record families remain reachable until their migration gate closes."
   );
   const input = root.createEl(
@@ -66897,7 +66867,7 @@ function titleOf(record6) {
   if (!record6) return "Unknown";
   return asText(record6.title) ?? asString(record6.id) ?? "Unknown";
 }
-function byTitle4(left, right) {
+function byTitle3(left, right) {
   return compareStrings(titleOf(left), titleOf(right));
 }
 function hostOf(url) {
@@ -66968,7 +66938,7 @@ function buildIndex(store) {
   const unfiled = [];
   const claimedMaterial = /* @__PURE__ */ new Set();
   const materialParents = /* @__PURE__ */ new Set();
-  for (const source of store.sources().slice().sort(byTitle4)) {
+  for (const source of store.sources().slice().sort(byTitle3)) {
     const id = asString(source.id);
     if (!id) continue;
     typeOf.set(id, sourceTypeOf(source));
@@ -66996,7 +66966,7 @@ function buildIndex(store) {
   }
   const modulesByGroup = /* @__PURE__ */ new Map();
   const ungroupedModules = [];
-  for (const module2 of store.modules().slice().sort(byTitle4)) {
+  for (const module2 of store.modules().slice().sort(byTitle3)) {
     const own = asStrings(module2.thematic_group_ids).filter((groupId) => groupById.has(groupId));
     if (own.length) {
       for (const groupId of own) push2(modulesByGroup, groupId, module2);
@@ -67355,11 +67325,11 @@ function folderAt(context, path) {
 function domainFolder(context, groupId, rest, full) {
   const { index } = context;
   const group = index.groupById.get(groupId) ?? null;
-  const title2 = group ? titleOf(group) : groupId;
+  const title = group ? titleOf(group) : groupId;
   if (!rest.length) {
     return folder({
       path: full,
-      name: title2,
+      name: title,
       icon: "folder-open",
       kindLabel: "Domain",
       description: asText(group?.description) ?? "",
@@ -67375,7 +67345,7 @@ function domainFolder(context, groupId, rest, full) {
         name: "Modules",
         icon: "graduation-cap",
         kindLabel: "Folder",
-        description: `What ${title2} is taught as. Each module holds only the sources actually routed to it.`,
+        description: `What ${title} is taught as. Each module holds only the sources actually routed to it.`,
         entries: modulesInGroup(index, groupId).map((module2) => moduleEntry(context, module2))
       });
     }
@@ -67390,7 +67360,7 @@ function domainFolder(context, groupId, rest, full) {
         name: definition2.label,
         icon: definition2.icon,
         kindLabel: "Folder",
-        description: `${definition2.label} in ${title2}.`,
+        description: `${definition2.label} in ${title}.`,
         entries: sourcesInGroup(index, groupId).filter((source) => typeIdOf(index, source) === value).map((source) => sourceEntry(context, source))
       });
     }
@@ -67503,7 +67473,7 @@ function shelfFolder(context, shelf, rest, full) {
   const prefix = isPacks ? "pack" : "catalogue";
   const iconName = isPacks ? "notebook-tabs" : "library-big";
   if (!rest.length) {
-    const shelves = (isPacks ? store.topicPacks() : store.catalogues()).slice().sort(byTitle4);
+    const shelves = (isPacks ? store.topicPacks() : store.catalogues()).slice().sort(byTitle3);
     return folder({
       path: full,
       name: isPacks ? "Curated Packs" : "Catalogues",
@@ -67647,9 +67617,9 @@ function renderSidebar(view, parent, root) {
     cls: "los-finder-sidebar",
     attr: { role: "navigation", "aria-label": "Library places" }
   });
-  const group = (title2) => {
+  const group = (title) => {
     const wrap = sidebar.createDiv({ cls: "los-finder-places" });
-    wrap.createEl("h3", { cls: "los-finder-places-title", text: title2 });
+    wrap.createEl("h3", { cls: "los-finder-places-title", text: title });
     return wrap.createDiv({ cls: "los-finder-places-list" });
   };
   const favourites = group("Favourites");
@@ -67682,9 +67652,9 @@ function renderSidebar(view, parent, root) {
     ["Domains", root.entries.filter((entry) => entry.kind === "domain")],
     ["Shelves", root.entries.filter((entry) => entry.kind === "shelf")]
   ];
-  for (const [title2, entries2] of sections) {
+  for (const [title, entries2] of sections) {
     if (!entries2.length) continue;
-    const list3 = group(title2);
+    const list3 = group(title);
     for (const entry of entries2) {
       renderPlace(list3, {
         label: entry.name,
@@ -68859,8 +68829,8 @@ var LibraryView = class extends import_obsidian19.ItemView {
   renderCataloguePage(root) {
     renderCataloguePage(this, root);
   }
-  renderOrderedCollection(detail, collection, title2) {
-    renderOrderedCollection(this, detail, collection, title2);
+  renderOrderedCollection(detail, collection, title) {
+    renderOrderedCollection(this, detail, collection, title);
   }
   renderLegacyList(root) {
     renderLegacyList(this, root);
@@ -69589,8 +69559,8 @@ var ProgramView = class extends import_obsidian22.ItemView {
       return "LearningOS \xB7 Planning";
     }
     const program = id ? this.plugin.store.get(id) : null;
-    const title2 = typeof program?.title === "string" ? program.title : "Learn";
-    return `LearningOS \xB7 ${title2}`;
+    const title = typeof program?.title === "string" ? program.title : "Learn";
+    return `LearningOS \xB7 ${title}`;
   }
   async setState(state = {}) {
     if (typeof state.programId === "string") {
@@ -69678,11 +69648,11 @@ var ProgramView = class extends import_obsidian22.ItemView {
       }
     });
     enableButtonGroupKeyboardNavigation(tabs);
-    for (const [areaId, title2] of LEARN_AREAS) {
+    for (const [areaId, title] of LEARN_AREAS) {
       const active = areaId === program.id;
       const tab = button(
         tabs,
-        title2,
+        title,
         () => this.plugin.nav.openLearn(areaId),
         active ? "cta" : "quiet"
       );
@@ -69742,7 +69712,7 @@ var ProgramView = class extends import_obsidian22.ItemView {
       const copy = row2.createDiv({
         cls: "los-learning-copy"
       });
-      const title2 = button(
+      const title = button(
         copy,
         projectedExcerpt(
           module2.title,
@@ -69753,7 +69723,7 @@ var ProgramView = class extends import_obsidian22.ItemView {
         ),
         "row"
       );
-      title2.addClass("los-learning-title");
+      title.addClass("los-learning-title");
       if (program.id === "program-job") {
         badge(copy, "Job", "role");
       }
@@ -69880,7 +69850,7 @@ var ProgramView = class extends import_obsidian22.ItemView {
       cls: "los-muted",
       text: "Destination: Inbox. For a thought you want to keep developing, use Garden; for study notes, use Add note in the unit."
     });
-    const title2 = textPanel.createEl("input", {
+    const title = textPanel.createEl("input", {
       cls: "los-search los-capture-title",
       attr: {
         type: "text",
@@ -69896,7 +69866,7 @@ var ProgramView = class extends import_obsidian22.ItemView {
       }
     });
     const draft = this.plugin.getInboxDraft();
-    title2.value = draft.title || "";
+    title.value = draft.title || "";
     editor.value = draft.text || "";
     const status = textPanel.createDiv({
       cls: "los-draft-status",
@@ -69918,7 +69888,7 @@ var ProgramView = class extends import_obsidian22.ItemView {
           return;
         }
         const captured = {
-          title: title2.value.trim(),
+          title: title.value.trim(),
           text: text5
         };
         void this.capture(
@@ -69930,7 +69900,7 @@ var ProgramView = class extends import_obsidian22.ItemView {
             this.plugin.clearInboxDraft(captured);
             const draft2 = this.plugin.getInboxDraft();
             editor.value = draft2.text;
-            title2.value = draft2.title;
+            title.value = draft2.title;
           },
           "Text captured to Inbox. It is awaiting routing."
         );
@@ -69946,10 +69916,10 @@ var ProgramView = class extends import_obsidian22.ItemView {
     };
     const syncDraft = () => {
       const hasDraft = Boolean(
-        title2.value || editor.value
+        title.value || editor.value
       );
       this.plugin.setInboxDraft(
-        title2.value,
+        title.value,
         editor.value
       );
       updateCaptureButtonState();
@@ -69961,7 +69931,7 @@ var ProgramView = class extends import_obsidian22.ItemView {
         hasDraft
       );
     };
-    title2.addEventListener(
+    title.addEventListener(
       "input",
       syncDraft
     );
@@ -69971,11 +69941,11 @@ var ProgramView = class extends import_obsidian22.ItemView {
     );
     updateCaptureButtonState();
     status.setText(
-      title2.value || editor.value ? "Draft kept locally until capture." : "Nothing entered yet."
+      title.value || editor.value ? "Draft kept locally until capture." : "Nothing entered yet."
     );
     status.toggleClass(
       "is-dirty",
-      Boolean(title2.value || editor.value)
+      Boolean(title.value || editor.value)
     );
     const filePanel = form.createDiv({
       cls: "los-capture-panel"
@@ -70389,10 +70359,10 @@ ${row2.text.trim()}`).join("\n\n");
       expectedRevisions: saved?.expectedRevisions ?? {}
     };
   }
-  setUnitNote(unitId, title2, text5, expectedRevisions = {}, recoveredStages = {}) {
-    if (!title2.trim() && !text5.trim()) delete this.settings.uiDrafts.unitNotes[unitId];
+  setUnitNote(unitId, title, text5, expectedRevisions = {}, recoveredStages = {}) {
+    if (!title.trim() && !text5.trim()) delete this.settings.uiDrafts.unitNotes[unitId];
     else this.settings.uiDrafts.unitNotes[unitId] = {
-      title: title2,
+      title,
       text: text5,
       expectedRevisions: { ...expectedRevisions },
       recoveredStages: { ...recoveredStages }
@@ -70485,8 +70455,8 @@ ${row2.text.trim()}`).join("\n\n");
   getInbox() {
     return { ...this.settings.uiDrafts.inbox };
   }
-  setInbox(title2, text5) {
-    this.settings.uiDrafts.inbox = { title: title2, text: text5 };
+  setInbox(title, text5) {
+    this.settings.uiDrafts.inbox = { title, text: text5 };
     this.scheduleSave();
   }
   /**
@@ -70503,8 +70473,8 @@ ${row2.text.trim()}`).join("\n\n");
   getGarden() {
     return { ...this.settings.uiDrafts.garden };
   }
-  setGarden(title2, text5) {
-    this.settings.uiDrafts.garden = { title: title2, text: text5 };
+  setGarden(title, text5) {
+    this.settings.uiDrafts.garden = { title, text: text5 };
     this.scheduleSave();
   }
   clearGarden(match = null) {
@@ -71574,7 +71544,7 @@ function findUnambiguousLegacyAbilityDraftId(drafts, envelope, recordCreatedAt, 
 function clearDraftsOwnedBy(drafts, envelope, draftOwner = null, recordCreatedAt = null, onDiagnostic) {
   const payload = envelope.payload;
   const text5 = typeof payload.text === "string" ? payload.text : null;
-  const title2 = typeof payload.title === "string" ? payload.title : "";
+  const title = typeof payload.title === "string" ? payload.title : "";
   if (envelope.capability === "learner.ability-observation.append" || envelope.capability === "ability.candidate.append") {
     if (!draftOwner) {
       const legacyId = findUnambiguousLegacyAbilityDraftId(drafts, envelope, recordCreatedAt, onDiagnostic);
@@ -71616,14 +71586,14 @@ function clearDraftsOwnedBy(drafts, envelope, draftOwner = null, recordCreatedAt
   }
   if (envelope.capability === "capture.create") {
     if (text5 === null) return;
-    if (sameComposerDraft(drafts.inbox, { title: title2, text: text5 })) {
+    if (sameComposerDraft(drafts.inbox, { title, text: text5 })) {
       drafts.inbox = { title: "", text: "" };
     }
     return;
   }
   if (envelope.capability === "garden.seed.create") {
     if (text5 === null) return;
-    if (sameComposerDraft(drafts.garden, { title: title2, text: text5 })) {
+    if (sameComposerDraft(drafts.garden, { title, text: text5 })) {
       drafts.garden = { title: "", text: "" };
     }
     return;
@@ -71632,7 +71602,7 @@ function clearDraftsOwnedBy(drafts, envelope, draftOwner = null, recordCreatedAt
     const unitId = typeof payload.unit_id === "string" ? payload.unit_id : "";
     if (!unitId) return;
     const draft = drafts.unitNotes?.[unitId];
-    const trimmedTitle = title2.trim();
+    const trimmedTitle = title.trim();
     const matches3 = draft && draft.text === text5 && String(draft.title || "").trim() === trimmedTitle;
     if (matches3 && drafts.unitNotes) {
       delete drafts.unitNotes[unitId];
@@ -71809,7 +71779,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:3311dc8a9fc4eca67378d3aed7010e71e259175548a230c7f73970777f3830b5" : "unavailable";
+  return true ? "sha256:0242e6d76a9e2413f10d27dbbb80b03e0bd2cebafcdccfda3f2acc6537404139" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;
@@ -72680,13 +72650,13 @@ Last response: ${result.error.message}`,
     );
   }
   async saveUnitNote(unitId, {
-    title: title2 = "",
+    title = "",
     text: text5,
     stageIds: stageIds2 = [],
     filePaths = []
   }, expectedRevisions = {}) {
     const payload = { unit_id: unitId, text: text5 };
-    if (String(title2).trim()) payload.title = String(title2).trim();
+    if (String(title).trim()) payload.title = String(title).trim();
     if (stageIds2.length) payload.stage_id = [...stageIds2];
     if (filePaths.length) {
       payload.attachment = [...filePaths];
@@ -72723,10 +72693,10 @@ Last response: ${result.error.message}`,
       ...resourceId ? { resource_id: resourceId } : {}
     }, { expectedRevisions });
   }
-  detour(unitId, stageId, title2, classification = "required-now", expectedRevisions = {}) {
+  detour(unitId, stageId, title, classification = "required-now", expectedRevisions = {}) {
     return this.capability(
       "detour.create",
-      { unit_id: unitId, stage_id: stageId, title: title2, classification },
+      { unit_id: unitId, stage_id: stageId, title, classification },
       { expectedRevisions }
     );
   }
@@ -72745,9 +72715,9 @@ Last response: ${result.error.message}`,
     if (label) payload.label = label;
     return this.capability("stage.attachment.add", payload, { expectedRevisions });
   }
-  captureText(text5, title2 = "") {
+  captureText(text5, title = "") {
     const payload = { text: text5 };
-    if (title2) payload.title = title2;
+    if (title) payload.title = title;
     return this.capability("capture.create", payload);
   }
   async captureFile(filePath) {
@@ -72756,9 +72726,9 @@ Last response: ${result.error.message}`,
       file_sha256: await fileSha256(filePath)
     });
   }
-  createGardenSeed(text5, title2 = "") {
+  createGardenSeed(text5, title = "") {
     const payload = { text: text5 };
-    if (title2.trim()) payload.title = title2.trim();
+    if (title.trim()) payload.title = title.trim();
     return this.capability(
       "garden.seed.create",
       payload
@@ -73096,8 +73066,8 @@ Last response: ${result.error.message}`,
    * "the standard" and "what the Create dialog offers" cannot drift apart.
    * No snapshot guard: this reads no repository file and writes nothing.
    */
-  planTemplate(profile, title2, ids = {}) {
-    const args = ["plan-template", profile, "--title", title2, "--json"];
+  planTemplate(profile, title, ids = {}) {
+    const args = ["plan-template", profile, "--title", title, "--json"];
     if (ids.unitId) args.push("--unit-id", ids.unitId);
     if (ids.moduleId) args.push("--module-id", ids.moduleId);
     return this.call(args);
@@ -73266,9 +73236,9 @@ function explicitAiContext(plugin, context = {}) {
 }
 
 // src/features/review/detail.ts
-function part(parent, title2) {
+function part(parent, title) {
   const block2 = parent.createDiv({ cls: "los-review-part" });
-  block2.createEl("h3", { text: title2 });
+  block2.createEl("h3", { text: title });
   return block2;
 }
 function rule(parent) {
@@ -74168,11 +74138,11 @@ var DiagnosticsView = class extends import_obsidian24.ItemView {
       this.renderOperations(root);
       return;
     }
-    const [glyph, title2, detail] = this.state();
+    const [glyph, title, detail] = this.state();
     const status = root.createDiv({ cls: "los-diagnostic-status" });
     status.createSpan({ cls: "los-diagnostic-glyph", text: glyph });
     const copy = status.createDiv();
-    copy.createEl("strong", { text: title2 });
+    copy.createEl("strong", { text: title });
     copy.createDiv({ cls: "los-micro", text: detail });
     this.renderGatewayRecovery(root);
     const pagesCard = root.createDiv({ cls: "los-diagnostic-pages" });
@@ -75017,7 +74987,7 @@ function renderStageContext(view, center, unit, studyMap, stage) {
     if (!detourId) {
       continue;
     }
-    const title2 = asString(detour.title) ?? "Prerequisite detour";
+    const title = asString(detour.title) ?? "Prerequisite detour";
     const classification = asString(
       detour.classification
     ) ?? "required-now";
@@ -75028,7 +74998,7 @@ function renderStageContext(view, center, unit, studyMap, stage) {
       text: "Open prerequisite detour"
     });
     row2.createEl("p", {
-      text: `${title2} \xB7 ${classification} \xB7 returns here`
+      text: `${title} \xB7 ${classification} \xB7 returns here`
     });
     button(
       row2,
@@ -75550,8 +75520,8 @@ var GlobalSearchModal = class extends import_obsidian27.Modal {
   matchedAlias(candidate2) {
     const words2 = foldCase(this.query).trim().split(/\s+/).filter(Boolean);
     if (!words2.length || !candidate2.aliases.length) return null;
-    const title2 = foldCase(candidate2.title);
-    if (words2.every((word) => title2.includes(word))) return null;
+    const title = foldCase(candidate2.title);
+    if (words2.every((word) => title.includes(word))) return null;
     for (const alias of candidate2.aliases) {
       const folded = foldCase(alias);
       if (words2.some((word) => folded.includes(word))) return alias;
@@ -75651,11 +75621,11 @@ var GlobalSearchModal = class extends import_obsidian27.Modal {
     const needle = foldCase(this.query).trim();
     const rankOf = (candidate2) => {
       if (!needle) return 3;
-      const title2 = foldCase(candidate2.title);
-      if (title2 === needle) return 0;
-      if (title2.startsWith(needle)) return 1;
+      const title = foldCase(candidate2.title);
+      if (title === needle) return 0;
+      if (title.startsWith(needle)) return 1;
       if (candidate2.aliases.some((alias) => foldCase(alias) === needle)) return 1;
-      if (title2.includes(needle)) return 2;
+      if (title.includes(needle)) return 2;
       return 3;
     };
     return this.candidates().filter((candidate2) => this.filter === "all" || candidate2.kind === this.filter).filter((candidate2) => this.matches(candidate2)).sort((left, right) => rankOf(left) - rankOf(right) || compareStrings(left.title, right.title));
@@ -79684,8 +79654,8 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
   getUnitNoteDraft(unitId, stages = []) {
     return this.drafts.getUnitNote(unitId, stages);
   }
-  setUnitNoteDraft(unitId, title2, text5, expectedRevisions = {}, recoveredStages = {}) {
-    this.drafts.setUnitNote(unitId, title2, text5, expectedRevisions, recoveredStages);
+  setUnitNoteDraft(unitId, title, text5, expectedRevisions = {}, recoveredStages = {}) {
+    this.drafts.setUnitNote(unitId, title, text5, expectedRevisions, recoveredStages);
   }
   clearUnitNoteDraft(unitId, recoveredStages = {}, match = null) {
     this.drafts.clearUnitNote(unitId, recoveredStages, match);
@@ -79716,8 +79686,8 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
   getInboxDraft() {
     return this.drafts.getInbox();
   }
-  setInboxDraft(title2, text5) {
-    this.drafts.setInbox(title2, text5);
+  setInboxDraft(title, text5) {
+    this.drafts.setInbox(title, text5);
   }
   clearInboxDraft(match = null) {
     this.drafts.clearInbox(match);
@@ -79725,8 +79695,8 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
   getGardenDraft() {
     return this.drafts.getGarden();
   }
-  setGardenDraft(title2, text5) {
-    this.drafts.setGarden(title2, text5);
+  setGardenDraft(title, text5) {
+    this.drafts.setGarden(title, text5);
   }
   clearGardenDraft(match = null) {
     this.drafts.clearGarden(match);
