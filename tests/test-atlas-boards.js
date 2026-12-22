@@ -2773,3 +2773,102 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
     }
   })().catch((err) => { console.error(err); process.exit(1); });
 }
+
+// Track 3-II (8): Manually customized Canvas geometry and user-authored notes survive
+// a topics[0] Global reflow and overlapping Domain addition.
+{
+  const { extractTemplateGeometry } = load('src/features/atlas/board-merge.ts');
+  const beforeGlobal = {
+    nodes: [
+      { id: 'los-group-domain-mathematics', type: 'group', label: 'Mathematics', x: 0, y: 0, width: 400, height: 240 },
+      { id: 'los-concept-concept-a', type: 'text', text: 'A', x: 40, y: 40, width: 320, height: 160 },
+      { id: 'los-group-domain-machine-learning', type: 'group', label: 'Machine learning', x: 500, y: 0, width: 400, height: 240 },
+      { id: 'los-concept-concept-b', type: 'text', text: 'B', x: 540, y: 40, width: 320, height: 160 },
+    ],
+    edges: [],
+  };
+  // User manually rearranged concept-a far away from all groups and added a user study note.
+  const workingGlobal = structuredClone(beforeGlobal);
+  workingGlobal.nodes[1].x = 2000;
+  workingGlobal.nodes[1].y = 900;
+  workingGlobal.nodes.push({ id: 'user-study-note-1', type: 'text', text: 'My layout note', x: 2400, y: 900, width: 260, height: 120 });
+
+  // topics[0] promotes concept-b into mathematics and shifts concept-a template coordinates.
+  const afterGlobal = {
+    nodes: [
+      { id: 'los-group-domain-mathematics', type: 'group', label: 'Mathematics', x: 0, y: 0, width: 400, height: 440 },
+      { id: 'los-concept-concept-a', type: 'text', text: 'A', x: 40, y: 40, width: 320, height: 160 },
+      { id: 'los-concept-concept-b', type: 'text', text: 'B', x: 40, y: 240, width: 320, height: 160 },
+      { id: 'los-group-domain-machine-learning', type: 'group', label: 'Machine learning', x: 500, y: 0, width: 400, height: 240 },
+    ],
+    edges: [],
+  };
+  const merged = mergeBoards(
+    beforeGlobal.nodes.map((n) => n.id),
+    workingGlobal,
+    afterGlobal,
+    extractTemplateGeometry(beforeGlobal),
+  );
+  assert.equal(merged.ok, true);
+  assert.equal(merged.layoutConflicts.length, 0);
+  const mergedNodes = new Map(merged.canvas.nodes.map((n) => [n.id, n]));
+  assert.deepEqual(
+    { x: mergedNodes.get('los-concept-concept-a').x, y: mergedNodes.get('los-concept-concept-a').y },
+    { x: 2000, y: 900 },
+    'manually moved Global card must keep its working geometry across Track 3-II reflow',
+  );
+  assert.deepEqual(
+    { x: mergedNodes.get('los-concept-concept-b').x, y: mergedNodes.get('los-concept-concept-b').y },
+    { x: 40, y: 240 },
+    'untouched Global card must follow its promoted topics[0] group placement',
+  );
+  assert.equal(mergedNodes.get('user-study-note-1').x, 2400, 'user-authored card survives verbatim');
+  assert.equal(merged.canvas.nodes.filter((n) => n.id === 'los-concept-concept-a').length, 1);
+  assert.equal(merged.canvas.nodes.filter((n) => n.id === 'los-concept-concept-b').length, 1);
+}
+
+// Track 3-II (9): Partially edited working board discloses layoutConflicts without moving
+// protected user cards, whereas an unedited working board merges with zero conflicts.
+{
+  const { extractTemplateGeometry } = load('src/features/atlas/board-merge.ts');
+  const beforeGlobal = {
+    nodes: [
+      { id: 'los-group-domain-cross-domain', type: 'group', label: 'Across domains', x: 0, y: 0, width: 400, height: 240 },
+      { id: 'los-concept-concept-rescue', type: 'text', text: 'Rescue', x: 40, y: 40, width: 320, height: 160 },
+      { id: 'los-group-domain-mathematics', type: 'group', label: 'Mathematics', x: 500, y: 0, width: 400, height: 240 },
+      { id: 'los-concept-concept-math', type: 'text', text: 'Math', x: 540, y: 40, width: 320, height: 160 },
+    ],
+    edges: [],
+  };
+  const afterGlobal = {
+    nodes: [
+      { id: 'los-group-domain-mathematics', type: 'group', label: 'Mathematics', x: 0, y: 0, width: 400, height: 440 },
+      { id: 'los-concept-concept-math', type: 'text', text: 'Math', x: 40, y: 40, width: 320, height: 160 },
+      { id: 'los-concept-concept-rescue', type: 'text', text: 'Rescue', x: 40, y: 240, width: 320, height: 160 },
+    ],
+    edges: [],
+  };
+  const prevManaged = beforeGlobal.nodes.map((n) => n.id);
+  const prevGeo = extractTemplateGeometry(beforeGlobal);
+
+  // Clean unedited working board -> 0 conflicts.
+  const cleanMerge = mergeBoards(prevManaged, structuredClone(beforeGlobal), afterGlobal, prevGeo);
+  assert.equal(cleanMerge.ok, true);
+  assert.equal(cleanMerge.layoutConflicts.length, 0, 'unedited working board merges cleanly with zero conflicts');
+
+  // Partially edited working board with a user card sitting where the reflowed card lands -> conflict disclosed, card unmoved.
+  const partialWorking = structuredClone(beforeGlobal);
+  partialWorking.nodes.push({ id: 'user-panel-1', type: 'text', text: 'User zone', x: 20, y: 220, width: 360, height: 200 });
+  const partialMerge = mergeBoards(prevManaged, partialWorking, afterGlobal, prevGeo);
+  assert.equal(partialMerge.ok, true);
+  assert.ok(
+    partialMerge.layoutConflicts.some((c) => c.protectedId === 'user-panel-1' && c.generatedId === 'los-concept-concept-rescue'),
+    'partially edited working board must disclose overlap between protected user card and reflowed card',
+  );
+  const protectedUserCard = partialMerge.canvas.nodes.find((n) => n.id === 'user-panel-1');
+  assert.deepEqual(
+    { x: protectedUserCard.x, y: protectedUserCard.y, width: protectedUserCard.width, height: protectedUserCard.height },
+    { x: 20, y: 220, width: 360, height: 200 },
+    'protected user card geometry must remain unmoved when disclosing conflict',
+  );
+}
