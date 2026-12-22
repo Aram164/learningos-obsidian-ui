@@ -41122,6 +41122,9 @@ function relationLayer(type) {
 function relationPhrase(type) {
   return RELATION_PHRASES[type] ?? type;
 }
+function isLiveAtlasConcept(concept) {
+  return concept.record?.type === "concept" && concept.record.deprecated !== true;
+}
 function moduleConceptKey(moduleId, conceptId) {
   return `${moduleId}\0${conceptId}`;
 }
@@ -41686,6 +41689,8 @@ function summarize(graph) {
     else unrecognized += 1;
   }
   return {
+    // Identity-grain count across all graph nodes (live + deprecated/missing endpoints),
+    // matching `relations` and pinned by test-atlas-graph.js; live surfaces filter with isLiveAtlasConcept.
     concepts: graph.concepts.length,
     relations: graph.edges.length,
     strictRelations: strict,
@@ -41724,7 +41729,7 @@ function filterConcepts(graph, query, filters) {
   const needle = foldCase(query.trim());
   const touching = filtersActive(filters) ? new Set(filterRelations(graph, "", filters).flatMap((edge) => [edge.from, edge.to])) : null;
   return graph.concepts.filter((concept) => {
-    if (!concept.record) return false;
+    if (!isLiveAtlasConcept(concept)) return false;
     if (touching && !touching.has(concept.id)) return false;
     if (!needle) return true;
     const haystack2 = [concept.label, concept.id, ...concept.aliases].join(" ").toLowerCase();
@@ -47526,7 +47531,7 @@ function renderEndpoint(parent, host, graph, draft, end) {
   const paint = () => {
     results.empty();
     const query = draft.search.trim();
-    const eligible = (query ? host.plugin.store.search(query, ["concept"]).map((record6) => asString(record6.id)).filter((id) => Boolean(id)) : graph.concepts.map((concept) => concept.id)).filter((id) => id !== draft[end === "from" ? "to" : "from"]);
+    const eligible = (query ? host.plugin.store.search(query, ["concept"]).map((record6) => asString(record6.id)).filter((id) => Boolean(id)) : graph.concepts.filter(isLiveAtlasConcept).map((concept) => concept.id)).filter((id) => id !== draft[end === "from" ? "to" : "from"]);
     const matches3 = eligible.slice(0, 12);
     if (!matches3.length) {
       results.createDiv({
@@ -52693,6 +52698,7 @@ function buildAtlasTopics(store, graph) {
   let assignedConceptCount = 0;
   let multiTopicCount = 0;
   for (const concept of graph.concepts) {
+    if (!isLiveAtlasConcept(concept)) continue;
     const tids = conceptTopicIds(concept);
     if (!tids.length) {
       unassigned.push(concept);
@@ -55538,6 +55544,7 @@ function renderDeskAtlasHome(view, graph) {
   const { plugin } = view;
   const { store, nav } = plugin;
   const topicsModel = buildAtlasTopics(store, graph);
+  const liveConcepts = graph.concepts.filter(isLiveAtlasConcept);
   const axis = view.concepts.homeAxis === "courses" ? "courses" : "topics";
   const root = deskPage(view.contentEl, "atlas-home", store);
   const actions = deskHead(root, [{ label: "Atlas" }], view);
@@ -55561,12 +55568,12 @@ function renderDeskAtlasHome(view, graph) {
   copy.createDiv({
     cls: "sd-facts",
     text: (axis === "topics" ? [
-      plural(graph.concepts.length, "concept"),
+      plural(liveConcepts.length, "concept"),
       plural(topicsModel.populatedTopicCount, "topic"),
       topicsModel.unassigned.length ? `${topicsModel.unassigned.length} unassigned` : null,
       plural(filterRelations(graph, "", EMPTY_FILTERS).length, "connection")
     ] : [
-      plural(graph.concepts.length, "concept"),
+      plural(liveConcepts.length, "concept"),
       plural(graph.modules.filter((m) => m.conceptCount > 0).length, "module"),
       plural(filterRelations(graph, "", EMPTY_FILTERS).length, "connection")
     ]).filter(Boolean).join(" \xB7 ")
@@ -55700,7 +55707,10 @@ function renderDeskAtlasHome(view, graph) {
     }
   });
   drawSearch();
-  const recents = (plugin.settings.atlasRecentConcepts ?? []).filter((id) => graph.conceptById.has(id)).slice(0, 6);
+  const recents = (plugin.settings.atlasRecentConcepts ?? []).filter((id) => {
+    const concept = graph.conceptById.get(id);
+    return Boolean(concept && isLiveAtlasConcept(concept));
+  }).slice(0, 6);
   if (recents.length) {
     const recentBar = root.createDiv({ cls: "sd-atlas-recents" });
     recentBar.createSpan({ cls: "sd-eyebrow", text: "Recently visited" });
@@ -55750,8 +55760,8 @@ function renderDeskAtlasHome(view, graph) {
     connGroup.createDiv({ cls: "sd-eyebrow", text: "From your Garden" });
     textLink(connGroup, asLabel(gardenEntries[0], "Garden seed"), () => nav.openGarden());
   }
-  const noDefCount = graph.concepts.filter((c) => !asText(c.record?.description)).length;
-  const isolatedCount = graph.concepts.filter(
+  const noDefCount = liveConcepts.filter((c) => !asText(c.record?.description)).length;
+  const isolatedCount = liveConcepts.filter(
     (c) => (graph.prerequisiteEdges.get(c.id)?.length ?? 0) === 0 && (graph.dependentEdges.get(c.id)?.length ?? 0) === 0 && (graph.semanticEdges.get(c.id)?.length ?? 0) === 0
   ).length;
   const questions = openQuestions(collectQuestions(store, graph));
@@ -71779,7 +71789,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:0242e6d76a9e2413f10d27dbbb80b03e0bd2cebafcdccfda3f2acc6537404139" : "unavailable";
+  return true ? "sha256:44fcd2656cbd42f40ea1c3ff84d1ced861e45126fd478bee98c5e87de5cbaa16" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

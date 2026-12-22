@@ -3,6 +3,7 @@ import { enableButtonGroupKeyboardNavigation } from '../../accessibility/button-
 import { asString as projectedString } from '../../projection/readers';
 import {
   conceptLabel,
+  isLiveAtlasConcept,
   relationLayer,
   relationPhrase,
   SEMANTIC_RELATION_TYPES,
@@ -276,7 +277,7 @@ function renderEndpoint(
       ? host.plugin.store.search(query, ['concept'])
         .map((record) => projectedString(record.id))
         .filter((id): id is string => Boolean(id))
-      : graph.concepts.map((concept) => concept.id))
+      : graph.concepts.filter(isLiveAtlasConcept).map((concept) => concept.id))
       .filter((id) => id !== draft[end === 'from' ? 'to' : 'from']);
     const matches = eligible.slice(0, 12);
 

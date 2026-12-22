@@ -889,4 +889,121 @@ assert.equal(depDiag.count, 2);
   assert.deepEqual(shelfCardinality(catalogues[1]), { placements: 0, distinctSources: 0 });
 }
 
+{
+  // Track 3-I: isLiveAtlasConcept, Topics unassigned, relation-editor picker, summarize() grain, history & diagnostics.
+  const fs = require('node:fs');
+  const { El } = require('./harness');
+  const { browserDom } = require('./dashboard/browser-dom');
+  const { isLiveAtlasConcept } = graphModule;
+  const { buildAtlasTopics } = load('src/features/atlas/topics.ts');
+  const { renderRelationEditor, newDraft } = load('src/features/atlas/relation-editor.ts');
+  const { ManifestStore } = load('src/manifest-store.ts');
+
+  const coreFixturePath = path.join(root, 'fixture-vault', 'generated', 'manifest.json');
+  const baseManifest = JSON.parse(fs.readFileSync(coreFixturePath, 'utf8'));
+  const retired = baseManifest.records.find((r) => r.id === 'concept-frequentist-inference');
+  retired.deprecated = true;
+  retired.replaced_by = 'concept-bayes';
+  retired.domain_hints = ['mathematics'];
+  const retiredRel = baseManifest.relations.find((r) => r.to === 'concept-frequentist-inference' || r.from === 'concept-frequentist-inference');
+  retiredRel.status = 'retracted';
+  retiredRel.status_reason = 'Superseded in synthetic fixture';
+  baseManifest.records.push({
+    id: 'concept-live-unassigned',
+    type: 'concept',
+    title: 'Live Unassigned',
+    path: 'knowledge/concepts.yaml',
+    aliases: [],
+    deprecated: false,
+  });
+
+  const diagManifest = structuredClone(baseManifest);
+  diagManifest.relations.push({
+    from: 'concept-bayes',
+    type: 'applies-in',
+    to: 'concept-ghost',
+    context: null,
+    source: null,
+    origin: 'pilot',
+    status: 'active',
+    pinned: false,
+    status_reason: null,
+    evidence_disputed: false,
+    evidence: [],
+    evidence_state: 'missing',
+  });
+
+  const makeSyncStore = (manifestObj) => {
+    const records = manifestObj.records;
+    const byId = new Map(records.map((r) => [r.id, r]));
+    const deprecatedIds = records.filter((r) => r.type === 'concept' && r.deprecated === true).map((r) => r.id).sort();
+    const visibleConcepts = records.filter((r) => r.type === 'concept' && r.deprecated !== true);
+    return {
+      get: (id) => {
+        const rec = byId.get(id) ?? null;
+        return rec && !(rec.type === 'concept' && rec.deprecated === true) ? rec : null;
+      },
+      of: (type) => (type === 'concept' ? visibleConcepts : records.filter((r) => r.type === type)),
+      modules: () => manifestObj.modules,
+      moduleConceptEdges: () => manifestObj.module_concept_edges,
+      relations: () => manifestObj.relations,
+      thematicGroups: () => manifestObj.thematic_groups,
+      topics: () => manifestObj.topics,
+      deprecatedConceptIds: () => deprecatedIds,
+      deprecatedConceptRecord: (id) => {
+        const rec = byId.get(id) ?? null;
+        return rec && rec.type === 'concept' && rec.deprecated === true ? rec : null;
+      },
+      search: (q) => {
+        const needle = q.trim().toLowerCase();
+        return visibleConcepts.filter((r) =>
+          [r.id, r.title, ...(r.aliases || [])].join(' ').toLowerCase().includes(needle));
+      },
+    };
+  };
+
+  const expectedLiveCount = baseManifest.records.filter((r) => r.type === 'concept' && r.deprecated !== true).length;
+  for (const [label, manifestObj, expectedSummaryConcepts, expectedUnresolved] of [
+    ['valid-retired', baseManifest, expectedLiveCount + 1, ['concept-frequentist-inference']],
+    ['malformed-missing-endpoint', diagManifest, expectedLiveCount + 2, ['concept-frequentist-inference', 'concept-ghost']],
+  ]) {
+    const store = makeSyncStore(manifestObj);
+    const g = buildAtlasGraph(store);
+    const live = g.concepts.filter(isLiveAtlasConcept);
+    assert.equal(live.length, expectedLiveCount, label);
+    assert.equal(live.some((c) => c.id === 'concept-frequentist-inference'), false, label);
+    assert.equal(summarize(g).concepts, expectedSummaryConcepts, `${label}: summarize(graph).concepts keeps all graph concept identities`);
+    assert.equal(isLiveAtlasConcept(g.conceptById.get('concept-frequentist-inference')), false, `${label}: deprecated endpoint is not live`);
+    if (g.conceptById.has('concept-ghost')) {
+      assert.equal(isLiveAtlasConcept(g.conceptById.get('concept-ghost')), false, `${label}: missing endpoint is not live`);
+    }
+
+    const topicsModel = buildAtlasTopics(store, g);
+    assert.deepEqual(topicsModel.unassigned.map((c) => c.id), ['concept-live-unassigned'], `${label}: unassigned excludes deprecated/missing endpoints`);
+
+    const pickerRoot = new El('div');
+    browserDom(pickerRoot);
+    const host = {
+      plugin: { store },
+      render: () => {},
+      go: () => {},
+    };
+    const draft = { ...newDraft('concept-bayes'), picking: 'to', search: '' };
+    renderRelationEditor(pickerRoot, host, g, draft);
+    const pickerTargets = pickerRoot.find('los-atlas-editor-result').map((btn) => btn.textContent);
+    assert.equal(pickerTargets.includes('concept-frequentist-inference'), false, `${label}: picker excludes deprecated id`);
+    assert.equal(pickerTargets.includes('Frequentist inference'), false, `${label}: picker excludes deprecated title`);
+    assert.equal(pickerTargets.includes('concept-ghost'), false, `${label}: picker excludes missing endpoint`);
+    assert.equal(pickerTargets.includes('Live Unassigned'), true, `${label}: picker includes live concept`);
+
+    assert.equal(g.historyEdges.get('concept-frequentist-inference')?.length ?? 0, 1, `${label}: historyEdges kept`);
+    assert.equal(g.conceptById.get('concept-frequentist-inference')?.deprecatedRecord?.replaced_by, 'concept-bayes', `${label}: replaced_by kept`);
+    assert.deepEqual(g.conceptById.get('concept-frequentist-inference')?.deprecatedRecord?.domain_hints, ['mathematics'], `${label}: domain_hints kept`);
+    assert.deepEqual(diagnosticOf(diagnostics(g), 'deprecated-concepts').conceptIds, ['concept-frequentist-inference'], label);
+    assert.deepEqual(diagnosticOf(diagnostics(g), 'unresolved-concepts').conceptIds, expectedUnresolved, label);
+  }
+  // Keep ManifestStore import exercised as valid schema check reference too.
+  assert.equal(typeof ManifestStore, 'function');
+}
+
 console.log('Atlas graph OK: layers, direction, provenance, remainders, cycles, and determinism.');

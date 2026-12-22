@@ -5,6 +5,7 @@ import {
   conceptLabel,
   EMPTY_FILTERS,
   filterRelations,
+  isLiveAtlasConcept,
   type AtlasConcept,
   type AtlasGraph,
 } from '../../features/atlas/graph';
@@ -358,6 +359,7 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
   const { plugin } = view;
   const { store, nav } = plugin;
   const topicsModel = buildAtlasTopics(store, graph);
+  const liveConcepts = graph.concepts.filter(isLiveAtlasConcept);
   const axis: 'topics' | 'courses' = view.concepts.homeAxis === 'courses' ? 'courses' : 'topics';
 
   const root = deskPage(view.contentEl, 'atlas-home', store);
@@ -385,13 +387,13 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
     cls: 'sd-facts',
     text: (axis === 'topics'
       ? [
-        plural(graph.concepts.length, 'concept'),
+        plural(liveConcepts.length, 'concept'),
         plural(topicsModel.populatedTopicCount, 'topic'),
         topicsModel.unassigned.length ? `${topicsModel.unassigned.length} unassigned` : null,
         plural(filterRelations(graph, '', EMPTY_FILTERS).length, 'connection'),
       ]
       : [
-        plural(graph.concepts.length, 'concept'),
+        plural(liveConcepts.length, 'concept'),
         plural(graph.modules.filter((m) => m.conceptCount > 0).length, 'module'),
         plural(filterRelations(graph, '', EMPTY_FILTERS).length, 'connection'),
       ]
@@ -536,7 +538,10 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
 
   // Recently visited concept pills
   const recents = (plugin.settings.atlasRecentConcepts ?? [])
-    .filter((id) => graph.conceptById.has(id))
+    .filter((id) => {
+      const concept = graph.conceptById.get(id);
+      return Boolean(concept && isLiveAtlasConcept(concept));
+    })
     .slice(0, 6);
   if (recents.length) {
     const recentBar = root.createDiv({ cls: 'sd-atlas-recents' });
@@ -599,8 +604,8 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
   }
 
   // 2. COVERAGE & MAPPING (collapsed on Topics landing per Figma V4-A; open on Courses)
-  const noDefCount = graph.concepts.filter((c) => !asText(c.record?.description)).length;
-  const isolatedCount = graph.concepts.filter((c) =>
+  const noDefCount = liveConcepts.filter((c) => !asText(c.record?.description)).length;
+  const isolatedCount = liveConcepts.filter((c) =>
     (graph.prerequisiteEdges.get(c.id)?.length ?? 0) === 0
     && (graph.dependentEdges.get(c.id)?.length ?? 0) === 0
     && (graph.semanticEdges.get(c.id)?.length ?? 0) === 0,

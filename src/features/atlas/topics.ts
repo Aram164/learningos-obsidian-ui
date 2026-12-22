@@ -3,6 +3,7 @@ import type { ManifestStore } from '../../manifest-store';
 import { asString } from '../../projection/readers';
 import {
   filterConcepts,
+  isLiveAtlasConcept,
   type AtlasConcept,
   type AtlasFilters,
   type AtlasGraph,
@@ -106,6 +107,7 @@ export function buildAtlasTopics(store: AtlasTopicsStore, graph: AtlasGraph): At
   let multiTopicCount = 0;
 
   for (const concept of graph.concepts) {
+    if (!isLiveAtlasConcept(concept)) continue;
     const tids = conceptTopicIds(concept);
     if (!tids.length) {
       unassigned.push(concept);

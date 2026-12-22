@@ -337,4 +337,121 @@ module.exports = async function run() {
       plugin.onunload();
     }
   }
+
+  heading('Track 3-I: Study Desk Atlas excludes deprecated & missing endpoints from live counts, gap payload, unassigned, and relation picker');
+  {
+    const runTrack3ICheck = async (includeMissingEndpoint, label) => {
+      const sentAi = [];
+      const { app, plugin } = await boot({
+        settings: {
+          uiDesign: 'study-desk',
+          pinHome: false,
+          showAiRecommendation: true,
+          atlasRecentConcepts: ['concept-frequentist-inference', 'concept-bayes'],
+        },
+        patchManifest(manifest) {
+          // Deprecate concept-frequentist-inference (which is unassigned in fixture-vault) and retract its relation.
+          const retired = manifest.records.find((r) => r.id === 'concept-frequentist-inference');
+          retired.deprecated = true;
+          retired.replaced_by = 'concept-bayes';
+          retired.domain_hints = ['statistics'];
+          const rel = manifest.relations.find((r) => r.to === 'concept-frequentist-inference' || r.from === 'concept-frequentist-inference');
+          rel.status = 'retracted';
+          rel.status_reason = 'Superseded in Track 3-I regression';
+          // Add one live unassigned concept with no definition to verify live gaps still count it.
+          manifest.records.push({
+            id: 'concept-live-unassigned',
+            type: 'concept',
+            title: 'Live Unassigned Concept',
+            path: 'knowledge/concepts.yaml',
+            aliases: [],
+            deprecated: false,
+          });
+          if (includeMissingEndpoint) {
+            manifest.relations.push({
+              from: 'concept-bayes',
+              type: 'applies-in',
+              to: 'concept-missing-endpoint',
+              context: null,
+              source: null,
+              origin: 'pilot',
+              status: 'active',
+              pinned: false,
+              status_reason: null,
+              evidence_disputed: false,
+              evidence: [],
+              evidence_state: 'missing',
+            });
+          }
+        },
+      });
+      plugin.askAiScoped = async (request, context) => { sentAi.push({ request, context }); return request; };
+      try {
+        const liveCount = plugin.store.of('concept').length;
+        const expectedNoDef = plugin.store.of('concept').filter((r) => !String(r.description || '').trim()).length;
+        await plugin.nav.openAtlas({});
+        const view = () => app.workspace.getLeavesOfType(VIEW.atlas)[0].view;
+        const root = () => browserDom(view().contentEl);
+
+        const factsText = root().find('sd-facts')[0]?.allText() ?? '';
+        const unassigned = root().find('sd-atlas-topic-unassigned')[0];
+        const unassignedChips = unassigned ? unassigned.find('sd-concept-chip').map((n) => n.getAttribute('data-topic-concept')) : [];
+        const recentText = root().find('sd-atlas-recents')[0]?.allText() ?? '';
+
+        check(`${label}: headline counts live concepts only (${liveCount}) and unassigned lists only live unassigned concepts`,
+          factsText.includes(`${liveCount} concepts`)
+          && factsText.includes('1 unassigned')
+          && unassignedChips.length === 1
+          && unassignedChips[0] === 'concept-live-unassigned'
+          && !recentText.includes('concept-frequentist-inference')
+          && !recentText.includes('Frequentist inference'),
+          factsText);
+
+        const gapText = root().find('sd-atlas-home-side')[0]?.allText() ?? '';
+        check(`${label}: authoring-gap counts exclude deprecated/missing endpoints`,
+          gapText.includes(`${expectedNoDef} concepts without a definition`)
+          && gapText.includes('1 concept not connected yet')
+          && gapText.includes('1 concept without a topic'),
+          gapText);
+
+        const aiBtn = root().findText('los-btn', 'Ask the agent to map gaps');
+        if (aiBtn) aiBtn.fire('click');
+        check(`${label}: atlas-gaps AI payload reports live-only no_definition_count and isolated_count`,
+          sentAi.length === 1
+          && sentAi[0].context.kind === 'atlas-gaps'
+          && sentAi[0].context.no_definition_count === String(expectedNoDef)
+          && sentAi[0].context.isolated_count === '1',
+          JSON.stringify(sentAi[0]));
+
+        // Courses axis headline count also reflects live concepts only.
+        root().findText('los-filter-tab', 'Courses').fire('click');
+        const coursesFacts = root().find('sd-facts')[0]?.allText() ?? '';
+        check(`${label}: Courses headline counts live concepts only (${liveCount})`,
+          coursesFacts.includes(`${liveCount} concepts`), coursesFacts);
+
+        // Open Add connection -> Subject picker opens immediately with empty query and excludes deprecated & missing endpoints.
+        root().findText('los-btn', 'Add connection').fire('click');
+        const emptyPickerTexts = root().find('los-atlas-editor-result').map((btn) => btn.allText());
+        check(`${label}: empty-query relation-editor picker excludes deprecated and missing endpoints`,
+          root().find('los-atlas-editor-picker').length === 1
+          && !emptyPickerTexts.includes('concept-frequentist-inference')
+          && !emptyPickerTexts.includes('Frequentist inference')
+          && !emptyPickerTexts.includes('concept-missing-endpoint')
+          && emptyPickerTexts.includes('Live Unassigned Concept'),
+          JSON.stringify(emptyPickerTexts));
+
+        // History, replacement, and diagnostics stay intact on classic Diagnostics lens.
+        await plugin.nav.openAtlas({ lens: 'diagnostics' });
+        const diagText = root().allText();
+        check(`${label}: Diagnostics preserves deprecated and missing endpoints`,
+          diagText.includes('concept-frequentist-inference')
+          && (!includeMissingEndpoint || diagText.includes('concept-missing-endpoint')));
+      } finally {
+        plugin.onunload();
+      }
+    };
+
+    await runTrack3ICheck(false, 'valid-retired');
+    await runTrack3ICheck(true, 'malformed-missing');
+  }
 };

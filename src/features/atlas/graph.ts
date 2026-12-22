@@ -108,6 +108,15 @@ export interface AtlasConcept {
   readonly deprecatedRecord: ProjectionRecord | null;
 }
 
+/**
+ * Whether a graph concept node represents a live, non-deprecated concept
+ * eligible for ordinary browsing, topic counts, gap checks, and new relation targets.
+ * History, replacement records, and diagnostics still retain non-live endpoints.
+ */
+export function isLiveAtlasConcept(concept: AtlasConcept): boolean {
+  return concept.record?.type === 'concept' && concept.record.deprecated !== true;
+}
+
 /** One pinned PDF binding on a relation (Core evidence shape, ADR-024). */
 export interface EvidenceBinding {
   readonly source_id: string;
@@ -1144,6 +1153,7 @@ export function diagnostics(graph: AtlasGraph): readonly AtlasDiagnostic[] {
 }
 
 export interface AtlasSummary {
+  /** Total graph concept identities (live concepts plus deprecated/missing relation endpoints). */
   readonly concepts: number;
   readonly relations: number;
   readonly strictRelations: number;
@@ -1172,6 +1182,8 @@ export function summarize(graph: AtlasGraph): AtlasSummary {
   }
 
   return {
+    // Identity-grain count across all graph nodes (live + deprecated/missing endpoints),
+    // matching `relations` and pinned by test-atlas-graph.js; live surfaces filter with isLiveAtlasConcept.
     concepts: graph.concepts.length,
     relations: graph.edges.length,
     strictRelations: strict,
@@ -1247,7 +1259,7 @@ export function filterConcepts(
       .flatMap((edge) => [edge.from, edge.to]))
     : null;
   return graph.concepts.filter((concept) => {
-    if (!concept.record) return false;
+    if (!isLiveAtlasConcept(concept)) return false;
     if (touching && !touching.has(concept.id)) return false;
     if (!needle) return true;
     const haystack = [concept.label, concept.id, ...concept.aliases]
