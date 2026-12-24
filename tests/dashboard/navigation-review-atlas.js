@@ -550,9 +550,11 @@ module.exports = async function run() {
     const inspectorTextA3 = view.contentEl.find('los-atlas-inspector')[0].allText();
     const stated = view.contentEl.find('los-atlas-outline-row')
       .map((row) => row.getAttribute('data-relation-id'));
-    check('the outline carries edges between neighbours, not only the focus\u2019s own',
-      stated.includes('concept-logistic-regression--builds-on--concept-bayes')
-      && inspectorTextA3.includes('Logistic regression') && inspectorTextA3.includes('Bayes theorem'));
+    check('the outline carries strict edges among drawn nodes; legacy builds-on stays semantic',
+      stated.includes('concept-logistic-regression--requires--concept-bedingte-wahrscheinlichkeit')
+      && stated.includes('concept-bayes--requires--concept-bedingte-wahrscheinlichkeit')
+      && !stated.includes('concept-logistic-regression--builds-on--concept-bayes')
+      && inspectorTextA3.includes('Conditional probability'));
     check('every stated relation has both endpoints named, and none is stated twice',
       stated.length === new Set(stated).size
       && stated.every((id) => id && id.split('--').length === 3));
@@ -656,9 +658,10 @@ module.exports = async function run() {
     const stated = view.contentEl.find('los-atlas-outline-row')
       .map((row) => row.getAttribute('data-relation-id'));
     check('four questions add no relation to the graph and no arrow to the picture',
-      // Three prerequisite rows plus the one authored semantic relation this
-      // lens does not draw — every row an authored relation, none a question.
-      stated.length === 4
+      // One strict prerequisite row plus two authored semantic relations this
+      // lens does not draw (legacy builds-on and contrasts-with) — every row
+      // an authored relation, none a question.
+      stated.length === 3
       && !stated.includes('concept-bayes--derives--concept-frequentist-inference')
       && plugin.store.relations().length === 5);
 
@@ -668,16 +671,17 @@ module.exports = async function run() {
      * not collapse them. */
     const outlineText = view.contentEl.find('los-atlas-outline')[0].allText();
     check('a filtered semantic relation is reported as hidden, never as absent',
-      outlineText.includes('Semantic · 1 authored, 0 drawn by this lens')
+      outlineText.includes('Semantic · 2 authored, 0 drawn by this lens')
       && outlineText.includes('hidden by the selected lens')
       && !outlineText.includes('No authored semantic relations')
-      && view.contentEl.find('los-atlas-outline-row--hidden-by-lens').length === 1);
+      && view.contentEl.find('los-atlas-outline-row--hidden-by-lens').length === 2);
+    const hiddenSemantic = view.contentEl.find('los-atlas-outline-row--hidden-by-lens');
     check('a hidden relation is still inspectable rather than merely mentioned',
-      view.contentEl.find('los-atlas-outline-row--hidden-by-lens')[0]
-        .getAttribute('data-relation-id')
-        === 'concept-bayes--contrasts-with--concept-frequentist-inference'
-      && view.contentEl.find('los-atlas-outline-row--hidden-by-lens')[0]
-        .classes.has('is-clickable'));
+      hiddenSemantic.some((row) => row.getAttribute('data-relation-id')
+        === 'concept-bayes--contrasts-with--concept-frequentist-inference')
+      && hiddenSemantic.some((row) => row.getAttribute('data-relation-id')
+        === 'concept-logistic-regression--builds-on--concept-bayes')
+      && hiddenSemantic.every((row) => row.classes.has('is-clickable')));
 
     check('a concept carries the questions recorded against it, and only those',
       view.contentEl.find('los-atlas-questions')[0].allText()

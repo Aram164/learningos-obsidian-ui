@@ -41093,9 +41093,10 @@ function unifiedShortModuleLabel(title, code) {
 }
 
 // src/features/atlas/graph.ts
-var STRICT_RELATION_TYPES = ["builds-on", "requires"];
+var STRICT_RELATION_TYPES = ["requires"];
 var SEMANTIC_RELATION_TYPES = [
   "applies-in",
+  "builds-on",
   "contrasts-with",
   "derives",
   "equivalent-to",
@@ -41108,7 +41109,7 @@ var RELATION_PHRASES = {
   "applies-in": "applies in",
   "builds-on": "builds on",
   "contrasts-with": "contrasts with",
-  "derives": "derives",
+  "derives": "yields",
   "equivalent-to": "is equivalent to",
   "generalizes": "generalizes",
   "motivates": "motivates",
@@ -53277,12 +53278,30 @@ function unitLabel(unit, module2) {
 function shortSemester(value) {
   return semesterLabel(value).replace("Summer semester", "SoSe").replace("Winter semester", "WiSe");
 }
+function knowledgeNodes(unit) {
+  const knowledgeMap = unit.knowledge_map;
+  if (!knowledgeMap || typeof knowledgeMap !== "object" || Array.isArray(knowledgeMap)) return [];
+  const nodes = knowledgeMap.nodes;
+  if (!Array.isArray(nodes)) return [];
+  return nodes.filter((node) => Boolean(node) && typeof node === "object" && !Array.isArray(node));
+}
+function moduleTopicCoverage(store, module2) {
+  const nodes = store.unitsFor(asString(module2.id) ?? "").flatMap(knowledgeNodes);
+  if (!nodes.length) return "";
+  const lookedAt = nodes.filter((node) => Array.isArray(node.concept_ids)).length;
+  return lookedAt < nodes.length ? `Topics: ${lookedAt} of ${nodes.length} lecture points` : "";
+}
 function moduleFacts(store, module2) {
   const semester = asString(module2.semester);
   const area = asString(module2.area_id);
   const place = semester ? shortSemester(semester) : area === "program-job" ? "Job" : area === "program-skills" ? "Skills" : asString(module2.kind) === "project" ? "Thesis & projects" : "";
   const units = store.progress(asString(module2.id) ?? "").units_total;
-  return [place, units ? `${units} unit${units === 1 ? "" : "s"}` : ""].filter(Boolean).join(" \xB7 ");
+  const topics = moduleTopicCoverage(store, module2);
+  return [
+    place,
+    units ? `${units} unit${units === 1 ? "" : "s"}` : "",
+    topics
+  ].filter(Boolean).join(" \xB7 ");
 }
 function moduleState(store, module2) {
   const progress = store.progress(asString(module2.id) ?? "");
@@ -56467,7 +56486,7 @@ function readUnitRecord(record6, fallbackId) {
   const knowledgeMap = isRecord(
     record6.knowledge_map
   ) ? record6.knowledge_map : null;
-  const knowledgeNodes = asRecords(
+  const knowledgeNodes2 = asRecords(
     knowledgeMap?.nodes
   ).map((node) => {
     const nodeId = asString(node.id);
@@ -56501,7 +56520,7 @@ function readUnitRecord(record6, fallbackId) {
     knowledgeSummary: asText(
       knowledgeMap?.summary
     ) ?? "",
-    knowledgeNodes,
+    knowledgeNodes: knowledgeNodes2,
     needsStudyMap: record6.needs_study_map === true
   };
 }
@@ -71789,7 +71808,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:44fcd2656cbd42f40ea1c3ff84d1ced861e45126fd478bee98c5e87de5cbaa16" : "unavailable";
+  return true ? "sha256:9be27729530fba5f14f8f30011db632cb5a80970ee69232416ce7cbca4b61b56" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

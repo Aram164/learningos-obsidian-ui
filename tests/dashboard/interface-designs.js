@@ -463,16 +463,20 @@ module.exports = async function run() {
     const root = () => app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl;
     const steps = root().find('sd-atlas-path-box')[0]?.find('los-atlas-path-step') ?? [];
     check('a path names every incoming prerequisite with its own evidence, in learning order',
-      steps.length === 4 && steps[0].allText().includes('Probability')
-      && steps[3].allText().includes('Bayes theorem') && steps[3].allText().includes('Conditional probability')
-      && steps[3].allText().split('missing').length === 3);
+      steps.length === 3 && steps[0].allText().includes('Probability')
+      && steps[1].allText().includes('Conditional probability')
+      && steps[2].allText().includes('Logistic regression') && steps[2].allText().includes('Conditional probability')
+      && !root().find('sd-atlas-path-box')[0].allText().includes('Bayes theorem')
+      && steps[2].allText().split('missing').length === 2);
     root().findText('los-btn', 'Hide learning path').fire('click');
     await tick();
     check('the path deep link can be closed', root().find('sd-atlas-path-box').length === 0);
     await plugin.nav.openAtlas({ concept: 'concept-bayes', lens: 'prerequisites' });
     const hood = root().find('sd-atlas-hood')[0].allText();
     check('authored subjects are explicit for prerequisites and dependents',
-      hood.includes('Bayes theorem requires Conditional probability') && hood.includes('Logistic regression builds on Bayes theorem'));
+      hood.includes('Bayes theorem requires Conditional probability')
+      && hood.includes('Nothing in the registry builds on this yet.')
+      && root().find('sd-atlas-sem-list')[0]?.allText().includes('Logistic regression builds on Bayes theorem'));
     plugin.onunload();
   }
 
