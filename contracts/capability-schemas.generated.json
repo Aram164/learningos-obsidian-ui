@@ -5928,6 +5928,30 @@
           "choices": null,
           "transport_only": false,
           "envelope_owned": false
+        },
+        "reply": {
+          "flags": [
+            "--text"
+          ],
+          "position": null,
+          "action": "store_const",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        },
+        "lecture": {
+          "flags": [
+            "--lecture"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
         }
       }
     },
@@ -6990,6 +7014,42 @@
           "choices": null,
           "transport_only": false,
           "envelope_owned": false
+        },
+        "also": {
+          "flags": [
+            "--also"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        },
+        "reply": {
+          "flags": [
+            "--text"
+          ],
+          "position": null,
+          "action": "store_const",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        },
+        "lecture": {
+          "flags": [
+            "--lecture"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
         }
       }
     },
@@ -7139,6 +7199,18 @@
           "choices": null,
           "transport_only": false,
           "envelope_owned": true
+        },
+        "reply": {
+          "flags": [
+            "--text"
+          ],
+          "position": null,
+          "action": "store_const",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
         }
       }
     },
@@ -9238,6 +9310,30 @@
           "choices": null,
           "transport_only": true,
           "envelope_owned": false
+        },
+        "reply": {
+          "flags": [
+            "--text"
+          ],
+          "position": null,
+          "action": "store_const",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        },
+        "lecture": {
+          "flags": [
+            "--lecture"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
         }
       }
     },
@@ -10043,6 +10139,18 @@
           "required": false,
           "choices": null,
           "transport_only": false,
+          "envelope_owned": false
+        },
+        "reply": {
+          "flags": [
+            "--text"
+          ],
+          "position": null,
+          "action": "store_const",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
           "envelope_owned": false
         }
       }

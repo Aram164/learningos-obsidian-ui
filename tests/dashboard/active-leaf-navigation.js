@@ -78,5 +78,16 @@ module.exports = async function run() {
     && JSON.stringify(plugin.router.snapshot()) === snapshot
     && JSON.stringify(plugin.settings.navigation) === settings
     && calls.length === readCount && calls.envelopes.length === 0);
+  await plugin.nav.openUnit('unit-fixture-sad-l04', 'stage-fixture-conditioning');
+  const unitLeaf = app.workspace.getLeavesOfType(VIEW.unit)[0];
+  check('UnitView.getState() pins unitId and stageId for the chat add-on',
+    unitLeaf.view.getViewType() === 'learningos-unit'
+    && unitLeaf.view.getState().unitId === 'unit-fixture-sad-l04'
+    && unitLeaf.view.getState().stageId === 'stage-fixture-conditioning');
+  await plugin.nav.openAtlas({ concept: 'concept-bayes' });
+  const atlasConceptLeaf = app.workspace.getLeavesOfType(VIEW.atlas)[0];
+  check('AtlasView.getState() pins concept for the chat add-on',
+    atlasConceptLeaf.view.getViewType() === 'learningos-atlas'
+    && atlasConceptLeaf.view.getState().concept === 'concept-bayes');
   plugin.onunload();
 };
