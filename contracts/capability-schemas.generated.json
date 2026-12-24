@@ -1722,6 +1722,28 @@
                 "array",
                 "null"
               ]
+            },
+            "head": {
+              "type": "object",
+              "description": "FILING 2.1 head: shows, needs and leaves_out are one-line texts; pages and also_used are lists of page handles or places.",
+              "properties": {
+                "shows": {
+                  "type": "string"
+                },
+                "needs": {
+                  "type": "string"
+                },
+                "leaves_out": {
+                  "type": "string"
+                },
+                "pages": {
+                  "type": "array"
+                },
+                "also_used": {
+                  "type": "array"
+                }
+              },
+              "additionalProperties": false
             }
           },
           "additionalProperties": false,
@@ -1730,7 +1752,7 @@
             "path",
             "title"
           ],
-          "description": "Accepted note input fields, a subset of the stored note record: type/created/state/authorship/semantic_review are set by the handler (the stored shape is system/schema/note.schema.json). claims are claim drafts ({claim_id, statement, conditions?, limitations?, evidence, supersedes_claim?}); claim_refs are {note_id, claim_id, relation}."
+          "description": "Accepted note input fields, a subset of the stored note record: type/created/state/authorship/semantic_review are set by the handler (the stored shape is system/schema/note.schema.json). claims are claim drafts ({claim_id, statement, conditions?, limitations?, evidence, supersedes_claim?}); claim_refs are {note_id, claim_id, relation}; head is optional and, when present, renders the FILING 2.1 four lines and Sources around the body (shows, needs, leaves_out, pages, also_used; required in the chat form)."
         }
       },
       "dependentRequired": {
