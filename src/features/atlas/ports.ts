@@ -224,6 +224,8 @@ export interface AtlasHost {
   editRelation(edge: import('./graph').AtlasEdge): void;
   /** Pin or unpin through an exact-row replace (Core guards pinned rows). */
   togglePin(edge: import('./graph').AtlasEdge): Promise<void>;
+  /** Reject a connection in one click; the optional reason defaults in Core. */
+  rejectRelation(edge: import('./graph').AtlasEdge, reason?: string): Promise<void>;
   /** Begin composing a veto/retract/restore in the relation inspector. */
   startRelationAction(edge: import('./graph').AtlasEdge, kind: 'veto' | 'retract' | 'restore'): void;
   /** Submit the composed lifecycle action with its exact old row. */

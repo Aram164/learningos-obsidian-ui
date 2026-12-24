@@ -31,7 +31,7 @@ export const NOTE_ROLE_LABELS: Readonly<Record<string, string>> = {
 export const NOTE_AUTHOR_LABELS: Readonly<Record<string, string>> = {
   user: 'My note',
   mixed: 'Mixed authorship',
-  'operator-drafted': 'Operator draft',
+  'operator-drafted': 'agent',
   external: 'External authorship',
   unrecorded: 'Authorship unrecorded',
 };

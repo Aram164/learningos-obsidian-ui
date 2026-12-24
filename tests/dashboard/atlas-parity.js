@@ -152,6 +152,25 @@ async function runDesign(design) {
   check(`${design}: questions stay attached to the concept`,
     inspectorText().includes('Selected connection')
     && inspectorText().includes('My questions'));
+
+  // Reject is one click, reason optional: no form, one exact-row veto.
+  await plugin.nav.openAtlas({ concept: 'concept-bayes', lens: 'prerequisites' });
+  await waitFor(() => root().find('los-atlas-inspector').length === 1);
+  findRelationTrigger('concept-bayes--requires--concept-bedingte-wahrscheinlichkeit').fire('click');
+  await tick();
+  const rejectReason = root().find('los-atlas-reject-reason')[0];
+  check(`${design}: Reject offers an optional reason and no blocking form`,
+    Boolean(rejectReason) && rejectReason.getAttribute('placeholder') === 'Reason (optional)'
+    && root().find('los-atlas-action-form').length === 0);
+  const beforeReject = calls.envelopes.length;
+  root().findText('los-btn', 'Reject').fire('click');
+  await waitFor(() => calls.envelopes.length > beforeReject);
+  const rejectEnv = calls.envelopes.slice(beforeReject)
+    .find((entry) => entry.capability === 'concept.relations.change');
+  const rejectRow = rejectEnv?.payload?.change?.operations?.[0];
+  check(`${design}: Reject sends one guarded exact-row veto without a required reason`,
+    rejectRow?.action === 'replace' && rejectRow?.new?.status === 'vetoed'
+    && rejectRow?.new?.status_reason === undefined);
   plugin.onunload();
 }
 
@@ -203,17 +222,17 @@ async function runSafetyAndFocusRegressions() {
     check('Connect editor Cancel returns focus to Connect button',
       global.document.activeElement?.getAttribute('data-row-key') === 'connect-action');
 
-    // Action form Escape returns to Veto trigger, and closing inspector still returns to row.
+    // Action form Escape returns to Retract trigger, and closing inspector still returns to row.
     const rowId = 'concept-bayes--requires--concept-bedingte-wahrscheinlichkeit';
     root().find('los-atlas-outline-row')
       .find((row) => row.getAttribute('data-relation-id') === rowId).fire('click');
     await tick();
-    root().findText('los-btn', 'Veto').fire('click');
+    root().findText('los-btn', 'Retract').fire('click');
     await tick();
     root().find('los-atlas-action-form')[0].fire('keydown', { key: 'Escape' });
     await tick();
     check('Relation action Escape returns focus to action button',
-      global.document.activeElement?.getAttribute('data-row-key') === 'relation-action:veto');
+      global.document.activeElement?.getAttribute('data-row-key') === 'relation-action:retract');
     root().findText('los-btn', 'Close connection').fire('click');
     await tick();
     check('Closing relation inspector restores focus to original relation row even after sub-form',
@@ -223,7 +242,7 @@ async function runSafetyAndFocusRegressions() {
     root().find('los-atlas-outline-row')
       .find((row) => row.getAttribute('data-relation-id') === rowId).fire('click');
     await tick();
-    root().findText('los-btn', 'Veto').fire('click');
+    root().findText('los-btn', 'Retract').fire('click');
     await tick();
     await plugin.nav.openAtlas({ concept: 'concept-logistic-regression', lens: 'prerequisites' });
     await waitFor(() => view().state.concept === 'concept-logistic-regression');

@@ -346,6 +346,33 @@ function fixtureManifest() {
   assert.deepEqual(conceptStore.search('Concept', ['concept']).map((row) => row.id), ['concept-live']);
   assert.deepEqual(conceptStore.deprecatedConceptIds(), ['concept-retired']);
 
+  // Withdrawn notes and relations disappear from get/of/search/rows; active
+  // rows stay visible. Everything still opens by its id at Core.
+  const withdrawnManifest = {
+    ...fixtureManifest(),
+    records: [
+      { id: 'note-live', type: 'note', title: 'Live note', state: 'rough' },
+      { id: 'note-withdrawn', type: 'note', title: 'Withdrawn note', state: 'deprecated' },
+    ],
+    relations: [
+      { from: 'concept-live-a', type: 'builds-on', to: 'concept-live-b', status: 'active' },
+      { from: 'concept-old-a', type: 'derives', to: 'concept-old-b', status: 'retracted', status_reason: 'taken back' },
+      { from: 'concept-rej-a', type: 'derives', to: 'concept-rej-b', status: 'vetoed', status_reason: 'rejected by Aram' },
+    ],
+  };
+  const withdrawnStore = new ManifestStore({ vault: { adapter: {
+    exists: async () => true,
+    read: async () => JSON.stringify(withdrawnManifest),
+  } } });
+  assert.equal(await withdrawnStore.load(), true);
+  assert.equal(withdrawnStore.get('note-live')?.id, 'note-live');
+  assert.equal(withdrawnStore.get('note-withdrawn'), null);
+  assert.deepEqual(withdrawnStore.of('note').map((row) => row.id), ['note-live']);
+  assert.deepEqual(withdrawnStore.search('Withdrawn', ['note']), []);
+  assert.deepEqual(withdrawnStore.search('Withdrawn'), []);
+  assert.deepEqual(withdrawnStore.rows('relations').map((row) => row.from), ['concept-live-a']);
+  assert.deepEqual(withdrawnStore.relations().map((row) => row.from), ['concept-live-a']);
+
   console.log('ManifestStore indexes OK: cached reads preserve filtering, search, and atomic failure semantics.');
 })().catch((error) => {
   console.error(error.stack || error);

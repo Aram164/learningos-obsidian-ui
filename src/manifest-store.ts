@@ -82,6 +82,12 @@ function isArchivedRecord(
   if (record.type === 'module' && record.status === 'archived') {
     return true;
   }
+  if (record.state === 'deprecated') {
+    return true;
+  }
+  if (record.status === 'retracted' || record.status === 'vetoed') {
+    return true;
+  }
 
   return typeof record.module_id === 'string'
     && archivedModuleIds.has(record.module_id);

@@ -6,6 +6,7 @@ import { loadPdfJs, parseYaml, type App } from 'obsidian';
 import {
   MATERIALS_MANIFEST_PATH,
   buildManifestMap,
+  type ManifestDigestTarget,
 } from '../features/materials/material-link-core';
 import type { MaterialLinkPorts } from '../features/materials/material-link';
 import type { ResourceOpener } from './resource-opener';
@@ -50,9 +51,9 @@ export interface MaterialLinkHost {
 /** Host ports backed by the vault manifest, local streaming SHA-256, and Obsidian pdf.js. */
 export function createMaterialLinkPorts(host: MaterialLinkHost): MaterialLinkPorts {
   let cachedMtime: number | null = null;
-  let cachedMap: Map<string, string[]> | null = null;
+  let cachedMap: Map<string, ManifestDigestTarget[]> | null = null;
 
-  async function loadManifestMap(): Promise<Map<string, string[]>> {
+  async function loadManifestMap(): Promise<Map<string, ManifestDigestTarget[]>> {
     const adapter = host.app.vault.adapter;
     const stat = typeof adapter.stat === 'function'
       ? await adapter.stat(MATERIALS_MANIFEST_PATH)
