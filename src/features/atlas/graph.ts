@@ -18,12 +18,14 @@ import { unifiedShortModuleLabel } from '../../labels/module-short';
  * about meaning and everything about traversal. Three rules hold throughout,
  * and each of them is a decision that has already been taken:
  *
- * 1. **Two layers, one of which orders.** `requires` and `builds-on` are the
- *    strict layer and the only thing a learning order may be derived from.
- *    The semantic types explain knowledge, may cycle, and never reorder a
- *    prerequisite. A type is never promoted between layers to make the graph
- *    look better connected, and a type outside both vocabularies is
- *    `unrecognized` — kept, counted, named, and excluded from every traversal.
+ * 1. **Two layers, one of which orders.** `requires` alone is the strict
+ *    layer and the only thing a learning order may be derived from.
+ *    `builds-on` remains a valid legacy kind but is semantic, not a strict
+ *    prerequisite (ADR-016 decision 4 as amended by ADR-032). The semantic
+ *    types explain knowledge, may cycle, and never reorder a prerequisite. A
+ *    type is never promoted between layers to make the graph look better
+ *    connected, and a type outside both vocabularies is `unrecognized` —
+ *    kept, counted, named, and excluded from every traversal.
  *
  * 2. **Nothing is silently dropped.** A depth bound, a lens, a missing concept
  *    record and a broken citation are all reported by name. An authored
@@ -38,11 +40,12 @@ import { unifiedShortModuleLabel } from '../../labels/module-short';
  */
 
 /** The layer that defines learning order. Nothing else does. */
-export const STRICT_RELATION_TYPES = ['builds-on', 'requires'] as const;
+export const STRICT_RELATION_TYPES = ['requires'] as const;
 
 /** The layer that explains knowledge. It may cycle and it orders nothing. */
 export const SEMANTIC_RELATION_TYPES = [
   'applies-in',
+  'builds-on',
   'contrasts-with',
   'derives',
   'equivalent-to',
@@ -68,7 +71,7 @@ const RELATION_PHRASES: Readonly<Record<string, string>> = {
   'applies-in': 'applies in',
   'builds-on': 'builds on',
   'contrasts-with': 'contrasts with',
-  'derives': 'derives',
+  'derives': 'yields',
   'equivalent-to': 'is equivalent to',
   'generalizes': 'generalizes',
   'motivates': 'motivates',

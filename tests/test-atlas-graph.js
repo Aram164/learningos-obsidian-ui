@@ -131,7 +131,7 @@ const graph = buildAtlasGraph(storeOf({ records, relations, moduleEdges, modules
  * ---------------------------------------------------------------------- */
 
 assert.equal(relationLayer('requires'), 'strict');
-assert.equal(relationLayer('builds-on'), 'strict');
+assert.equal(relationLayer('builds-on'), 'semantic');
 assert.equal(relationLayer('equivalent-to'), 'semantic');
 assert.equal(relationLayer('applies-in'), 'semantic');
 assert.equal(
@@ -171,10 +171,24 @@ assert.equal(
   'the semantic layer keeps the authored direction because it claims no order',
 );
 assert.equal(
+  canonicalSentence(graph, semanticEdge),
+  'Attention yields Logistic regression',
+  'derives reads from yields to',
+);
+assert.equal(
   studyOrderSentence(graph, semanticEdge),
   null,
   'a semantic relation states no study order and none is invented for it',
 );
+
+const legacyBuildsOn = graph.relationByIdentity.get(
+  'concept-adam--builds-on--concept-gradient-descent',
+);
+assert.equal(legacyBuildsOn.layer, 'semantic', 'builds-on is a valid legacy kind, not a strict prerequisite');
+assert.equal(legacyBuildsOn.prerequisiteId, null);
+assert.equal(legacyBuildsOn.studyFrom, 'concept-adam');
+assert.equal(studyOrderSentence(graph, legacyBuildsOn), null);
+assert.equal(canonicalSentence(graph, legacyBuildsOn), 'Adam optimizer builds on Gradient descent');
 
 // `equivalent-to` has zero instances in the live corpus; it must still read.
 const equivalence = graph.relationByIdentity.get(
@@ -292,41 +306,43 @@ assert.deepEqual(
   [
     ['concept-derivative', 'prerequisite', -1],
     ['concept-gradient-descent', 'focus', 0],
-    ['concept-adam', 'dependent', 1],
   ],
-  'prerequisites left, focus centred, dependents right',
+  'prerequisites left, focus centred; a semantic builds-on neighbour is not a dependent',
 );
 assert.equal(depth1.focusColumn, 1);
-assert.deepEqual(depth1.columns.map((column) => column.length), [1, 1, 1]);
+assert.deepEqual(depth1.columns.map((column) => column.length), [1, 1]);
 assert.deepEqual(
   depth1.strictEdges.map((edge) => edge.id),
-  [
-    'concept-adam--builds-on--concept-gradient-descent',
-    'concept-gradient-descent--requires--concept-derivative',
-  ],
+  ['concept-gradient-descent--requires--concept-derivative'],
 );
+assert.deepEqual(depth1.beyond.prerequisites, []);
+assert.deepEqual(depth1.beyond.dependents, []);
 assert.deepEqual(
-  depth1.beyond,
-  { prerequisites: [], dependents: [], semantic: [], unrecognized: [], total: 0 },
-  'nothing is invented to fill a column, and nothing is owed to the reader here',
+  depth1.beyond.semantic.map((row) => row.id),
+  ['concept-adam'],
+  'the semantic builds-on neighbour is named, not drawn as a strict relation',
 );
+assert.deepEqual(depth1.beyond.unrecognized, []);
+assert.equal(depth1.beyond.total, 1);
 
 const adamView = neighbourhood(graph, 'concept-adam');
 assert.deepEqual(
   adamView.nodes.map((node) => node.concept.id),
-  ['concept-gradient-descent', 'concept-adam'],
+  ['concept-adam'],
+  'builds-on does not make gradient descent a strict prerequisite of Adam',
 );
+assert.deepEqual(adamView.beyond.prerequisites, []);
 assert.deepEqual(
-  adamView.beyond.prerequisites.map((row) => row.id),
-  ['concept-derivative'],
-  'a prerequisite excluded by the depth bound is named, not merely counted',
+  adamView.beyond.semantic.map((row) => row.id),
+  ['concept-ghost', 'concept-gradient-descent'],
+  'semantic neighbours are named, including the builds-on legacy kind',
 );
 
 const derivativeView = neighbourhood(graph, 'concept-derivative');
 assert.deepEqual(
   derivativeView.beyond.dependents.map((row) => row.id),
-  ['concept-adam'],
-  'and so is a dependent one hop past the bound',
+  [],
+  'a builds-on dependent is semantic, not a strict dependent past the bound',
 );
 assert.deepEqual(
   derivativeView.beyond.unrecognized.map((row) => row.id),
@@ -395,9 +411,8 @@ assert.deepEqual(
   [
     ['concept-derivative', 1],
     ['concept-gradient-descent', 0],
-    ['concept-adam', 1],
   ],
-  'depth 2 reaches no further here, and invents nothing to fill the columns',
+  'depth 2 reaches no further through strict edges, and invents nothing to fill the columns',
 );
 
 /* -------------------------------------------------------------------------
@@ -406,7 +421,8 @@ assert.deepEqual(
 
 assert.deepEqual(
   strictAncestors(graph, 'concept-adam').map((row) => row.id),
-  ['concept-derivative', 'concept-gradient-descent'],
+  [],
+  'a builds-on edge adds no strict ancestor',
 );
 assert.deepEqual(strictAncestors(graph, 'concept-derivative'), []);
 
@@ -414,15 +430,11 @@ const adamPath = strictPath(graph, 'concept-adam');
 assert.equal(adamPath.ok, true);
 assert.deepEqual(
   adamPath.layers.map((layer) => layer.map((row) => row.id)),
-  [
-    ['concept-derivative'],
-    ['concept-gradient-descent'],
-    ['concept-adam'],
-  ],
-  'a concept sits one layer after its deepest prerequisite',
+  [['concept-adam']],
+  'a concept sits one layer after its deepest strict prerequisite',
 );
-assert.equal(adamPath.total, 3);
-assert.equal(adamPath.edges.length, 2);
+assert.equal(adamPath.total, 1);
+assert.equal(adamPath.edges.length, 0);
 assert.equal(findStrictCycle(graph), null, 'the fixture registry is acyclic');
 
 const cyclic = buildAtlasGraph(storeOf({
@@ -490,7 +502,7 @@ assert.match(
 
 assert.deepEqual(
   diagnosticOf(entries, 'strict-leaves').conceptIds,
-  ['concept-adam', 'concept-attention', 'concept-logistic-regression'],
+  ['concept-attention', 'concept-gradient-descent', 'concept-logistic-regression'],
   'a semantic relation naming the concept does not make it a strict dependency',
 );
 assert.deepEqual(
@@ -540,10 +552,10 @@ for (const entry of entries) {
 assert.deepEqual(summarize(graph), {
   concepts: 10,
   relations: 9,
-  strictRelations: 5,
-  semanticRelations: 3,
+  strictRelations: 4,
+  semanticRelations: 4,
   unrecognizedRelations: 1,
-  conceptsInStrictLayer: 7,
+  conceptsInStrictLayer: 6,
   bridges: 1,
   modulesPublishing: 2,
   modules: 3,

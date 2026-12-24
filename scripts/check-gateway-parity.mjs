@@ -792,6 +792,49 @@ export function evaluateParityResult({
   };
 }
 
+export function checkRelationVocabularyParity({
+  coreRoot = path.resolve(root, '../repository'),
+  graphSource = fs.readFileSync(path.join(root, 'src/features/atlas/graph.ts'), 'utf8'),
+  isStrict = strict,
+  env = process.env,
+} = {}) {
+  const vocabularyPath = path.join(coreRoot, 'tools/learning_os/domain/vocabulary.py');
+  if (!fs.existsSync(vocabularyPath)) {
+    const mustVerify = isStrict || (
+      env.LEARNINGOS_ALLOW_MISSING_CORE !== '1'
+      && Boolean(env.CI || env.LEARNINGOS_REQUIRE_CORE_MIRROR)
+    );
+    if (mustVerify) {
+      throw new Error(`Core vocabulary not found at ${vocabularyPath}; cannot compare relation kinds and must-know list.`);
+    }
+    return [];
+  }
+  const vocabulary = fs.readFileSync(vocabularyPath, 'utf8');
+  const stringList = (text) => [...text.matchAll(/'([^']+)'|"([^"]+)"/g)].map((m) => m[1] || m[2]);
+  const typesMatch = vocabulary.match(/RELATION_TYPES\s*=\s*\{([\s\S]*?)\}/);
+  const prereqMatch = vocabulary.match(/PREREQUISITE_RELATIONS\s*=\s*\(([\s\S]*?)\)/);
+  if (!typesMatch || !prereqMatch) {
+    return ['Core vocabulary.py does not declare RELATION_TYPES and PREREQUISITE_RELATIONS in the expected literal form'];
+  }
+  const coreKinds = stringList(typesMatch[1]).sort();
+  const coreStrict = stringList(prereqMatch[1]).sort();
+  const strictMatch = graphSource.match(/STRICT_RELATION_TYPES\s*=\s*\[([\s\S]*?)\]\s*as const/);
+  const semanticMatch = graphSource.match(/SEMANTIC_RELATION_TYPES\s*=\s*\[([\s\S]*?)\]\s*as const/);
+  if (!strictMatch || !semanticMatch) {
+    return ['UI graph.ts does not declare STRICT_RELATION_TYPES and SEMANTIC_RELATION_TYPES in the expected literal form'];
+  }
+  const appStrict = stringList(strictMatch[1]).sort();
+  const appKinds = [...new Set([...appStrict, ...stringList(semanticMatch[1])])].sort();
+  const failures = [];
+  if (JSON.stringify(appKinds) !== JSON.stringify(coreKinds)) {
+    failures.push(`relation kinds differ from Core vocabulary.py: app=${JSON.stringify(appKinds)} core=${JSON.stringify(coreKinds)}`);
+  }
+  if (JSON.stringify(appStrict) !== JSON.stringify(coreStrict)) {
+    failures.push(`must-know relation list differs from Core vocabulary.py: app=${JSON.stringify(appStrict)} core=${JSON.stringify(coreStrict)}`);
+  }
+  return failures;
+}
+
 async function main() {
   const mirror = loadMirror();
   const staticSites = collectStaticSites();
@@ -799,6 +842,7 @@ async function main() {
   const cli = checkCliSites(staticSites.cliCallSites, mirror);
   const unitMapAudit = checkUnitMapImportAudit(staticSites.revisionCountPins, mirror);
   const responseErrors = checkResponseBundleCoverage();
+  const vocabularyErrors = checkRelationVocabularyParity();
 
   const verdict = evaluateParityResult({
     strict,
@@ -808,6 +852,7 @@ async function main() {
       ...cli.hardFailures,
       ...unitMapAudit.hardFailures,
       ...responseErrors,
+      ...vocabularyErrors,
     ],
     capturedCapabilities: porcelain.capturedCapabilities,
     aiApplyThrew: porcelain.aiApplyThrew,
