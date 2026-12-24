@@ -544,6 +544,36 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "label": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "first_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "add_names": {
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "remove_names": {
+                    "type": [
+                      "array",
+                      "null"
+                    ]
                   }
                 },
                 "additionalProperties": false,
@@ -559,7 +589,7 @@
           "required": [
             "records"
           ],
-          "description": "Batch of 1 to 20 per-concept topic delta rows naming an existing concept id and explicit add, remove, and/or primary topic ids from sources/topics.yaml."
+          "description": "Batch of 1 to 20 per-concept topic delta rows naming an existing concept id with explicit add, remove, and/or primary topic ids from sources/topics.yaml, a new label, a description of one line, and/or first_name, add_names and remove_names for its aliases."
         }
       },
       "oneOf": [
