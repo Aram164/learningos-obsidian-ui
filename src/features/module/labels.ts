@@ -73,8 +73,33 @@ export function shortSemester(value: string): string {
   return semesterLabel(value).replace('Summer semester', 'SoSe').replace('Winter semester', 'WiSe');
 }
 
+function knowledgeNodes(unit: ProjectionRecord): readonly ProjectionRecord[] {
+  const knowledgeMap = unit.knowledge_map;
+  if (!knowledgeMap || typeof knowledgeMap !== 'object' || Array.isArray(knowledgeMap)) return [];
+  const nodes = (knowledgeMap as { nodes?: unknown }).nodes;
+  if (!Array.isArray(nodes)) return [];
+  return nodes.filter((node): node is ProjectionRecord =>
+    Boolean(node) && typeof node === 'object' && !Array.isArray(node));
+}
+
+/** How many of a module's lecture points have their topic list decided (empty counts). */
+export function moduleTopicCoverage(
+  store: Pick<ManifestStore, 'unitsFor'>,
+  module: ProjectionRecord,
+): string {
+  const nodes = store.unitsFor(asString(module.id) ?? '').flatMap(knowledgeNodes);
+  if (!nodes.length) return '';
+  const lookedAt = nodes.filter((node) => Array.isArray(node.concept_ids)).length;
+  return lookedAt < nodes.length
+    ? `Topics: ${lookedAt} of ${nodes.length} lecture points`
+    : '';
+}
+
 /** Semester or area, then how many units: the line under every module title. */
-export function moduleFacts(store: Pick<ManifestStore, 'progress'>, module: ProjectionRecord): string {
+export function moduleFacts(
+  store: Pick<ManifestStore, 'progress' | 'unitsFor'>,
+  module: ProjectionRecord,
+): string {
   const semester = asString(module.semester);
   const area = asString(module.area_id);
   const place = semester ? shortSemester(semester)
@@ -82,7 +107,12 @@ export function moduleFacts(store: Pick<ManifestStore, 'progress'>, module: Proj
       : area === 'program-skills' ? 'Skills'
         : asString(module.kind) === 'project' ? 'Thesis & projects' : '';
   const units = store.progress(asString(module.id) ?? '').units_total;
-  return [place, units ? `${units} unit${units === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+  const topics = moduleTopicCoverage(store, module);
+  return [
+    place,
+    units ? `${units} unit${units === 1 ? '' : 's'}` : '',
+    topics,
+  ].filter(Boolean).join(' · ');
 }
 
 /** How far along, in words, from Core's published counts and module status. */
