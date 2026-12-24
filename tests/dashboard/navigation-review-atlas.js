@@ -1171,9 +1171,9 @@ module.exports = async function run() {
     field.value = 'Conditional'; field.fire('input');
     await plugin.nav.openAtlas({ concept: 'concept-bayes', module: 'module-fixture-m2', lens: 'prerequisites' });
     root = browserDom(atlas().contentEl);
-    check('projected operator-drafted authorship is presented as Operator draft',
+    check('projected operator-drafted authorship is presented as agent',
       root.find('los-item').find((row) => row.getAttribute('data-note-id') === 'note-fixture-probability')
-        .allText().includes('Operator draft') && !root.find('los-item')[0].allText().includes('operator-drafted'));
+        .allText().includes('agent') && !root.find('los-item')[0].allText().includes('operator-drafted'));
     const historyLength = plugin.router.snapshot().history.length;
     root.findText('los-btn', 'Browse all concepts').fire('click');
     await waitFor(() => atlas().state.concept === null && atlas().concepts.browseAll);

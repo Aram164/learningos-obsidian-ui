@@ -1,11 +1,12 @@
 import {
   MATERIALS_MANIFEST_PATH,
   decideMaterialLink,
+  type ManifestDigestMap,
   type MaterialLinkCheckPorts,
 } from './material-link-core';
 
 export interface MaterialLinkPorts extends MaterialLinkCheckPorts {
-  loadManifestMap(): Promise<ReadonlyMap<string, readonly string[]>>;
+  loadManifestMap(): Promise<ManifestDigestMap>;
   notify(message: string): void;
 }
 
@@ -14,7 +15,7 @@ export async function openMaterialCitation(
   ports: MaterialLinkPorts,
   params: Readonly<Record<string, unknown>>,
 ): Promise<boolean> {
-  let manifestMap: ReadonlyMap<string, readonly string[]>;
+  let manifestMap: ManifestDigestMap;
   try {
     manifestMap = await ports.loadManifestMap();
   } catch (_) {
@@ -28,5 +29,6 @@ export async function openMaterialCitation(
     ports.notify(decision.message);
     return false;
   }
+  if (decision.notice) ports.notify(decision.notice);
   return true;
 }

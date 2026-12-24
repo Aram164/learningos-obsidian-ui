@@ -579,7 +579,7 @@ export function renderDeskAtlasConcept(
     const authorshipLabel = (raw: string | null): string | null => {
       if (raw === 'user') return 'Mine';
       if (raw === 'mixed') return 'Mixed';
-      if (raw === 'operator-drafted') return 'Draft';
+      if (raw === 'operator-drafted') return 'agent';
       if (raw === 'external') return 'External';
       return null;
     };

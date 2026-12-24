@@ -23,7 +23,7 @@ import {
 import type { AtlasHost, DomainAtlasState } from './ports';
 
 const AUTHOR_LABELS: Readonly<Record<string, string>> = {
-  user: 'User authored', mixed: 'Mixed authorship', 'operator-drafted': 'Operator draft',
+  user: 'User authored', mixed: 'Mixed authorship', 'operator-drafted': 'agent',
   external: 'External authorship',
   unrecorded: 'Authorship unrecorded',
 };

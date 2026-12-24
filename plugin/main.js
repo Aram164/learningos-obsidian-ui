@@ -41795,6 +41795,45 @@ var MATERIAL_CHANGED_BYTES = "LearningOS: the cited file has changed since it wa
 var SHA256_RE = /^[0-9a-f]{64}$/;
 var PAGE_RE = /^[1-9][0-9]{0,4}$/;
 var ALLOWED_PARAM_KEYS = /* @__PURE__ */ new Set(["action", "sha256", "page"]);
+var MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec"
+];
+function readerDate(iso) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const month = MONTHS[Number(match[2]) - 1];
+  return month ? `${Number(match[3])} ${month} ${match[1]}` : iso;
+}
+function earlierPageMap(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
+  const pages = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (raw === null) pages[key] = null;
+    else if (typeof raw === "number" && Number.isInteger(raw) && raw >= 1) pages[key] = raw;
+  }
+  return pages;
+}
+function replacedNotice(kind, date, page) {
+  const when = readerDate(date);
+  if (kind === "found") {
+    return `This file was replaced on ${when}; the same words now stand on pdf p. ${page}.`;
+  }
+  if (kind === "lost") {
+    return `This file was replaced on ${when}; the words this rested on were not found in it.`;
+  }
+  return `This file was replaced on ${when}; the page may have moved.`;
+}
 function codePointCompare(left, right) {
   return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -41814,18 +41853,38 @@ function buildManifestMap(parsedYaml) {
   if (!parsedYaml || typeof parsedYaml !== "object") return map;
   const files = parsedYaml.files;
   if (!files || typeof files !== "object") return map;
+  const add = (digest, target) => {
+    const list3 = map.get(digest);
+    if (list3) list3.push(target);
+    else map.set(digest, [target]);
+  };
   for (const [relpath, entry] of Object.entries(files)) {
     if (!entry || typeof entry !== "object") continue;
     const rawDigest = entry.sha256;
     if (typeof rawDigest !== "string") continue;
     const bare = rawDigest.replace(/^sha256:/, "");
     if (!SHA256_RE.test(bare)) continue;
-    const list3 = map.get(bare);
-    if (list3) list3.push(relpath);
-    else map.set(bare, [relpath]);
+    add(bare, { relpath, sha256: bare, current: true });
+    const earlier = entry.earlier;
+    if (!Array.isArray(earlier)) continue;
+    for (const row2 of earlier) {
+      if (!row2 || typeof row2 !== "object" || Array.isArray(row2)) continue;
+      const oldRaw = row2.sha256;
+      if (typeof oldRaw !== "string") continue;
+      const oldBare = oldRaw.replace(/^sha256:/, "");
+      if (!SHA256_RE.test(oldBare)) continue;
+      const date = row2.date;
+      add(oldBare, {
+        relpath,
+        sha256: bare,
+        current: false,
+        date: typeof date === "string" ? date : "",
+        pages: earlierPageMap(row2.pages)
+      });
+    }
   }
-  for (const paths of map.values()) {
-    paths.sort(codePointCompare);
+  for (const entries2 of map.values()) {
+    entries2.sort((left, right) => codePointCompare(left.relpath, right.relpath));
   }
   return map;
 }
@@ -41839,63 +41898,123 @@ async function decideMaterialLink(params, manifestMap, ports) {
   if (!candidates || firstCandidate === void 0) {
     return { ok: false, message: MATERIAL_UNKNOWN_DIGEST };
   }
+  const targets = candidates.map((entry) => typeof entry === "string" ? { relpath: entry, sha256: parsed.sha256, current: true } : entry);
   let seenExisting = false;
-  let matchedRelpath = null;
-  let verifiedIdentity = null;
-  for (const relpath of candidates) {
-    if (!await ports.statFile(relpath)) continue;
+  let changedExisting = false;
+  for (const target of targets.filter((entry) => entry.current)) {
+    if (!await ports.statFile(target.relpath)) continue;
     seenExisting = true;
-    const beforeIdentity = ports.fileIdentity ? await ports.fileIdentity(relpath) : null;
+    const beforeIdentity = ports.fileIdentity ? await ports.fileIdentity(target.relpath) : null;
     if (ports.fileIdentity && beforeIdentity === null) continue;
-    const digest = await ports.hashFile(relpath);
-    if (digest !== parsed.sha256) continue;
+    const digest = await ports.hashFile(target.relpath);
+    if (digest !== parsed.sha256) {
+      changedExisting = true;
+      continue;
+    }
     if (ports.fileIdentity) {
-      const afterHashIdentity = await ports.fileIdentity(relpath);
+      const afterHashIdentity = await ports.fileIdentity(target.relpath);
       if (afterHashIdentity === null || afterHashIdentity !== beforeIdentity) {
         continue;
       }
-      verifiedIdentity = beforeIdentity;
     }
-    matchedRelpath = relpath;
-    break;
+    return await openChecked(
+      parsed.sha256,
+      target.relpath,
+      parsed.page,
+      seenExisting,
+      beforeIdentity,
+      ports,
+      void 0
+    );
   }
-  if (matchedRelpath === null) {
-    if (!seenExisting) {
-      return { ok: false, message: `LearningOS: the cited file is missing: ${firstCandidate}.` };
+  for (const target of targets.filter((entry) => !entry.current)) {
+    if (!await ports.statFile(target.relpath)) continue;
+    seenExisting = true;
+    const beforeIdentity = ports.fileIdentity ? await ports.fileIdentity(target.relpath) : null;
+    if (ports.fileIdentity && beforeIdentity === null) continue;
+    const digest = await ports.hashFile(target.relpath);
+    if (digest !== target.sha256) {
+      changedExisting = true;
+      continue;
     }
+    if (ports.fileIdentity) {
+      const afterHashIdentity = await ports.fileIdentity(target.relpath);
+      if (afterHashIdentity === null || afterHashIdentity !== beforeIdentity) {
+        continue;
+      }
+    }
+    const pages = target.pages ?? {};
+    const hasEntry = Object.prototype.hasOwnProperty.call(pages, String(parsed.page));
+    const mapped = hasEntry ? pages[String(parsed.page)] : void 0;
+    let kind = "plain";
+    let page = parsed.page;
+    if (typeof mapped === "number" && Number.isInteger(mapped) && mapped >= 1) {
+      kind = "found";
+      page = mapped;
+    } else if (mapped === null) {
+      kind = "lost";
+    }
+    return await openChecked(
+      target.sha256,
+      target.relpath,
+      page,
+      seenExisting,
+      beforeIdentity,
+      ports,
+      void 0,
+      true,
+      (clamped) => replacedNotice(kind, target.date ?? "", clamped)
+    );
+  }
+  const firstRelpath = targets[0]?.relpath ?? "";
+  if (!seenExisting) {
+    return { ok: false, message: `LearningOS: the cited file is missing: ${firstRelpath}.` };
+  }
+  if (changedExisting || targets.length > 0) {
     return { ok: false, message: MATERIAL_CHANGED_BYTES };
   }
-  const totalPages = await ports.pageCount(matchedRelpath);
-  if (totalPages !== null && parsed.page > totalPages) {
+  return { ok: false, message: MATERIAL_UNKNOWN_DIGEST };
+}
+async function openChecked(expectedSha256, relpath, requestedPage, seenExisting, verifiedIdentity, ports, notice, clampShorter = false, noticeFor) {
+  if (!seenExisting) {
+    return { ok: false, message: `LearningOS: the cited file is missing: ${relpath}.` };
+  }
+  const totalPages = await ports.pageCount(relpath);
+  let page = requestedPage;
+  if (clampShorter && totalPages !== null && page > totalPages) {
+    page = Math.max(1, totalPages);
+  }
+  if (totalPages !== null && page > totalPages) {
     return {
       ok: false,
-      message: `LearningOS: page ${parsed.page} is outside this PDF (it has ${totalPages} pages).`
+      message: `LearningOS: page ${requestedPage} is outside this PDF (it has ${totalPages} pages).`
     };
   }
   if (ports.fileIdentity) {
-    const preOpenIdentity = await ports.fileIdentity(matchedRelpath);
+    const preOpenIdentity = await ports.fileIdentity(relpath);
     if (preOpenIdentity === null) {
-      return { ok: false, message: `LearningOS: the cited file is missing: ${matchedRelpath}.` };
+      return { ok: false, message: `LearningOS: the cited file is missing: ${relpath}.` };
     }
     if (preOpenIdentity !== verifiedIdentity) {
       return { ok: false, message: MATERIAL_CHANGED_BYTES };
     }
   }
-  const destination = totalPages === null ? null : { page: parsed.page, label: `physical page ${parsed.page}` };
+  const destination = totalPages === null ? null : { page, label: `physical page ${page}` };
   if (ports.openVerifiedMaterialPath) {
     const opened = await ports.openVerifiedMaterialPath(
-      `materials/${matchedRelpath}`,
+      `materials/${relpath}`,
       destination,
-      parsed.sha256,
+      expectedSha256,
       verifiedIdentity
     );
     if (!opened) {
       return { ok: false, message: MATERIAL_CHANGED_BYTES };
     }
   } else {
-    await ports.openMaterialPath(`materials/${matchedRelpath}`, destination);
+    await ports.openMaterialPath(`materials/${relpath}`, destination);
   }
-  return { ok: true, relpath: matchedRelpath, page: parsed.page };
+  const finalNotice = noticeFor ? noticeFor(page) : notice;
+  return finalNotice === void 0 ? { ok: true, relpath, page } : { ok: true, relpath, page, notice: finalNotice };
 }
 
 // src/features/materials/material-link.ts
@@ -41914,6 +42033,7 @@ async function openMaterialCitation(ports, params) {
     ports.notify(decision.message);
     return false;
   }
+  if (decision.notice) ports.notify(decision.notice);
   return true;
 }
 
@@ -43744,7 +43864,7 @@ var NOTE_ROLE_LABELS = {
 var NOTE_AUTHOR_LABELS = {
   user: "My note",
   mixed: "Mixed authorship",
-  "operator-drafted": "Operator draft",
+  "operator-drafted": "agent",
   external: "External authorship",
   unrecorded: "Authorship unrecorded"
 };
@@ -44003,7 +44123,7 @@ function buildDomainReadModel(store) {
 var AUTHOR_LABELS = {
   user: "User authored",
   mixed: "Mixed authorship",
-  "operator-drafted": "Operator draft",
+  "operator-drafted": "agent",
   external: "External authorship",
   unrecorded: "Authorship unrecorded"
 };
@@ -48029,7 +48149,7 @@ function noteMetadata(note) {
     implementation: "Implementation",
     user: "User authored",
     mixed: "Mixed authorship",
-    "operator-drafted": "Operator draft"
+    "operator-drafted": "agent"
   };
   return [asString(note.role), asString(note.authorship)].filter((value) => Boolean(value)).map((value) => labels[value] ?? value).join(" \xB7 ");
 }
@@ -48222,7 +48342,7 @@ function renderRelationInspector(panel, host, graph, edge) {
   fact2("Type", `${relationPhrase(edge.type)} (${edge.type})`);
   endpoint("To", edge.to);
   fact2("Context", edge.context ?? "No context recorded. The schema permits that, and nothing is invented to fill it.");
-  fact2("Added by", edge.origin === "aram" ? "You, in the app" : "An agent (the Atlas keeper, or the earlier pilot). Veto or pin it here.");
+  fact2("Added by", edge.origin === "aram" ? "You, in the app" : "agent");
   const scopes = /* @__PURE__ */ new Set([
     ...modulesFor(graph, edge.from).map((module2) => module2.label),
     ...modulesFor(graph, edge.to).map((module2) => module2.label)
@@ -48271,10 +48391,19 @@ function renderRelationInspector(panel, host, graph, edge) {
     }, "quiet");
   }
   if (eligibility.veto) {
-    button(actions, "Veto", () => {
-      host.inspectorOrigin = "relation-action:veto";
-      host.startRelationAction(edge, "veto");
-    }, "quiet").setAttrs({ "data-row-key": "relation-action:veto" });
+    const rejectReason = actions.createEl("input", {
+      cls: "los-atlas-action-field los-atlas-reject-reason",
+      attr: {
+        type: "text",
+        maxlength: "400",
+        placeholder: "Reason (optional)",
+        "aria-label": "Reason for rejecting (optional)"
+      }
+    });
+    button(actions, "Reject", () => {
+      host.inspectorOrigin = "relation-action:reject";
+      void host.rejectRelation(edge, rejectReason.value);
+    }, "quiet").setAttrs({ "data-row-key": "relation-action:reject" });
   }
   if (eligibility.retract) {
     button(actions, "Retract", () => {
@@ -53889,7 +54018,7 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
     const authorshipLabel = (raw) => {
       if (raw === "user") return "Mine";
       if (raw === "mixed") return "Mixed";
-      if (raw === "operator-drafted") return "Draft";
+      if (raw === "operator-drafted") return "agent";
       if (raw === "external") return "External";
       return null;
     };
@@ -64098,6 +64227,24 @@ var AtlasView = class extends import_obsidian14.ItemView {
       this.render();
     })();
   }
+  async rejectRelation(edge, reason = "") {
+    const epoch = this.asyncEpoch;
+    const lookup = await this.exactRow(edge);
+    if (!this.ownsContext(epoch)) return;
+    if (!lookup.ok) {
+      new import_obsidian14.Notice(`The exact stored connection could not be read (${lookup.error}), so nothing was rejected.`);
+      return;
+    }
+    const exact = lookup.row;
+    if (!exact && isDecorated(edge)) {
+      new import_obsidian14.Notice("The exact stored connection could not be read, so nothing was rejected.");
+      return;
+    }
+    const old = exact ?? rowOf(edge);
+    const trimmed = reason.trim().slice(0, 400);
+    const next = trimmed ? { ...old, status: "vetoed", status_reason: trimmed } : { ...old, status: "vetoed" };
+    await this.changeRelations([{ action: "replace", old, new: next }]);
+  }
   async togglePin(edge) {
     const epoch = this.asyncEpoch;
     const lookup = await this.exactRow(edge);
@@ -71808,7 +71955,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:9be27729530fba5f14f8f30011db632cb5a80970ee69232416ce7cbca4b61b56" : "unavailable";
+  return true ? "sha256:66a2ae17f2d22ae98762daeec3d24362ca752a195fab8bb3f9dbe9f182312a7e" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;
@@ -78369,6 +78516,12 @@ function emptyStoreIndexes() {
 }
 function isArchivedRecord(record6, archivedModuleIds) {
   if (record6.type === "module" && record6.status === "archived") {
+    return true;
+  }
+  if (record6.state === "deprecated") {
+    return true;
+  }
+  if (record6.status === "retracted" || record6.status === "vetoed") {
     return true;
   }
   return typeof record6.module_id === "string" && archivedModuleIds.has(record6.module_id);

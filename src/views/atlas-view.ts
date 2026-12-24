@@ -381,6 +381,27 @@ export class AtlasView extends ItemView implements AtlasHost {
     })();
   }
 
+  async rejectRelation(edge: AtlasEdge, reason = ''): Promise<void> {
+    const epoch = this.asyncEpoch;
+    const lookup = await this.exactRow(edge);
+    if (!this.ownsContext(epoch)) return;
+    if (!lookup.ok) {
+      new Notice(`The exact stored connection could not be read (${lookup.error}), so nothing was rejected.`);
+      return;
+    }
+    const exact = lookup.row;
+    if (!exact && isDecorated(edge)) {
+      new Notice('The exact stored connection could not be read, so nothing was rejected.');
+      return;
+    }
+    const old = exact ?? rowOf(edge);
+    const trimmed = reason.trim().slice(0, 400);
+    const next: RelationRow = trimmed
+      ? { ...old, status: 'vetoed', status_reason: trimmed }
+      : { ...old, status: 'vetoed' };
+    await this.changeRelations([{ action: 'replace', old, new: next }]);
+  }
+
   async togglePin(edge: AtlasEdge): Promise<void> {
     const epoch = this.asyncEpoch;
     const lookup = await this.exactRow(edge);

@@ -2608,6 +2608,61 @@
         ]
       }
     },
+    "study.save": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "capabilities/study.save.schema.json",
+      "title": "payload for capability study.save",
+      "description": "Derived from the los CLI parser for this capability's named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "description": "1 to 8 study items (explanations, exercises, connections, guesses) kept together in one transaction"
+        },
+        "run": {
+          "type": "string",
+          "description": "run identity made by the chat program per message (run-YYYYMMDD-xxxxxxxx); Core makes one for a terminal save and an agent never sets it"
+        }
+      }
+    },
+    "study.take-back": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "capabilities/study.take-back.schema.json",
+      "title": "payload for capability study.take-back",
+      "description": "Derived from the los CLI parser for this capability's named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "single kept item IDs instead of a run"
+        },
+        "rejected": {
+          "type": "boolean",
+          "description": "throw the item out for good (blocks the pair/pages/text)"
+        },
+        "restore": {
+          "type": "boolean",
+          "description": "bring back what a take-back or rejection withdrew"
+        },
+        "run": {
+          "type": "string",
+          "description": "run identity (run-YYYYMMDD-xxxxxxxx) whose kept items are taken back, rejected or brought back"
+        },
+        "run_id": {
+          "type": "string",
+          "description": "run identity for this take-back receipt (made by the chat program per message; Core makes one when omitted)"
+        }
+      }
+    },
     "unit.map.import": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "capabilities/unit.map.import.schema.json",
@@ -11798,6 +11853,122 @@
         }
       }
     },
+    "study-kept": {
+      "operation": "study.kept",
+      "handler": "learning_os.adapters.cli.invoke:study.kept",
+      "operation_kind": null,
+      "required": [],
+      "mutually_exclusive": [],
+      "properties": {
+        "before": {
+          "flags": [
+            "--before"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "reply": {
+          "flags": [
+            "--text"
+          ],
+          "position": null,
+          "action": "store_const",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        }
+      }
+    },
+    "study-save": {
+      "operation": "study.save",
+      "handler": "learning_os.adapters.cli.invoke:study.save",
+      "operation_kind": null,
+      "required": [
+        "items"
+      ],
+      "mutually_exclusive": [],
+      "properties": {
+        "items": {
+          "flags": [
+            "--items"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": true,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "run": {
+          "flags": [
+            "--run"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "expected_snapshot": {
+          "flags": [
+            "--expected-snapshot"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
+        },
+        "expected_revision": {
+          "flags": [
+            "--expected-revision"
+          ],
+          "position": null,
+          "action": "append",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
+        },
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        }
+      }
+    },
     "study-sequence": {
       "operation": "study.sequence",
       "handler": "learning_os.adapters.cli.invoke:study.sequence",
@@ -11835,6 +12006,111 @@
           ],
           "position": null,
           "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
+        },
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        }
+      }
+    },
+    "study-take-back": {
+      "operation": "study.take-back",
+      "handler": "learning_os.adapters.cli.invoke:study.take-back",
+      "operation_kind": null,
+      "required": [],
+      "mutually_exclusive": [],
+      "properties": {
+        "run": {
+          "flags": [
+            "--run"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "ids": {
+          "flags": [
+            "--ids"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "rejected": {
+          "flags": [
+            "--rejected"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "restore": {
+          "flags": [
+            "--restore"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "run_id": {
+          "flags": [
+            "--run-id"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "expected_snapshot": {
+          "flags": [
+            "--expected-snapshot"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
+        },
+        "expected_revision": {
+          "flags": [
+            "--expected-revision"
+          ],
+          "position": null,
+          "action": "append",
           "nargs": null,
           "required": false,
           "choices": null,

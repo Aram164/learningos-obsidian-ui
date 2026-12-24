@@ -37,9 +37,58 @@ export interface MaterialLinkCheckPorts {
   ): Promise<boolean> | boolean;
 }
 
+export interface ManifestDigestTarget {
+  readonly relpath: string;
+  readonly sha256: string;
+  readonly current: boolean;
+  readonly date?: string | undefined;
+  readonly pages?: Readonly<Record<string, number | null>> | undefined;
+}
+
+export type ManifestDigestEntry = string | ManifestDigestTarget;
+export type ManifestDigestMap = ReadonlyMap<string, readonly ManifestDigestEntry[]>;
+
 export type MaterialLinkDecision =
-  | { readonly ok: true; readonly relpath: string; readonly page: number }
+  | {
+    readonly ok: true;
+    readonly relpath: string;
+    readonly page: number;
+    readonly notice?: string;
+  }
   | { readonly ok: false; readonly message: string };
+
+const MONTHS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+] as const;
+
+function readerDate(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const month = MONTHS[Number(match[2]) - 1];
+  return month ? `${Number(match[3])} ${month} ${match[1]}` : iso;
+}
+
+function earlierPageMap(value: unknown): Record<string, number | null> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const pages: Record<string, number | null> = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (raw === null) pages[key] = null;
+    else if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 1) pages[key] = raw;
+  }
+  return pages;
+}
+
+function replacedNotice(kind: 'found' | 'lost' | 'plain', date: string, page: number): string {
+  const when = readerDate(date);
+  if (kind === 'found') {
+    return `This file was replaced on ${when}; the same words now stand on pdf p. ${page}.`;
+  }
+  if (kind === 'lost') {
+    return `This file was replaced on ${when}; the words this rested on were not found in it.`;
+  }
+  return `This file was replaced on ${when}; the page may have moved.`;
+}
 
 function codePointCompare(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
@@ -64,24 +113,49 @@ export function parseMaterialParams(
   return { sha256, page: Number.parseInt(page, 10) };
 }
 
-/** Build a digest -> sorted relpaths index from parsed materials-manifest YAML. */
-export function buildManifestMap(parsedYaml: unknown): Map<string, string[]> {
-  const map = new Map<string, string[]>();
+/** Build a digest -> sorted targets index from parsed materials-manifest YAML.
+ *
+ * Current file digests and earlier fingerprints both point at the current
+ * relpath; an earlier target carries the recorded replacement date and page
+ * map so a link can open the new file at the mapped page.
+ */
+export function buildManifestMap(parsedYaml: unknown): Map<string, ManifestDigestTarget[]> {
+  const map = new Map<string, ManifestDigestTarget[]>();
   if (!parsedYaml || typeof parsedYaml !== 'object') return map;
   const files = (parsedYaml as { files?: unknown }).files;
   if (!files || typeof files !== 'object') return map;
+  const add = (digest: string, target: ManifestDigestTarget): void => {
+    const list = map.get(digest);
+    if (list) list.push(target);
+    else map.set(digest, [target]);
+  };
   for (const [relpath, entry] of Object.entries(files as Record<string, unknown>)) {
     if (!entry || typeof entry !== 'object') continue;
     const rawDigest = (entry as { sha256?: unknown }).sha256;
     if (typeof rawDigest !== 'string') continue;
     const bare = rawDigest.replace(/^sha256:/, '');
     if (!SHA256_RE.test(bare)) continue;
-    const list = map.get(bare);
-    if (list) list.push(relpath);
-    else map.set(bare, [relpath]);
+    add(bare, { relpath, sha256: bare, current: true });
+    const earlier = (entry as { earlier?: unknown }).earlier;
+    if (!Array.isArray(earlier)) continue;
+    for (const row of earlier) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+      const oldRaw = (row as { sha256?: unknown }).sha256;
+      if (typeof oldRaw !== 'string') continue;
+      const oldBare = oldRaw.replace(/^sha256:/, '');
+      if (!SHA256_RE.test(oldBare)) continue;
+      const date = (row as { date?: unknown }).date;
+      add(oldBare, {
+        relpath,
+        sha256: bare,
+        current: false,
+        date: typeof date === 'string' ? date : '',
+        pages: earlierPageMap((row as { pages?: unknown }).pages),
+      });
+    }
   }
-  for (const paths of map.values()) {
-    paths.sort(codePointCompare);
+  for (const entries of map.values()) {
+    entries.sort((left, right) => codePointCompare(left.relpath, right.relpath));
   }
   return map;
 }
@@ -89,7 +163,7 @@ export function buildManifestMap(parsedYaml: unknown): Map<string, string[]> {
 /** Verify bytes against manifest digest and page bounds before opening a cited file. */
 export async function decideMaterialLink(
   params: Readonly<Record<string, unknown>>,
-  manifestMap: ReadonlyMap<string, readonly string[]>,
+  manifestMap: ManifestDigestMap,
   ports: MaterialLinkCheckPorts,
 ): Promise<MaterialLinkDecision> {
   const parsed = parseMaterialParams(params);
@@ -101,68 +175,134 @@ export async function decideMaterialLink(
   if (!candidates || firstCandidate === undefined) {
     return { ok: false, message: MATERIAL_UNKNOWN_DIGEST };
   }
+  const targets: readonly ManifestDigestTarget[] = candidates.map((entry) =>
+    typeof entry === 'string'
+      ? { relpath: entry, sha256: parsed.sha256, current: true }
+      : entry);
 
   let seenExisting = false;
-  let matchedRelpath: string | null = null;
-  let verifiedIdentity: string | null = null;
-  for (const relpath of candidates) {
-    if (!(await ports.statFile(relpath))) continue;
+  let changedExisting = false;
+  // Current file fingerprints first.
+  for (const target of targets.filter((entry) => entry.current)) {
+    if (!(await ports.statFile(target.relpath))) continue;
     seenExisting = true;
-    const beforeIdentity = ports.fileIdentity ? await ports.fileIdentity(relpath) : null;
+    const beforeIdentity = ports.fileIdentity ? await ports.fileIdentity(target.relpath) : null;
     if (ports.fileIdentity && beforeIdentity === null) continue;
-    const digest = await ports.hashFile(relpath);
-    if (digest !== parsed.sha256) continue;
+    const digest = await ports.hashFile(target.relpath);
+    if (digest !== parsed.sha256) {
+      changedExisting = true;
+      continue;
+    }
     if (ports.fileIdentity) {
-      const afterHashIdentity = await ports.fileIdentity(relpath);
+      const afterHashIdentity = await ports.fileIdentity(target.relpath);
       if (afterHashIdentity === null || afterHashIdentity !== beforeIdentity) {
         continue;
       }
-      verifiedIdentity = beforeIdentity;
     }
-    matchedRelpath = relpath;
-    break;
+    return await openChecked(
+      parsed.sha256, target.relpath, parsed.page, seenExisting, beforeIdentity,
+      ports, undefined,
+    );
   }
 
-  if (matchedRelpath === null) {
-    if (!seenExisting) {
-      return { ok: false, message: `LearningOS: the cited file is missing: ${firstCandidate}.` };
+  // Earlier fingerprints second: the current bytes must match the manifest's
+  // current digest, and the old page is looked up in the recorded page map.
+  for (const target of targets.filter((entry) => !entry.current)) {
+    if (!(await ports.statFile(target.relpath))) continue;
+    seenExisting = true;
+    const beforeIdentity = ports.fileIdentity ? await ports.fileIdentity(target.relpath) : null;
+    if (ports.fileIdentity && beforeIdentity === null) continue;
+    const digest = await ports.hashFile(target.relpath);
+    if (digest !== target.sha256) {
+      changedExisting = true;
+      continue;
     }
+    if (ports.fileIdentity) {
+      const afterHashIdentity = await ports.fileIdentity(target.relpath);
+      if (afterHashIdentity === null || afterHashIdentity !== beforeIdentity) {
+        continue;
+      }
+    }
+    const pages = target.pages ?? {};
+    const hasEntry = Object.prototype.hasOwnProperty.call(pages, String(parsed.page));
+    const mapped = hasEntry ? pages[String(parsed.page)] : undefined;
+    let kind: 'found' | 'lost' | 'plain' = 'plain';
+    let page = parsed.page;
+    if (typeof mapped === 'number' && Number.isInteger(mapped) && mapped >= 1) {
+      kind = 'found';
+      page = mapped;
+    } else if (mapped === null) {
+      kind = 'lost';
+    }
+    return await openChecked(
+      target.sha256, target.relpath, page, seenExisting, beforeIdentity,
+      ports, undefined, true,
+      (clamped) => replacedNotice(kind, target.date ?? '', clamped),
+    );
+  }
+
+  const firstRelpath = targets[0]?.relpath ?? '';
+  if (!seenExisting) {
+    return { ok: false, message: `LearningOS: the cited file is missing: ${firstRelpath}.` };
+  }
+  if (changedExisting || targets.length > 0) {
     return { ok: false, message: MATERIAL_CHANGED_BYTES };
   }
+  return { ok: false, message: MATERIAL_UNKNOWN_DIGEST };
+}
 
-  const totalPages = await ports.pageCount(matchedRelpath);
-  if (totalPages !== null && parsed.page > totalPages) {
+async function openChecked(
+  expectedSha256: string,
+  relpath: string,
+  requestedPage: number,
+  seenExisting: boolean,
+  verifiedIdentity: string | null,
+  ports: MaterialLinkCheckPorts,
+  notice: string | undefined,
+  clampShorter = false,
+  noticeFor?: (page: number) => string,
+): Promise<MaterialLinkDecision> {
+  if (!seenExisting) {
+    return { ok: false, message: `LearningOS: the cited file is missing: ${relpath}.` };
+  }
+  const totalPages = await ports.pageCount(relpath);
+  let page = requestedPage;
+  if (clampShorter && totalPages !== null && page > totalPages) {
+    page = Math.max(1, totalPages);
+  }
+  if (totalPages !== null && page > totalPages) {
     return {
       ok: false,
-      message: `LearningOS: page ${parsed.page} is outside this PDF (it has ${totalPages} pages).`,
+      message: `LearningOS: page ${requestedPage} is outside this PDF (it has ${totalPages} pages).`,
     };
   }
-
   if (ports.fileIdentity) {
-    const preOpenIdentity = await ports.fileIdentity(matchedRelpath);
+    const preOpenIdentity = await ports.fileIdentity(relpath);
     if (preOpenIdentity === null) {
-      return { ok: false, message: `LearningOS: the cited file is missing: ${matchedRelpath}.` };
+      return { ok: false, message: `LearningOS: the cited file is missing: ${relpath}.` };
     }
     if (preOpenIdentity !== verifiedIdentity) {
       return { ok: false, message: MATERIAL_CHANGED_BYTES };
     }
   }
-
   const destination: PageDestination | null = totalPages === null
     ? null
-    : { page: parsed.page, label: `physical page ${parsed.page}` };
+    : { page, label: `physical page ${page}` };
   if (ports.openVerifiedMaterialPath) {
     const opened = await ports.openVerifiedMaterialPath(
-      `materials/${matchedRelpath}`,
+      `materials/${relpath}`,
       destination,
-      parsed.sha256,
+      expectedSha256,
       verifiedIdentity,
     );
     if (!opened) {
       return { ok: false, message: MATERIAL_CHANGED_BYTES };
     }
   } else {
-    await ports.openMaterialPath(`materials/${matchedRelpath}`, destination);
+    await ports.openMaterialPath(`materials/${relpath}`, destination);
   }
-  return { ok: true, relpath: matchedRelpath, page: parsed.page };
+  const finalNotice = noticeFor ? noticeFor(page) : notice;
+  return finalNotice === undefined
+    ? { ok: true, relpath, page }
+    : { ok: true, relpath, page, notice: finalNotice };
 }

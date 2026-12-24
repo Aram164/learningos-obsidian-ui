@@ -330,6 +330,101 @@ async function runTests() {
       fs.rmSync(fixture, { recursive: true, force: true });
     }
   }
+
+  // Earlier fingerprints: old sha opens the current file at the recorded page
+  // and says the sentence that fits; null/missing entries open at old page or
+  // the last page when shorter; app reads no PDF text for this.
+  {
+    const manifestMap = buildManifestMap({
+      files: {
+        'ml/deck.pdf': {
+          size: 10,
+          sha256: DIGEST_B,
+          earlier: [{
+            sha256: DIGEST_A,
+            date: '2026-12-24',
+            pages: { '14': 15, '2': null, '9': 25 },
+          }],
+        },
+        'ml/moved/deck-copy.pdf': { size: 10, sha256: DIGEST_B },
+      },
+    });
+    const moved = makePorts({
+      manifestMap,
+      stat: new Map([['ml/deck.pdf', true]]),
+      hashes: new Map([['ml/deck.pdf', DIGEST_B]]),
+      pages: new Map([['ml/deck.pdf', 20]]),
+    });
+    assert.equal(await openMaterialCitation(moved.ports, {
+      action: MATERIAL_PROTOCOL_ACTION, sha256: DIGEST_A, page: '14',
+    }), true);
+    assert.deepEqual(moved.opened, [['materials/ml/deck.pdf', { page: 15, label: 'physical page 15' }]]);
+    assert.equal(moved.notices.length, 1);
+    assert.match(moved.notices[0], /replaced on 24 Dec 2026; the same words now stand on pdf p\. 15\./);
+
+    const lost = makePorts({
+      manifestMap,
+      stat: new Map([['ml/deck.pdf', true]]),
+      hashes: new Map([['ml/deck.pdf', DIGEST_B]]),
+      pages: new Map([['ml/deck.pdf', 20]]),
+    });
+    assert.equal(await openMaterialCitation(lost.ports, {
+      action: MATERIAL_PROTOCOL_ACTION, sha256: DIGEST_A, page: '2',
+    }), true);
+    assert.deepEqual(lost.opened, [['materials/ml/deck.pdf', { page: 2, label: 'physical page 2' }]]);
+    assert.match(lost.notices[0], /the words this rested on were not found in it/);
+
+    const plain = makePorts({
+      manifestMap,
+      stat: new Map([['ml/deck.pdf', true]]),
+      hashes: new Map([['ml/deck.pdf', DIGEST_B]]),
+      pages: new Map([['ml/deck.pdf', 10]]),
+    });
+    assert.equal(await openMaterialCitation(plain.ports, {
+      action: MATERIAL_PROTOCOL_ACTION, sha256: DIGEST_A, page: '5',
+    }), true);
+    assert.deepEqual(plain.opened, [['materials/ml/deck.pdf', { page: 5, label: 'physical page 5' }]]);
+    assert.match(plain.notices[0], /the page may have moved/);
+
+    const shorter = makePorts({
+      manifestMap,
+      stat: new Map([['ml/deck.pdf', true]]),
+      hashes: new Map([['ml/deck.pdf', DIGEST_B]]),
+      pages: new Map([['ml/deck.pdf', 10]]),
+    });
+    assert.equal(await openMaterialCitation(shorter.ports, {
+      action: MATERIAL_PROTOCOL_ACTION, sha256: DIGEST_A, page: '9',
+    }), true);
+    assert.deepEqual(shorter.opened, [['materials/ml/deck.pdf', { page: 10, label: 'physical page 10' }]]);
+    assert.match(shorter.notices[0], /same words now stand on pdf p\. 10\./);
+
+    const missingEntry = makePorts({
+      manifestMap,
+      stat: new Map([['ml/deck.pdf', true]]),
+      hashes: new Map([['ml/deck.pdf', DIGEST_B]]),
+      pages: new Map([['ml/deck.pdf', 10]]),
+    });
+    assert.equal(await openMaterialCitation(missingEntry.ports, {
+      action: MATERIAL_PROTOCOL_ACTION, sha256: DIGEST_A, page: '12',
+    }), true);
+    assert.deepEqual(missingEntry.opened, [['materials/ml/deck.pdf', { page: 10, label: 'physical page 10' }]]);
+    assert.match(missingEntry.notices[0], /the page may have moved/);
+
+    // A moved file still opens by its unchanged fingerprint, without a notice.
+    const relocated = makePorts({
+      manifestMap: buildManifestMap({
+        files: { 'ml/moved/deck-copy.pdf': { size: 10, sha256: DIGEST_B } },
+      }),
+      stat: new Map([['ml/moved/deck-copy.pdf', true]]),
+      hashes: new Map([['ml/moved/deck-copy.pdf', DIGEST_B]]),
+      pages: new Map([['ml/moved/deck-copy.pdf', 10]]),
+    });
+    assert.equal(await openMaterialCitation(relocated.ports, {
+      action: MATERIAL_PROTOCOL_ACTION, sha256: DIGEST_B, page: '3',
+    }), true);
+    assert.deepEqual(relocated.opened, [['materials/ml/moved/deck-copy.pdf', { page: 3, label: 'physical page 3' }]]);
+    assert.deepEqual(relocated.notices, []);
+  }
 }
 
 runTests()

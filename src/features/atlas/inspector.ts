@@ -510,7 +510,7 @@ function noteMetadata(note: ProjectionRecord): string {
     reference: 'Reference', 'exercise-bank': 'Exercise bank', 'mock-exam': 'Mock exam',
     question: 'Question', synthesis: 'Synthesis', derivation: 'Derivation',
     crosswalk: 'Crosswalk', implementation: 'Implementation',
-    user: 'User authored', mixed: 'Mixed authorship', 'operator-drafted': 'Operator draft',
+    user: 'User authored', mixed: 'Mixed authorship', 'operator-drafted': 'agent',
   };
   return [projectedString(note.role), projectedString(note.authorship)]
     .filter((value): value is string => Boolean(value))
@@ -726,9 +726,7 @@ function renderRelationInspector(
   fact('Context', edge.context ?? 'No context recorded. The schema permits that, and nothing is invented to fill it.');
   // The Atlas is agent-run (ADR-024 amendment): Aram reviews the keeper's
   // relations after the fact, so who added each one has to be visible.
-  fact('Added by', edge.origin === 'aram'
-    ? 'You, in the app'
-    : 'An agent (the Atlas keeper, or the earlier pilot). Veto or pin it here.');
+  fact('Added by', edge.origin === 'aram' ? 'You, in the app' : 'agent');
   const scopes = new Set([
     ...modulesFor(graph, edge.from).map((module) => module.label),
     ...modulesFor(graph, edge.to).map((module) => module.label),
@@ -779,10 +777,19 @@ function renderRelationInspector(
     button(actions, 'Unpin', () => { void host.togglePin(edge); }, 'quiet');
   }
   if (eligibility.veto) {
-    button(actions, 'Veto', () => {
-      host.inspectorOrigin = 'relation-action:veto';
-      host.startRelationAction(edge, 'veto');
-    }, 'quiet').setAttrs({ 'data-row-key': 'relation-action:veto' });
+    const rejectReason = actions.createEl('input', {
+      cls: 'los-atlas-action-field los-atlas-reject-reason',
+      attr: {
+        type: 'text',
+        maxlength: '400',
+        placeholder: 'Reason (optional)',
+        'aria-label': 'Reason for rejecting (optional)',
+      },
+    });
+    button(actions, 'Reject', () => {
+      host.inspectorOrigin = 'relation-action:reject';
+      void host.rejectRelation(edge, rejectReason.value);
+    }, 'quiet').setAttrs({ 'data-row-key': 'relation-action:reject' });
   }
   if (eligibility.retract) {
     button(actions, 'Retract', () => {
