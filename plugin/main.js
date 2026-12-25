@@ -47418,21 +47418,38 @@ var UnderstoodState = class {
     this.host = host;
   }
   dates = /* @__PURE__ */ new Map();
-  loading = /* @__PURE__ */ new Set();
+  /** What to run once a target's mark has arrived; a key means it is on its way. */
+  waiting = /* @__PURE__ */ new Map();
+  /** Counts his clicks: an answer asked for before one of them is out of date. */
+  clicks = 0;
   /** The loaded mark date, null when open, or undefined while not loaded yet. */
   mark(target) {
     return this.dates.get(target);
   }
-  ensureLoaded(target) {
-    if (this.dates.has(target) || this.loading.has(target)) return;
-    this.loading.add(target);
-    void this.host.gateway.inspectUnderstood(target).then((date) => {
+  /**
+   * Ask Core for a mark once and run `arrived` when it is here.
+   *
+   * It never redraws the screen: that would take the focus away from where he
+   * is, on every topic he opens.
+   */
+  ensureLoaded(target, arrived) {
+    if (this.dates.has(target)) return;
+    const waiting = this.waiting.get(target);
+    if (waiting) {
+      waiting.push(arrived);
+      return;
+    }
+    this.waiting.set(target, [arrived]);
+    const asked = this.clicks;
+    void this.host.gateway.inspectUnderstood(target).catch(() => null).then((date) => {
+      const ready = this.waiting.get(target) ?? [];
+      this.waiting.delete(target);
+      if (asked !== this.clicks) {
+        for (const again of ready) this.ensureLoaded(target, again);
+        return;
+      }
       this.dates.set(target, date);
-    }).catch(() => {
-      this.dates.set(target, null);
-    }).finally(() => {
-      this.loading.delete(target);
-      this.host.redraw();
+      for (const show of ready) show();
     });
   }
   async toggle(target, understood) {
@@ -47441,6 +47458,7 @@ var UnderstoodState = class {
         () => this.host.gateway.setUnderstood(target, understood),
         { reload: false }
       );
+      this.clicks += 1;
       this.dates.clear();
       this.dates.set(target, result.understood_on);
       this.host.redraw();
@@ -47449,6 +47467,26 @@ var UnderstoodState = class {
     }
   }
 };
+
+// src/features/understood-button.ts
+function renderUnderstoodButton(parent, understood, target, cls) {
+  const label = () => {
+    const date = understood.mark(target);
+    return date ? `Understood on ${formatUnderstoodDate(date)} \xB7 undo` : "Understood";
+  };
+  const control2 = button(
+    parent,
+    label(),
+    () => {
+      void understood.toggle(target, !understood.mark(target));
+    },
+    "quiet"
+  );
+  control2.addClass(cls);
+  understood.ensureLoaded(target, () => {
+    control2.setText(label());
+  });
+}
 
 // src/features/atlas/context.ts
 function objectValue(value) {
@@ -48528,18 +48566,12 @@ function renderInspector2(parent, host, graph, view) {
   panel.createDiv({ cls: "los-micro", text: "Selected concept" });
   const heading = panel.createEl("h2", { text: concept.label });
   heading.setAttrs({ tabindex: "-1", "data-atlas-inspector-heading": "true" });
-  const understood = host.plugin.understood;
-  const understoodOn = understood.mark(concept.id);
-  if (understoodOn === void 0) understood.ensureLoaded(concept.id);
-  const understoodRow = panel.createDiv({ cls: "los-atlas-understood" });
-  button(
-    understoodRow,
-    understoodOn ? `Understood on ${formatUnderstoodDate(understoodOn)} \xB7 undo` : "Understood",
-    () => {
-      void understood.toggle(concept.id, !understoodOn);
-    },
-    "quiet"
-  ).addClass("los-atlas-understood-button");
+  renderUnderstoodButton(
+    panel.createDiv({ cls: "los-atlas-understood" }),
+    host.plugin.understood,
+    concept.id,
+    "los-atlas-understood-button"
+  );
   const definition2 = section3(panel, "Definition");
   if (concept.record === null) {
     renderDeprecatedConcept(definition2, host, concept);
@@ -59744,18 +59776,12 @@ function renderMaterialOverview(view, root, unit, options, synthesis, includeMen
           text: `Builds on: ${dependencies.join(", ")}`
         });
       }
-      const understood = view.plugin.understood;
-      const understoodOn = understood.mark(node.id);
-      if (understoodOn === void 0) understood.ensureLoaded(node.id);
-      const understoodRow = card.createDiv({ cls: "los-knowledge-understood" });
-      button(
-        understoodRow,
-        understoodOn ? `Understood on ${formatUnderstoodDate(understoodOn)} \xB7 undo` : "Understood",
-        () => {
-          void understood.toggle(node.id, !understoodOn);
-        },
-        "quiet"
-      ).addClass("los-knowledge-understood-button");
+      renderUnderstoodButton(
+        card.createDiv({ cls: "los-knowledge-understood" }),
+        view.plugin.understood,
+        node.id,
+        "los-knowledge-understood-button"
+      );
     }
   }
   if (synthesis) {
@@ -72067,7 +72093,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:d91d7fb14c29401cfd014eef85315e96a4ac6f7c3f2b26efdf755179a0e2935c" : "unavailable";
+  return true ? "sha256:a17180ffbf7f7c9250b6cdd36b5a0c107534018f4bf564ef3d218ae5aa3b4078" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

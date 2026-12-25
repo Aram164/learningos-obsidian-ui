@@ -35,7 +35,10 @@ export interface UnderstoodHost {
  */
 export class UnderstoodState {
   private readonly dates = new Map<string, string | null>();
-  private readonly loading = new Set<string>();
+  /** What to run once a target's mark has arrived; a key means it is on its way. */
+  private readonly waiting = new Map<string, (() => void)[]>();
+  /** Counts his clicks: an answer asked for before one of them is out of date. */
+  private clicks = 0;
 
   constructor(private readonly host: UnderstoodHost) {}
 
@@ -44,15 +47,32 @@ export class UnderstoodState {
     return this.dates.get(target);
   }
 
-  ensureLoaded(target: string): void {
-    if (this.dates.has(target) || this.loading.has(target)) return;
-    this.loading.add(target);
+  /**
+   * Ask Core for a mark once and run `arrived` when it is here.
+   *
+   * It never redraws the screen: that would take the focus away from where he
+   * is, on every topic he opens.
+   */
+  ensureLoaded(target: string, arrived: () => void): void {
+    if (this.dates.has(target)) return;
+    const waiting = this.waiting.get(target);
+    if (waiting) {
+      waiting.push(arrived);
+      return;
+    }
+    this.waiting.set(target, [arrived]);
+    const asked = this.clicks;
     void this.host.gateway.inspectUnderstood(target)
-      .then((date) => { this.dates.set(target, date); })
-      .catch(() => { this.dates.set(target, null); })
-      .finally(() => {
-        this.loading.delete(target);
-        this.host.redraw();
+      .catch(() => null)
+      .then((date) => {
+        const ready = this.waiting.get(target) ?? [];
+        this.waiting.delete(target);
+        if (asked !== this.clicks) {
+          for (const again of ready) this.ensureLoaded(target, again);
+          return;
+        }
+        this.dates.set(target, date);
+        for (const show of ready) show();
       });
   }
 
@@ -62,6 +82,7 @@ export class UnderstoodState {
         () => this.host.gateway.setUnderstood(target, understood),
         { reload: false },
       );
+      this.clicks += 1;
       this.dates.clear();
       this.dates.set(target, result.understood_on);
       this.host.redraw();
