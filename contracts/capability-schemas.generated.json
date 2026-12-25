@@ -7270,6 +7270,18 @@
           "transport_only": false,
           "envelope_owned": false
         },
+        "picture": {
+          "flags": [
+            "--picture"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
         "compact": {
           "flags": [
             "--compact"
@@ -9692,18 +9704,6 @@
           "action": "store",
           "nargs": null,
           "required": true,
-          "choices": null,
-          "transport_only": false,
-          "envelope_owned": false
-        },
-        "text": {
-          "flags": [
-            "--text"
-          ],
-          "position": null,
-          "action": "store",
-          "nargs": null,
-          "required": false,
           "choices": null,
           "transport_only": false,
           "envelope_owned": false
