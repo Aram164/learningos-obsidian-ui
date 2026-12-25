@@ -1,3 +1,4 @@
+import { formatUnderstoodDate } from '../../application/understood-state';
 import { groupMaterialsByType } from './source-browser';
 import { projectedAvailability, renderRouteChoiceButton } from './material-card';
 import { renderMaterialCautions, whyThisOne } from '../stage-resources';
@@ -104,6 +105,16 @@ export function renderMaterialOverview(
           text: `Builds on: ${dependencies.join(', ')}`,
         });
       }
+      const understood = view.plugin.understood;
+      const understoodOn = understood.mark(node.id);
+      if (understoodOn === undefined) understood.ensureLoaded(node.id);
+      const understoodRow = card.createDiv({ cls: 'los-knowledge-understood' });
+      button(
+        understoodRow,
+        understoodOn ? `Understood on ${formatUnderstoodDate(understoodOn)} · undo` : 'Understood',
+        () => { void understood.toggle(node.id, !understoodOn); },
+        'quiet',
+      ).addClass('los-knowledge-understood-button');
     }
   }
 

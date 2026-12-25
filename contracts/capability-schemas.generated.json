@@ -2663,6 +2663,29 @@
         }
       }
     },
+    "understood.set": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "capabilities/understood.set.schema.json",
+      "title": "payload for capability understood.set",
+      "description": "Derived from the los CLI parser for this capability's named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target",
+        "understood"
+      ],
+      "properties": {
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "description": "topic ID or lecture-point ID he marked understood"
+        },
+        "understood": {
+          "type": "boolean",
+          "description": "true marks it understood today; false removes the mark"
+        }
+      }
+    },
     "unit.map.import": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "capabilities/unit.map.import.schema.json",
@@ -12174,6 +12197,78 @@
           "choices": null,
           "transport_only": false,
           "envelope_owned": false
+        },
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        }
+      }
+    },
+    "understood-set": {
+      "operation": "understood.set",
+      "handler": "learning_os.adapters.cli.invoke:understood.set",
+      "operation_kind": null,
+      "required": [
+        "target",
+        "understood"
+      ],
+      "mutually_exclusive": [],
+      "properties": {
+        "target": {
+          "flags": [
+            "--target"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": true,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "understood": {
+          "flags": [
+            "--understood"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "expected_snapshot": {
+          "flags": [
+            "--expected-snapshot"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
+        },
+        "expected_revision": {
+          "flags": [
+            "--expected-revision"
+          ],
+          "position": null,
+          "action": "append",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": true
         },
         "json": {
           "flags": [

@@ -1,6 +1,7 @@
 import { compareStrings, foldCase } from '../../sorting';
 import { renderPracticeReview } from './practice';
 import { button, empty } from '../../components';
+import { formatUnderstoodDate } from '../../application/understood-state';
 import { enableButtonGroupKeyboardNavigation } from '../../accessibility/button-group';
 import type {
   ModuleConceptEvidence,
@@ -841,6 +842,17 @@ export function renderInspector(
   panel.createDiv({ cls: 'los-micro', text: 'Selected concept' });
   const heading = panel.createEl('h2', { text: concept.label });
   heading.setAttrs({ tabindex: '-1', 'data-atlas-inspector-heading': 'true' });
+
+  const understood = host.plugin.understood;
+  const understoodOn = understood.mark(concept.id);
+  if (understoodOn === undefined) understood.ensureLoaded(concept.id);
+  const understoodRow = panel.createDiv({ cls: 'los-atlas-understood' });
+  button(
+    understoodRow,
+    understoodOn ? `Understood on ${formatUnderstoodDate(understoodOn)} · undo` : 'Understood',
+    () => { void understood.toggle(concept.id, !understoodOn); },
+    'quiet',
+  ).addClass('los-atlas-understood-button');
 
   const definition = section(panel, 'Definition');
   if (concept.record === null) {

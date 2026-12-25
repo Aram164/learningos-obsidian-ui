@@ -1219,6 +1219,80 @@ export class GatewayClient {
     });
   }
 
+  /**
+   * Read Aram's private mark for one topic or lecture point from Core's
+   * `inspect` answer. `generated/manifest.json` is public data and carries no
+   * private marks, so this is the read that tells the button its state.
+   */
+  async inspectUnderstood(target: string): Promise<string | null> {
+    const raw = await this.call(['inspect', '--json', target]) as unknown as Record<string, unknown>;
+    const value = raw.understood_on;
+    return typeof value === 'string' && value ? value : null;
+  }
+
+  /**
+   * Set or remove one private "Understood" mark through the app's UI ingress.
+   *
+   * Core answers success without a transaction receipt because nothing in Core
+   * changes; the private study journal is the record. This path therefore does
+   * not write a Gateway recovery record: the handler is idempotent (setting the
+   * same target and state twice is the same mark), and an interrupted reply is
+   * settled by the next render's read.
+   */
+  async setUnderstood(
+    target: string,
+    understood: boolean,
+  ): Promise<{ target: string; understood: boolean; understood_on: string | null }> {
+    this.assertLifecycleActive();
+    const requestId = nextRequestId('understood.set');
+    const idempotencyKey = nextIdempotencyKey(requestId);
+    const expectedSnapshot = this.snapshotId();
+    const payload = { target, understood };
+    const subject = gatewayApprovalSubject('understood.set', expectedSnapshot, {}, payload);
+    const envelope = {
+      schema_version: GATEWAY_SCHEMA_VERSION,
+      request_id: requestId,
+      idempotency_key: idempotencyKey,
+      capability: 'understood.set',
+      channel: 'ui',
+      expected_snapshot: expectedSnapshot,
+      expected_revisions: {},
+      approval: {
+        kind: 'direct-user-gesture',
+        subject_sha256: await gatewaySubjectSha256(subject),
+      },
+      payload,
+    };
+    this.assertFreshSnapshot();
+    this.assertMutationAllowed();
+    const outcome = await new Promise<{ error: Error | null; stdout: string; stderr: string }>((resolve) => {
+      this.plugin.runLos(
+        ['ui-capability', 'understood.set', '--payload-file', '-'],
+        (error, stdout, stderr) => resolve({ error, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') }),
+        JSON.stringify(envelope),
+      );
+    });
+    let parsed: unknown = null;
+    try { parsed = JSON.parse(outcome.stdout.trim()); } catch (_) { parsed = null; }
+    const body = record(parsed);
+    if (body && body.ok === true
+        && body.request_id === requestId
+        && body.idempotency_key === idempotencyKey
+        && body.capability === 'understood.set') {
+      const result = record(body.result) ?? {};
+      return {
+        target: typeof result.target === 'string' ? result.target : target,
+        understood: result.understood === true,
+        understood_on: typeof result.understood_on === 'string' && result.understood_on
+          ? result.understood_on : null,
+      };
+    }
+    const details = gatewayErrorDetails(parsed);
+    const fallback = outcome.stderr.trim() || outcome.error?.message
+      || 'LearningOS did not confirm the mark.';
+    throw new GatewayError(details.message || fallback, null, { code: details.code ?? 'UNCONFIRMED', retryable: false });
+  }
+
   prepareShelving(unitId: string,
     expectedRevisions: Readonly<Record<string, number>> = {}) {
     return this.capability('review.prepare', { unit_id: unitId }, { expectedRevisions });

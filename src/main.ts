@@ -25,6 +25,7 @@ import type { AbilityDraft } from './application/ability-drafts';
 import { projectPluginStateForRestore, RESTORE_STAGING_DIR, verifiedPluginState } from './application/plugin-state-restore';
 import { AbilityHorizon } from './application/ability-horizon';
 import { PracticeSessionStore } from './application/practice-state';
+import { UnderstoodState } from './application/understood-state';
 import { ShelvingChoiceStore } from './features/shelving/selection';
 import {
   createExclusiveFile,
@@ -245,6 +246,8 @@ export class LearningOSUI extends Plugin implements AppSurface {
   declare shelvingChoices: ShelvingChoiceStore;
   /** Per-load Practice working store: outlives redraws, never persisted. */
   declare practiceState: PracticeSessionStore;
+  /** Per-load private "Understood" marks for the visible screen; never persisted. */
+  declare understood: UnderstoodState;
 
   lastAiPrompt = '';
   /** Set when startup found an unusable record; the app registers read-only. */
@@ -970,6 +973,12 @@ export class LearningOSUI extends Plugin implements AppSurface {
       mutate: (action) => this.mutate(action),
       isLifecycleActive: () => this.isLifecycleActive(),
       isElementMounted: (element) => this.isElementMounted(element),
+    });
+    this.understood = new UnderstoodState({
+      gateway: this.gateway,
+      mutate: (action, options) => this.mutate(action, options),
+      redraw: () => this.redrawApplicationViews(),
+      notify: (message) => this.notify(message),
     });
     this.abilityHorizon = new AbilityHorizon({
       gateway: this.gateway,

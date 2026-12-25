@@ -453,6 +453,7 @@ async function exerciseLivePorcelain(mirror, capabilitySites) {
       },
       { kind: 'conversation', id: 'candidate-parity' },
     ));
+    await probe('understood.set', () => gateway.setUnderstood('concept-demo', true));
     await probe('claim.review.record', () => gateway.recordClaimReview(
       {
         note_id: 'note-demo',

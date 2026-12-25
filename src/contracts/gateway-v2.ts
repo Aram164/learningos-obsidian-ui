@@ -115,6 +115,13 @@ export const UI_GESTURE_CAPABILITIES: readonly string[] = [
    * `ui` only and refuses the operator path, so no agent can relay a verdict.
    */
   'claim.review.record',
+  /*
+   * Step 4 (2026-12-25): Aram's own "Understood" click on a topic or lecture
+   * point. It writes only the private study folder beside Core (no receipt),
+   * so it travels through the app's UI ingress through setUnderstood and Core
+   * refuses every other door in the handler itself.
+   */
+  'understood.set',
 ];
 
 const UI_GESTURE_SET: ReadonlySet<string> = new Set(UI_GESTURE_CAPABILITIES);

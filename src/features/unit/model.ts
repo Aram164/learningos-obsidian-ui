@@ -136,6 +136,7 @@ export type UnitPlugin = Pick<
   | 'getSelectedStage'
   | 'getUnitNoteDraft'
   | 'mutate'
+  | 'understood'
   | 'openAuthoredPath'
   | 'openResource'
   | 'openUnitNote'
