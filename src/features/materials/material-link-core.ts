@@ -48,12 +48,22 @@ export interface ManifestDigestTarget {
 export type ManifestDigestEntry = string | ManifestDigestTarget;
 export type ManifestDigestMap = ReadonlyMap<string, readonly ManifestDigestEntry[]>;
 
+export interface MaterialRelocation {
+  readonly status: 'found' | 'lost' | 'plain' | 'out-of-bounds' | 'clamped';
+  readonly oldPage: number;
+  readonly mappedPage?: number;
+  readonly page: number;
+  readonly verified: boolean;
+  readonly date: string;
+}
+
 export type MaterialLinkDecision =
   | {
     readonly ok: true;
     readonly relpath: string;
     readonly page: number;
     readonly notice?: string;
+    readonly relocation?: MaterialRelocation;
   }
   | { readonly ok: false; readonly message: string };
 
@@ -88,6 +98,13 @@ function replacedNotice(kind: 'found' | 'lost' | 'plain', date: string, page: nu
     return `This file was replaced on ${when}; the words this rested on were not found in it.`;
   }
   return `This file was replaced on ${when}; the page may have moved.`;
+}
+
+function outOfBoundsNotice(
+  date: string, oldPage: number, mappedPage: number, total: number,
+): string {
+  const when = readerDate(date);
+  return `This file was replaced on ${when}; the words from pdf p. ${oldPage} were recorded on pdf p. ${mappedPage}, beyond the current file (${total} pages), so this is only a possible location.`;
 }
 
 function codePointCompare(left: string, right: string): number {
@@ -201,7 +218,7 @@ export async function decideMaterialLink(
     }
     return await openChecked(
       parsed.sha256, target.relpath, parsed.page, seenExisting, beforeIdentity,
-      ports, undefined,
+      ports,
     );
   }
 
@@ -226,18 +243,17 @@ export async function decideMaterialLink(
     const pages = target.pages ?? {};
     const hasEntry = Object.prototype.hasOwnProperty.call(pages, String(parsed.page));
     const mapped = hasEntry ? pages[String(parsed.page)] : undefined;
-    let kind: 'found' | 'lost' | 'plain' = 'plain';
-    let page = parsed.page;
-    if (typeof mapped === 'number' && Number.isInteger(mapped) && mapped >= 1) {
-      kind = 'found';
-      page = mapped;
-    } else if (mapped === null) {
-      kind = 'lost';
-    }
+    const mappedPage = typeof mapped === 'number' && Number.isInteger(mapped) && mapped >= 1
+      ? mapped : null;
     return await openChecked(
-      target.sha256, target.relpath, page, seenExisting, beforeIdentity,
-      ports, undefined, true,
-      (clamped) => replacedNotice(kind, target.date ?? '', clamped),
+      target.sha256, target.relpath, mappedPage ?? parsed.page, seenExisting, beforeIdentity,
+      ports,
+      {
+        date: target.date ?? '',
+        oldPage: parsed.page,
+        mappedPage,
+        kind: mappedPage !== null ? 'found' : mapped === null ? 'lost' : 'plain',
+      },
     );
   }
 
@@ -251,6 +267,39 @@ export async function decideMaterialLink(
   return { ok: false, message: MATERIAL_UNKNOWN_DIGEST };
 }
 
+interface RelocationRequest {
+  readonly date: string;
+  readonly oldPage: number;
+  readonly mappedPage: number | null;
+  readonly kind: 'found' | 'lost' | 'plain';
+}
+
+function relocate(
+  request: RelocationRequest, requestedPage: number, totalPages: number | null,
+): { readonly info: MaterialRelocation; readonly notice: string } {
+  const { date, oldPage, mappedPage, kind } = request;
+  const beyond = totalPages !== null && requestedPage > totalPages;
+  const page = beyond ? Math.max(1, totalPages) : requestedPage;
+  const base = {
+    oldPage, page, date,
+    ...(mappedPage === null ? {} : { mappedPage }),
+  };
+  if (beyond && kind === 'found') {
+    return {
+      info: { ...base, status: 'out-of-bounds', verified: false },
+      notice: outOfBoundsNotice(date, oldPage, requestedPage, totalPages),
+    };
+  }
+  return {
+    info: {
+      ...base,
+      status: beyond && kind === 'plain' ? 'clamped' : kind,
+      verified: kind === 'found',
+    },
+    notice: replacedNotice(kind, date, page),
+  };
+}
+
 async function openChecked(
   expectedSha256: string,
   relpath: string,
@@ -258,18 +307,14 @@ async function openChecked(
   seenExisting: boolean,
   verifiedIdentity: string | null,
   ports: MaterialLinkCheckPorts,
-  notice: string | undefined,
-  clampShorter = false,
-  noticeFor?: (page: number) => string,
+  relocation?: RelocationRequest,
 ): Promise<MaterialLinkDecision> {
   if (!seenExisting) {
     return { ok: false, message: `LearningOS: the cited file is missing: ${relpath}.` };
   }
   const totalPages = await ports.pageCount(relpath);
-  let page = requestedPage;
-  if (clampShorter && totalPages !== null && page > totalPages) {
-    page = Math.max(1, totalPages);
-  }
+  const relocated = relocation ? relocate(relocation, requestedPage, totalPages) : null;
+  const page = relocated ? relocated.info.page : requestedPage;
   if (totalPages !== null && page > totalPages) {
     return {
       ok: false,
@@ -301,8 +346,7 @@ async function openChecked(
   } else {
     await ports.openMaterialPath(`materials/${relpath}`, destination);
   }
-  const finalNotice = noticeFor ? noticeFor(page) : notice;
-  return finalNotice === undefined
+  return relocated === null
     ? { ok: true, relpath, page }
-    : { ok: true, relpath, page, notice: finalNotice };
+    : { ok: true, relpath, page, notice: relocated.notice, relocation: relocated.info };
 }
