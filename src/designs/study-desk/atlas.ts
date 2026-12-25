@@ -9,6 +9,7 @@ import {
   type AtlasConcept,
   type AtlasGraph,
 } from '../../features/atlas/graph';
+import { boardAge } from '../../features/atlas/board-age';
 import { collectQuestions, openQuestions } from '../../features/atlas/questions';
 import { newDraft, renderRelationEditor } from '../../features/atlas/relation-editor';
 import {
@@ -318,6 +319,7 @@ function renderCoursesAxis(
       const board = boards.find((entry) => entry.kind === 'module' && entry.id === modId);
       if (board) {
         textLink(cardActions, 'Open board', () => void view.openAtlasBoard(board));
+        boardAge(card, view, board);
       }
       if (plugin.settings.showAiRecommendation && (stats.total === 0 || stats.defined < stats.total || stats.connected < stats.total)) {
         textLink(cardActions, 'Ask agent to map', () => {
@@ -576,6 +578,7 @@ function renderDeskAtlasHome(view: AtlasScreenHost, graph: AtlasGraph): void {
     for (const board of boards) {
       textLink(boardList, `${board.title || board.id} (${plural(board.concept_count ?? 0, 'concept')})`, () =>
         void view.openAtlasBoard(board));
+      boardAge(boardList, view, board);
     }
   }
 

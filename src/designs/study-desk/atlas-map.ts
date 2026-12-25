@@ -7,6 +7,7 @@ import {
   type AtlasEdge,
   type AtlasGraph,
 } from '../../features/atlas/graph';
+import { boardAge } from '../../features/atlas/board-age';
 import { newDraft, renderRelationEditor } from '../../features/atlas/relation-editor';
 import { nonNull, normalizeUnitRecord, orderModuleUnits, readModuleRecord } from '../../features/module/model';
 import { asLabel, asString, asText } from '../../projection/readers';
@@ -152,6 +153,7 @@ export function renderDeskAtlasModule(
     button(toolbarActions, 'Refresh board', () => void view.refreshAtlasBoard(moduleBoard), 'quiet');
   }
   button(toolbarActions, 'Add connection', () => { view.editor = newDraft(); view.render(); }, 'quiet');
+  if (moduleBoard) boardAge(root, view, moduleBoard);
 
   const modConceptIds = [...(graph.conceptsByModule.get(moduleId) ?? [])];
   const modSet = new Set(modConceptIds);

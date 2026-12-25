@@ -1528,6 +1528,14 @@ export class BoardController {
     return this.enqueue(() => this.openBoardNow(entry, templateText));
   }
 
+  /** Whether his working copy was drawn from an older template; false when he has none. */
+  async isOld(entry: BoardCatalogEntry): Promise<boolean> {
+    if (!validPaths(entry) || await this.port.read(entry.working_path) === null) return false;
+    const text = await this.port.read(sidecarPath(entry));
+    const sidecar = text === null ? null : parseSidecar(text);
+    return sidecar !== null && sidecar.template_sha256 !== entry.sha256;
+  }
+
   previewRefresh(entry: BoardCatalogEntry): Promise<BoardRefreshPreview | BoardFailure> {
     return this.enqueue(async () => {
       if (!validPaths(entry)) return { ok: false, reason: 'Board paths do not match the selected scope.' };

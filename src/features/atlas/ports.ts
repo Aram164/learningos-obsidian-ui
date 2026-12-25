@@ -237,6 +237,8 @@ export interface AtlasHost {
   boardCatalog(): readonly import('./board-controller').BoardCatalogEntry[];
   openAtlasBoard(entry: import('./board-controller').BoardCatalogEntry, advanced?: boolean): Promise<void>;
   refreshAtlasBoard(entry: import('./board-controller').BoardCatalogEntry): Promise<void>;
+  /** Whether the map he arranged was drawn before his latest changes. */
+  atlasBoardIsOld(entry: import('./board-controller').BoardCatalogEntry): Promise<boolean>;
   /** Point the parent board's link at this editable child (step 21). */
   usePortalChild(child: import('./board-controller').BoardCatalogEntry): Promise<void>;
 

@@ -211,6 +211,12 @@ const managed = [...template.nodes, ...template.edges].map((n) => n.id);
     const working = parseBoard(files.get(entry.working_path));
     working.nodes[0].x = 42;
     files.set(entry.working_path, serializeBoard(working));
+    // An arranged map says when his data moved on; before he has one there is nothing to say.
+    const later = { ...entry, sha256: 'f'.repeat(64) };
+    assert.equal(await controller.isOld(entry), false);
+    assert.equal(await controller.isOld(later), true);
+    assert.equal(await controller.isOld({ ...later, id: 'module-other',
+      working_path: 'boards/atlas/module/module-other.canvas' }), false);
     open = true;
     const blocked = await controller.refreshBoard(entry, text, files.get(entry.working_path));
     assert.equal(blocked.ok, false);

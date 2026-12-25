@@ -47134,6 +47134,16 @@ var AbilitiesView = class extends import_obsidian5.ItemView {
 // src/views/atlas-view.ts
 var import_obsidian14 = require("obsidian");
 
+// src/features/atlas/board-age.ts
+function boardAge(parent, host, entry) {
+  const place = parent.createDiv({ cls: "los-board-age" });
+  void host.atlasBoardIsOld(entry).then((old) => {
+    if (!old) return;
+    const line = place.createEl("p", { cls: "sd-note", text: "Your data has changed since this map was drawn. " });
+    button(line, "Refresh board", () => void host.refreshAtlasBoard(entry), "tertiary");
+  });
+}
+
 // src/features/atlas/narrative.ts
 function plural2(count5, singular, many = `${singular}s`) {
   return `${count5} ${count5 === 1 ? singular : many}`;
@@ -50557,6 +50567,13 @@ var BoardController = class {
   openBoard(entry, templateText) {
     return this.enqueue(() => this.openBoardNow(entry, templateText));
   }
+  /** Whether his working copy was drawn from an older template; false when he has none. */
+  async isOld(entry) {
+    if (!validPaths(entry) || await this.port.read(entry.working_path) === null) return false;
+    const text5 = await this.port.read(sidecarPath(entry));
+    const sidecar = text5 === null ? null : parseSidecar(text5);
+    return sidecar !== null && sidecar.template_sha256 !== entry.sha256;
+  }
   previewRefresh(entry) {
     return this.enqueue(async () => {
       if (!validPaths(entry)) return { ok: false, reason: "Board paths do not match the selected scope." };
@@ -51886,6 +51903,7 @@ function renderBoardControls(root, host) {
   }, "quiet");
   open5.disabled = !selected;
   refresh.disabled = !selected;
+  if (selected) boardAge(row2, host, selected);
   if (host.plugin.settings.atlasAdvancedCanvas) {
     const advanced = button(
       row2,
@@ -54373,6 +54391,7 @@ function renderDeskAtlasModule(view, graph, moduleId) {
     view.editor = newDraft();
     view.render();
   }, "quiet");
+  if (moduleBoard) boardAge(root, view, moduleBoard);
   const modConceptIds = [...graph.conceptsByModule.get(moduleId) ?? []];
   const modSet = new Set(modConceptIds);
   const intraStrict = [];
@@ -55779,6 +55798,7 @@ function renderCoursesAxis(main, view, graph) {
       const board = boards.find((entry) => entry.kind === "module" && entry.id === modId);
       if (board) {
         textLink(cardActions, "Open board", () => void view.openAtlasBoard(board));
+        boardAge(card, view, board);
       }
       if (plugin.settings.showAiRecommendation && (stats.total === 0 || stats.defined < stats.total || stats.connected < stats.total)) {
         textLink(cardActions, "Ask agent to map", () => {
@@ -56011,6 +56031,7 @@ function renderDeskAtlasHome(view, graph) {
     boardList.createDiv({ cls: "sd-eyebrow", text: `Canvas boards \xB7 ${boards.length}` });
     for (const board of boards) {
       textLink(boardList, `${board.title || board.id} (${plural(board.concept_count ?? 0, "concept")})`, () => void view.openAtlasBoard(board));
+      boardAge(boardList, view, board);
     }
   }
   const bridgeList = bridges(graph);
@@ -57550,7 +57571,7 @@ var RELATED_LABELS = {
   "topic-pack": "In Topic Packs",
   module: "Modules",
   workspace: "Workspaces",
-  program: "Areas"
+  program: "Programmes"
 };
 function isLibraryScreen(value) {
   return value === "folder" || value === "home" || value === "group" || value === "source-detail" || value === "topic-pack-detail" || value === "catalogue-detail" || value === "legacy-list";
@@ -64194,6 +64215,9 @@ var AtlasView = class extends import_obsidian14.ItemView {
       new import_obsidian14.Notice(errorMessage(error));
     }
   }
+  atlasBoardIsOld(entry) {
+    return atlasBoardController(this.app).isOld(entry).catch(() => false);
+  }
   async refreshAtlasBoard(entry) {
     const controller = atlasBoardController(this.app);
     try {
@@ -64220,7 +64244,10 @@ var AtlasView = class extends import_obsidian14.ItemView {
         return;
       }
       new BoardRefreshModal(this.app, entry.title ?? entry.id, preview, () => {
-        void controller.refreshBoard(entry, preview.templateText, preview.workingText, preview.ownershipText).then((result) => new import_obsidian14.Notice(result.ok ? "Board refreshed." : result.reason)).catch((error) => new import_obsidian14.Notice(errorMessage(error)));
+        void controller.refreshBoard(entry, preview.templateText, preview.workingText, preview.ownershipText).then((result) => {
+          new import_obsidian14.Notice(result.ok ? "Board refreshed." : result.reason);
+          if (result.ok) this.render();
+        }).catch((error) => new import_obsidian14.Notice(errorMessage(error)));
       }).open();
     } catch (error) {
       new import_obsidian14.Notice(errorMessage(error));
@@ -69936,8 +69963,8 @@ var ProgramView = class extends import_obsidian22.ItemView {
     if (!program) {
       empty(
         root,
-        "Area unavailable",
-        "Return Home and choose another area."
+        "Programme unavailable",
+        "Return Home and choose another programme."
       );
       return;
     }
@@ -69951,7 +69978,7 @@ var ProgramView = class extends import_obsidian22.ItemView {
       cls: "los-tabs los-program-tabs",
       attr: {
         role: "group",
-        "aria-label": "Learning areas"
+        "aria-label": "Programmes"
       }
     });
     enableButtonGroupKeyboardNavigation(tabs);
@@ -70007,7 +70034,7 @@ var ProgramView = class extends import_obsidian22.ItemView {
       } else {
         empty(
           root,
-          "No commitments in this area yet",
+          "No commitments in this programme yet",
           "Nothing is hidden."
         );
       }
@@ -72093,7 +72120,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:a17180ffbf7f7c9250b6cdd36b5a0c107534018f4bf564ef3d218ae5aa3b4078" : "unavailable";
+  return true ? "sha256:e813761e62ae9a040370d1808a6076255b4db8338d3b75d4cc38f5dd130bbef7" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

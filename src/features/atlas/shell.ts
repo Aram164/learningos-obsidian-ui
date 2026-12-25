@@ -14,6 +14,7 @@ import {
   relationPhrase,
   type AtlasGraph,
 } from './graph';
+import { boardAge } from './board-age';
 import { renderOutline, renderPath } from './text-navigation';
 import { renderInspector } from './inspector';
 import { defaultBoardEntry } from './board-controller';
@@ -337,6 +338,7 @@ function renderBoardControls(root: HTMLElement, host: AtlasHost): void {
   const refresh = button(row, 'Refresh board', () => { if (selected) void host.refreshAtlasBoard(selected); }, 'quiet');
   open.disabled = !selected;
   refresh.disabled = !selected;
+  if (selected) boardAge(row, host, selected);
   if (host.plugin.settings.atlasAdvancedCanvas) {
     const advanced = button(row, 'Advanced board',
       () => { if (selected) void host.openAtlasBoard(selected, true); }, 'quiet');

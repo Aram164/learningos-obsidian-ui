@@ -454,4 +454,36 @@ module.exports = async function run() {
     await runTrack3ICheck(false, 'valid-retired');
     await runTrack3ICheck(true, 'malformed-missing');
   }
+
+  heading('An arranged map says when it is older than his data');
+  for (const old of [true, false]) {
+    const { app, plugin } = await boot({
+      settings: { uiDesign: 'study-desk', pinHome: false },
+      patchManifest: (manifest) => {
+        addSyntheticConcepts(manifest, 2);
+        manifest.atlas_boards = [{
+          kind: 'module', id: 'module-fixture-m2', title: 'M2', concept_count: 2, relation_count: 0,
+          parent_kind: null, parent_id: null,
+          template_path: 'generated/atlas/templates/module/module-fixture-m2.canvas',
+          working_path: 'boards/atlas/module/module-fixture-m2.canvas', sha256: 'f'.repeat(64),
+        }];
+      },
+    });
+    try {
+      await plugin.nav.openAtlas({});
+      const view = app.workspace.getLeavesOfType(VIEW.atlas)[0].view;
+      browserDom(view.contentEl);
+      view.atlasBoardIsOld = async () => old;
+      for (const [where, state] of [['the overview', { module: null }], ['the course map', { module: 'module-fixture-m2' }]]) {
+        view.go({ concept: null, lens: 'prerequisites', ...state });
+        const said = () => view.contentEl.find('los-board-age').map((place) => place.allText()).join(' ');
+        await waitFor(() => false, 20); // the screen before has to be gone first
+        check(`${where} ${old ? 'says it and offers the refresh' : 'says nothing when the map is current'}`,
+          old ? said().includes('Your data has changed since this map was drawn.')
+            && said().includes('Refresh board') : said().trim() === '');
+      }
+    } finally {
+      await plugin.onunload?.();
+    }
+  }
 };

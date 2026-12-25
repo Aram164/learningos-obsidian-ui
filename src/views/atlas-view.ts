@@ -187,6 +187,10 @@ export class AtlasView extends ItemView implements AtlasHost {
     }
   }
 
+  atlasBoardIsOld(entry: BoardCatalogEntry): Promise<boolean> {
+    return atlasBoardController(this.app).isOld(entry).catch(() => false);
+  }
+
   async refreshAtlasBoard(entry: BoardCatalogEntry): Promise<void> {
     const controller = atlasBoardController(this.app);
     try {
@@ -218,7 +222,10 @@ export class AtlasView extends ItemView implements AtlasHost {
       }
       new BoardRefreshModal(this.app, entry.title ?? entry.id, preview, () => {
         void controller.refreshBoard(entry, preview.templateText, preview.workingText, preview.ownershipText)
-          .then((result) => new Notice(result.ok ? 'Board refreshed.' : result.reason))
+          .then((result) => {
+            new Notice(result.ok ? 'Board refreshed.' : result.reason);
+            if (result.ok) this.render();
+          })
           .catch((error: unknown) => new Notice(errorMessage(error)));
       }).open();
     } catch (error: unknown) {
