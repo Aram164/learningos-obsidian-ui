@@ -41833,6 +41833,10 @@ function replacedNotice(kind, date, page) {
   }
   return `This file was replaced on ${when}; the page may have moved.`;
 }
+function outOfBoundsNotice(date, oldPage, mappedPage, total) {
+  const when = readerDate(date);
+  return `This file was replaced on ${when}; the words from pdf p. ${oldPage} were recorded on pdf p. ${mappedPage}, beyond the current file (${total} pages), so this is only a possible location.`;
+}
 function codePointCompare(left, right) {
   return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -41922,8 +41926,7 @@ async function decideMaterialLink(params, manifestMap, ports) {
       parsed.page,
       seenExisting,
       beforeIdentity,
-      ports,
-      void 0
+      ports
     );
   }
   for (const target of targets.filter((entry) => !entry.current)) {
@@ -41945,24 +41948,20 @@ async function decideMaterialLink(params, manifestMap, ports) {
     const pages = target.pages ?? {};
     const hasEntry = Object.prototype.hasOwnProperty.call(pages, String(parsed.page));
     const mapped = hasEntry ? pages[String(parsed.page)] : void 0;
-    let kind = "plain";
-    let page = parsed.page;
-    if (typeof mapped === "number" && Number.isInteger(mapped) && mapped >= 1) {
-      kind = "found";
-      page = mapped;
-    } else if (mapped === null) {
-      kind = "lost";
-    }
+    const mappedPage = typeof mapped === "number" && Number.isInteger(mapped) && mapped >= 1 ? mapped : null;
     return await openChecked(
       target.sha256,
       target.relpath,
-      page,
+      mappedPage ?? parsed.page,
       seenExisting,
       beforeIdentity,
       ports,
-      void 0,
-      true,
-      (clamped) => replacedNotice(kind, target.date ?? "", clamped)
+      {
+        date: target.date ?? "",
+        oldPage: parsed.page,
+        mappedPage,
+        kind: mappedPage !== null ? "found" : mapped === null ? "lost" : "plain"
+      }
     );
   }
   const firstRelpath = targets[0]?.relpath ?? "";
@@ -41974,15 +41973,38 @@ async function decideMaterialLink(params, manifestMap, ports) {
   }
   return { ok: false, message: MATERIAL_UNKNOWN_DIGEST };
 }
-async function openChecked(expectedSha256, relpath, requestedPage, seenExisting, verifiedIdentity, ports, notice, clampShorter = false, noticeFor) {
+function relocate(request, requestedPage, totalPages) {
+  const { date, oldPage, mappedPage, kind } = request;
+  const beyond = totalPages !== null && requestedPage > totalPages;
+  const page = beyond ? Math.max(1, totalPages) : requestedPage;
+  const base = {
+    oldPage,
+    page,
+    date,
+    ...mappedPage === null ? {} : { mappedPage }
+  };
+  if (beyond && kind === "found") {
+    return {
+      info: { ...base, status: "out-of-bounds", verified: false },
+      notice: outOfBoundsNotice(date, oldPage, requestedPage, totalPages)
+    };
+  }
+  return {
+    info: {
+      ...base,
+      status: beyond && kind === "plain" ? "clamped" : kind,
+      verified: kind === "found"
+    },
+    notice: replacedNotice(kind, date, page)
+  };
+}
+async function openChecked(expectedSha256, relpath, requestedPage, seenExisting, verifiedIdentity, ports, relocation) {
   if (!seenExisting) {
     return { ok: false, message: `LearningOS: the cited file is missing: ${relpath}.` };
   }
   const totalPages = await ports.pageCount(relpath);
-  let page = requestedPage;
-  if (clampShorter && totalPages !== null && page > totalPages) {
-    page = Math.max(1, totalPages);
-  }
+  const relocated = relocation ? relocate(relocation, requestedPage, totalPages) : null;
+  const page = relocated ? relocated.info.page : requestedPage;
   if (totalPages !== null && page > totalPages) {
     return {
       ok: false,
@@ -42012,8 +42034,7 @@ async function openChecked(expectedSha256, relpath, requestedPage, seenExisting,
   } else {
     await ports.openMaterialPath(`materials/${relpath}`, destination);
   }
-  const finalNotice = noticeFor ? noticeFor(page) : notice;
-  return finalNotice === void 0 ? { ok: true, relpath, page } : { ok: true, relpath, page, notice: finalNotice };
+  return relocated === null ? { ok: true, relpath, page } : { ok: true, relpath, page, notice: relocated.notice, relocation: relocated.info };
 }
 
 // src/features/materials/material-link.ts
@@ -71954,7 +71975,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:43509a5d401be1656d36cf433cc8920406f8eeec6b8a744fa05974eefff0cde8" : "unavailable";
+  return true ? "sha256:3136d676985d9788896065ba7134371702b6edcceec7fd63deee82ac76cb8ffd" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

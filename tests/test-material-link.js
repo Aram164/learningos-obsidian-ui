@@ -386,17 +386,41 @@ async function runTests() {
     assert.deepEqual(plain.opened, [['materials/ml/deck.pdf', { page: 5, label: 'physical page 5' }]]);
     assert.match(plain.notices[0], /the page may have moved/);
 
+    const movedCheck = makePorts({
+      manifestMap,
+      stat: new Map([['ml/deck.pdf', true]]),
+      hashes: new Map([['ml/deck.pdf', DIGEST_B]]),
+      pages: new Map([['ml/deck.pdf', 20]]),
+    });
+    const movedDecision = await decideMaterialLink({
+      action: MATERIAL_PROTOCOL_ACTION, sha256: DIGEST_A, page: '14',
+    }, manifestMap, movedCheck.ports);
+    assert.equal(movedDecision.ok, true);
+    assert.equal(movedDecision.relocation.status, 'found');
+    assert.equal(movedDecision.relocation.verified, true);
     const shorter = makePorts({
       manifestMap,
       stat: new Map([['ml/deck.pdf', true]]),
       hashes: new Map([['ml/deck.pdf', DIGEST_B]]),
       pages: new Map([['ml/deck.pdf', 10]]),
     });
+    const shorterDecision = await decideMaterialLink({
+      action: MATERIAL_PROTOCOL_ACTION, sha256: DIGEST_A, page: '9',
+    }, manifestMap, makePorts({
+      manifestMap,
+      stat: new Map([['ml/deck.pdf', true]]),
+      hashes: new Map([['ml/deck.pdf', DIGEST_B]]),
+      pages: new Map([['ml/deck.pdf', 10]]),
+    }).ports);
+    assert.equal(shorterDecision.ok, true);
+    assert.equal(shorterDecision.relocation.status, 'out-of-bounds');
+    assert.equal(shorterDecision.relocation.verified, false);
     assert.equal(await openMaterialCitation(shorter.ports, {
       action: MATERIAL_PROTOCOL_ACTION, sha256: DIGEST_A, page: '9',
     }), true);
     assert.deepEqual(shorter.opened, [['materials/ml/deck.pdf', { page: 10, label: 'physical page 10' }]]);
-    assert.match(shorter.notices[0], /same words now stand on pdf p\. 10\./);
+    assert.match(shorter.notices[0], /beyond the current file \(10 pages\).*only a possible location/);
+    assert.doesNotMatch(shorter.notices[0], /same words now stand/);
 
     const missingEntry = makePorts({
       manifestMap,
