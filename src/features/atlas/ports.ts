@@ -39,6 +39,7 @@ export type AtlasPlugin = Pick<
   | 'openVaultPath'
   | 'openNoteAt'
   | 'practiceState'
+  | 'understood'
   | 'recoveryBlocked'
   | 'revealLeafFocus'
   | 'router'

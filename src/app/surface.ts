@@ -39,6 +39,7 @@ import type {
   StartupIntegrityFault,
 } from '../application/gateway-recovery';
 import type { PracticeSessionStore } from '../application/practice-state';
+import type { UnderstoodState } from '../application/understood-state';
 import type { ProjectionRecord } from '../contracts/manifest';
 import type { MaterialEntry } from '../infrastructure/material-tree';
 import type { PageDestination } from '../infrastructure/resource-target';
@@ -80,6 +81,8 @@ export interface AppSurface {
   readonly shelvingChoices: ShelvingChoiceStore;
   /** Per-load Practice working store; cleared on plugin unload. */
   readonly practiceState: PracticeSessionStore;
+  /** Per-load private "Understood" marks for the visible screen; never persisted. */
+  readonly understood: UnderstoodState;
   /**
    * Obsidian's own plugin manifest — read for the version in Diagnostics.
    * Optional at both levels because that is how the host declares it

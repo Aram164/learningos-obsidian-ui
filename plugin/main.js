@@ -41093,9 +41093,10 @@ function unifiedShortModuleLabel(title, code) {
 }
 
 // src/features/atlas/graph.ts
-var STRICT_RELATION_TYPES = ["builds-on", "requires"];
+var STRICT_RELATION_TYPES = ["requires"];
 var SEMANTIC_RELATION_TYPES = [
   "applies-in",
+  "builds-on",
   "contrasts-with",
   "derives",
   "equivalent-to",
@@ -41108,7 +41109,7 @@ var RELATION_PHRASES = {
   "applies-in": "applies in",
   "builds-on": "builds on",
   "contrasts-with": "contrasts with",
-  "derives": "derives",
+  "derives": "yields",
   "equivalent-to": "is equivalent to",
   "generalizes": "generalizes",
   "motivates": "motivates",
@@ -47389,6 +47390,66 @@ function renderPath(parent, host, graph, focusId) {
   });
 }
 
+// src/application/understood-state.ts
+var LONG_MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December"
+];
+function formatUnderstoodDate(iso) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(day)) return iso;
+  return `${day} ${LONG_MONTHS[month - 1]} ${match[1]}`;
+}
+var UnderstoodState = class {
+  constructor(host) {
+    this.host = host;
+  }
+  dates = /* @__PURE__ */ new Map();
+  loading = /* @__PURE__ */ new Set();
+  /** The loaded mark date, null when open, or undefined while not loaded yet. */
+  mark(target) {
+    return this.dates.get(target);
+  }
+  ensureLoaded(target) {
+    if (this.dates.has(target) || this.loading.has(target)) return;
+    this.loading.add(target);
+    void this.host.gateway.inspectUnderstood(target).then((date) => {
+      this.dates.set(target, date);
+    }).catch(() => {
+      this.dates.set(target, null);
+    }).finally(() => {
+      this.loading.delete(target);
+      this.host.redraw();
+    });
+  }
+  async toggle(target, understood) {
+    try {
+      const result = await this.host.mutate(
+        () => this.host.gateway.setUnderstood(target, understood),
+        { reload: false }
+      );
+      this.dates.clear();
+      this.dates.set(target, result.understood_on);
+      this.host.redraw();
+    } catch (error) {
+      this.host.notify(errorMessage(error));
+    }
+  }
+};
+
 // src/features/atlas/context.ts
 function objectValue(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
@@ -48467,6 +48528,18 @@ function renderInspector2(parent, host, graph, view) {
   panel.createDiv({ cls: "los-micro", text: "Selected concept" });
   const heading = panel.createEl("h2", { text: concept.label });
   heading.setAttrs({ tabindex: "-1", "data-atlas-inspector-heading": "true" });
+  const understood = host.plugin.understood;
+  const understoodOn = understood.mark(concept.id);
+  if (understoodOn === void 0) understood.ensureLoaded(concept.id);
+  const understoodRow = panel.createDiv({ cls: "los-atlas-understood" });
+  button(
+    understoodRow,
+    understoodOn ? `Understood on ${formatUnderstoodDate(understoodOn)} \xB7 undo` : "Understood",
+    () => {
+      void understood.toggle(concept.id, !understoodOn);
+    },
+    "quiet"
+  ).addClass("los-atlas-understood-button");
   const definition2 = section3(panel, "Definition");
   if (concept.record === null) {
     renderDeprecatedConcept(definition2, host, concept);
@@ -59671,6 +59744,18 @@ function renderMaterialOverview(view, root, unit, options, synthesis, includeMen
           text: `Builds on: ${dependencies.join(", ")}`
         });
       }
+      const understood = view.plugin.understood;
+      const understoodOn = understood.mark(node.id);
+      if (understoodOn === void 0) understood.ensureLoaded(node.id);
+      const understoodRow = card.createDiv({ cls: "los-knowledge-understood" });
+      button(
+        understoodRow,
+        understoodOn ? `Understood on ${formatUnderstoodDate(understoodOn)} \xB7 undo` : "Understood",
+        () => {
+          void understood.toggle(node.id, !understoodOn);
+        },
+        "quiet"
+      ).addClass("los-knowledge-understood-button");
     }
   }
   if (synthesis) {
@@ -70318,7 +70403,14 @@ var UI_GESTURE_CAPABILITIES = [
    * its status are on screen above the verdict buttons. Core admits it over
    * `ui` only and refuses the operator path, so no agent can relay a verdict.
    */
-  "claim.review.record"
+  "claim.review.record",
+  /*
+   * Step 4 (2026-12-25): Aram's own "Understood" click on a topic or lecture
+   * point. It writes only the private study folder beside Core (no receipt),
+   * so it travels through the app's UI ingress through setUnderstood and Core
+   * refuses every other door in the handler itself.
+   */
+  "understood.set"
 ];
 var UI_GESTURE_SET = new Set(UI_GESTURE_CAPABILITIES);
 function isGestureCapability(capability) {
@@ -71975,7 +72067,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:3136d676985d9788896065ba7134371702b6edcceec7fd63deee82ac76cb8ffd" : "unavailable";
+  return true ? "sha256:d91d7fb14c29401cfd014eef85315e96a4ac6f7c3f2b26efdf755179a0e2935c" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;
@@ -72970,6 +73062,74 @@ Last response: ${result.error.message}`,
       },
       ...identity ? { identity } : {}
     });
+  }
+  /**
+   * Read Aram's private mark for one topic or lecture point from Core's
+   * `inspect` answer. `generated/manifest.json` is public data and carries no
+   * private marks, so this is the read that tells the button its state.
+   */
+  async inspectUnderstood(target) {
+    const raw = await this.call(["inspect", "--json", target]);
+    const value = raw.understood_on;
+    return typeof value === "string" && value ? value : null;
+  }
+  /**
+   * Set or remove one private "Understood" mark through the app's UI ingress.
+   *
+   * Core answers success without a transaction receipt because nothing in Core
+   * changes; the private study journal is the record. This path therefore does
+   * not write a Gateway recovery record: the handler is idempotent (setting the
+   * same target and state twice is the same mark), and an interrupted reply is
+   * settled by the next render's read.
+   */
+  async setUnderstood(target, understood) {
+    this.assertLifecycleActive();
+    const requestId = nextRequestId("understood.set");
+    const idempotencyKey = nextIdempotencyKey(requestId);
+    const expectedSnapshot = this.snapshotId();
+    const payload = { target, understood };
+    const subject = gatewayApprovalSubject("understood.set", expectedSnapshot, {}, payload);
+    const envelope = {
+      schema_version: GATEWAY_SCHEMA_VERSION,
+      request_id: requestId,
+      idempotency_key: idempotencyKey,
+      capability: "understood.set",
+      channel: "ui",
+      expected_snapshot: expectedSnapshot,
+      expected_revisions: {},
+      approval: {
+        kind: "direct-user-gesture",
+        subject_sha256: await gatewaySubjectSha256(subject)
+      },
+      payload
+    };
+    this.assertFreshSnapshot();
+    this.assertMutationAllowed();
+    const outcome = await new Promise((resolve3) => {
+      this.plugin.runLos(
+        ["ui-capability", "understood.set", "--payload-file", "-"],
+        (error, stdout, stderr) => resolve3({ error, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") }),
+        JSON.stringify(envelope)
+      );
+    });
+    let parsed = null;
+    try {
+      parsed = JSON.parse(outcome.stdout.trim());
+    } catch (_) {
+      parsed = null;
+    }
+    const body = record4(parsed);
+    if (body && body.ok === true && body.request_id === requestId && body.idempotency_key === idempotencyKey && body.capability === "understood.set") {
+      const result = record4(body.result) ?? {};
+      return {
+        target: typeof result.target === "string" ? result.target : target,
+        understood: result.understood === true,
+        understood_on: typeof result.understood_on === "string" && result.understood_on ? result.understood_on : null
+      };
+    }
+    const details = gatewayErrorDetails(parsed);
+    const fallback = outcome.stderr.trim() || outcome.error?.message || "LearningOS did not confirm the mark.";
+    throw new GatewayError(details.message || fallback, null, { code: details.code ?? "UNCONFIRMED", retryable: false });
   }
   prepareShelving(unitId, expectedRevisions = {}) {
     return this.capability("review.prepare", { unit_id: unitId }, { expectedRevisions });
@@ -79726,6 +79886,12 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
       mutate: (action) => this.mutate(action),
       isLifecycleActive: () => this.isLifecycleActive(),
       isElementMounted: (element) => this.isElementMounted(element)
+    });
+    this.understood = new UnderstoodState({
+      gateway: this.gateway,
+      mutate: (action, options) => this.mutate(action, options),
+      redraw: () => this.redrawApplicationViews(),
+      notify: (message2) => this.notify(message2)
     });
     this.abilityHorizon = new AbilityHorizon({
       gateway: this.gateway,
