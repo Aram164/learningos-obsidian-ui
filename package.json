@@ -43,8 +43,8 @@
     "test:rendered": "node scripts/rendered-check.mjs",
     "test:atlas-boards": "node tests/test-atlas-boards.js",
     "test:atlas-evidence": "node tests/test-atlas-evidence.js",
-    "test:claim-evidence": "node tests/test-claim-evidence-ui.js",
-    "test:material-link": "node tests/test-material-link.js"
+    "test:claim-evidence": "node tests/test-claim-evidence-ui.js && node tests/test-formula-text.js",
+    "test:material-link": "node tests/test-material-link.js && node tests/test-material-page-peek.js"
   },
   "devDependencies": {
     "ajv": "^8.20.0",

@@ -1,3 +1,4 @@
+import { formulaText } from '../../infrastructure/formula-text';
 import { enableButtonGroupKeyboardNavigation } from '../../accessibility/button-group';
 import { withRenderFocus } from '../../accessibility/render-focus';
 import { button, empty, factList, filterTabs, icon, plural, projectedExcerpt } from '../../components';
@@ -157,7 +158,13 @@ function renderWritingPreview(
   const summary = noteProse(note.summary);
   const question = isRecord(note.atlas_question) ? asText(note.atlas_question.text) : asText(note.atlas_question);
   if (summary) {
-    excerptWrap.createEl('p', { cls: 'sd-reading', text: projectedExcerpt(summary, 520) });
+    // Markdown cleanup can eat TeX operators (for example x*y or x^*).
+    const first = summary.split(/\n\s*\n/, 1)[0] ?? '';
+    const chars = Array.from(first);
+    const excerpt = first.includes('$')
+      ? (chars.length > 520 ? chars.slice(0, 519).join('') + '…' : first)
+      : projectedExcerpt(summary, 520);
+    void formulaText(excerptWrap.createEl('p', { cls: 'sd-reading' }), excerpt);
   }
   if (question) {
     excerptWrap.createEl('p', { cls: 'sd-note', text: `Question: ${question}` });

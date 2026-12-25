@@ -12,6 +12,7 @@
  * binds the note revision, claim digest and evidence digests that were on
  * screen. Core admits it only as a gesture from this app.
  */
+import { formulaText } from '../../infrastructure/formula-text';
 import { button, factList } from '../../components';
 import type { ProjectionRecord } from '../../contracts/manifest';
 import { asLabel, asString, projectedRecords } from '../../projection/readers';
@@ -98,7 +99,7 @@ export function renderClaimReview(parent: HTMLElement, host: ClaimPanelHost, not
     for (const anchor of claim.anchors) renderAnchor(card, host, claim, anchor);
     card.createDiv({ cls: 'los-claim-step', text: 'Proposed interpretation' });
     const interpretation = card.createDiv({ cls: 'los-claim-interpretation' });
-    interpretation.createEl('p', { text: claim.statement });
+    void formulaText(interpretation.createEl('p'), claim.statement);
     if (claim.conditions.length) factList(interpretation, claim.conditions);
     if (claim.limitations) interpretation.createEl('p', { cls: 'los-micro', text: `Limitations: ${claim.limitations}` });
     const provenance: (readonly [string, string])[] = [];

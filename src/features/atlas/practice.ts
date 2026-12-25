@@ -1,3 +1,4 @@
+import { formulaText } from '../../infrastructure/formula-text';
 import { button } from '../../components';
 import type { AppSurface } from '../../app/surface';
 import type {
@@ -580,7 +581,10 @@ function renderItem(
     attempt.hidden = !attempt.hidden;
     practise.setAttribute('aria-expanded', String(!attempt.hidden));
     plugin.practiceState.setPractising(noteId, item, !attempt.hidden, listenerToken);
-    if (!attempt.hidden) prompt.focus?.();
+    if (!attempt.hidden) {
+      void formulaText(prompt, item.prompt);
+      prompt.focus?.();
+    }
   }, 'quiet');
   practise.addClass('los-atlas-practice-attempt-toggle');
   practise.setAttribute('aria-label', `Practise ${item.label}: ${title}`);
@@ -613,6 +617,7 @@ function renderItem(
     text: item.prompt,
     attr: { tabindex: '-1', 'aria-label': `${item.label} question` },
   });
+  if (!attempt.hidden) void formulaText(prompt, item.prompt);
   const attemptActions = attempt.createDiv({ cls: 'los-actions' });
   const check = button(attemptActions, 'Check your answer in the note', () => openAnswer(ctx, check), 'quiet');
   check.setAttribute('data-los-focus-id', `practice:${noteId}:${item.item_id}:check`);

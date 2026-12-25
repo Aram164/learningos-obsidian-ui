@@ -7,8 +7,11 @@ import {
   MATERIALS_MANIFEST_PATH,
   buildManifestMap,
   type ManifestDigestTarget,
+  type PageRect,
+  type CountedPdf,
 } from '../features/materials/material-link-core';
 import type { MaterialLinkPorts } from '../features/materials/material-link';
+import type { MaterialPagePeekRequest } from '../features/materials/material-page-peek';
 import type { ResourceOpener } from './resource-opener';
 import type { PageDestination } from './resource-target';
 
@@ -46,12 +49,41 @@ export interface MaterialLinkHost {
   readonly resources: ResourceOpener;
   openMaterialPath(path: string, destination?: PageDestination | null): unknown;
   notify(message: string): void;
+  openPagePeek?(request: MaterialPagePeekRequest): boolean | void;
 }
 
 /** Host ports backed by the vault manifest, local streaming SHA-256, and Obsidian pdf.js. */
 export function createMaterialLinkPorts(host: MaterialLinkHost): MaterialLinkPorts {
   let cachedMtime: number | null = null;
   let cachedMap: Map<string, ManifestDigestTarget[]> | null = null;
+  async function openVerifiedMaterialPath(
+    targetPath: string,
+    destination: PageDestination | null,
+    expectedSha256: string,
+    expectedIdentity: string | null,
+  ): Promise<boolean> {
+    const relpath = targetPath.startsWith('materials/')
+      ? targetPath.slice('materials/'.length)
+      : '';
+    const realPath = relpath ? host.resources.resolveContainedMaterialFile(relpath) : null;
+    if (!realPath) return false;
+    const currentIdentity = await readFileIdentity(realPath);
+    if (currentIdentity === null || currentIdentity !== expectedIdentity) {
+      return false;
+    }
+    // Residual external-viewer race: electron.shell.openPath launches an external OS
+    // process by pathname outside LearningOS's file-descriptor boundary. Re-checking
+    // identity and digest right before handing off minimizes the local race window.
+    let actualSha: string;
+    try {
+      actualSha = await streamSha256(realPath);
+    } catch (_) {
+      return false;
+    }
+    if (actualSha !== expectedSha256) return false;
+    await host.openMaterialPath(targetPath, destination);
+    return true;
+  }
 
   async function loadManifestMap(): Promise<Map<string, ManifestDigestTarget[]>> {
     const adapter = host.app.vault.adapter;
@@ -70,7 +102,7 @@ export function createMaterialLinkPorts(host: MaterialLinkHost): MaterialLinkPor
     return nextMap;
   }
 
-  return {
+  const ports: MaterialLinkPorts = {
     loadManifestMap,
     statFile(relpath: string): boolean {
       return host.resources.resolveContainedMaterialFile(relpath) !== null;
@@ -89,26 +121,26 @@ export function createMaterialLinkPorts(host: MaterialLinkHost): MaterialLinkPor
         return null;
       }
     },
-    async pageCount(relpath: string): Promise<number | null> {
+    pageCount: async (relpath: string): Promise<number | CountedPdf | null> => {
       const realPath = host.resources.resolveContainedMaterialFile(relpath);
-      if (!realPath || nodePath.extname(realPath).toLowerCase() !== '.pdf') {
-        return null;
-      }
+      if (!realPath || nodePath.extname(realPath).toLowerCase() !== '.pdf') return null;
       if (typeof loadPdfJs !== 'function') return null;
       try {
         const pdfjs = await loadPdfJs();
         if (!pdfjs || typeof pdfjs.getDocument !== 'function') return null;
         const bytes = await fsPromises.readFile(realPath);
-        const loadingTask = pdfjs.getDocument({
-          data: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
-        });
+        const loadingTask = pdfjs.getDocument({ data: new Uint8Array(bytes) });
         let doc: { readonly numPages: number; destroy?(): Promise<void> | void } | null = null;
         try {
           doc = await loadingTask.promise;
-          return typeof doc.numPages === 'number' ? doc.numPages : null;
+          const numPages = typeof doc.numPages === 'number' ? doc.numPages : null;
+          if (host.openPagePeek && numPages !== null) {
+            return { numPages, bytes, sha256: createHash('sha256').update(bytes).digest('hex') };
+          }
+          return numPages;
         } finally {
-          await doc?.destroy?.();
-          await loadingTask.destroy?.();
+          if (doc?.destroy) await doc.destroy();
+          else await loadingTask.destroy?.();
         }
       } catch (_) {
         return null;
@@ -117,38 +149,44 @@ export function createMaterialLinkPorts(host: MaterialLinkHost): MaterialLinkPor
     openMaterialPath(path: string, destination: PageDestination | null) {
       return host.openMaterialPath(path, destination);
     },
-    async openVerifiedMaterialPath(
-      targetPath: string,
-      destination: PageDestination | null,
-      expectedSha256: string,
-      expectedIdentity: string | null,
-    ): Promise<boolean> {
-      const relpath = targetPath.startsWith('materials/')
-        ? targetPath.slice('materials/'.length)
-        : '';
-      const realPath = relpath ? host.resources.resolveContainedMaterialFile(relpath) : null;
-      if (!realPath) return false;
-      const currentIdentity = await readFileIdentity(realPath);
-      if (currentIdentity === null || currentIdentity !== expectedIdentity) {
-        return false;
-      }
-      // Residual external-viewer race: electron.shell.openPath launches an external OS
-      // process by pathname outside LearningOS's file-descriptor boundary. Re-checking
-      // identity and digest right before handing off minimizes the local race window.
-      let actualSha: string;
-      try {
-        actualSha = await streamSha256(realPath);
-      } catch (_) {
-        return false;
-      }
-      if (actualSha !== expectedSha256) {
-        return false;
-      }
-      await host.openMaterialPath(targetPath, destination);
-      return true;
-    },
+    openVerifiedMaterialPath,
     notify(message: string) {
       host.notify(message);
     },
   };
+  if (!host.openPagePeek) return ports;
+  ports.peekVerifiedMaterial = async (
+    targetPath: string,
+    relpath: string,
+    destination: PageDestination | null,
+    expectedSha256: string,
+    expectedIdentity: string | null,
+    counted: CountedPdf,
+    rect?: PageRect,
+  ): Promise<boolean> => {
+    if (!destination || counted.sha256 !== expectedSha256) return false;
+    const request: MaterialPagePeekRequest = {
+      relpath,
+      page: destination.page,
+      totalPages: counted.numPages,
+      ...(rect ? { rect } : {}),
+      bytes: new Uint8Array(counted.bytes),
+      openInSystem: () => openVerifiedMaterialPath(
+        targetPath, destination, expectedSha256, expectedIdentity,
+      ),
+    };
+    try {
+      if (host.openPagePeek?.(request) === false) {
+        return openVerifiedMaterialPath(
+          targetPath, destination, expectedSha256, expectedIdentity,
+        );
+      }
+      return true;
+    } catch (_) {
+      return openVerifiedMaterialPath(
+        targetPath, destination, expectedSha256, expectedIdentity,
+      );
+    }
+  };
+  return ports;
 }

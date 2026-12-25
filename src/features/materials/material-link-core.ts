@@ -12,21 +12,42 @@ export const MATERIAL_CHANGED_BYTES =
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const PAGE_RE = /^[1-9][0-9]{0,4}$/;
-const ALLOWED_PARAM_KEYS = new Set(['action', 'sha256', 'page']);
+const ALLOWED_PARAM_KEYS = new Set(['action', 'sha256', 'page', 'rect']);
+const RECT_NUMBER_RE = /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/;
+
+/** Normalized page rectangle: left, top, right, bottom in [0, 1]. */
+export type PageRect = readonly [number, number, number, number];
+
+export function parsePageRect(raw: unknown): PageRect | null {
+  if (typeof raw !== 'string') return null;
+  const parts = raw.split(',');
+  if (parts.length !== 4 || parts.some((part) => !RECT_NUMBER_RE.test(part))) return null;
+  const [x0, y0, x1, y1] = parts.map(Number) as [number, number, number, number];
+  if (!(x0 < x1 && y0 < y1)) return null;
+  return [x0, y0, x1, y1];
+}
 
 export interface ParsedMaterialParams {
   readonly sha256: string;
   readonly page: number;
+  readonly rect?: PageRect;
 }
 
 export type ParseMaterialParamsResult =
   | ParsedMaterialParams
   | { readonly error: string };
 
+// Scoped to one click, never cached across tabs or retained on refusal.
+export interface CountedPdf {
+  readonly numPages: number;
+  readonly bytes: Uint8Array;
+  readonly sha256: string;
+}
+
 export interface MaterialLinkCheckPorts {
   statFile(relpath: string): Promise<boolean> | boolean;
   hashFile(relpath: string): Promise<string | null> | string | null;
-  pageCount(relpath: string): Promise<number | null> | number | null;
+  pageCount(relpath: string): Promise<number | CountedPdf | null> | number | null;
   openMaterialPath(path: string, destination: PageDestination | null): Promise<unknown> | unknown;
   fileIdentity?(relpath: string): Promise<string | null> | string | null;
   openVerifiedMaterialPath?(
@@ -34,6 +55,15 @@ export interface MaterialLinkCheckPorts {
     destination: PageDestination | null,
     expectedSha256: string,
     expectedIdentity: string | null,
+  ): Promise<boolean> | boolean;
+  peekVerifiedMaterial?(
+    path: string,
+    relpath: string,
+    destination: PageDestination | null,
+    expectedSha256: string,
+    expectedIdentity: string | null,
+    counted: CountedPdf,
+    rect?: PageRect,
   ): Promise<boolean> | boolean;
 }
 
@@ -62,6 +92,7 @@ export type MaterialLinkDecision =
     readonly ok: true;
     readonly relpath: string;
     readonly page: number;
+    readonly rect?: PageRect;
     readonly notice?: string;
     readonly relocation?: MaterialRelocation;
   }
@@ -119,7 +150,7 @@ export function parseMaterialParams(
   if (keys.some((key) => !ALLOWED_PARAM_KEYS.has(key))) {
     return { error: MATERIAL_INVALID_LINK };
   }
-  const { action, sha256, page } = params;
+  const { action, sha256, page, rect } = params;
   if (action !== MATERIAL_PROTOCOL_ACTION
       || typeof sha256 !== 'string'
       || typeof page !== 'string'
@@ -127,7 +158,13 @@ export function parseMaterialParams(
       || !PAGE_RE.test(page)) {
     return { error: MATERIAL_INVALID_LINK };
   }
-  return { sha256, page: Number.parseInt(page, 10) };
+  const parsedRect = rect === undefined ? undefined : parsePageRect(rect);
+  if (rect !== undefined && parsedRect === null) return { error: MATERIAL_INVALID_LINK };
+  return {
+    sha256,
+    page: Number.parseInt(page, 10),
+    ...(parsedRect ? { rect: parsedRect } : {}),
+  };
 }
 
 /** Build a digest -> sorted targets index from parsed materials-manifest YAML.
@@ -218,7 +255,7 @@ export async function decideMaterialLink(
     }
     return await openChecked(
       parsed.sha256, target.relpath, parsed.page, seenExisting, beforeIdentity,
-      ports,
+      ports, undefined, parsed.rect,
     );
   }
 
@@ -254,6 +291,7 @@ export async function decideMaterialLink(
         mappedPage,
         kind: mappedPage !== null ? 'found' : mapped === null ? 'lost' : 'plain',
       },
+      // A replacement may move or reflow text even when the page is known.
     );
   }
 
@@ -308,11 +346,15 @@ async function openChecked(
   verifiedIdentity: string | null,
   ports: MaterialLinkCheckPorts,
   relocation?: RelocationRequest,
+  rect?: PageRect,
 ): Promise<MaterialLinkDecision> {
   if (!seenExisting) {
     return { ok: false, message: `LearningOS: the cited file is missing: ${relpath}.` };
   }
-  const totalPages = await ports.pageCount(relpath);
+  const count = await ports.pageCount(relpath);
+  const counted = count && typeof count === 'object' ? count : null;
+  if (counted && counted.sha256 !== expectedSha256) return { ok: false, message: MATERIAL_CHANGED_BYTES };
+  const totalPages = typeof count === 'number' ? count : counted?.numPages ?? null;
   const relocated = relocation ? relocate(relocation, requestedPage, totalPages) : null;
   const page = relocated ? relocated.info.page : requestedPage;
   if (totalPages !== null && page > totalPages) {
@@ -333,7 +375,12 @@ async function openChecked(
   const destination: PageDestination | null = totalPages === null
     ? null
     : { page, label: `physical page ${page}` };
-  if (ports.openVerifiedMaterialPath) {
+  if (counted && ports.peekVerifiedMaterial) {
+    const opened = await ports.peekVerifiedMaterial(
+      `materials/${relpath}`, relpath, destination, expectedSha256, verifiedIdentity, counted, rect,
+    );
+    if (!opened) return { ok: false, message: MATERIAL_CHANGED_BYTES };
+  } else if (ports.openVerifiedMaterialPath) {
     const opened = await ports.openVerifiedMaterialPath(
       `materials/${relpath}`,
       destination,
@@ -346,7 +393,8 @@ async function openChecked(
   } else {
     await ports.openMaterialPath(`materials/${relpath}`, destination);
   }
+  const base = { ok: true as const, relpath, page, ...(rect ? { rect } : {}) };
   return relocated === null
-    ? { ok: true, relpath, page }
-    : { ok: true, relpath, page, notice: relocated.notice, relocation: relocated.info };
+    ? base
+    : { ...base, notice: relocated.notice, relocation: relocated.info };
 }

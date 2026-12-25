@@ -29,6 +29,7 @@ import {
 import { MATERIAL_PROTOCOL_ACTION } from '../features/materials/material-link-core';
 import { openMaterialCitation } from '../features/materials/material-link';
 import { createMaterialLinkPorts } from '../infrastructure/material-link-ports';
+import { MaterialPagePeekModal } from '../features/materials/material-page-peek';
 import { AbilitiesView } from '../views/abilities-view';
 import { AtlasView } from '../views/atlas-view';
 import { BoundaryView } from '../views/boundary-view';
@@ -137,7 +138,16 @@ export function registerApplication(plugin: ApplicationPlugin): void {
         notify: (message) => plugin.notify(message),
       }, parsed.relationId, parsed.ordinal);
     });
-    const materialLinkPorts = createMaterialLinkPorts(plugin);
+    const materialLinkPorts = createMaterialLinkPorts({
+      app: plugin.app,
+      resources: plugin.resources,
+      openMaterialPath: (path, destination) => plugin.openMaterialPath(path, destination),
+      notify: (message) => plugin.notify(message),
+      openPagePeek: (request) => {
+        new MaterialPagePeekModal(plugin.app, request).open();
+        return true;
+      },
+    });
     plugin.registerObsidianProtocolHandler(MATERIAL_PROTOCOL_ACTION, (params) => {
       void openMaterialCitation(materialLinkPorts, params);
     });

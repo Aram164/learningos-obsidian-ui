@@ -393,8 +393,22 @@ declare module 'obsidian' {
 
   export function parseYaml(yaml: string): unknown;
 
+  export interface PdfRenderTask {
+    readonly promise: Promise<void>;
+    cancel?(): void;
+  }
+
+  export interface PdfPageProxy {
+    getViewport(params: { scale: number }): { width: number; height: number };
+    render(params: {
+      canvasContext: CanvasRenderingContext2D;
+      viewport: { width: number; height: number };
+    }): PdfRenderTask;
+  }
+
   export interface PdfDocumentProxy {
     readonly numPages: number;
+    getPage(pageNumber: number): Promise<PdfPageProxy>;
     destroy?(): Promise<void> | void;
   }
 
@@ -404,6 +418,10 @@ declare module 'obsidian' {
       destroy?(): Promise<void> | void;
     };
   }
+
+  export function loadMathJax(): Promise<void>;
+  export function renderMath(source: string, display: boolean): HTMLElement;
+  export function finishRenderMath(): Promise<void>;
 
   export function loadPdfJs(): Promise<PdfJsModule>;
 }

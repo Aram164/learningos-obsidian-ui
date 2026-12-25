@@ -40131,7 +40131,7 @@ __export(main_exports, {
   default: () => main_default
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian31 = require("obsidian");
+var import_obsidian33 = require("obsidian");
 var fs8 = __toESM(require("node:fs"));
 var import_promises4 = require("node:fs/promises");
 var nodePath9 = __toESM(require("node:path"));
@@ -40612,7 +40612,7 @@ function factList(parent, facts) {
   }
   return list3;
 }
-function filterTabs(parent, ariaLabel, tabs, active, choose, countOf = null) {
+function filterTabs(parent, ariaLabel, tabs, active2, choose, countOf = null) {
   const row2 = parent.createDiv({ cls: "los-filter-tabs" });
   row2.setAttrs({ role: "group", "aria-label": ariaLabel });
   enableButtonGroupKeyboardNavigation(row2);
@@ -40625,8 +40625,8 @@ function filterTabs(parent, ariaLabel, tabs, active, choose, countOf = null) {
       "quiet"
     );
     control2.addClass("los-filter-tab");
-    control2.toggleClass("is-active", value === active);
-    control2.setAttrs({ "aria-pressed": String(value === active), "data-los-tab": value });
+    control2.toggleClass("is-active", value === active2);
+    control2.setAttrs({ "aria-pressed": String(value === active2), "data-los-tab": value });
   }
   return row2;
 }
@@ -40895,11 +40895,11 @@ function makeModalAccessible(content, options) {
     }
     const first = controls[0];
     const last = controls.at(-1);
-    const active = document2?.activeElement;
-    if (event.shiftKey && (active === first || active === dialog || !focusRoot.contains(active))) {
+    const active2 = document2?.activeElement;
+    if (event.shiftKey && (active2 === first || active2 === dialog || !focusRoot.contains(active2))) {
       event.preventDefault();
       last.focus();
-    } else if (!event.shiftKey && (active === last || active === dialog || !focusRoot.contains(active))) {
+    } else if (!event.shiftKey && (active2 === last || active2 === dialog || !focusRoot.contains(active2))) {
       event.preventDefault();
       first.focus();
     }
@@ -41477,15 +41477,15 @@ function neighbourhood(graph, focusId, options = {}) {
 function strictAncestors(graph, focusId) {
   const seen = /* @__PURE__ */ new Set([focusId]);
   const collected = /* @__PURE__ */ new Map();
-  const pending = [focusId];
-  while (pending.length) {
-    const id = pending.pop();
+  const pending2 = [focusId];
+  while (pending2.length) {
+    const id = pending2.pop();
     if (id === void 0) break;
     for (const edge of graph.prerequisiteEdges.get(id) ?? []) {
       if (seen.has(edge.to)) continue;
       seen.add(edge.to);
       collected.set(edge.to, conceptOf(graph, edge.to));
-      pending.push(edge.to);
+      pending2.push(edge.to);
     }
   }
   return [...collected.values()].sort(compareConcepts);
@@ -41794,7 +41794,16 @@ var MATERIAL_UNKNOWN_DIGEST = `LearningOS: this citation points to a file that i
 var MATERIAL_CHANGED_BYTES = "LearningOS: the cited file has changed since it was cited; not opened.";
 var SHA256_RE = /^[0-9a-f]{64}$/;
 var PAGE_RE = /^[1-9][0-9]{0,4}$/;
-var ALLOWED_PARAM_KEYS = /* @__PURE__ */ new Set(["action", "sha256", "page"]);
+var ALLOWED_PARAM_KEYS = /* @__PURE__ */ new Set(["action", "sha256", "page", "rect"]);
+var RECT_NUMBER_RE = /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/;
+function parsePageRect(raw) {
+  if (typeof raw !== "string") return null;
+  const parts = raw.split(",");
+  if (parts.length !== 4 || parts.some((part2) => !RECT_NUMBER_RE.test(part2))) return null;
+  const [x0, y0, x1, y1] = parts.map(Number);
+  if (!(x0 < x1 && y0 < y1)) return null;
+  return [x0, y0, x1, y1];
+}
 var MONTHS = [
   "Jan",
   "Feb",
@@ -41846,11 +41855,17 @@ function parseMaterialParams(params) {
   if (keys.some((key) => !ALLOWED_PARAM_KEYS.has(key))) {
     return { error: MATERIAL_INVALID_LINK };
   }
-  const { action, sha256, page } = params;
+  const { action, sha256, page, rect: rect2 } = params;
   if (action !== MATERIAL_PROTOCOL_ACTION || typeof sha256 !== "string" || typeof page !== "string" || !SHA256_RE.test(sha256) || !PAGE_RE.test(page)) {
     return { error: MATERIAL_INVALID_LINK };
   }
-  return { sha256, page: Number.parseInt(page, 10) };
+  const parsedRect = rect2 === void 0 ? void 0 : parsePageRect(rect2);
+  if (rect2 !== void 0 && parsedRect === null) return { error: MATERIAL_INVALID_LINK };
+  return {
+    sha256,
+    page: Number.parseInt(page, 10),
+    ...parsedRect ? { rect: parsedRect } : {}
+  };
 }
 function buildManifestMap(parsedYaml) {
   const map = /* @__PURE__ */ new Map();
@@ -41927,7 +41942,9 @@ async function decideMaterialLink(params, manifestMap, ports) {
       parsed.page,
       seenExisting,
       beforeIdentity,
-      ports
+      ports,
+      void 0,
+      parsed.rect
     );
   }
   for (const target of targets.filter((entry) => !entry.current)) {
@@ -41963,6 +41980,7 @@ async function decideMaterialLink(params, manifestMap, ports) {
         mappedPage,
         kind: mappedPage !== null ? "found" : mapped === null ? "lost" : "plain"
       }
+      // A replacement may move or reflow text even when the page is known.
     );
   }
   const firstRelpath = targets[0]?.relpath ?? "";
@@ -41999,11 +42017,14 @@ function relocate(request, requestedPage, totalPages) {
     notice: replacedNotice(kind, date, page)
   };
 }
-async function openChecked(expectedSha256, relpath, requestedPage, seenExisting, verifiedIdentity, ports, relocation) {
+async function openChecked(expectedSha256, relpath, requestedPage, seenExisting, verifiedIdentity, ports, relocation, rect2) {
   if (!seenExisting) {
     return { ok: false, message: `LearningOS: the cited file is missing: ${relpath}.` };
   }
-  const totalPages = await ports.pageCount(relpath);
+  const count5 = await ports.pageCount(relpath);
+  const counted = count5 && typeof count5 === "object" ? count5 : null;
+  if (counted && counted.sha256 !== expectedSha256) return { ok: false, message: MATERIAL_CHANGED_BYTES };
+  const totalPages = typeof count5 === "number" ? count5 : counted?.numPages ?? null;
   const relocated = relocation ? relocate(relocation, requestedPage, totalPages) : null;
   const page = relocated ? relocated.info.page : requestedPage;
   if (totalPages !== null && page > totalPages) {
@@ -42022,7 +42043,18 @@ async function openChecked(expectedSha256, relpath, requestedPage, seenExisting,
     }
   }
   const destination = totalPages === null ? null : { page, label: `physical page ${page}` };
-  if (ports.openVerifiedMaterialPath) {
+  if (counted && ports.peekVerifiedMaterial) {
+    const opened = await ports.peekVerifiedMaterial(
+      `materials/${relpath}`,
+      relpath,
+      destination,
+      expectedSha256,
+      verifiedIdentity,
+      counted,
+      rect2
+    );
+    if (!opened) return { ok: false, message: MATERIAL_CHANGED_BYTES };
+  } else if (ports.openVerifiedMaterialPath) {
     const opened = await ports.openVerifiedMaterialPath(
       `materials/${relpath}`,
       destination,
@@ -42035,7 +42067,8 @@ async function openChecked(expectedSha256, relpath, requestedPage, seenExisting,
   } else {
     await ports.openMaterialPath(`materials/${relpath}`, destination);
   }
-  return relocated === null ? { ok: true, relpath, page } : { ok: true, relpath, page, notice: relocated.notice, relocation: relocated.info };
+  const base = { ok: true, relpath, page, ...rect2 ? { rect: rect2 } : {} };
+  return relocated === null ? base : { ...base, notice: relocated.notice, relocation: relocated.info };
 }
 
 // src/features/materials/material-link.ts
@@ -42097,6 +42130,24 @@ async function readFileIdentity(realPath) {
 function createMaterialLinkPorts(host) {
   let cachedMtime = null;
   let cachedMap = null;
+  async function openVerifiedMaterialPath(targetPath, destination, expectedSha256, expectedIdentity) {
+    const relpath = targetPath.startsWith("materials/") ? targetPath.slice("materials/".length) : "";
+    const realPath = relpath ? host.resources.resolveContainedMaterialFile(relpath) : null;
+    if (!realPath) return false;
+    const currentIdentity = await readFileIdentity(realPath);
+    if (currentIdentity === null || currentIdentity !== expectedIdentity) {
+      return false;
+    }
+    let actualSha;
+    try {
+      actualSha = await streamSha256(realPath);
+    } catch (_) {
+      return false;
+    }
+    if (actualSha !== expectedSha256) return false;
+    await host.openMaterialPath(targetPath, destination);
+    return true;
+  }
   async function loadManifestMap() {
     const adapter = host.app.vault.adapter;
     const stat = typeof adapter.stat === "function" ? await adapter.stat(MATERIALS_MANIFEST_PATH) : null;
@@ -42111,7 +42162,7 @@ function createMaterialLinkPorts(host) {
     }
     return nextMap;
   }
-  return {
+  const ports = {
     loadManifestMap,
     statFile(relpath) {
       return host.resources.resolveContainedMaterialFile(relpath) !== null;
@@ -42130,26 +42181,26 @@ function createMaterialLinkPorts(host) {
         return null;
       }
     },
-    async pageCount(relpath) {
+    pageCount: async (relpath) => {
       const realPath = host.resources.resolveContainedMaterialFile(relpath);
-      if (!realPath || nodePath.extname(realPath).toLowerCase() !== ".pdf") {
-        return null;
-      }
+      if (!realPath || nodePath.extname(realPath).toLowerCase() !== ".pdf") return null;
       if (typeof import_obsidian3.loadPdfJs !== "function") return null;
       try {
         const pdfjs = await (0, import_obsidian3.loadPdfJs)();
         if (!pdfjs || typeof pdfjs.getDocument !== "function") return null;
         const bytes = await fsPromises.readFile(realPath);
-        const loadingTask = pdfjs.getDocument({
-          data: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-        });
+        const loadingTask = pdfjs.getDocument({ data: new Uint8Array(bytes) });
         let doc = null;
         try {
           doc = await loadingTask.promise;
-          return typeof doc.numPages === "number" ? doc.numPages : null;
+          const numPages = typeof doc.numPages === "number" ? doc.numPages : null;
+          if (host.openPagePeek && numPages !== null) {
+            return { numPages, bytes, sha256: (0, import_node_crypto.createHash)("sha256").update(bytes).digest("hex") };
+          }
+          return numPages;
         } finally {
-          await doc?.destroy?.();
-          await loadingTask.destroy?.();
+          if (doc?.destroy) await doc.destroy();
+          else await loadingTask.destroy?.();
         }
       } catch (_) {
         return null;
@@ -42158,31 +42209,189 @@ function createMaterialLinkPorts(host) {
     openMaterialPath(path, destination) {
       return host.openMaterialPath(path, destination);
     },
-    async openVerifiedMaterialPath(targetPath, destination, expectedSha256, expectedIdentity) {
-      const relpath = targetPath.startsWith("materials/") ? targetPath.slice("materials/".length) : "";
-      const realPath = relpath ? host.resources.resolveContainedMaterialFile(relpath) : null;
-      if (!realPath) return false;
-      const currentIdentity = await readFileIdentity(realPath);
-      if (currentIdentity === null || currentIdentity !== expectedIdentity) {
-        return false;
-      }
-      let actualSha;
-      try {
-        actualSha = await streamSha256(realPath);
-      } catch (_) {
-        return false;
-      }
-      if (actualSha !== expectedSha256) {
-        return false;
-      }
-      await host.openMaterialPath(targetPath, destination);
-      return true;
-    },
+    openVerifiedMaterialPath,
     notify(message2) {
       host.notify(message2);
     }
   };
+  if (!host.openPagePeek) return ports;
+  ports.peekVerifiedMaterial = async (targetPath, relpath, destination, expectedSha256, expectedIdentity, counted, rect2) => {
+    if (!destination || counted.sha256 !== expectedSha256) return false;
+    const request = {
+      relpath,
+      page: destination.page,
+      totalPages: counted.numPages,
+      ...rect2 ? { rect: rect2 } : {},
+      bytes: new Uint8Array(counted.bytes),
+      openInSystem: () => openVerifiedMaterialPath(
+        targetPath,
+        destination,
+        expectedSha256,
+        expectedIdentity
+      )
+    };
+    try {
+      if (host.openPagePeek?.(request) === false) {
+        return openVerifiedMaterialPath(
+          targetPath,
+          destination,
+          expectedSha256,
+          expectedIdentity
+        );
+      }
+      return true;
+    } catch (_) {
+      return openVerifiedMaterialPath(
+        targetPath,
+        destination,
+        expectedSha256,
+        expectedIdentity
+      );
+    }
+  };
+  return ports;
 }
+
+// src/features/materials/material-page-peek.ts
+var import_obsidian4 = require("obsidian");
+function messageOf(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+var MaterialPagePeekModal = class extends import_obsidian4.Modal {
+  relpath;
+  page;
+  totalPages;
+  rect;
+  openInSystemHandler;
+  bytes;
+  doc = null;
+  loadingTask = null;
+  renderTask = null;
+  closed = false;
+  failure = null;
+  stage = null;
+  constructor(app, request) {
+    super(app);
+    this.relpath = request.relpath;
+    this.page = request.page;
+    this.totalPages = request.totalPages;
+    this.rect = request.rect;
+    this.openInSystemHandler = request.openInSystem;
+    this.bytes = request.bytes;
+  }
+  onOpen() {
+    this.draw();
+    void this.loadPage();
+  }
+  onClose() {
+    this.closed = true;
+    this.renderTask?.cancel?.();
+    this.renderTask = null;
+    const doc = this.doc;
+    const loadingTask = this.loadingTask;
+    this.doc = null;
+    this.loadingTask = null;
+    this.bytes = null;
+    this.stage = null;
+    this.contentEl.empty();
+    const owner = doc?.destroy ? doc : loadingTask;
+    void Promise.resolve(owner?.destroy?.()).catch(() => void 0);
+  }
+  draw() {
+    const root = this.contentEl;
+    root.empty();
+    root.addClass("los-root", "los-material-peek");
+    const name = this.relpath.split("/").pop() || this.relpath;
+    root.createEl("h2", { cls: "los-material-peek-title", text: name });
+    const paging = this.totalPages > 0 ? `physical page ${this.page} of ${this.totalPages}` : `physical page ${this.page}`;
+    root.createEl("p", { cls: "los-micro", text: this.rect ? paging + " \xB7 Cited area highlighted" : paging });
+    const actions = root.createDiv({ cls: "los-actions los-material-peek-actions" });
+    const openButton = actions.createEl("button", {
+      cls: "los-material-peek-open",
+      text: "Open in system app"
+    });
+    openButton.addEventListener("click", () => {
+      void this.openInSystem();
+    });
+    const stage = root.createDiv({ cls: "los-material-peek-stage" });
+    this.stage = stage;
+    if (this.failure) {
+      const failure = stage.createEl("p", {
+        cls: "los-material-peek-failure",
+        text: this.failure,
+        attr: { role: "alert" }
+      });
+      failure.setAttr("data-state", "failed");
+    } else {
+      stage.createEl("p", { cls: "los-micro los-material-peek-loading", text: "Rendering page\u2026" });
+    }
+  }
+  async openInSystem() {
+    try {
+      const opened = await this.openInSystemHandler();
+      if (!opened) {
+        new import_obsidian4.Notice(MATERIAL_CHANGED_BYTES);
+        return;
+      }
+      this.close();
+    } catch (error) {
+      new import_obsidian4.Notice(messageOf(error));
+    }
+  }
+  async loadPage() {
+    try {
+      const pdfjs = await (0, import_obsidian4.loadPdfJs)();
+      if (this.closed) return;
+      const bytes = this.bytes;
+      if (!bytes) return;
+      const loadingTask = pdfjs.getDocument({ data: bytes });
+      this.loadingTask = loadingTask;
+      const doc = await loadingTask.promise;
+      if (this.closed) {
+        if (!loadingTask.destroy) await doc.destroy?.();
+        return;
+      }
+      this.bytes = null;
+      this.doc = doc;
+      const page = await doc.getPage(this.page);
+      if (this.closed) return;
+      const base = page.getViewport({ scale: 1 });
+      const stage = this.stage;
+      if (!stage) return;
+      const scale = Math.min(2, 900 / Math.max(1, base.width), 1600 / Math.max(1, base.height));
+      const viewport = page.getViewport({ scale });
+      stage.empty();
+      stage.style.position = "relative";
+      const canvas = stage.createEl("canvas", { cls: "los-material-peek-canvas" });
+      canvas.width = Math.max(1, Math.floor(viewport.width));
+      canvas.height = Math.max(1, Math.floor(viewport.height));
+      stage.style.width = canvas.width + "px";
+      canvas.setAttr("aria-label", "Physical page " + this.page + (this.rect ? ", cited area highlighted" : ""));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Could not create the PDF page canvas.");
+      if (this.rect) this.drawRect(stage, this.rect);
+      const task = page.render({ canvasContext: context, viewport });
+      this.renderTask = task;
+      await task.promise;
+      this.renderTask = null;
+    } catch (error) {
+      if (this.closed) return;
+      this.failure = messageOf(error);
+      this.draw();
+    }
+  }
+  drawRect(stage, rect2) {
+    const [x0, y0, x1, y1] = rect2;
+    const box = stage.createDiv({ cls: "los-material-peek-region" });
+    box.setAttr("aria-hidden", "true");
+    box.style.position = "absolute";
+    box.style.left = `${x0 * 100}%`;
+    box.style.top = `${y0 * 100}%`;
+    box.style.width = `${(x1 - x0) * 100}%`;
+    box.style.height = `${(y1 - y0) * 100}%`;
+    box.style.pointerEvents = "none";
+  }
+};
 
 // src/accessibility/render-focus.ts
 function captureRenderFocus(root) {
@@ -42249,7 +42458,7 @@ function withRenderFocus(root, render2) {
 }
 
 // src/views/abilities-view.ts
-var import_obsidian5 = require("obsidian");
+var import_obsidian7 = require("obsidian");
 
 // src/contracts/route-v1.ts
 var LIBRARY_COLLECTIONS = [
@@ -42304,6 +42513,48 @@ function asAtlasDepth(value) {
 }
 function asAbilityLayout(value) {
   return value === "list" ? "list" : "plane";
+}
+
+// src/infrastructure/formula-text.ts
+var import_obsidian5 = require("obsidian");
+var pending = /* @__PURE__ */ new WeakMap();
+var runs = /(?<![\\$])([$]{1,2})(?!\$|\s)((?:\\[\s\S]|[^$\\])+?)\1(?!\$|\d)/g;
+var active = /\\(?:href|url|html\w*|cssId|class|style|includegraphics|require|def|let|newcommand|renewcommand|unicode)\b/i;
+async function formulaText(el, text5) {
+  if (pending.get(el)?.text === text5) return;
+  pending.delete(el);
+  el.setText(text5);
+  if (!text5.includes("$") || typeof import_obsidian5.renderMath !== "function") return;
+  const matches3 = Array.from(text5.matchAll(runs));
+  if (!matches3.length) return;
+  const work = { text: text5 };
+  pending.set(el, work);
+  try {
+    await (0, import_obsidian5.loadMathJax)();
+    if (pending.get(el) !== work) return;
+    if (!el.isConnected) {
+      pending.delete(el);
+      return;
+    }
+    const parts = [];
+    let at = 0;
+    for (const match of matches3) {
+      const source = match[2];
+      if (source.length > 2e3 || active.test(source)) continue;
+      const math = (0, import_obsidian5.renderMath)(source, match[1] === "$$");
+      if (math.matches("a") || math.querySelector("a, img, iframe, object, mjx-merror")) continue;
+      parts.push(text5.slice(at, match.index), math);
+      at = match.index + match[0].length;
+    }
+    if (!at) return;
+    el.replaceChildren(...parts, text5.slice(at));
+    await (0, import_obsidian5.finishRenderMath)();
+  } catch {
+    if (pending.get(el) === work) {
+      pending.delete(el);
+      el.setText(text5);
+    }
+  }
 }
 
 // src/application/practice-state.ts
@@ -43145,9 +43396,9 @@ function renderVerification(parent, ctx) {
         if (confirm.disabled || formState.phase === "submitting" || formState.phase === "uncertain" || !formState.prepared || contextUnavailable || formState.removed) {
           return;
         }
-        const pending = plugin.practiceState.submitVerification(noteId, item, listenerToken);
+        const pending2 = plugin.practiceState.submitVerification(noteId, item, listenerToken);
         syncReviewControls();
-        void pending;
+        void pending2;
       },
       "cta"
     );
@@ -43329,7 +43580,10 @@ function renderItem(list3, base, focusItemId) {
     attempt.hidden = !attempt.hidden;
     practise.setAttribute("aria-expanded", String(!attempt.hidden));
     plugin.practiceState.setPractising(noteId, item, !attempt.hidden, listenerToken);
-    if (!attempt.hidden) prompt.focus?.();
+    if (!attempt.hidden) {
+      void formulaText(prompt, item.prompt);
+      prompt.focus?.();
+    }
   }, "quiet");
   practise.addClass("los-atlas-practice-attempt-toggle");
   practise.setAttribute("aria-label", `Practise ${item.label}: ${title}`);
@@ -43360,6 +43614,7 @@ function renderItem(list3, base, focusItemId) {
     text: item.prompt,
     attr: { tabindex: "-1", "aria-label": `${item.label} question` }
   });
+  if (!attempt.hidden) void formulaText(prompt, item.prompt);
   const attemptActions = attempt.createDiv({ cls: "los-actions" });
   const check = button(attemptActions, "Check your answer in the note", () => openAnswer(ctx, check), "quiet");
   check.setAttribute("data-los-focus-id", `practice:${noteId}:${item.item_id}:check`);
@@ -43832,7 +44087,7 @@ function renderClaimReview(parent, host, note) {
     for (const anchor of claim.anchors) renderAnchor(card, host, claim, anchor);
     card.createDiv({ cls: "los-claim-step", text: "Proposed interpretation" });
     const interpretation = card.createDiv({ cls: "los-claim-interpretation" });
-    interpretation.createEl("p", { text: claim.statement });
+    void formulaText(interpretation.createEl("p"), claim.statement);
     if (claim.conditions.length) factList(interpretation, claim.conditions);
     if (claim.limitations) interpretation.createEl("p", { cls: "los-micro", text: `Limitations: ${claim.limitations}` });
     const provenance = [];
@@ -44189,13 +44444,13 @@ function shelfMatches(shelf, query, index) {
     })
   ]);
 }
-function renderAtlasVariants(parent, nav, active, go) {
+function renderAtlasVariants(parent, nav, active2, go) {
   const variants = filterTabs(parent, "Atlas views", [
     ["concepts", "Concepts"],
     ["domains", "Notes & shelves"],
     ["abilities", "Abilities"]
-  ], active, (value) => {
-    if (value === active) return;
+  ], active2, (value) => {
+    if (value === active2) return;
     if (value === "abilities") void nav.openAbilities();
     else if (go) go({
       concept: null,
@@ -44760,18 +45015,18 @@ function foldedVisibility(overview, folded, selected, retained = /* @__PURE__ */
   const incoming = new Set(overview.edges.map((edge) => edge.to));
   const roots = [...overview.nodes.keys()].filter((id) => !incoming.has(id));
   const visible = /* @__PURE__ */ new Set();
-  const pending = [...roots, ...retained, ...selected ? [selected] : []];
+  const pending2 = [...roots, ...retained, ...selected ? [selected] : []];
   const outgoing = /* @__PURE__ */ new Map();
   for (const edge of overview.edges) {
     const targets = outgoing.get(edge.from) ?? [];
     targets.push(edge.to);
     outgoing.set(edge.from, targets);
   }
-  while (pending.length) {
-    const id = pending.pop();
+  while (pending2.length) {
+    const id = pending2.pop();
     if (!id || visible.has(id) || !overview.nodes.has(id)) continue;
     visible.add(id);
-    if (!folded.has(id)) pending.push(...outgoing.get(id) ?? []);
+    if (!folded.has(id)) pending2.push(...outgoing.get(id) ?? []);
   }
   const edges = overview.edges.filter((edge) => !folded.has(edge.from) && visible.has(edge.from) && visible.has(edge.to));
   const shown = new Set(edges);
@@ -45364,7 +45619,7 @@ function candidatePayload(draft, idempotencyKey) {
 }
 
 // src/features/abilities/draft-modals.ts
-var import_obsidian4 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 
 // src/application/ability-drafts.ts
 var RESULTS = /* @__PURE__ */ new Set(["", "correct", "incorrect", "partial", "abandoned"]);
@@ -45489,7 +45744,7 @@ function select(parent, label, options, value, hint = "") {
 function now() {
   return (/* @__PURE__ */ new Date()).toISOString();
 }
-var AbilityClaimDraftModal = class extends import_obsidian4.Modal {
+var AbilityClaimDraftModal = class extends import_obsidian6.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -45634,7 +45889,7 @@ var AbilityClaimDraftModal = class extends import_obsidian4.Modal {
     button(actions, existing ? "Save changes" : "Save draft", () => {
       const draft = collect();
       const saved = this.options.save(draft) ?? draft;
-      new import_obsidian4.Notice("Draft saved. Nothing is recorded until you confirm it in Review.");
+      new import_obsidian6.Notice("Draft saved. Nothing is recorded until you confirm it in Review.");
       this.close();
       this.options.onSaved?.(saved);
     }, "cta");
@@ -45653,7 +45908,7 @@ var AbilityClaimDraftModal = class extends import_obsidian4.Modal {
     this.contentEl.empty();
   }
 };
-var AbilityConnectionDraftModal = class extends import_obsidian4.Modal {
+var AbilityConnectionDraftModal = class extends import_obsidian6.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -45714,7 +45969,7 @@ var AbilityConnectionDraftModal = class extends import_obsidian4.Modal {
         updatedAt: stamp
       };
       const saved = this.options.save(draft) ?? draft;
-      new import_obsidian4.Notice("Draft saved. Nothing is recorded until you confirm it in Review.");
+      new import_obsidian6.Notice("Draft saved. Nothing is recorded until you confirm it in Review.");
       this.close();
       this.options.onSaved?.(saved);
     }, "cta");
@@ -45901,9 +46156,9 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
   });
   const drafts = host.plugin.listAbilityDrafts().filter((draft) => draft.kind === "claim" ? draft.abilityId === abilityId : draft.fromAbility === abilityId || draft.toAbility === abilityId);
   if (drafts.length) {
-    const pending = block(page, "Drafts \xB7 not recorded", "Confirm, edit or drop each one in Review.");
+    const pending2 = block(page, "Drafts \xB7 not recorded", "Confirm, edit or drop each one in Review.");
     for (const draft of drafts) {
-      const line = pending.createDiv({ cls: "los-ability-draft-row" });
+      const line = pending2.createDiv({ cls: "los-ability-draft-row" });
       line.createSpan({
         text: draft.kind === "claim" ? `Worked attempt \xB7 ${draft.result ? RESULT_LABEL[draft.result] : "result not chosen"} \xB7 ${draft.claim || "no claim yet"}` : `Possible ${draft.connection}: ${draft.fromTitle} ${bridgeSymbol(draft.connection)} ${draft.toTitle}`
       });
@@ -46171,8 +46426,8 @@ function mountAbilityViewport(options) {
   listen("pointercancel", release);
   listen("lostpointercapture", release);
   listen("wheel", ((event) => {
-    const active = (element.ownerDocument ?? globalThis.document)?.activeElement;
-    if (!active || !element.contains(active)) return;
+    const active2 = (element.ownerDocument ?? globalThis.document)?.activeElement;
+    if (!active2 || !element.contains(active2)) return;
     event.preventDefault();
     const box = rect2();
     if (event.ctrlKey || event.metaKey || event.altKey) {
@@ -46541,17 +46796,17 @@ function renderPlane(root, host, plane, brief, selected) {
   const cards = /* @__PURE__ */ new Map();
   for (const node of overview.nodes.values()) {
     if (!visibility.nodes.has(node.id)) continue;
-    const active = node.id === selected;
+    const active2 = node.id === selected;
     const near = highlighted.has(node.id);
     const peer = bridgePeers.has(node.id);
-    const attention = active ? "Selected" : neighbours.prerequisites.has(node.id) ? "Immediate prerequisite" : neighbours.dependents.has(node.id) ? "Immediate dependent" : peer ? "Reviewed bridge peer" : "";
+    const attention = active2 ? "Selected" : neighbours.prerequisites.has(node.id) ? "Immediate prerequisite" : neighbours.dependents.has(node.id) ? "Immediate dependent" : peer ? "Reviewed bridge peer" : "";
     const card = nodes.createEl("button", {
-      cls: `los-ability-node is-clickable los-ability-state-${node.row.state}${active ? " is-selected" : near ? " is-neighbour" : peer ? " is-bridged" : selected ? " is-muted" : ""}`,
+      cls: `los-ability-node is-clickable los-ability-state-${node.row.state}${active2 ? " is-selected" : near ? " is-neighbour" : peer ? " is-bridged" : selected ? " is-muted" : ""}`,
       attr: {
         type: "button",
         "data-ability": node.id,
         "data-los-tab": `ability-${node.id}`,
-        "aria-pressed": String(active),
+        "aria-pressed": String(active2),
         "aria-label": `${attention ? attention + ". " : ""}${nodeLabel(node)}`,
         title: `${node.row.title} \xB7 ${STATE_LABEL[node.row.state]}`
       }
@@ -46746,15 +47001,15 @@ function drawEdges(canvas, overview, edges, selected) {
     const y1 = from.y + PLANE.nodeHeight / 2;
     const y2 = to.y + PLANE.nodeHeight / 2;
     const bend = Math.max(40, (x2 - x1) * 0.55);
-    const active = edge.from === selected || edge.to === selected;
+    const active2 = edge.from === selected || edge.to === selected;
     const path = doc.createElementNS(SVG, "path");
-    path.setAttribute("class", `los-ability-edge${edge.alternative ? " is-alternative" : ""}${active ? " is-incident" : selected ? " is-muted" : ""}`);
+    path.setAttribute("class", `los-ability-edge${edge.alternative ? " is-alternative" : ""}${active2 ? " is-incident" : selected ? " is-muted" : ""}`);
     path.setAttribute("data-preparation-from", edge.from);
     path.setAttribute("data-preparation-to", edge.to);
     path.setAttribute("d", `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`);
     svg.append(path);
     const arrow = doc.createElementNS(SVG, "path");
-    arrow.setAttribute("class", `los-ability-arrow${active ? " is-incident" : ""}`);
+    arrow.setAttribute("class", `los-ability-arrow${active2 ? " is-incident" : ""}`);
     arrow.setAttribute("d", `M ${x2 - 5} ${y2 - 4} L ${x2} ${y2} L ${x2 - 5} ${y2 + 4}`);
     svg.append(arrow);
   }
@@ -46923,10 +47178,10 @@ function renderInspector(surface, host, plane, brief, abilityId) {
       });
     }
   }
-  const pending = draftsFor(host, abilityId);
-  if (pending) {
+  const pending2 = draftsFor(host, abilityId);
+  if (pending2) {
     const drafts = evidence2.createDiv({ cls: "los-ability-draft-note" });
-    drafts.createSpan({ text: `${pending} ${pending === 1 ? "draft" : "drafts"} \xB7 not recorded. ` });
+    drafts.createSpan({ text: `${pending2} ${pending2 === 1 ? "draft" : "drafts"} \xB7 not recorded. ` });
     button(drafts, "Open Review", () => host.plugin.nav.openReview(), "tertiary");
   }
   void brief;
@@ -47040,7 +47295,7 @@ function renderList(root, host, plane, brief, selected) {
 
 // src/views/abilities-view.ts
 var leafAttention = /* @__PURE__ */ new WeakMap();
-var AbilitiesView = class extends import_obsidian5.ItemView {
+var AbilitiesView = class extends import_obsidian7.ItemView {
   plugin;
   route = { group: null, ability: null, layout: "plane", detail: false };
   query = "";
@@ -47132,7 +47387,7 @@ var AbilitiesView = class extends import_obsidian5.ItemView {
 };
 
 // src/views/atlas-view.ts
-var import_obsidian14 = require("obsidian");
+var import_obsidian16 = require("obsidian");
 
 // src/features/atlas/board-age.ts
 function boardAge(parent, host, entry) {
@@ -48703,9 +48958,9 @@ function isPlainJsonRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function validateEnvelopeJsonTree(value, forbiddenNormalizedKeys) {
-  const pending = [value];
-  while (pending.length) {
-    const cur = pending.pop();
+  const pending2 = [value];
+  while (pending2.length) {
+    const cur = pending2.pop();
     if (isPlainJsonRecord(cur)) {
       for (const [k, v] of Object.entries(cur)) {
         if (k === "envelope_json") {
@@ -48721,11 +48976,11 @@ function validateEnvelopeJsonTree(value, forbiddenNormalizedKeys) {
           }
           if (!isPlainJsonRecord(inner)) throw new Error("malformed JSON");
         } else {
-          pending.push(v);
+          pending2.push(v);
         }
       }
     } else if (Array.isArray(cur)) {
-      pending.push(...cur);
+      pending2.push(...cur);
     }
   }
 }
@@ -49428,24 +49683,24 @@ function parseSidecar(text5) {
   }
 }
 function resolveSidecarState(sidecar, workingSha256) {
-  const pending = sidecar.pending_refresh;
-  if (!pending) {
+  const pending2 = sidecar.pending_refresh;
+  if (!pending2) {
     return { ok: true, state: "clean", settledSidecar: sidecar };
   }
-  if (workingSha256 === pending.after_working_sha256) {
+  if (workingSha256 === pending2.after_working_sha256) {
     return {
       ok: true,
       state: "promoted-after",
       settledSidecar: sidecarFor(
-        pending.target_template_sha256,
-        pending.after_managed_ids,
-        pending.after_template_geometry,
+        pending2.target_template_sha256,
+        pending2.after_managed_ids,
+        pending2.after_template_geometry,
         void 0,
-        pending.after_geometry_uncertain_ids
+        pending2.after_geometry_uncertain_ids
       )
     };
   }
-  if (workingSha256 === pending.before_working_sha256) {
+  if (workingSha256 === pending2.before_working_sha256) {
     return {
       ok: true,
       state: "rolled-back-before",
@@ -49640,8 +49895,8 @@ function parseReviewedReconciliationRecord(raw) {
   return raw;
 }
 function verifyPersistedSettlementSemantics(journal, expectedSidecar, settledSidecarText, reviewed) {
-  const pending = expectedSidecar.pending_refresh;
-  if (!pending) return false;
+  const pending2 = expectedSidecar.pending_refresh;
+  if (!pending2) return false;
   const settledSidecar = parseSidecar(settledSidecarText);
   if (!settledSidecar || settledSidecar.pending_refresh !== void 0) return false;
   if (journal.settlement_kind === "promote-after" || journal.settlement_kind === "rollback-before") {
@@ -49653,17 +49908,17 @@ function verifyPersistedSettlementSemantics(journal, expectedSidecar, settledSid
     return JSON.stringify(resolved.settledSidecar) + "\n" === settledSidecarText;
   }
   if (!reviewed) return false;
-  if (journal.expected_working_sha256 === pending.before_working_sha256 || journal.expected_working_sha256 === pending.after_working_sha256) {
+  if (journal.expected_working_sha256 === pending2.before_working_sha256 || journal.expected_working_sha256 === pending2.after_working_sha256) {
     return false;
   }
   const beforeSet = new Set(expectedSidecar.managed_ids);
-  const afterManagedSet = new Set(pending.after_managed_ids);
+  const afterManagedSet = new Set(pending2.after_managed_ids);
   const estSet = new Set(reviewed.established_ids);
   const orderedEstablished = expectedSidecar.managed_ids.filter((id) => estSet.has(id));
   if (orderedEstablished.length !== reviewed.established_ids.length || canonicalJson2(orderedEstablished) !== canonicalJson2([...reviewed.established_ids])) {
     return false;
   }
-  const evidenceById = new Map((pending.object_evidence ?? []).map((row2) => [row2.id, row2]));
+  const evidenceById = new Map((pending2.object_evidence ?? []).map((row2) => [row2.id, row2]));
   const candidateSet = new Set(reviewed.adoption_candidate_ids);
   const ambiguousSet = new Set(reviewed.ambiguous_ids);
   for (const id of reviewed.adoption_candidate_ids) {
@@ -49674,8 +49929,8 @@ function verifyPersistedSettlementSemantics(journal, expectedSidecar, settledSid
   for (const id of reviewed.ambiguous_ids) {
     if (beforeSet.has(id) || !afterManagedSet.has(id)) return false;
   }
-  const orderedCandidates = pending.after_managed_ids.filter((id) => candidateSet.has(id));
-  const orderedAmbiguous = pending.after_managed_ids.filter((id) => ambiguousSet.has(id));
+  const orderedCandidates = pending2.after_managed_ids.filter((id) => candidateSet.has(id));
+  const orderedAmbiguous = pending2.after_managed_ids.filter((id) => ambiguousSet.has(id));
   if (canonicalJson2(orderedCandidates) !== canonicalJson2([...reviewed.adoption_candidate_ids]) || canonicalJson2(orderedAmbiguous) !== canonicalJson2([...reviewed.ambiguous_ids])) {
     return false;
   }
@@ -49687,7 +49942,7 @@ function verifyPersistedSettlementSemantics(journal, expectedSidecar, settledSid
     id: journal.board_id,
     template_path: `generated/atlas/templates/${journal.board_kind}/${journal.board_id}.canvas`,
     working_path: journal.working_path,
-    sha256: pending.target_template_sha256
+    sha256: pending2.target_template_sha256
   };
   const rebuilt = finalizeReconciliationPlan({
     entry: journalScopeEntry,
@@ -49838,8 +50093,8 @@ function buildSettlementIntent(args) {
   };
 }
 function finalizeReconciliationPlan(args) {
-  const pending = args.sidecar.pending_refresh;
-  if (!pending) {
+  const pending2 = args.sidecar.pending_refresh;
+  if (!pending2) {
     return { ok: false, reason: "There is no interrupted board refresh to reconcile." };
   }
   const candidateSet = new Set(args.adoptionCandidateIds);
@@ -49856,7 +50111,7 @@ function finalizeReconciliationPlan(args) {
   const approvedAdoptionIds = [...seenApproved].sort();
   const targetManagedIds = [.../* @__PURE__ */ new Set([...args.establishedIds, ...approvedAdoptionIds])];
   const approvedNodeIds = approvedAdoptionIds.filter((id) => args.isNodeId(id));
-  const pendingUncertain = new Set(pending.after_geometry_uncertain_ids ?? []);
+  const pendingUncertain = new Set(pending2.after_geometry_uncertain_ids ?? []);
   const geometryUncertainIds = [.../* @__PURE__ */ new Set([
     ...(args.sidecar.geometry_uncertain_ids ?? []).filter((id) => targetManagedIds.includes(id)),
     ...args.baseUncertainNodeIds,
@@ -49864,13 +50119,13 @@ function finalizeReconciliationPlan(args) {
   ])].sort();
   const uncertainSet = new Set(geometryUncertainIds);
   let settledGeometry;
-  if (approvedNodeIds.length > 0 && pending.after_template_geometry) {
+  if (approvedNodeIds.length > 0 && pending2.after_template_geometry) {
     const picked = Object.fromEntries(
-      approvedNodeIds.filter((id) => !uncertainSet.has(id) && pending.after_template_geometry[id] !== void 0).map((id) => [id, pending.after_template_geometry[id]])
+      approvedNodeIds.filter((id) => !uncertainSet.has(id) && pending2.after_template_geometry[id] !== void 0).map((id) => [id, pending2.after_template_geometry[id]])
     );
     if (Object.keys(picked).length > 0) settledGeometry = picked;
   }
-  const targetTemplateSha256 = approvedAdoptionIds.length > 0 ? pending.target_template_sha256 : args.sidecar.template_sha256;
+  const targetTemplateSha256 = approvedAdoptionIds.length > 0 ? pending2.target_template_sha256 : args.sidecar.template_sha256;
   const settledSidecar = sidecarFor(
     targetTemplateSha256,
     targetManagedIds,
@@ -49916,8 +50171,8 @@ function finalizeReconciliationPlan(args) {
   };
 }
 function buildReconciliationPlanFromValidated(args) {
-  const pending = args.sidecar.pending_refresh;
-  if (!pending) {
+  const pending2 = args.sidecar.pending_refresh;
+  if (!pending2) {
     return { ok: false, reason: "There is no interrupted board refresh to reconcile." };
   }
   const identityCheck = validateCanvasObjectIdentities(args.workingBoard);
@@ -49934,9 +50189,9 @@ function buildReconciliationPlanFromValidated(args) {
   }
   const presentIds = /* @__PURE__ */ new Set([...identityCheck.nodeIds, ...identityCheck.edgeIds]);
   const beforeIds = new Set(args.sidecar.managed_ids);
-  const afterManagedSet = new Set(pending.after_managed_ids);
+  const afterManagedSet = new Set(pending2.after_managed_ids);
   const evidenceById = /* @__PURE__ */ new Map();
-  for (const row2 of pending.object_evidence ?? []) {
+  for (const row2 of pending2.object_evidence ?? []) {
     if (evidenceById.has(row2.id) || !afterManagedSet.has(row2.id) || !row2.afterSha256) {
       return { ok: false, reason: "Pending refresh object evidence violates uniqueness or scope invariants." };
     }
@@ -49944,7 +50199,7 @@ function buildReconciliationPlanFromValidated(args) {
   }
   const adoptionCandidateIds = [];
   const ambiguousIds = [];
-  for (const id of pending.after_managed_ids) {
+  for (const id of pending2.after_managed_ids) {
     if (beforeIds.has(id) || !presentIds.has(id)) continue;
     const wNode = workingNodeById.get(id);
     const wEdge = workingEdgeById.get(id);
@@ -50637,11 +50892,11 @@ var BoardController = class {
   /** Compute a candidate-approved reconciliation proposal bound to this preview without mutating disk. */
   prepareReconciliationProposal(preview, decision = { approvedAdoptionIds: [] }) {
     const sidecar = parseSidecar(preview.sidecarText);
-    const pending = sidecar?.pending_refresh;
-    if (!sidecar || !pending) {
+    const pending2 = sidecar?.pending_refresh;
+    if (!sidecar || !pending2) {
       return { ok: false, reason: "Preview ownership record is malformed or lacks a pending refresh." };
     }
-    const evidenceById = new Map((pending.object_evidence ?? []).map((row2) => [row2.id, row2]));
+    const evidenceById = new Map((pending2.object_evidence ?? []).map((row2) => [row2.id, row2]));
     const finalized = finalizeReconciliationPlan({
       entry: preview.entry,
       sidecar,
@@ -50867,9 +51122,9 @@ var BoardController = class {
     if (!sidecar?.pending_refresh) {
       return { ok: false, reason: "There is no interrupted board refresh to reconcile." };
     }
-    const pending = sidecar.pending_refresh;
+    const pending2 = sidecar.pending_refresh;
     const workingSha256 = sha256Hex(workingText);
-    if (workingSha256 === pending.before_working_sha256 || workingSha256 === pending.after_working_sha256) {
+    if (workingSha256 === pending2.before_working_sha256 || workingSha256 === pending2.after_working_sha256) {
       return { ok: false, reason: "Board matches a known refresh digest; reopen it to settle normally." };
     }
     const workingBoard = parseBoard(workingText);
@@ -51975,12 +52230,12 @@ function activeFilterCount(host) {
   return [host.filters.layer, host.filters.type, host.filters.evidence].filter((value) => value !== "all").length + (host.state.module ? 1 : 0) + (host.concepts.domain || host.concepts.recentsOnly ? 1 : 0);
 }
 function renderRefine(parent, host, graph) {
-  const active = activeFilterCount(host);
+  const active2 = activeFilterCount(host);
   const body = conceptDisclosure(
     parent,
     host,
     "atlas-refine",
-    active ? `Filters \xB7 ${active} active` : "Filters",
+    active2 ? `Filters \xB7 ${active2} active` : "Filters",
     "los-atlas-refine"
   );
   const scope = body.createDiv({ cls: "los-atlas-refine-scope" });
@@ -52308,7 +52563,7 @@ function renderAtlasView(root, host) {
 var fs2 = __toESM(require("node:fs"));
 var import_promises2 = require("node:fs/promises");
 var nodePath3 = __toESM(require("node:path"));
-var import_obsidian6 = require("obsidian");
+var import_obsidian8 = require("obsidian");
 
 // src/infrastructure/exclusive-file.ts
 var crypto = __toESM(require("node:crypto"));
@@ -52896,7 +53151,7 @@ var AtlasBoardVault = class {
   async openLeaf(path) {
     const file = this.file(path);
     if (!file) {
-      new import_obsidian6.Notice(`Board not found: ${path}`);
+      new import_obsidian8.Notice(`Board not found: ${path}`);
       return;
     }
     const existing = this.leafFor(path);
@@ -54518,9 +54773,9 @@ function renderDeskAtlasModule(view, graph, moduleId) {
         btn.toggleClass("is-dimmed", !neighbors.has(id));
       }
       for (const item of edgePaths) {
-        const active = item.edge.prerequisiteId === focusId || item.edge.dependentId === focusId;
-        item.pathEl.classList.toggle("is-highlighted", active);
-        item.pathEl.classList.toggle("is-dimmed", !active);
+        const active2 = item.edge.prerequisiteId === focusId || item.edge.dependentId === focusId;
+        item.pathEl.classList.toggle("is-highlighted", active2);
+        item.pathEl.classList.toggle("is-dimmed", !active2);
       }
     };
     tiers.forEach((tierIds, tierIndex) => {
@@ -54881,7 +55136,10 @@ function renderWritingPreview(parent, host, index, note, outsideFilter, redraw) 
   const summary = noteProse(note.summary);
   const question = isRecord(note.atlas_question) ? asText(note.atlas_question.text) : asText(note.atlas_question);
   if (summary) {
-    excerptWrap.createEl("p", { cls: "sd-reading", text: projectedExcerpt(summary, 520) });
+    const first = summary.split(/\n\s*\n/, 1)[0] ?? "";
+    const chars = Array.from(first);
+    const excerpt = first.includes("$") ? chars.length > 520 ? chars.slice(0, 519).join("") + "\u2026" : first : projectedExcerpt(summary, 520);
+    void formulaText(excerptWrap.createEl("p", { cls: "sd-reading" }), excerpt);
   }
   if (question) {
     excerptWrap.createEl("p", { cls: "sd-note", text: `Question: ${question}` });
@@ -56180,7 +56438,7 @@ function renderDeskGarden(view) {
 }
 
 // src/designs/study-desk/home.ts
-var import_obsidian7 = require("obsidian");
+var import_obsidian9 = require("obsidian");
 
 // src/features/home/model.ts
 function readResumePointer(value) {
@@ -57281,9 +57539,9 @@ function renderDeskHome(view) {
         await plugin.gateway.call(["generate"], { expectJson: false });
       });
       if (draft.input.value.trim() === text5) draft.text = draft.input.value = "";
-      new import_obsidian7.Notice("Captured to the LearningOS inbox.");
+      new import_obsidian9.Notice("Captured to the LearningOS inbox.");
     } catch (error) {
-      new import_obsidian7.Notice(errorMessage(error));
+      new import_obsidian9.Notice(errorMessage(error));
     } finally {
       draft.pending = false;
       draft.button.disabled = false;
@@ -57892,14 +58150,14 @@ function renderSourceRowWithActions(sheet, view, source, access, options = {}) {
   }
   chevron(mainBtn);
 }
-function renderAccessFilterBar(parent, counts, active, onSelect) {
+function renderAccessFilterBar(parent, counts, active2, onSelect) {
   const wrap = parent.createDiv({
     cls: "sd-library-access-bar",
     attr: { role: "group", "aria-label": "Filter by how it opens" }
   });
   for (const [id, label] of LIBRARY_ACCESS_FILTERS) {
     const count5 = counts.get(id) ?? 0;
-    const isActive = active === id;
+    const isActive = active2 === id;
     const pill = button(
       wrap,
       `${label} \xB7 ${count5}`,
@@ -58882,18 +59140,18 @@ function renderModules(view, initial, query = "", onQuery) {
       if (matches3.length) lectureMatches.set(module2, matches3);
       return !needle || matches3.length || foldCase(asLabel(module2)).includes(needle);
     });
-    const active = shown.filter((module2) => module2.is_actionable === true);
+    const active2 = shown.filter((module2) => module2.is_actionable === true);
     const closed = shown.filter((module2) => module2.is_actionable !== true);
-    facts.setText(`${active.length} open \xB7 ${closed.length} closed`);
+    facts.setText(`${active2.length} open \xB7 ${closed.length} closed`);
     if (!shown.length) {
       body.createEl("p", { cls: "sd-quiet", text: needle ? `No module or lecture matches \u201C${input.value.trim()}\u201D.` : "No modules in this area." });
       return;
     }
-    const academics = active.filter((module2) => module2.kind === "academic");
+    const academics = active2.filter((module2) => module2.kind === "academic");
     const currentCourses = current ? academics.filter((module2) => module2.semester === current) : [];
     const past = academics.filter((module2) => !currentCourses.includes(module2));
-    const projects = active.filter((module2) => areaOf(module2) === "projects");
-    const tracks = active.filter((module2) => !academics.includes(module2) && !projects.includes(module2));
+    const projects = active2.filter((module2) => areaOf(module2) === "projects");
+    const tracks = active2.filter((module2) => !academics.includes(module2) && !projects.includes(module2));
     const append = (parent, rows2) => {
       for (const module2 of rows2) {
         moduleRow(parent, store, module2, () => open5(module2));
@@ -59236,10 +59494,10 @@ function renderDeskNav(view) {
   root.empty();
   root.addClass("los-root", "los-app-nav", "sd-nav");
   const row2 = (parent, iconName, label, key, action, count5 = 0) => {
-    const active = plugin.activeNav === key;
+    const active2 = plugin.activeNav === key;
     const item = parent.createEl("button", {
-      cls: `sd-nav-item is-clickable${active ? " is-active" : ""}`,
-      attr: { type: "button", "aria-current": active ? "page" : "false" }
+      cls: `sd-nav-item is-clickable${active2 ? " is-active" : ""}`,
+      attr: { type: "button", "aria-current": active2 ? "page" : "false" }
     });
     icon(item.createSpan({ cls: "sd-nav-glyph" }), iconName);
     item.createSpan({ cls: "sd-nav-label", text: label });
@@ -59301,7 +59559,7 @@ function renderDeskNav(view) {
 }
 
 // src/features/unit/material-card.ts
-var import_obsidian8 = require("obsidian");
+var import_obsidian10 = require("obsidian");
 
 // src/contracts/material-span.ts
 var import_responses_validator = __toESM(require_responses_validator());
@@ -59629,10 +59887,10 @@ function renderRouteChoiceButton(parent, plugin, unitId, option, expectedRevisio
     locked.add(key);
     syncRouteChoiceButtons(plugin, key, true);
     void toggleRouteChoice(plugin, unitId, option, expectedRevisions).then(() => {
-      new import_obsidian8.Notice(wasSelected ? "Material choice removed." : "Material chosen for this lecture.");
+      new import_obsidian10.Notice(wasSelected ? "Material choice removed." : "Material chosen for this lecture.");
       onSuccess?.();
     }).catch((error) => {
-      new import_obsidian8.Notice(errorMessage(error));
+      new import_obsidian10.Notice(errorMessage(error));
     }).finally(() => {
       locked?.delete(key);
       syncRouteChoiceButtons(plugin, key, false);
@@ -60152,7 +60410,7 @@ function renderLearningRouteRail(parent, options) {
 }
 
 // src/features/unit/map-import.ts
-var import_obsidian9 = require("obsidian");
+var import_obsidian11 = require("obsidian");
 function stageIds(value) {
   return Array.isArray(value) ? value.map((row2) => asString(row2)).filter((row2) => Boolean(row2)) : [];
 }
@@ -60233,7 +60491,7 @@ function renderImportDiff(root, answer, stageTitles = /* @__PURE__ */ new Map())
   });
   return true;
 }
-var UnitMapImportModal = class extends import_obsidian9.Modal {
+var UnitMapImportModal = class extends import_obsidian11.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -60518,7 +60776,7 @@ var UnitMapImportModal = class extends import_obsidian9.Modal {
     this.contentEl.empty();
   }
 };
-var StructuralEditModal = class extends import_obsidian9.Modal {
+var StructuralEditModal = class extends import_obsidian11.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -60712,7 +60970,7 @@ function asPlanTemplate(result) {
 }
 
 // src/features/unit/sequence.ts
-var import_obsidian10 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 
 // src/time/berlin-day.ts
 function berlinStudyDay(now2 = /* @__PURE__ */ new Date()) {
@@ -60760,7 +61018,7 @@ var TemporaryStudySequence = class {
     return this.selected;
   }
 };
-var StudySequenceModal = class extends import_obsidian10.Modal {
+var StudySequenceModal = class extends import_obsidian12.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -61267,7 +61525,7 @@ function renderRail(view, layout, unit, studyMap, current) {
 }
 
 // src/features/unit/material-drawer.ts
-var import_obsidian11 = require("obsidian");
+var import_obsidian13 = require("obsidian");
 var STAGE_GROUPS = [
   { key: "required", label: "Required now", description: "What this stage needs you to work through to finish it." },
   { key: "stuck", label: "If stuck", description: "Another explanation when the required work does not land." },
@@ -61279,7 +61537,7 @@ function triageGroup(resource) {
   if (rank === "helpful-now") return "stuck";
   return "reference";
 }
-var MaterialComparisonModal = class extends import_obsidian11.Modal {
+var MaterialComparisonModal = class extends import_obsidian13.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -61386,10 +61644,10 @@ var MaterialComparisonModal = class extends import_obsidian11.Modal {
   }
   railButton(parent, key, label) {
     const count5 = this.count(key);
-    const active = this.group === key;
+    const active2 = this.group === key;
     const control2 = parent.createEl("button", {
-      cls: `los-compare-group is-clickable${active ? " is-selected" : ""}${count5 ? "" : " is-empty"}`,
-      attr: { type: "button", "aria-pressed": String(active), "data-compare-group": key }
+      cls: `los-compare-group is-clickable${active2 ? " is-selected" : ""}${count5 ? "" : " is-empty"}`,
+      attr: { type: "button", "aria-pressed": String(active2), "data-compare-group": key }
     });
     this.railControls.set(key, control2);
     control2.createSpan({ cls: "los-compare-group-title", text: label });
@@ -61891,7 +62149,7 @@ function renderActionBar(view, root, unit, stage, expectedRevisions) {
   );
 }
 function stageMenuItems(view, unit, stage, expectedRevisions) {
-  const active = stage.status === "active";
+  const active2 = stage.status === "active";
   const recorded = !stage.isOpen;
   return [
     recorded && [
@@ -61905,7 +62163,7 @@ function stageMenuItems(view, unit, stage, expectedRevisions) {
         )
       )
     ],
-    active && [
+    active2 && [
       "Pause unit",
       () => view.mutate(
         () => view.plugin.gateway.progress(
@@ -61916,7 +62174,7 @@ function stageMenuItems(view, unit, stage, expectedRevisions) {
         )
       )
     ],
-    active && [
+    active2 && [
       "Skip stage",
       () => view.mutate(
         () => view.plugin.gateway.progress(
@@ -62327,7 +62585,7 @@ function matchesFilter(material, filter, whereOf2, haystack2) {
 function stageRuns(uses) {
   const used = uses.flatMap((use, index) => use ? [index + 1] : []);
   if (!used.length) return "No stage yet";
-  const runs = [];
+  const runs2 = [];
   let start2 = used[0];
   let previous = start2;
   for (const value of [...used.slice(1), Number.NaN]) {
@@ -62335,11 +62593,11 @@ function stageRuns(uses) {
       previous = value;
       continue;
     }
-    runs.push(start2 === previous ? String(start2) : `${start2}\u2013${previous}`);
+    runs2.push(start2 === previous ? String(start2) : `${start2}\u2013${previous}`);
     start2 = value;
     previous = value;
   }
-  return `${used.length === 1 ? "Stage" : "Stages"} ${runs.join(", ")}`;
+  return `${used.length === 1 ? "Stage" : "Stages"} ${runs2.join(", ")}`;
 }
 
 // src/features/unit/materials-state.ts
@@ -63354,22 +63612,22 @@ function renderSessionMaterials(parent, context, current, links) {
   if (split.helps.length) {
     const groups = groupByPurpose(split.helps, split.index);
     const chosen = state.stuck.get(stage.id);
-    const active = groups.find((group) => group.purpose.key === chosen) ?? groups[0];
+    const active2 = groups.find((group) => group.purpose.key === chosen) ?? groups[0];
     if (groups.length > 1) {
       filterTabs(
         parent,
         "What the helping materials are for",
         groups.map((group) => [group.purpose.key, `${group.purpose.label} \xB7 ${group.materials.length}`]),
-        active.purpose.key,
+        active2.purpose.key,
         (key) => {
           state.stuck.set(stage.id, key);
           view.render();
         }
       );
     } else {
-      parent.createDiv({ cls: "sd-stage-part", text: `${active.purpose.label} \xB7 ${active.materials.length}` });
+      parent.createDiv({ cls: "sd-stage-part", text: `${active2.purpose.label} \xB7 ${active2.materials.length}` });
     }
-    rows(parent, active.types.flatMap((type) => type.materials), row2, active.bestFit);
+    rows(parent, active2.types.flatMap((type) => type.materials), row2, active2.bestFit);
   }
   renderKept(parent, split.kept, row2, state);
 }
@@ -63907,8 +64165,8 @@ function drawDesignScreen(plugin, key, host) {
 }
 
 // src/features/atlas/board-preview.ts
-var import_obsidian12 = require("obsidian");
-var BoardRefreshModal = class extends import_obsidian12.Modal {
+var import_obsidian14 = require("obsidian");
+var BoardRefreshModal = class extends import_obsidian14.Modal {
   constructor(app, title, preview, apply) {
     super(app);
     this.title = title;
@@ -63954,7 +64212,7 @@ var BoardRefreshModal = class extends import_obsidian12.Modal {
     this.contentEl.empty();
   }
 };
-var BoardReconcileModal = class extends import_obsidian12.Modal {
+var BoardReconcileModal = class extends import_obsidian14.Modal {
   constructor(app, title, preview, apply) {
     super(app);
     this.title = title;
@@ -64027,7 +64285,7 @@ var BoardReconcileModal = class extends import_obsidian12.Modal {
 };
 
 // src/features/claims/passage-modal.ts
-var import_obsidian13 = require("obsidian");
+var import_obsidian15 = require("obsidian");
 var isRecord3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function readPassage(value, anchor) {
   const spans2 = isRecord3(value) && Array.isArray(value.spans) ? value.spans : [];
@@ -64045,7 +64303,7 @@ function readPassage(value, anchor) {
     truncated: span.excerpt_truncated === true || span.layout_truncated === true
   };
 }
-var EvidencePassageModal = class extends import_obsidian13.Modal {
+var EvidencePassageModal = class extends import_obsidian15.Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
@@ -64129,7 +64387,7 @@ var ATLAS_LOCAL = Symbol("atlas-local-state");
 function isAtlasLocalState(value) {
   return typeof value === "object" && value !== null && value[ATLAS_LOCAL] === true;
 }
-var AtlasView = class extends import_obsidian14.ItemView {
+var AtlasView = class extends import_obsidian16.ItemView {
   plugin;
   concept = null;
   module = null;
@@ -64169,7 +64427,7 @@ var AtlasView = class extends import_obsidian14.ItemView {
           ".obsidian/plugins/advanced-canvas/manifest.json"
         );
         if (!advancedBoardAvailable(this.plugin.settings.atlasAdvancedCanvas, installed)) {
-          new import_obsidian14.Notice("Advanced board needs the atlasAdvancedCanvas setting and the pinned Advanced Canvas plugin.");
+          new import_obsidian16.Notice("Advanced board needs the atlasAdvancedCanvas setting and the pinned Advanced Canvas plugin.");
           return;
         }
       }
@@ -64184,19 +64442,19 @@ var AtlasView = class extends import_obsidian14.ItemView {
             const decision = { approvedAdoptionIds: selectedAdoptionIds };
             const proposalResult = controller.prepareReconciliationProposal(preview, decision);
             if (!proposalResult.ok) {
-              new import_obsidian14.Notice(proposalResult.reason);
+              new import_obsidian16.Notice(proposalResult.reason);
               return;
             }
-            void controller.applyReconciliation(preview, decision, proposalResult.proposal).then((settled) => new import_obsidian14.Notice(settled.ok ? "Board reconciled. You can open it again." : settled.reason)).catch((error) => new import_obsidian14.Notice(errorMessage(error)));
+            void controller.applyReconciliation(preview, decision, proposalResult.proposal).then((settled) => new import_obsidian16.Notice(settled.ok ? "Board reconciled. You can open it again." : settled.reason)).catch((error) => new import_obsidian16.Notice(errorMessage(error)));
           }).open();
           return;
         }
-        new import_obsidian14.Notice(preview.reason);
+        new import_obsidian16.Notice(preview.reason);
         return;
       }
-      if (!result.ok) new import_obsidian14.Notice(result.reason);
+      if (!result.ok) new import_obsidian16.Notice(result.reason);
     } catch (error) {
-      new import_obsidian14.Notice(errorMessage(error));
+      new import_obsidian16.Notice(errorMessage(error));
     }
   }
   async usePortalChild(child) {
@@ -64204,15 +64462,15 @@ var AtlasView = class extends import_obsidian14.ItemView {
       (entry) => entry.kind === child.parent_kind && entry.id === child.parent_id
     );
     if (!parent) {
-      new import_obsidian14.Notice("This scope has no parent board to point at it.");
+      new import_obsidian16.Notice("This scope has no parent board to point at it.");
       return;
     }
     try {
       const result = await atlasBoardController(this.app).useEditableChild(parent, child);
-      new import_obsidian14.Notice(result.ok ? "Portals on the parent board now open the editable child." : result.reason);
+      new import_obsidian16.Notice(result.ok ? "Portals on the parent board now open the editable child." : result.reason);
       this.render();
     } catch (error) {
-      new import_obsidian14.Notice(errorMessage(error));
+      new import_obsidian16.Notice(errorMessage(error));
     }
   }
   atlasBoardIsOld(entry) {
@@ -64230,27 +64488,27 @@ var AtlasView = class extends import_obsidian14.ItemView {
               const decision = { approvedAdoptionIds: selectedAdoptionIds };
               const proposalResult = controller.prepareReconciliationProposal(reconciliation, decision);
               if (!proposalResult.ok) {
-                new import_obsidian14.Notice(proposalResult.reason);
+                new import_obsidian16.Notice(proposalResult.reason);
                 return;
               }
-              void controller.applyReconciliation(reconciliation, decision, proposalResult.proposal).then((settled) => new import_obsidian14.Notice(settled.ok ? "Board reconciled. Refresh again to review the update." : settled.reason)).catch((error) => new import_obsidian14.Notice(errorMessage(error)));
+              void controller.applyReconciliation(reconciliation, decision, proposalResult.proposal).then((settled) => new import_obsidian16.Notice(settled.ok ? "Board reconciled. Refresh again to review the update." : settled.reason)).catch((error) => new import_obsidian16.Notice(errorMessage(error)));
             }).open();
             return;
           }
-          new import_obsidian14.Notice(reconciliation.reason);
+          new import_obsidian16.Notice(reconciliation.reason);
           return;
         }
-        new import_obsidian14.Notice(preview.reason);
+        new import_obsidian16.Notice(preview.reason);
         return;
       }
       new BoardRefreshModal(this.app, entry.title ?? entry.id, preview, () => {
         void controller.refreshBoard(entry, preview.templateText, preview.workingText, preview.ownershipText).then((result) => {
-          new import_obsidian14.Notice(result.ok ? "Board refreshed." : result.reason);
+          new import_obsidian16.Notice(result.ok ? "Board refreshed." : result.reason);
           if (result.ok) this.render();
-        }).catch((error) => new import_obsidian14.Notice(errorMessage(error)));
+        }).catch((error) => new import_obsidian16.Notice(errorMessage(error)));
       }).open();
     } catch (error) {
-      new import_obsidian14.Notice(errorMessage(error));
+      new import_obsidian16.Notice(errorMessage(error));
     }
   }
   tab = "summary";
@@ -64313,7 +64571,7 @@ var AtlasView = class extends import_obsidian14.ItemView {
     openEvidenceBinding({
       store: this.plugin.store,
       openMaterialReferencePath: (path, destination) => this.plugin.openMaterialReferencePath(path, destination),
-      notify: (message2) => new import_obsidian14.Notice(message2)
+      notify: (message2) => new import_obsidian16.Notice(message2)
     }, relationId, ordinal);
   }
   inspectClaimPassage(claim, anchor) {
@@ -64373,12 +64631,12 @@ var AtlasView = class extends import_obsidian14.ItemView {
       const lookup = await this.exactRow(edge);
       if (!this.ownsContext(epoch) || edit !== this.editGeneration) return;
       if (!lookup.ok) {
-        new import_obsidian14.Notice(`The exact stored connection could not be read (${lookup.error}), so it was not opened for editing.`);
+        new import_obsidian16.Notice(`The exact stored connection could not be read (${lookup.error}), so it was not opened for editing.`);
         return;
       }
       const exact = lookup.row;
       if (!exact && isDecorated(edge)) {
-        new import_obsidian14.Notice("The exact stored connection could not be read, so it was not opened for editing.");
+        new import_obsidian16.Notice("The exact stored connection could not be read, so it was not opened for editing.");
         return;
       }
       this.editor = editDraft(edge, exact ?? void 0);
@@ -64390,12 +64648,12 @@ var AtlasView = class extends import_obsidian14.ItemView {
     const lookup = await this.exactRow(edge);
     if (!this.ownsContext(epoch)) return;
     if (!lookup.ok) {
-      new import_obsidian14.Notice(`The exact stored connection could not be read (${lookup.error}), so nothing was rejected.`);
+      new import_obsidian16.Notice(`The exact stored connection could not be read (${lookup.error}), so nothing was rejected.`);
       return;
     }
     const exact = lookup.row;
     if (!exact && isDecorated(edge)) {
-      new import_obsidian14.Notice("The exact stored connection could not be read, so nothing was rejected.");
+      new import_obsidian16.Notice("The exact stored connection could not be read, so nothing was rejected.");
       return;
     }
     const old = exact ?? rowOf(edge);
@@ -64408,12 +64666,12 @@ var AtlasView = class extends import_obsidian14.ItemView {
     const lookup = await this.exactRow(edge);
     if (!this.ownsContext(epoch)) return;
     if (!lookup.ok) {
-      new import_obsidian14.Notice(`The exact stored connection could not be read (${lookup.error}), so nothing was pinned or unpinned.`);
+      new import_obsidian16.Notice(`The exact stored connection could not be read (${lookup.error}), so nothing was pinned or unpinned.`);
       return;
     }
     const exact = lookup.row;
     if (!exact && isDecorated(edge)) {
-      new import_obsidian14.Notice("The exact stored connection could not be read, so nothing was pinned or unpinned.");
+      new import_obsidian16.Notice("The exact stored connection could not be read, so nothing was pinned or unpinned.");
       return;
     }
     const old = exact ?? rowOf(edge);
@@ -64591,7 +64849,7 @@ var AtlasView = class extends import_obsidian14.ItemView {
       if (!leaf) retire?.();
     }).catch((error) => {
       retire?.();
-      if (!this.viewClosed) new import_obsidian14.Notice(errorMessage(error));
+      if (!this.viewClosed) new import_obsidian16.Notice(errorMessage(error));
     });
   }
   openConceptBrowser() {
@@ -64873,11 +65131,11 @@ var AtlasView = class extends import_obsidian14.ItemView {
    */
   async write(action, ownsPresentation, onRefusal) {
     if (this.mutationPending) {
-      new import_obsidian14.Notice("A LearningOS write is already running.");
+      new import_obsidian16.Notice("A LearningOS write is already running.");
       return false;
     }
     if (this.plugin.gateway.isBusy) {
-      new import_obsidian14.Notice("Queued behind the running LearningOS write.");
+      new import_obsidian16.Notice("Queued behind the running LearningOS write.");
     }
     this.mutationPending = true;
     try {
@@ -64887,7 +65145,7 @@ var AtlasView = class extends import_obsidian14.ItemView {
       if (ownsPresentation()) {
         const message2 = errorMessage(error);
         onRefusal?.(message2);
-        new import_obsidian14.Notice(message2);
+        new import_obsidian16.Notice(message2);
         this.render();
       }
       return false;
@@ -64950,7 +65208,7 @@ var AtlasView = class extends import_obsidian14.ItemView {
 };
 
 // src/views/boundary-view.ts
-var import_obsidian15 = require("obsidian");
+var import_obsidian17 = require("obsidian");
 
 // src/contracts/masters-planning.ts
 var import_responses_validator2 = __toESM(require_responses_validator());
@@ -64995,7 +65253,7 @@ function sourceLists(source) {
     return key ? [MASTER_LIST_LABELS[key] ?? key] : [];
   }))];
 }
-var BoundaryView = class extends import_obsidian15.ItemView {
+var BoundaryView = class extends import_obsidian17.ItemView {
   plugin;
   boundaryId = null;
   mastersDashboard = null;
@@ -65273,10 +65531,10 @@ var BoundaryView = class extends import_obsidian15.ItemView {
 };
 
 // src/views/garden-view.ts
-var import_obsidian17 = require("obsidian");
+var import_obsidian19 = require("obsidian");
 
 // src/features/ai-actions/action-button.ts
-var import_obsidian16 = require("obsidian");
+var import_obsidian18 = require("obsidian");
 function renderGardenShelveAction(parent, plugin, target, onChanged = null) {
   const wrap = parent.createDiv({ cls: "los-ai-action-row" });
   const providers = plugin.aiActions.providers();
@@ -65293,7 +65551,7 @@ function renderGardenShelveAction(parent, plugin, target, onChanged = null) {
   const targetId = target.id;
   const launch = button(wrap, "Refine with AI", async () => {
     if (!targetId) {
-      new import_obsidian16.Notice("This Garden item has no projected identity. Refresh LearningOS and try again.");
+      new import_obsidian18.Notice("This Garden item has no projected identity. Refresh LearningOS and try again.");
       return;
     }
     launch.setAttr("disabled", "disabled");
@@ -65304,10 +65562,10 @@ function renderGardenShelveAction(parent, plugin, target, onChanged = null) {
         provider
       );
       const bundlePath = result.bundle_path || result.request?.bundle_path;
-      new import_obsidian16.Notice(bundlePath ? `AI request prepared: ${bundlePath}` : "AI request prepared.");
+      new import_obsidian18.Notice(bundlePath ? `AI request prepared: ${bundlePath}` : "AI request prepared.");
       onChanged?.(result);
     } catch (error) {
-      new import_obsidian16.Notice(errorMessage(error));
+      new import_obsidian18.Notice(errorMessage(error));
       launch.removeAttribute?.("disabled");
       launch.setText("Refine with AI");
     }
@@ -65329,7 +65587,7 @@ var GARDEN_STATE_LABEL = {
   "review-due": "Review due",
   "harvest-candidate": "Harvest candidate"
 };
-var GardenView = class extends import_obsidian17.ItemView {
+var GardenView = class extends import_obsidian19.ItemView {
   plugin;
   /** Deliveries whose application is in flight, across every redraw. */
   applyingDeliveries = /* @__PURE__ */ new Set();
@@ -65539,7 +65797,7 @@ var GardenView = class extends import_obsidian17.ItemView {
     const text5 = this.seedText;
     const title = this.seedTitle.trim();
     if (!text5.trim()) {
-      new import_obsidian17.Notice(
+      new import_obsidian19.Notice(
         "Write something before adding the seed."
       );
       return;
@@ -65554,9 +65812,9 @@ var GardenView = class extends import_obsidian17.ItemView {
         )
       );
       this.plugin.clearGardenDraft({ title, text: text5 });
-      new import_obsidian17.Notice("Garden seed added.");
+      new import_obsidian19.Notice("Garden seed added.");
     } catch (error) {
-      new import_obsidian17.Notice(errorMessage(error));
+      new import_obsidian19.Notice(errorMessage(error));
     } finally {
       this.planting = false;
       this.render();
@@ -65642,11 +65900,11 @@ var GardenView = class extends import_obsidian17.ItemView {
               await this.plugin.aiActions.applyApprovedDelivery(
                 deliveryId
               );
-              new import_obsidian17.Notice(
+              new import_obsidian19.Notice(
                 "Approved AI delivery applied and projection refreshed."
               );
             } catch (error) {
-              new import_obsidian17.Notice(
+              new import_obsidian19.Notice(
                 errorMessage(error)
               );
             } finally {
@@ -65858,8 +66116,8 @@ function moduleNextAction(view, module2) {
 }
 
 // src/views/home-view.ts
-var import_obsidian18 = require("obsidian");
-var HomeView = class extends import_obsidian18.ItemView {
+var import_obsidian20 = require("obsidian");
+var HomeView = class extends import_obsidian20.ItemView {
   plugin;
   constructor(leaf, plugin) {
     super(leaf);
@@ -68057,14 +68315,14 @@ function renderToolbar2(view, parent, folder2, shown, onQuery) {
   });
   enableButtonGroupKeyboardNavigation(layouts);
   for (const [id, label] of LAYOUTS2) {
-    const active = view.folderLayout === id;
+    const active2 = view.folderLayout === id;
     const control2 = button(
       layouts,
       label,
       () => void view.setFolderLayout(id),
       "quiet"
     );
-    control2.setAttribute("aria-pressed", String(active));
+    control2.setAttribute("aria-pressed", String(active2));
   }
   const total = folder2.entries.length;
   const count5 = toolbar.createSpan({
@@ -68240,8 +68498,8 @@ function renderColumns(view, root, parent, trail, words2) {
         const wasFocused = hostDocument?.activeElement === row2;
         await view.openFolder(folder2.path, entry.segment);
         if (!wasFocused || !isCurrentFolder(view, folder2.path) || view.folderSelection !== entry.segment) return;
-        const active = hostDocument.activeElement;
-        if (active && active !== hostDocument.body && active !== row2) return;
+        const active2 = hostDocument.activeElement;
+        if (active2 && active2 !== hostDocument.body && active2 !== row2) return;
         root.querySelector(
           '.los-finder-column.is-current .los-finder-column-row[aria-current="true"]'
         )?.focus({ preventScroll: true });
@@ -68464,9 +68722,9 @@ function renderFinder(view, root) {
 }
 function revealActiveColumn(root) {
   const columns = root.querySelector?.(".los-finder-columns");
-  const active = columns?.querySelector?.(".los-finder-column.is-current");
-  if (!columns || !active) return 0;
-  return revealHorizontally(columns, active);
+  const active2 = columns?.querySelector?.(".los-finder-column.is-current");
+  if (!columns || !active2) return 0;
+  return revealHorizontally(columns, active2);
 }
 
 // src/features/library/filters.ts
@@ -68702,12 +68960,12 @@ function renderSourceBrowser(view, root) {
       }
     );
   }
-  const active = SOURCE_FILTER_DIMENSIONS.filter(
+  const active2 = SOURCE_FILTER_DIMENSIONS.filter(
     ([dimension]) => Boolean(
       view.filters[dimension]
     )
   );
-  if (active.length) {
+  if (active2.length) {
     const activeWrap = browser.createDiv({
       cls: "los-library-active-filters",
       attr: {
@@ -68717,7 +68975,7 @@ function renderSourceBrowser(view, root) {
     for (const [
       dimension,
       label
-    ] of active) {
+    ] of active2) {
       const value = view.filters[dimension];
       const control2 = button(
         activeWrap,
@@ -68825,8 +69083,8 @@ function renderSourceBrowser(view, root) {
 }
 
 // src/views/library-view.ts
-var import_obsidian19 = require("obsidian");
-var LibraryView = class extends import_obsidian19.ItemView {
+var import_obsidian21 = require("obsidian");
+var LibraryView = class extends import_obsidian21.ItemView {
   plugin;
   screen = "home";
   collection = "sources";
@@ -68984,11 +69242,11 @@ var LibraryView = class extends import_obsidian19.ItemView {
     const root = this.contentEl;
     this._finderContext = null;
     const hostDocument = root.ownerDocument ?? (typeof document === "undefined" ? null : document);
-    const active = hostDocument?.activeElement;
-    const finderCaret = active?.classList?.contains("los-finder-filter") && root.contains(active) && !this._focusSelection ? {
-      start: active.selectionStart,
-      end: active.selectionEnd,
-      direction: active.selectionDirection
+    const active2 = hostDocument?.activeElement;
+    const finderCaret = active2?.classList?.contains("los-finder-filter") && root.contains(active2) && !this._focusSelection ? {
+      start: active2.selectionStart,
+      end: active2.selectionEnd,
+      direction: active2.selectionDirection
     } : null;
     if (!this.plugin.store.ready) {
       this._renderedScreen = null;
@@ -69254,9 +69512,9 @@ var LibraryView = class extends import_obsidian19.ItemView {
   }
   async setFolderLayout(layout) {
     const hostDocument = this.contentEl.ownerDocument ?? (typeof document === "undefined" ? null : document);
-    const active = hostDocument?.activeElement;
+    const active2 = hostDocument?.activeElement;
     const controls = typeof this.contentEl.querySelector === "function" ? this.contentEl.querySelector(".los-finder-layouts") : null;
-    const restoreFocus = active != null && controls?.contains(active);
+    const restoreFocus = active2 != null && controls?.contains(active2);
     this.folderLayout = layout;
     if (layout === "columns") this._revealActiveColumn = true;
     await this.rememberFolder();
@@ -69654,8 +69912,8 @@ function renderGroupList(view, root) {
 }
 
 // src/views/module-view.ts
-var import_obsidian20 = require("obsidian");
-var ModuleView = class extends import_obsidian20.ItemView {
+var import_obsidian22 = require("obsidian");
+var ModuleView = class extends import_obsidian22.ItemView {
   plugin;
   screen;
   groupId;
@@ -69784,8 +70042,8 @@ var ModuleView = class extends import_obsidian20.ItemView {
 };
 
 // src/views/nav-view.ts
-var import_obsidian21 = require("obsidian");
-var NavView = class extends import_obsidian21.ItemView {
+var import_obsidian23 = require("obsidian");
+var NavView = class extends import_obsidian23.ItemView {
   plugin;
   constructor(leaf, plugin) {
     super(leaf);
@@ -69804,10 +70062,10 @@ var NavView = class extends import_obsidian21.ItemView {
     this.render();
   }
   nav(parent, iconName, label, key, action, count5 = null) {
-    const active = this.plugin.activeNav === key;
+    const active2 = this.plugin.activeNav === key;
     const row2 = parent.createEl("button", {
-      cls: `los-app-nav-item is-clickable${active ? " is-active" : ""}`,
-      attr: { type: "button", "aria-current": active ? "page" : "false" }
+      cls: `los-app-nav-item is-clickable${active2 ? " is-active" : ""}`,
+      attr: { type: "button", "aria-current": active2 ? "page" : "false" }
     });
     icon(row2.createSpan(), iconName);
     row2.createSpan({ text: label });
@@ -69848,7 +70106,7 @@ var NavView = class extends import_obsidian21.ItemView {
 };
 
 // src/views/program-view.ts
-var import_obsidian22 = require("obsidian");
+var import_obsidian24 = require("obsidian");
 var COORDINATION_HEADINGS = [
   "Priorities",
   "Commitments",
@@ -69871,7 +70129,7 @@ function readProgramSemesters(value) {
   }
   return semesters;
 }
-var ProgramView = class extends import_obsidian22.ItemView {
+var ProgramView = class extends import_obsidian24.ItemView {
   plugin;
   programId = null;
   captureFeedback = "";
@@ -69983,15 +70241,15 @@ var ProgramView = class extends import_obsidian22.ItemView {
     });
     enableButtonGroupKeyboardNavigation(tabs);
     for (const [areaId, title] of LEARN_AREAS) {
-      const active = areaId === program.id;
+      const active2 = areaId === program.id;
       const tab = button(
         tabs,
         title,
         () => this.plugin.nav.openLearn(areaId),
-        active ? "cta" : "quiet"
+        active2 ? "cta" : "quiet"
       );
       tab.setAttrs({
-        "aria-pressed": String(active)
+        "aria-pressed": String(active2)
       });
     }
     if (typeof program.description === "string" && program.description) {
@@ -70215,7 +70473,7 @@ var ProgramView = class extends import_obsidian22.ItemView {
         if (this.capturing) return;
         const text5 = editor.value.trim();
         if (!text5) {
-          new import_obsidian22.Notice(
+          new import_obsidian24.Notice(
             "Enter some text before capturing."
           );
           editor.focus();
@@ -70305,7 +70563,7 @@ var ProgramView = class extends import_obsidian22.ItemView {
         if (this.capturing) return;
         const localPath = localFilePath(picker.files?.[0]);
         if (!localPath) {
-          new import_obsidian22.Notice(
+          new import_obsidian24.Notice(
             "Choose a local file first."
           );
           return;
@@ -70342,7 +70600,7 @@ var ProgramView = class extends import_obsidian22.ItemView {
   async capture(action, clear = null, feedback = "Captured to Inbox. It is awaiting routing.") {
     if (this.capturing) return;
     if (this.plugin.gateway.isBusy) {
-      new import_obsidian22.Notice(
+      new import_obsidian24.Notice(
         "Queued behind the running LearningOS write."
       );
     }
@@ -70362,13 +70620,13 @@ var ProgramView = class extends import_obsidian22.ItemView {
       );
       clear?.();
       this.captureFeedback = feedback;
-      new import_obsidian22.Notice(
+      new import_obsidian24.Notice(
         "Captured to the LearningOS inbox."
       );
       this.capturing = false;
       this.render();
     } catch (error) {
-      new import_obsidian22.Notice(errorMessage(error));
+      new import_obsidian24.Notice(errorMessage(error));
     } finally {
       this.capturing = false;
       this.syncCaptureControls?.();
@@ -70377,10 +70635,10 @@ var ProgramView = class extends import_obsidian22.ItemView {
 };
 
 // src/views/review-view.ts
-var import_obsidian24 = require("obsidian");
+var import_obsidian26 = require("obsidian");
 
 // src/features/review/detail.ts
-var import_obsidian23 = require("obsidian");
+var import_obsidian25 = require("obsidian");
 
 // src/gateway-client.ts
 var import_responses_validator4 = __toESM(require_responses_validator());
@@ -71634,8 +71892,8 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
    */
   async archiveStaleIntent(expectedEvidence, reason, verifyArchived) {
     this.assertWriteAuthority();
-    const active = this.status;
-    if (active.kind !== "restore-blocked" || active.classification !== "stale" || active.evidence !== expectedEvidence || !active.validatedPrepare && (!active.validatedEntry || active.validatedEntry.record.confirmation !== null)) {
+    const active2 = this.status;
+    if (active2.kind !== "restore-blocked" || active2.classification !== "stale" || active2.evidence !== expectedEvidence || !active2.validatedPrepare && (!active2.validatedEntry || active2.validatedEntry.record.confirmation !== null)) {
       throw new Error("Only a verified stale unconfirmed intent can be archived.");
     }
     const rawSlot = parseRestoreBlockedRecord(this.settings.gatewayRecovery);
@@ -71643,14 +71901,14 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
       throw new Error("Active persisted restore-blocked evidence does not match archival request.");
     }
     const startVersion = this.saveVersion;
-    const digest = await evidenceSha256(active.evidence);
-    if (this.saveVersion !== startVersion || this.status !== active) {
+    const digest = await evidenceSha256(active2.evidence);
+    if (this.saveVersion !== startVersion || this.status !== active2) {
       throw new Error("The Gateway recovery state changed while computing archive identity.");
     }
-    const capability = active.validatedEntry ? active.validatedEntry.envelope.capability : `ai-action-prepare (${active.validatedPrepare.action_id})`;
-    const requestId = active.validatedEntry ? active.validatedEntry.envelope.request_id : active.validatedPrepare.request_id;
-    const idempotencyKey = active.validatedEntry ? active.validatedEntry.envelope.idempotency_key : null;
-    const createdAt = active.validatedEntry ? active.validatedEntry.record.created_at : active.validatedPrepare.created_at;
+    const capability = active2.validatedEntry ? active2.validatedEntry.envelope.capability : `ai-action-prepare (${active2.validatedPrepare.action_id})`;
+    const requestId = active2.validatedEntry ? active2.validatedEntry.envelope.request_id : active2.validatedPrepare.request_id;
+    const idempotencyKey = active2.validatedEntry ? active2.validatedEntry.envelope.idempotency_key : null;
+    const createdAt = active2.validatedEntry ? active2.validatedEntry.record.created_at : active2.validatedPrepare.created_at;
     const archiveId = archiveIdForEvidenceDigest(digest);
     const previousArchive = structuredClone(this.settings.gatewayRecoveryArchive);
     const restorePreviousArchive = () => {
@@ -71670,7 +71928,7 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
     const existing = conflictingById[0];
     if (existing) {
       const existingRecomputed = await evidenceSha256(existing.evidence);
-      if (this.saveVersion !== startVersion || this.status !== active) {
+      if (this.saveVersion !== startVersion || this.status !== active2) {
         throw new Error("The Gateway recovery state changed while verifying existing archive row.");
       }
       if (existing.schema_version !== 1 || existing.archive_id !== archiveId || existing.classification !== "stale" || existing.status !== "abandoned-not-replayed" || existing.capability !== capability || existing.request_id !== requestId || existing.idempotency_key !== idempotencyKey || existing.created_at !== createdAt || existing.evidence_sha256 !== digest || existingRecomputed !== digest) {
@@ -71689,7 +71947,7 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
       created_at: createdAt,
       reason,
       evidence_sha256: digest,
-      evidence: structuredClone(active.evidence)
+      evidence: structuredClone(active2.evidence)
     };
     const versionPhase1 = ++this.saveVersion;
     if (!existing) {
@@ -71704,12 +71962,12 @@ var SettingsGatewayRecoveryStore = class extends MemoryGatewayRecoveryStore {
         }
         throw error;
       }
-      if (this.saveVersion !== versionPhase1 || this.status !== active) {
+      if (this.saveVersion !== versionPhase1 || this.status !== active2) {
         throw new Error("The Gateway recovery state changed while persisting archive evidence.");
       }
     } else {
       const alreadyArchived = await verifyArchived(archiveEntry, "archived");
-      if (this.saveVersion !== versionPhase1 || this.status !== active) {
+      if (this.saveVersion !== versionPhase1 || this.status !== active2) {
         throw new Error("The Gateway recovery state changed during archive verification.");
       }
       if (!alreadyArchived) {
@@ -72119,7 +72377,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:4ef6e57f2a567c7fbd64a4666fde89ee18fac1709eb89e0479cc44adff125381" : "unavailable";
+  return true ? "sha256:34141f79ba0f662f5f2d4bbc79cf82dc970c162a4c3f738b5666490bac90faed" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;
@@ -72901,11 +73159,11 @@ var GatewayClient = class {
    * a different request) emits nothing rather than joining the wrong stream.
    */
   noteSettlementObserved(confirmation) {
-    const pending = this.pendingObservation;
+    const pending2 = this.pendingObservation;
     this.pendingObservation = null;
-    if (pending === null || confirmation.request_id !== pending.requestId) return;
+    if (pending2 === null || confirmation.request_id !== pending2.requestId) return;
     const observed = this.plugin.store.snapshotId;
-    this.diagnose(diagnosticEvent(pending.trace, "recovery.settled", {
+    this.diagnose(diagnosticEvent(pending2.trace, "recovery.settled", {
       outcome: "confirmed",
       code: null,
       snapshot_after: confirmation.snapshot_after,
@@ -73670,10 +73928,10 @@ async function send(host, draftId, action, done) {
   try {
     const confirmed = await host.plugin.confirmAbilityDraft(draftId, action);
     if (!confirmed) return false;
-    new import_obsidian23.Notice(done);
+    new import_obsidian25.Notice(done);
     return true;
   } catch (error) {
-    new import_obsidian23.Notice(errorMessage(error));
+    new import_obsidian25.Notice(errorMessage(error));
     return false;
   } finally {
     host.sending = false;
@@ -73710,7 +73968,7 @@ function editConnection(host, draft) {
   const brief = host.plugin.abilityHorizon.current();
   const from = brief?.abilities.find((row2) => row2.id === draft.fromAbility);
   if (!brief || !from) {
-    new import_obsidian23.Notice("The ability map is not loaded, so this connection cannot be edited yet.");
+    new import_obsidian25.Notice("The ability map is not loaded, so this connection cannot be edited yet.");
     return;
   }
   new AbilityConnectionDraftModal(host.app, {
@@ -73725,7 +73983,7 @@ function drop(host, id) {
   if (host.sending || host.plugin.isAbilityDraftConfirming(id)) return;
   host.plugin.discardAbilityDraft(id);
   host.select(null);
-  new import_obsidian23.Notice("Draft dropped. Nothing was recorded.");
+  new import_obsidian25.Notice("Draft dropped. Nothing was recorded.");
 }
 function renderClaimDraft(parent, host, draft) {
   ensureAbility(host, draft.abilityId);
@@ -73811,7 +74069,7 @@ function renderClaimDraft(parent, host, draft) {
     if (host.sending || host.plugin.isAbilityDraftConfirming(draft.id)) return;
     const current = host.plugin.listAbilityDrafts().find((row22) => row22.id === draft.id);
     if (!current || current.kind !== "claim" || current.updatedAt !== draft.updatedAt) {
-      new import_obsidian23.Notice("The draft changed; review it again before confirming.");
+      new import_obsidian25.Notice("The draft changed; review it again before confirming.");
       host.render();
       return;
     }
@@ -73876,7 +74134,7 @@ function renderConnectionDraft(parent, host, draft) {
     if (host.sending || host.plugin.isAbilityDraftConfirming(draft.id)) return;
     const current = host.plugin.listAbilityDrafts().find((row2) => row2.id === draft.id);
     if (!current || current.kind !== "connection" || current.updatedAt !== draft.updatedAt) {
-      new import_obsidian23.Notice("The draft changed; review it again before confirming.");
+      new import_obsidian25.Notice("The draft changed; review it again before confirming.");
       host.render();
       return;
     }
@@ -74022,7 +74280,7 @@ var HEALTH_STATUS_LABEL = {
   warning: "advisory",
   unknown: "not checked"
 };
-var ReviewView = class extends import_obsidian24.ItemView {
+var ReviewView = class extends import_obsidian26.ItemView {
   plugin;
   selectedKey = null;
   sending = false;
@@ -74135,13 +74393,13 @@ var ReviewView = class extends import_obsidian24.ItemView {
     });
     enableButtonGroupKeyboardNavigation(list3, "vertical");
     for (const entry of entries2) {
-      const active = entry.key === selected?.key;
+      const active2 = entry.key === selected?.key;
       const row2 = list3.createEl("button", {
-        cls: `los-review-item is-clickable is-${entry.kind}${active ? " is-selected" : ""}`,
+        cls: `los-review-item is-clickable is-${entry.kind}${active2 ? " is-selected" : ""}`,
         attr: {
           type: "button",
           "data-review-id": entry.key,
-          "aria-pressed": String(active)
+          "aria-pressed": String(active2)
         }
       });
       row2.createSpan({ cls: "los-review-item-title", text: entry.title });
@@ -74160,7 +74418,7 @@ var OPERATIONS_FILTERS = [
   ["attention", "Needs attention"],
   ["recoveries", "Recoveries"]
 ];
-var DiagnosticsView = class extends import_obsidian24.ItemView {
+var DiagnosticsView = class extends import_obsidian26.ItemView {
   plugin;
   report = "";
   screen = "health";
@@ -74912,7 +75170,7 @@ Tried: ${resolved.attempted.join(", ")}`;
     this.render();
   }
 };
-var StaleRecoveryArchiveModal = class extends import_obsidian24.Modal {
+var StaleRecoveryArchiveModal = class extends import_obsidian26.Modal {
   constructor(app, plugin, state, onDone) {
     super(app);
     this.plugin = plugin;
@@ -74960,7 +75218,7 @@ var StaleRecoveryArchiveModal = class extends import_obsidian24.Modal {
         this.archiving = false;
         confirmBtn.disabled = false;
         confirmBtn.setText("Confirm & archive stale intent");
-        new import_obsidian24.Notice(errorMessage(error));
+        new import_obsidian26.Notice(errorMessage(error));
       }
     }, "cta");
     const cancelBtn = button(actions, "Cancel", () => this.close(), "quiet");
@@ -74979,7 +75237,7 @@ var StaleRecoveryArchiveModal = class extends import_obsidian24.Modal {
 };
 
 // src/views/shelving-view.ts
-var import_obsidian25 = require("obsidian");
+var import_obsidian27 = require("obsidian");
 
 // src/features/shelving/proposal.ts
 var SHELVING_ITEM_FIELDS = [
@@ -75128,7 +75386,7 @@ function reconciliationSummary({ kept, changed, added }) {
 // src/views/shelving-view.ts
 var CONTENT_PREVIEW_LINES = 12;
 var PROPOSAL_MOVED = "The proposal changed before your approval was sent. Nothing was written; review the current proposal and approve again.";
-var ShelvingView = class extends import_obsidian25.ItemView {
+var ShelvingView = class extends import_obsidian27.ItemView {
   plugin;
   unitId = null;
   constructor(leaf, plugin) {
@@ -75316,7 +75574,7 @@ var ShelvingView = class extends import_obsidian25.ItemView {
       );
       this.render();
     } catch (error) {
-      new import_obsidian25.Notice(errorMessage(error));
+      new import_obsidian27.Notice(errorMessage(error));
     }
   }
   /**
@@ -75333,7 +75591,7 @@ var ShelvingView = class extends import_obsidian25.ItemView {
     if (control2.disabled) return;
     const selected = this.currentSelection(shown);
     if (!selected.length) {
-      new import_obsidian25.Notice("Select at least one proposal.");
+      new import_obsidian27.Notice("Select at least one proposal.");
       return;
     }
     control2.disabled = true;
@@ -75346,7 +75604,7 @@ var ShelvingView = class extends import_obsidian25.ItemView {
       this.render();
     } catch (error) {
       control2.disabled = false;
-      new import_obsidian25.Notice(errorMessage(error));
+      new import_obsidian27.Notice(errorMessage(error));
     }
   }
 };
@@ -75476,9 +75734,9 @@ function renderArtifacts(view, root, unit) {
 }
 
 // src/views/unit-view.ts
-var import_obsidian26 = require("obsidian");
+var import_obsidian28 = require("obsidian");
 var UNIT_LOCAL = Symbol("unit-local-state");
-var UnitView = class extends import_obsidian26.ItemView {
+var UnitView = class extends import_obsidian28.ItemView {
   plugin;
   unitId;
   stageId;
@@ -75596,13 +75854,13 @@ var UnitView = class extends import_obsidian26.ItemView {
    */
   async mutate(action, onConfirmed = null) {
     if (this.mutationPending) {
-      new import_obsidian26.Notice(
+      new import_obsidian28.Notice(
         "A LearningOS write is already running."
       );
       return;
     }
     if (this.plugin.gateway.isBusy) {
-      new import_obsidian26.Notice(
+      new import_obsidian28.Notice(
         "Queued behind the running LearningOS write."
       );
     }
@@ -75614,7 +75872,7 @@ var UnitView = class extends import_obsidian26.ItemView {
       onConfirmed?.();
       this.render();
     } catch (error) {
-      new import_obsidian26.Notice(
+      new import_obsidian28.Notice(
         errorMessage3(error)
       );
     } finally {
@@ -75624,7 +75882,7 @@ var UnitView = class extends import_obsidian26.ItemView {
   async selectStage(stageId) {
     const unitId = this.unitId;
     if (!unitId) {
-      new import_obsidian26.Notice(
+      new import_obsidian28.Notice(
         "This unit is no longer available."
       );
       return;
@@ -75721,7 +75979,16 @@ function registerApplication(plugin) {
         notify: (message2) => plugin.notify(message2)
       }, parsed.relationId, parsed.ordinal);
     });
-    const materialLinkPorts = createMaterialLinkPorts(plugin);
+    const materialLinkPorts = createMaterialLinkPorts({
+      app: plugin.app,
+      resources: plugin.resources,
+      openMaterialPath: (path, destination) => plugin.openMaterialPath(path, destination),
+      notify: (message2) => plugin.notify(message2),
+      openPagePeek: (request) => {
+        new MaterialPagePeekModal(plugin.app, request).open();
+        return true;
+      }
+    });
     plugin.registerObsidianProtocolHandler(MATERIAL_PROTOCOL_ACTION, (params) => {
       void openMaterialCitation(materialLinkPorts, params);
     });
@@ -75768,16 +76035,16 @@ function detachApplication(plugin) {
 }
 
 // src/app/navigator.ts
-var import_obsidian28 = require("obsidian");
+var import_obsidian30 = require("obsidian");
 
 // src/app/global-search.ts
-var import_obsidian27 = require("obsidian");
+var import_obsidian29 = require("obsidian");
 var GROUP_META = [
   ["concepts", "Concepts"],
   ["learning", "Modules & units"],
   ["sources", "Learning sources"]
 ];
-var GlobalSearchModal = class extends import_obsidian27.Modal {
+var GlobalSearchModal = class extends import_obsidian29.Modal {
   plugin;
   query;
   filter;
@@ -75913,9 +76180,9 @@ var GlobalSearchModal = class extends import_obsidian27.Modal {
   }
   renderTabs() {
     for (const tab of this.tabButtons || []) {
-      const active = tab.getAttribute("data-filter") === this.filter;
-      tab.toggleClass("is-active", active);
-      tab.setAttribute("aria-pressed", String(active));
+      const active2 = tab.getAttribute("data-filter") === this.filter;
+      tab.toggleClass("is-active", active2);
+      tab.setAttribute("aria-pressed", String(active2));
     }
   }
   matchedAlias(candidate2) {
@@ -76386,7 +76653,7 @@ var AppNavigator = class {
   }
   openFullTextSearch() {
     const ok = this.app.commands?.executeCommandById?.(FULL_TEXT_COMMAND);
-    if (!ok) new import_obsidian28.Notice("Omnisearch is unavailable; structural Library search still works.");
+    if (!ok) new import_obsidian30.Notice("Omnisearch is unavailable; structural Library search still works.");
   }
 };
 
@@ -76812,8 +77079,8 @@ var ApplicationRouter = class {
   }
   studyDeskPane() {
     const workspace = this.plugin.app.workspace;
-    const active = workspace.activeLeaf ?? workspace.active;
-    if (active && this.leafAttached(active) && this.paneEntry(active)) return active;
+    const active2 = workspace.activeLeaf ?? workspace.active;
+    if (active2 && this.leafAttached(active2) && this.paneEntry(active2)) return active2;
     const last = this.studyDeskAttention;
     const type = this.viewStateOf(last)?.type;
     return last && typeof type === "string" && workspace.getLeavesOfType(type).includes(last) ? last : null;
@@ -77107,8 +77374,8 @@ var ApplicationRouter = class {
 };
 
 // src/app/unit-note-modal.ts
-var import_obsidian29 = require("obsidian");
-var UnitNoteModal = class extends import_obsidian29.Modal {
+var import_obsidian31 = require("obsidian");
+var UnitNoteModal = class extends import_obsidian31.Modal {
   plugin;
   unit;
   studyMap;
@@ -77173,7 +77440,7 @@ var UnitNoteModal = class extends import_obsidian29.Modal {
         this.expectedRevisions,
         this.recoveredStages
       );
-      new import_obsidian29.Notice(`Removed retired stage reference(s) from this note draft: ${droppedStageIds.join(", ")}.`);
+      new import_obsidian31.Notice(`Removed retired stage reference(s) from this note draft: ${droppedStageIds.join(", ")}.`);
     }
     this.referencedStageIds = [
       .../* @__PURE__ */ new Set([
@@ -77278,25 +77545,25 @@ var UnitNoteModal = class extends import_obsidian29.Modal {
   async save() {
     const text5 = String(this.editor?.value || "");
     if (!text5.trim()) {
-      new import_obsidian29.Notice("Write a note before saving.");
+      new import_obsidian31.Notice("Write a note before saving.");
       this.editor?.focus();
       return;
     }
     if (this.saving) {
-      new import_obsidian29.Notice("This note is already being saved.");
+      new import_obsidian31.Notice("This note is already being saved.");
       return;
     }
     if (this.plugin.gateway.isBusy) {
-      new import_obsidian29.Notice("Queued behind the running LearningOS write.");
+      new import_obsidian31.Notice("Queued behind the running LearningOS write.");
     }
     const unitId = this.unit.id;
     if (!unitId) {
-      new import_obsidian29.Notice("The unit identity is unavailable. Reload LearningOS and try again.");
+      new import_obsidian31.Notice("The unit identity is unavailable. Reload LearningOS and try again.");
       return;
     }
     const filePaths = this.files.map((file) => localFilePath(file)).filter((value) => Boolean(value));
     if (filePaths.length !== this.files.length) {
-      new import_obsidian29.Notice("One selected attachment has no readable local path. Remove it and choose the file again.");
+      new import_obsidian31.Notice("One selected attachment has no readable local path. Remove it and choose the file again.");
       return;
     }
     this.expectedRevisions = this.plugin.store.artifactGuard(unitId);
@@ -77314,7 +77581,7 @@ var UnitNoteModal = class extends import_obsidian29.Modal {
       }
       this.recoveredStages = nextRecovered;
       this.renderStageSummary(liveStages);
-      new import_obsidian29.Notice(`Removed retired stage reference(s) before saving: ${dropped.join(", ")}.`);
+      new import_obsidian31.Notice(`Removed retired stage reference(s) before saving: ${dropped.join(", ")}.`);
     }
     this.saving = true;
     try {
@@ -77325,10 +77592,10 @@ var UnitNoteModal = class extends import_obsidian29.Modal {
         filePaths
       }, this.expectedRevisions));
       this.plugin.clearUnitNoteDraft(unitId, this.recoveredStages, sent);
-      new import_obsidian29.Notice("Learning-session note saved.");
+      new import_obsidian31.Notice("Learning-session note saved.");
       this.close();
     } catch (error) {
-      new import_obsidian29.Notice(errorMessage(error));
+      new import_obsidian31.Notice(errorMessage(error));
     } finally {
       this.saving = false;
     }
@@ -78282,7 +78549,7 @@ function vaultIdentity(basePath, setting) {
 var import_electron2 = require("electron");
 var fs7 = __toESM(require("node:fs"));
 var nodePath8 = __toESM(require("node:path"));
-var import_obsidian30 = require("obsidian");
+var import_obsidian32 = require("obsidian");
 function pageState(destination) {
   return { page: destination.page, subpath: `#page=${destination.page}` };
 }
@@ -78373,7 +78640,7 @@ var ResourceOpener = class {
   async openVaultPath(path, destination = null, noteView = null) {
     const target = normalizedVaultPath(path);
     if (!target || target.startsWith("/") || target.split("/").includes("..")) {
-      new import_obsidian30.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
+      new import_obsidian32.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
       return void 0;
     }
     const candidate2 = nodePath8.resolve(this.app.vault.adapter.getBasePath(), target);
@@ -78381,7 +78648,7 @@ var ResourceOpener = class {
       try {
         fs7.realpathSync(candidate2);
       } catch (_) {
-        new import_obsidian30.Notice(`File unavailable: ${target}`);
+        new import_obsidian32.Notice(`File unavailable: ${target}`);
         return void 0;
       }
       const realPath = resolvedWithin(
@@ -78389,13 +78656,13 @@ var ResourceOpener = class {
         candidate2
       );
       if (!realPath) {
-        new import_obsidian30.Notice(`Unsafe vault symlink refused: ${target}`);
+        new import_obsidian32.Notice(`Unsafe vault symlink refused: ${target}`);
         return void 0;
       }
     }
     const file = this.app.vault.getAbstractFileByPath(target);
     if (!file) {
-      new import_obsidian30.Notice(`File unavailable: ${target}`);
+      new import_obsidian32.Notice(`File unavailable: ${target}`);
       return void 0;
     }
     let existing = null;
@@ -78487,7 +78754,7 @@ var ResourceOpener = class {
     this.pendingReturns.get(opened)?.();
     const workspace = this.app.workspace;
     if (typeof workspace.on !== "function") return;
-    let active = true;
+    let active2 = true;
     const stillOpen = () => {
       let open5 = false;
       this.app.workspace.iterateAllLeaves((leaf) => {
@@ -78496,14 +78763,14 @@ var ResourceOpener = class {
       return open5;
     };
     const clear = () => {
-      if (!active) return;
-      active = false;
+      if (!active2) return;
+      active2 = false;
       if (typeof workspace.offref === "function") workspace.offref(ref);
       else ref?.off?.();
       if (this.pendingReturns.get(opened) === clear) this.pendingReturns.delete(opened);
     };
     const ref = workspace.on("layout-change", () => {
-      if (!active || stillOpen()) return;
+      if (!active2 || stillOpen()) return;
       clear();
       this.revealLeafFocus(originLeaf, focusId);
     });
@@ -78530,16 +78797,16 @@ var ResourceOpener = class {
       try {
         view.setEphemeralState(pageState(destination));
       } catch (_) {
-        new import_obsidian30.Notice(`Go to ${destination.label}.`);
+        new import_obsidian32.Notice(`Go to ${destination.label}.`);
         return;
       }
-      new import_obsidian30.Notice(`Page requested \u2014 go to ${destination.label} if the viewer did not move.`);
+      new import_obsidian32.Notice(`Page requested \u2014 go to ${destination.label} if the viewer did not move.`);
       return;
     }
     try {
       await leaf.openFile(file, { eState: pageState(destination) });
     } catch (_) {
-      new import_obsidian30.Notice(`Go to ${destination.label}.`);
+      new import_obsidian32.Notice(`Go to ${destination.label}.`);
       return;
     }
     this.announceDestination(leaf, destination);
@@ -78547,7 +78814,7 @@ var ResourceOpener = class {
   /** Only a viewer that can be positioned is told it landed there. */
   announceDestination(leaf, destination) {
     void leaf;
-    new import_obsidian30.Notice(`Opened \u2014 go to ${destination.label}.`);
+    new import_obsidian32.Notice(`Opened \u2014 go to ${destination.label}.`);
   }
   isCodePath(path) {
     if (!fs7.existsSync(path)) return false;
@@ -78557,19 +78824,19 @@ var ResourceOpener = class {
   async openSystemPath(path, successMessage) {
     const error = await import_electron2.shell.openPath(path);
     if (error) {
-      new import_obsidian30.Notice(`Could not open file: ${error}`);
+      new import_obsidian32.Notice(`Could not open file: ${error}`);
       return false;
     }
-    new import_obsidian30.Notice(successMessage);
+    new import_obsidian32.Notice(successMessage);
     return true;
   }
   async openCodePath(path) {
     try {
       await import_electron2.shell.openExternal(visualStudioCodeUrl(path));
-      new import_obsidian30.Notice("Opened in Visual Studio Code.");
+      new import_obsidian32.Notice("Opened in Visual Studio Code.");
       return true;
     } catch (_) {
-      new import_obsidian30.Notice("Visual Studio Code was unavailable; opening in the system app instead.");
+      new import_obsidian32.Notice("Visual Studio Code was unavailable; opening in the system app instead.");
       return this.openSystemPath(path, "Opened in the system app.");
     }
   }
@@ -78578,21 +78845,21 @@ var ResourceOpener = class {
     try {
       realPath = fs7.realpathSync(path);
     } catch (_) {
-      new import_obsidian30.Notice(`File unavailable: ${path || "unknown path"}`);
+      new import_obsidian32.Notice(`File unavailable: ${path || "unknown path"}`);
       return Promise.resolve(false);
     }
     return this.isCodePath(realPath) ? this.openCodePath(realPath) : this.openSystemPath(realPath, systemMessage);
   }
   async openExternalPath(path, successMessage = "Opened in the default app.") {
     if (!path || !fs7.existsSync(path)) {
-      new import_obsidian30.Notice(`File unavailable: ${path || "unknown path"}`);
+      new import_obsidian32.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
     }
     let realPath = "";
     try {
       realPath = fs7.realpathSync(path);
     } catch (_) {
-      new import_obsidian30.Notice(`File unavailable: ${path || "unknown path"}`);
+      new import_obsidian32.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
     }
     return this.openSystemPath(realPath, successMessage);
@@ -78600,7 +78867,7 @@ var ResourceOpener = class {
   /** Evidence records carry a path relative to Core's material lookup root. */
   openMaterialReferencePath(path, destination) {
     if (!path || path.startsWith("/") || path.includes("\\") || path.split("/").includes("..")) {
-      new import_obsidian30.Notice(`Unsafe material reference refused: ${path || "unknown path"}`);
+      new import_obsidian32.Notice(`Unsafe material reference refused: ${path || "unknown path"}`);
       return false;
     }
     const vault = this.app.vault.adapter.getBasePath();
@@ -78609,7 +78876,7 @@ var ResourceOpener = class {
     try {
       hasAliases = fs7.lstatSync(aliases, { throwIfNoEntry: false })?.isDirectory() === true;
     } catch (_) {
-      new import_obsidian30.Notice(`Material reference unavailable: ${path}`);
+      new import_obsidian32.Notice(`Material reference unavailable: ${path}`);
       return false;
     }
     return this.openMaterialPath(nodePath8.join(hasAliases ? "materials/.flat" : "materials", path), destination);
@@ -78639,12 +78906,12 @@ var ResourceOpener = class {
     const fullPath = nodePath8.resolve(learningRoot, path || "");
     const relative4 = nodePath8.relative(materialsRoot, fullPath);
     if (!path || relative4.startsWith("..") || nodePath8.isAbsolute(relative4)) {
-      new import_obsidian30.Notice(`Unsafe material path refused: ${path || "unknown path"}`);
+      new import_obsidian32.Notice(`Unsafe material path refused: ${path || "unknown path"}`);
       return false;
     }
     const realPath = resolvedWithin(materialsRoot, fullPath);
     if (!realPath) {
-      new import_obsidian30.Notice(`Unsafe material symlink refused: ${path || "unknown path"}`);
+      new import_obsidian32.Notice(`Unsafe material symlink refused: ${path || "unknown path"}`);
       return false;
     }
     return this.openExternalPath(
@@ -78659,16 +78926,16 @@ var ResourceOpener = class {
     const fullPath = nodePath8.resolve(base, path || "");
     const relative4 = nodePath8.relative(base, fullPath);
     if (!path || relative4.startsWith("..") || nodePath8.isAbsolute(relative4)) {
-      new import_obsidian30.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
+      new import_obsidian32.Notice(`Unsafe vault path refused: ${path || "unknown path"}`);
       return false;
     }
     if (!fs7.existsSync(fullPath)) {
-      new import_obsidian30.Notice(`File unavailable: ${path || "unknown path"}`);
+      new import_obsidian32.Notice(`File unavailable: ${path || "unknown path"}`);
       return false;
     }
     const realPath = resolvedWithin(base, fullPath);
     if (!realPath) {
-      new import_obsidian30.Notice(`Unsafe vault symlink refused: ${path || "unknown path"}`);
+      new import_obsidian32.Notice(`Unsafe vault symlink refused: ${path || "unknown path"}`);
       return false;
     }
     return this.openPreferredLocalPath(
@@ -78692,29 +78959,29 @@ var ResourceOpener = class {
     if (resource.url) {
       const url = safeWebUrl(resource.url);
       if (!url) {
-        new import_obsidian30.Notice(`Refused an unsupported link: ${String(resource.url).slice(0, 80)}`);
+        new import_obsidian32.Notice(`Refused an unsupported link: ${String(resource.url).slice(0, 80)}`);
         return false;
       }
       return Promise.resolve(import_electron2.shell.openExternal(url.href)).catch(() => {
-        new import_obsidian30.Notice("Could not open the link in your browser.");
+        new import_obsidian32.Notice("Could not open the link in your browser.");
         return false;
       });
     }
     if (materialPath.trim()) {
-      new import_obsidian30.Notice(resource.material_exists === false ? `File unavailable: ${materialPath.trim()}` : "Choose an exact file from this material collection.");
+      new import_obsidian32.Notice(resource.material_exists === false ? `File unavailable: ${materialPath.trim()}` : "Choose an exact file from this material collection.");
     } else if (vaultPath.trim().toLowerCase().startsWith("material://")) {
-      new import_obsidian30.Notice(`Refused an unresolved material link: ${vaultPath.trim().slice(0, 80)}`);
+      new import_obsidian32.Notice(`Refused an unresolved material link: ${vaultPath.trim().slice(0, 80)}`);
     } else if (vaultPath.trim()) {
-      new import_obsidian30.Notice("Choose an exact file from this vault collection.");
+      new import_obsidian32.Notice("Choose an exact file from this vault collection.");
     }
     return false;
   }
   copyText(value) {
     try {
       void navigator.clipboard.writeText(value);
-      new import_obsidian30.Notice(`Copied ${value}`);
+      new import_obsidian32.Notice(`Copied ${value}`);
     } catch (_) {
-      new import_obsidian30.Notice(value);
+      new import_obsidian32.Notice(value);
     }
   }
 };
@@ -79317,7 +79584,7 @@ function restoreBlockedNotice(classification) {
       return "LearningOS found an unreadable record of an unfinished write and will not send anything until it is reviewed. Open Diagnostics \u2192 Gateway recovery.";
   }
 }
-var LearningOSUI = class extends import_obsidian31.Plugin {
+var LearningOSUI = class extends import_obsidian33.Plugin {
   lastAiPrompt = "";
   /** Set when startup found an unusable record; the app registers read-only. */
   recoveryBlocked = false;
@@ -79964,7 +80231,7 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
   /** Every Notice the gateway and recovery paths raise goes through here. */
   notify(message2) {
     if (!this.isLifecycleActive()) return;
-    new import_obsidian31.Notice(message2);
+    new import_obsidian33.Notice(message2);
   }
   /**
    * Finish, or refuse to finish, whatever the last session left in flight.
@@ -80224,7 +80491,7 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
   async archiveStaleRecovery() {
     const state = this.recovery.state;
     if (!canArchiveStaleRecovery(state)) {
-      new import_obsidian31.Notice("Only a verified stale unconfirmed request can be archived.");
+      new import_obsidian33.Notice("Only a verified stale unconfirmed request can be archived.");
       return;
     }
     const { evidence: evidence2, validatedEntry, validatedPrepare, error: storedReason } = state;
@@ -80333,7 +80600,7 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
     });
     this.refreshRecoveryBlocked();
     this.redrawApplicationViews();
-    new import_obsidian31.Notice(
+    new import_obsidian33.Notice(
       this.recovery.unresolved ? "Recovery state updated; open Diagnostics \u2192 Gateway recovery for details." : "Stale unresolved request archived as non-executable evidence; canonical writes are unblocked."
     );
   }
@@ -80345,30 +80612,30 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
   async retryRecoveredWrite() {
     if (this.settingsCoordinator?.startupFault) {
       this.recoveryBlocked = true;
-      new import_obsidian31.Notice(startupIntegrityNotice(this.settingsCoordinator.startupFault));
+      new import_obsidian33.Notice(startupIntegrityNotice(this.settingsCoordinator.startupFault));
       return;
     }
     if (this.settingsCoordinator?.uncertainty) {
       this.recoveryBlocked = true;
-      new import_obsidian31.Notice("LearningOS cannot replay or settle recovery while a prior plugin settings publication is unverified. Restart Obsidian to re-verify settings from disk.");
+      new import_obsidian33.Notice("LearningOS cannot replay or settle recovery while a prior plugin settings publication is unverified. Restart Obsidian to re-verify settings from disk.");
       return;
     }
     if (!this.recovery.unresolved) {
-      new import_obsidian31.Notice("There is no unresolved Gateway write.");
+      new import_obsidian33.Notice("There is no unresolved Gateway write.");
       return;
     }
     const state = this.recovery.state;
     if (state.kind === "archive-corrupt") {
       this.recoveryBlocked = true;
-      new import_obsidian31.Notice(state.error);
+      new import_obsidian33.Notice(state.error);
       return;
     }
     if (state.kind === "malformed") {
-      new import_obsidian31.Notice("The stored record is unreadable, so LearningOS cannot replay it. It is kept exactly as written.");
+      new import_obsidian33.Notice("The stored record is unreadable, so LearningOS cannot replay it. It is kept exactly as written.");
       return;
     }
     if (state.kind === "restore-blocked") {
-      new import_obsidian31.Notice(state.error);
+      new import_obsidian33.Notice(state.error);
       return;
     }
     if (state.kind === "ai-prepare") {
@@ -80426,7 +80693,7 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
       });
       this.refreshRecoveryBlocked();
       if (!this.recovery.unresolved) this.redrawApplicationViews();
-      new import_obsidian31.Notice("The recovered Gateway write is settled.");
+      new import_obsidian33.Notice("The recovered Gateway write is settled.");
     } catch (error) {
       this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
@@ -80436,19 +80703,19 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
           message: errorMessage4(error)
         });
       }
-      new import_obsidian31.Notice(errorMessage4(error));
+      new import_obsidian33.Notice(errorMessage4(error));
     }
   }
   /** Re-check Core read-only evidence for `unavailable` or `inconsistent-confirmation` restore blocks. */
   async recheckRestoredEvidence() {
     const state = this.recovery.state;
     if (state.kind !== "restore-blocked" || state.classification !== "unavailable" && state.classification !== "inconsistent-confirmation") {
-      new import_obsidian31.Notice("No re-checkable restore evidence is pending.");
+      new import_obsidian33.Notice("No re-checkable restore evidence is pending.");
       return;
     }
     const { classification, evidence: evidence2, validatedEntry, validatedPrepare } = state;
     if (!validatedEntry && !validatedPrepare) {
-      new import_obsidian31.Notice("The stored restore evidence could not be validated locally and cannot be queried.");
+      new import_obsidian33.Notice("The stored restore evidence could not be validated locally and cannot be queried.");
       return;
     }
     try {
@@ -80521,13 +80788,13 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
       });
       this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
-      new import_obsidian31.Notice(
+      new import_obsidian33.Notice(
         this.recovery.unresolved ? "Core evidence was updated; open Diagnostics \u2192 Gateway recovery for next steps." : "Core confirmed the prior write and LearningOS settled recovery."
       );
     } catch (error) {
       this.refreshRecoveryBlocked();
       this.redrawApplicationViews();
-      new import_obsidian31.Notice(errorMessage4(error));
+      new import_obsidian33.Notice(errorMessage4(error));
     }
   }
   /**
@@ -80675,7 +80942,7 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
     this.gateway.assertLifecycleActive();
     let rebuildError = null;
     if (observed !== confirmation.snapshot_after) {
-      new import_obsidian31.Notice("LearningOS is rebuilding the projection so the confirmed write becomes visible.");
+      new import_obsidian33.Notice("LearningOS is rebuilding the projection so the confirmed write becomes visible.");
       try {
         await this.gateway.call(["generate"], { expectJson: false });
       } catch (error) {
@@ -80719,7 +80986,7 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
       );
     }
     if (observed !== confirmation.snapshot_after) {
-      new import_obsidian31.Notice("Recovered the prior write; newer canonical changes are also present.");
+      new import_obsidian33.Notice("Recovered the prior write; newer canonical changes are also present.");
     }
     await this.recovery.settleConfirmed(owner);
     this.refreshRecoveryBlocked();
@@ -80778,9 +81045,9 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
         this.gateway.assertMutationAllowed();
         const result = await action();
         this.gateway.assertLifecycleActive();
-        const pending = this.recovery.replayable();
-        if (pending?.record.phase === "confirmed") {
-          await this.finishConfirmedWrite(pending.record.confirmation);
+        const pending2 = this.recovery.replayable();
+        if (pending2?.record.phase === "confirmed") {
+          await this.finishConfirmedWrite(pending2.record.confirmation);
         } else if (reload) {
           await this.reloadStore();
         }
@@ -80809,7 +81076,7 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
    * draft stays intact for one deliberate reconciliation and retry.
    */
   async refreshAfterConflict() {
-    new import_obsidian31.Notice("Canonical files changed since this view loaded \u2014 refreshing them. Your draft was kept; review it before retrying.");
+    new import_obsidian33.Notice("Canonical files changed since this view loaded \u2014 refreshing them. Your draft was kept; review it before retrying.");
     await this.gateway.call(["generate"], { expectJson: false });
     await this.reloadStore();
   }
@@ -80821,9 +81088,9 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
         await this.gateway.call(["generate"], { expectJson: false });
         await this.reloadStore();
       });
-      new import_obsidian31.Notice("LearningOS projection rebuilt.");
+      new import_obsidian33.Notice("LearningOS projection rebuilt.");
     } catch (error) {
-      new import_obsidian31.Notice(errorMessage4(error));
+      new import_obsidian33.Notice(errorMessage4(error));
     }
   }
   async reviewSessionEnd() {
@@ -80838,7 +81105,7 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
       }).open();
       return review2;
     } catch (error) {
-      new import_obsidian31.Notice(errorMessage4(error));
+      new import_obsidian33.Notice(errorMessage4(error));
       return null;
     }
   }
@@ -80856,7 +81123,7 @@ var LearningOSUI = class extends import_obsidian31.Plugin {
     if (leaf && originLeaf) {
       this.resources.returnWhenClosed(leaf, originLeaf, focusId);
       if (returnLabel) {
-        new import_obsidian31.Notice(`Opened ${view.mode === "preview" ? "read-only" : "for editing"} \u2014 close this tab to return to ${returnLabel}.`);
+        new import_obsidian33.Notice(`Opened ${view.mode === "preview" ? "read-only" : "for editing"} \u2014 close this tab to return to ${returnLabel}.`);
       }
     }
     return leaf;
@@ -80950,7 +81217,7 @@ The active file is supplementary context only. Use only action-specific Learning
     if (agent?.sendToChat) await agent.sendToChat(prompt);
     else {
       this.copyText(prompt);
-      new import_obsidian31.Notice("Scoped prompt copied. Open Agentic Copilot to continue.");
+      new import_obsidian33.Notice("Scoped prompt copied. Open Agentic Copilot to continue.");
     }
     return prompt;
   }

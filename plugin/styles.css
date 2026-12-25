@@ -659,6 +659,16 @@
 .los-root .los-shelf-entry-title:hover { color: var(--los-accent); }
 .los-shelf-why { margin-top: var(--los-1); color: var(--los-ink-soft); }
 
+
+/* Percentage coordinates always refer to the displayed page. */
+.los-material-peek-stage { max-width: 100%; margin: var(--los-3) auto; }
+.los-material-peek-canvas { display: block; width: 100%; height: auto; }
+.los-material-peek-region {
+  box-sizing: border-box;
+  border: 2px solid var(--los-accent);
+  box-shadow: 0 0 0 1px var(--los-paper);
+  background: color-mix(in srgb, var(--los-accent) 8%, transparent);
+}
 /*
  * The Concept Atlas (ADR-016).
  *
