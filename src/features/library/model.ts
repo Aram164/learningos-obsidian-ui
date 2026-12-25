@@ -56,7 +56,7 @@ export const RELATED_LABELS: Readonly<Record<string, string>> = {
   'topic-pack': 'In Topic Packs',
   module: 'Modules',
   workspace: 'Workspaces',
-  program: 'Areas',
+  program: 'Programmes',
 };
 
 export type SourceFacet =

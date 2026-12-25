@@ -217,8 +217,8 @@ export class ProgramView extends ItemView {
     if (!program) {
       empty(
         root,
-        'Area unavailable',
-        'Return Home and choose another area.',
+        'Programme unavailable',
+        'Return Home and choose another programme.',
       );
       return;
     }
@@ -236,7 +236,7 @@ export class ProgramView extends ItemView {
       cls: 'los-tabs los-program-tabs',
       attr: {
         role: 'group',
-        'aria-label': 'Learning areas',
+        'aria-label': 'Programmes',
       },
     });
     enableButtonGroupKeyboardNavigation(tabs);
@@ -320,7 +320,7 @@ export class ProgramView extends ItemView {
       } else {
         empty(
           root,
-          'No commitments in this area yet',
+          'No commitments in this programme yet',
           'Nothing is hidden.',
         );
       }
