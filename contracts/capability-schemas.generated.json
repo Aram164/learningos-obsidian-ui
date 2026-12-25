@@ -9696,6 +9696,18 @@
           "transport_only": false,
           "envelope_owned": false
         },
+        "text": {
+          "flags": [
+            "--text"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
         "offset": {
           "flags": [
             "--offset"
