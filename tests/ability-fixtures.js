@@ -284,7 +284,7 @@ function abilityFocus(abilityId, patch) {
       .filter((item) => item.id !== abilityId
         && item.concept_ids.some((concept) => row.concept_ids.includes(concept)))
       .map((item) => item.id),
-    expand: { material: 'material-context QUERY', stage: 'inspect STAGE_ID' },
+    expand: { material: 'material-search QUERY', stage: 'inspect STAGE_ID' },
   };
   if (patch) patch(focus);
   return focus;

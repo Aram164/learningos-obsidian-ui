@@ -1829,8 +1829,8 @@ function routerPlugin(settings = {}) {
       store: { snapshotId: SNAPSHOT },
     };
     const gateway = new GatewayClient(plugin);
-    await assert.rejects(gateway.call(['stage-note']), /unconfirmed/);
-    await assert.rejects(gateway.call(['stage-note']), /unreadable output/);
+    await assert.rejects(gateway.call(['unit-note']), /unconfirmed/);
+    await assert.rejects(gateway.call(['unit-note']), /unreadable output/);
   });
 
   await test('GatewayClient accepts one confirmed JSON result and carries the snapshot guard', async () => {
@@ -2909,7 +2909,11 @@ function routerPlugin(settings = {}) {
       runLos: () => { invoked = true; },
       store: { snapshotId: SNAPSHOT },
     });
-    await assert.rejects(async () => closed.saveNote('u', 's', 'text'), /retired surface/);
+    assert.equal(typeof closed.saveNote, 'undefined');
+    await assert.rejects(
+      async () => closed.capability('note.revise', { note_id: 'note-demo' }),
+      /semantic edit/,
+    );
     assert.equal(invoked, false, 'no envelope reaches Core for it');
   });
 

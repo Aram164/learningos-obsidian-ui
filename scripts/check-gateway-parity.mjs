@@ -357,7 +357,6 @@ async function exerciseLivePorcelain(mirror, capabilitySites) {
   };
 
   const hardFailures = [];
-  let saveNoteRetired = false;
 
   async function probe(label, fn) {
     try {
@@ -369,18 +368,6 @@ async function exerciseLivePorcelain(mirror, capabilitySites) {
 
   try {
     const gateway = new GatewayClient(plugin);
-    try {
-      await gateway.saveNote('unit-demo', 'stage-demo', 'note body');
-    } catch (error) {
-      if (String(error?.message || error).includes('Stage notes are a retired surface')) {
-        saveNoteRetired = true;
-      } else {
-        hardFailures.push(`stage.note.write: unexpected error ${String(error?.message || error)}`);
-      }
-    }
-    if (!saveNoteRetired) {
-      hardFailures.push('stage.note.write: expected retired-surface refusal from GatewayClient.saveNote');
-    }
     await probe('unit.note.append', () => gateway.saveUnitNote('unit-demo', {
       title: 'Note', text: 'body', stageIds: ['stage-demo'], filePaths: [fixtureFile],
     }));
@@ -491,12 +478,6 @@ async function exerciseLivePorcelain(mirror, capabilitySites) {
   for (const site of capabilitySites) {
     if (!(site.capability in validators)) {
       hardFailures.push(`${site.file}:${site.line}: undeclared capability ${site.capability}`);
-      continue;
-    }
-    if (site.capability === 'stage.note.write') {
-      if (!saveNoteRetired) {
-        hardFailures.push(`${site.file}:${site.line}: expected retired-surface refusal for stage.note.write`);
-      }
       continue;
     }
     if (!capturedCapabilities.has(site.capability)) {

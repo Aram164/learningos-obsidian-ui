@@ -1033,12 +1033,6 @@ export class GatewayClient {
   }
 
   // ---- porcelain: each is one declared capability, nothing more ----------
-  saveNote(unitId: string, stageId: string, text: string,
-    expectedRevisions: Readonly<Record<string, number>> = {}) {
-    return this.capability('stage.note.write',
-      { unit_id: unitId, stage_id: stageId, text, replace: true },
-      { expectedRevisions });
-  }
   async saveUnitNote(
     unitId: string,
     {

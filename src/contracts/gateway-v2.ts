@@ -145,9 +145,6 @@ const GESTURE_UNAVAILABLE_RECOVERY: Readonly<Record<string, string>> = {
   'note.revise':
     'Rewriting a note body is a semantic edit: it needs an explicit request '
     + 'and a reviewable diff. Your text is kept here; nothing was changed.',
-  'stage.note.write':
-    'Stage notes are a retired surface. Save the note against the unit '
-    + 'instead; nothing was changed.',
 };
 
 /** The message shown when this app may not authorize a capability itself. */

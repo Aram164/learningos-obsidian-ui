@@ -34,8 +34,7 @@ here.
    sealed `GatewayEnvelopeV2` requests via `ui-capability NAME --payload-file -`
    over stdin for the gesture-admitted capabilities in
    `UI_GESTURE_CAPABILITIES` (`src/contracts/gateway-v2.ts`, mirrored against
-   Core's `system/contracts/capabilities.yaml`, plus the retained
-   `stage.note.write` compatibility method), and explicit positional CLI
+   Core's `system/contracts/capabilities.yaml`), and explicit positional CLI
    commands for session closure, AI-action bundles, and view refresh
    (`session-end --session-id ui`, `ai-action-prepare`,
    `ai-action-apply-delivery`, `validate`, `generate`). Every canonical

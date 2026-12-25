@@ -691,7 +691,7 @@ module.exports = async function run() {
     /* Writes are declared capabilities now, so the bundle must name them —
      * an "ask the AI to do something" style generic write would show up here
      * as the absence of these exact identifiers. */
-    check('bundle exposes action-specific writes', ['unit.note.append', 'stage.note.write',
+    check('bundle exposes action-specific writes', ['unit.note.append',
       'stage.progress.update', 'source.feedback.record', 'stage.attachment.add',
       'detour.create', 'detour.resolve', 'review.prepare', 'review.apply',
       'session-end'].every((command) => source.includes(command)));

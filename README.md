@@ -104,7 +104,7 @@ and code-only gates.
   `detour.create`, `detour.resolve`, `capture.create`, `garden.seed.create`,
   `atlas.question.save`, `concept.relations.change`, `review.prepare`,
   `review.apply`, `learner.ability-observation.append`,
-  `ability.candidate.append`, plus retained `stage.note.write` compatibility),
+  `ability.candidate.append`),
   and explicit positional commands for `session-end --session-id ui`,
   `ai-action-prepare`, `ai-action-apply-delivery`, `validate`, and `generate`.
 - Every canonical mutation carries the manifest snapshot and required artifact

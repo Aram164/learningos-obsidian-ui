@@ -70472,8 +70472,7 @@ function isGestureCapability(capability) {
 var GESTURE_UNAVAILABLE_RECOVERY = {
   "module.plan.import": "A module plan is applied from a reviewed file after its preflight, through an operator request. Nothing was changed.",
   "route.patch": "Material details change through the reviewed route-patch preflight and an operator request. Nothing was changed.",
-  "note.revise": "Rewriting a note body is a semantic edit: it needs an explicit request and a reviewable diff. Your text is kept here; nothing was changed.",
-  "stage.note.write": "Stage notes are a retired surface. Save the note against the unit instead; nothing was changed."
+  "note.revise": "Rewriting a note body is a semantic edit: it needs an explicit request and a reviewable diff. Your text is kept here; nothing was changed."
 };
 function gestureUnavailableMessage(capability) {
   return GESTURE_UNAVAILABLE_RECOVERY[capability] ?? `LearningOS does not accept ${capability} from a direct action in this app, because it writes canonical content. It needs a reviewed operator request. Nothing was changed.`;
@@ -72120,7 +72119,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:e813761e62ae9a040370d1808a6076255b4db8338d3b75d4cc38f5dd130bbef7" : "unavailable";
+  return true ? "sha256:4ef6e57f2a567c7fbd64a4666fde89ee18fac1709eb89e0479cc44adff125381" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;
@@ -72983,13 +72982,6 @@ Last response: ${result.error.message}`,
     return ["--expected-snapshot", this.snapshotId()];
   }
   // ---- porcelain: each is one declared capability, nothing more ----------
-  saveNote(unitId, stageId, text5, expectedRevisions = {}) {
-    return this.capability(
-      "stage.note.write",
-      { unit_id: unitId, stage_id: stageId, text: text5, replace: true },
-      { expectedRevisions }
-    );
-  }
   async saveUnitNote(unitId, {
     title = "",
     text: text5,
