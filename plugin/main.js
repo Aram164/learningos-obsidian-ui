@@ -43753,7 +43753,8 @@ function arrangeGroup(ids, before, next) {
 function arrangeOrder(links, nameOf) {
   const before = /* @__PURE__ */ new Map();
   const next = /* @__PURE__ */ new Map();
-  for (const { from, to } of links) {
+  const inOrder = [...links].sort((a, b) => compareStrings(nameOf(a.from), nameOf(b.from)) || compareStrings(nameOf(a.to), nameOf(b.to)) || compareStrings(a.from, b.from) || compareStrings(a.to, b.to));
+  for (const { from, to } of inOrder) {
     if (from === to) continue;
     for (const [map, id, other] of [[next, from, to], [before, to, from]]) map.set(id, (map.get(id) ?? /* @__PURE__ */ new Set()).add(other));
   }
@@ -72876,7 +72877,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:25b12ed758ccf3759793d09aba64b857a8edf615ba8766c1d175728ee1166850" : "unavailable";
+  return true ? "sha256:494be9ec9ca839466be8f774e8f2fab1cb16ed71559b86ebc860233fe936d4fa" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

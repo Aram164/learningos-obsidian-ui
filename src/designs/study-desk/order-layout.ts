@@ -178,7 +178,10 @@ function arrangeGroup(ids: readonly string[], before: Neighbours, next: Neighbou
 export function arrangeOrder(links: readonly OrderLink[], nameOf: (id: string) => string): readonly OrderGroup[] {
   const before = new Map<string, Set<string>>();
   const next = new Map<string, Set<string>>();
-  for (const { from, to } of links) {
+  // The data may come in any sequence. The same links always give the same drawing.
+  const inOrder = [...links].sort((a, b) => compareStrings(nameOf(a.from), nameOf(b.from)) || compareStrings(nameOf(a.to), nameOf(b.to))
+    || compareStrings(a.from, b.from) || compareStrings(a.to, b.to));
+  for (const { from, to } of inOrder) {
     if (from === to) continue;
     for (const [map, id, other] of [[next, from, to], [before, to, from]] as const) map.set(id, (map.get(id) ?? new Set()).add(other));
   }
