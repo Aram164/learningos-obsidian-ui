@@ -1,16 +1,12 @@
 /**
- * Lecture · Materials (Figma OYWz… C2, C3, C4): every material of one lecture,
- * grouped by what it is for, then by what it is, best first.
+ * Every material of one lecture, grouped by what it is for, then by what it is,
+ * best first.
  *
- * It replaces the stage × material matrix and the "full menu". Each of the
- * matrix's facts survives on the row as the stage dots; each of the menu's
- * choices survives in the opened row; the lecture's idea map and reviewed
- * comparison stay one disclosure away (decision I9).
- *
- * Short lists read flat; larger lists keep their ranked purpose groups open.
- * A pinned toolbar and purpose index keep long menus navigable.
+ * Search and three pull-downs stay in reach while the list scrolls, and the side
+ * column says where in it you are. A row says in words which stages use it; the
+ * lecture's idea map and reviewed comparison stay one fold away.
  */
-import { button, disclosure, icon } from '../../components';
+import { disclosure, icon } from '../../components';
 import { asRecords, asString } from '../../projection/readers';
 import { compareStrings } from '../../sorting';
 import { renderMaterialOverview } from '../../features/unit/materials';
@@ -36,9 +32,10 @@ import {
 } from '../../features/unit/material-purpose';
 import type { MaterialOptionView, StudyMapView, UnitRecordView } from '../../features/unit/model';
 import type { UnitScreenHost } from '../screens';
-import { availabilityOf, renderMaterialRow, renderStageDots, shortTitle, type MaterialRowContext } from './material-row';
+import { availabilityOf, renderMaterialRow, shortTitle, type MaterialRowContext } from './material-row';
 import { materialsState, setFilter, type MaterialsState } from './materials-state';
-import { sideGroup, textLink } from './parts';
+import { pageIndex } from './page-index';
+import { labelControl, pullDown, searchField, sideGroup, sideRow, stageName, textLink, type Choice } from './parts';
 import { setUnitMode } from './unit-mode';
 import { revealInScroller, revealStart } from '../../accessibility/reveal';
 
@@ -93,66 +90,49 @@ export function renderLectureMaterials(main: HTMLElement, side: HTMLElement, con
   const returnStage = returnIndex >= 0 ? durable.stages[returnIndex] : undefined;
   if (returnStage) {
     const returnStageId = returnStage.id;
-    const back = button(pinned, `‹ Back to Stage ${returnIndex + 1}: ${returnStage.title}`, () => {
+    const back = pinned.createEl('button', { cls: 'sd-mat-return is-clickable', attr: { type: 'button' } });
+    icon(back.createSpan({ cls: 'sd-chevron' }), 'chevron-left');
+    back.createSpan({ text: `Back to stage ${returnIndex + 1}, ${stageName(returnStage.title)}` });
+    back.addEventListener('click', () => {
       view.recordStep?.();
       state.returnStageId = null;
       setUnitMode(view.leaf, unit.id, 'session');
       if (view.stageId === returnStageId) view.render();
       else void view.selectStage(returnStageId);
-    }, 'quiet');
-    back.addClass('sd-mat-return');
+    });
   }
   const toolbar = pinned.createDiv({ cls: 'sd-mat-toolbar', attr: { role: 'search' } });
-  const field = toolbar.createEl('label', { cls: 'sd-mat-search' });
-  icon(field.createSpan({ cls: 'sd-search-glyph' }), 'search');
-  const input = field.createEl('input', {
-    cls: 'sd-mat-search-input',
-    attr: { type: 'search', placeholder: 'Find a material, a book, a page', 'aria-label': 'Find a material in this lecture' },
+  const choose = (change: Partial<MaterialFilter>) => { setFilter(state, { ...state.filter, ...change }); redraw(); };
+  searchField(toolbar, 'Find a material, a book, a page', state.filter.query, (query) => choose({ query }), {
+    label: 'Find a material in this lecture', cls: 'sd-mat-search-input',
   });
-  input.value = state.filter.query;
   const presentTypes = MATERIAL_TYPES.filter((type) => all.some((material) => material.type === type.key));
-  const stageChoice = chipSelect(toolbar, 'Stage', [
-    ['', `Stage: All ${durable.stages.length}`],
-    ...durable.stages.map((stage, index): [string, string] => [String(index), `Stage ${index + 1}: ${stage.title}`]),
-  ], state.filter.stage === null ? '' : String(state.filter.stage));
+  // #25: the plan's own place and the stage being shown are different facts. The
+  // menu names the first in words, the capsule shows the second.
+  const stageChoice = pullDown(toolbar, 'Stage', [
+    ['', 'All stages'],
+    ...durable.stages.map((stage, index): Choice => [
+      String(index),
+      `${index + 1}. ${stageName(stage.title)}${stage.id === durable.currentStageId ? ' (you are here)' : ''}`,
+      `Stage ${index + 1}`,
+    ]),
+  ], state.filter.stage === null ? '' : String(state.filter.stage), (value) => choose({ stage: value === '' ? null : Number(value) }));
   stageChoice.setAttr('data-los-focus-key', 'mat-stage');
-  const typeChoice = chipSelect(toolbar, 'Type', [
-    ['', 'Type: All'],
-    ...presentTypes.map((type): [string, string] => [type.key, `Type: ${type.plural}`]),
-  ], state.filter.type ?? '');
-  const whereChoice = chipSelect(toolbar, 'Where', [
-    ['anywhere', 'Where: Anywhere'], ['local', 'Where: On this Mac'], ['web', 'Where: On the web'], ['missing', 'Where: Missing a copy'],
-  ], state.filter.where);
-  toolbar.createSpan({ cls: 'sd-mat-flex' });
+  pullDown(toolbar, 'Type', [
+    ['', 'All types'],
+    ...presentTypes.map((type): Choice => [type.key, type.plural]),
+  ], state.filter.type ?? '', (value) => choose({ type: (value || null) as MaterialTypeKey | null }));
+  pullDown(toolbar, 'Where', [
+    ['anywhere', 'Anywhere'], ['local', 'On this Mac'], ['web', 'On the web'], ['missing', 'Copy missing'],
+  ], state.filter.where, (value) => choose({ where: value as WhereFilter }));
   const count = toolbar.createSpan({ cls: 'sd-mat-count', attr: { 'aria-live': 'polite' } });
 
   const note = pinned.createDiv({ cls: 'sd-mat-note' });
-  const columns = pinned.createDiv({ cls: 'sd-mat-stage-head' });
-  if (durable.stages.length > 9) {
-    columns.createSpan({ cls: 'sd-mrow-stages', text: `Stages 1–${durable.stages.length}` });
-  } else {
-    const numbers = columns.createDiv({ cls: 'sd-dots', attr: { role: 'group', 'aria-label': 'Material use by stage' } });
-    durable.stages.forEach((stage, index) => {
-      // #25: the recorded plan position and the stage being viewed are
-      // different facts; mark them differently and say which is which.
-      const current = stage.id === durable.currentStageId;
-      const viewing = state.filter.stage === index;
-      const roles = [current ? 'current in your plan' : null, viewing ? 'shown here' : null].filter(Boolean);
-      numbers.createSpan({
-        cls: `sd-mat-stage-number${current ? ' is-current' : ''}${viewing ? ' is-viewing' : ''}`,
-        text: String(index + 1),
-        attr: {
-          title: roles.length ? `${stage.title} · ${roles.join(' · ')}` : stage.title,
-          ...(current ? { 'aria-current': 'step' } : {}),
-        },
-      });
-    });
-  }
-  const sheet = main.createDiv({ cls: 'sd-sheet sd-mat-sheet' });
-  const extras = main.createDiv({ cls: 'sd-mat-extras' });
+  const sheet = main.createDiv({ cls: 'sd-mat-sheet' });
+  const extras = main.createDiv({ cls: 'sd-folds' });
   const synthesis = view.plugin.store.materialSynthesisForUnit(unit.id);
   if (unit.knowledgeNodes.length || synthesis) {
-    const more = disclosure(extras, 'This lecture’s idea map and reviewed comparison', 'sd-side-disclosure');
+    const more = disclosure(extras, synthesis ? 'Idea map and reviewed comparison' : 'Idea map of this lecture', 'sd-fold');
     renderMaterialOverview(view, more, unit, [...options], synthesis, false);
   }
 
@@ -168,6 +148,8 @@ export function renderLectureMaterials(main: HTMLElement, side: HTMLElement, con
     const visible = universe.filter(shown);
     const allMatchingCount = narrowed ? all.filter(shown).length : all.length;
     count.setText(`${visible.length} of ${all.length}`);
+    // The whole list needs no count: the line under the title has it.
+    count.toggleClass('is-whole', visible.length === all.length);
     renderNote(note, state, context, universe, all.length, visible.length, allMatchingCount, narrowed);
     sheet.empty();
     side.empty();
@@ -179,53 +161,17 @@ export function renderLectureMaterials(main: HTMLElement, side: HTMLElement, con
     } else {
       for (const group of groups) renderGroup(sheet, group, context, state, shown, narrowed);
     }
-    renderSide(side, state, context, groups, layout, shown, narrowed, all, durable, sheet, pinned);
+    renderSide(side, state, context, groups, layout, shown, narrowed, all, durable, pinned);
   };
 
   // #26: an explicit filter change shows the start of its results just below
   // the pinned toolbar; focus stays in the control that changed. Nothing moves
   // when the start is already in view, and row disclosures never get here.
   const redraw = () => { draw(); revealStart(view.contentEl, sheet, pinned); };
-  input.addEventListener('input', () => { setFilter(state, { ...state.filter, query: input.value }); redraw(); });
-  stageChoice.addEventListener('change', () => {
-    setFilter(state, { ...state.filter, stage: stageChoice.value === '' ? null : Number(stageChoice.value) });
-    redraw();
-  });
-  typeChoice.addEventListener('change', () => {
-    setFilter(state, { ...state.filter, type: (typeChoice.value || null) as MaterialTypeKey | null });
-    redraw();
-  });
-  whereChoice.addEventListener('change', () => {
-    setFilter(state, { ...state.filter, where: whereChoice.value as WhereFilter });
-    redraw();
-  });
   draw();
 }
 
-/** A filter chip: a native select, so it is keyboard- and screen-reader-ready as it stands. */
-/**
- * A filter chip (Figma `Chip / Filter`): it is as wide as the choice it shows.
- * A native select sizes itself to its longest option, so the chip draws the
- * chosen label itself and lays the real select over it, transparent: keyboard,
- * screen readers and the system menu still meet the native control.
- */
-function chipSelect(parent: HTMLElement, label: string, choices: readonly (readonly [string, string])[], value: string): HTMLSelectElement {
-  const wrap = parent.createEl('label', { cls: 'sd-chip-select' });
-  const shown = wrap.createSpan({ cls: 'sd-chip-select-text', attr: { 'aria-hidden': 'true' } });
-  const select = wrap.createEl('select', { cls: 'sd-chip-select-input', attr: { 'aria-label': label } });
-  for (const [key, text] of choices) select.createEl('option', { text, attr: { value: key } });
-  select.value = value;
-  icon(wrap.createSpan({ cls: 'sd-chip-select-glyph' }), 'chevron-down');
-  const sync = () => {
-    shown.setText(choices.find(([key]) => key === select.value)?.[1] ?? choices[0]?.[1] ?? label);
-    wrap.toggleClass('is-active', select.value !== '' && select.value !== 'anywhere');
-  };
-  select.addEventListener('change', sync);
-  sync();
-  return select;
-}
-
-/** C3's callout: what a stage filter shows, and honest actions to widen or reset (#27). */
+/** One line that says what a stage filter shows, with honest ways to widen or reset it (#27). */
 function renderNote(
   note: HTMLElement,
   state: MaterialsState,
@@ -245,7 +191,7 @@ function renderNote(
   const helps = uses.filter((use) => use === 'helps').length;
   const kept = uses.filter((use) => use === 'deferred' || use === 'reference').length;
   const breakdown = [
-    required ? `${required} required` : '', helps ? `${helps} that help` : '', kept ? `${kept} kept for reference` : '',
+    required ? `${required} required` : '', helps ? `${helps} that ${helps === 1 ? 'helps' : 'help'}` : '', kept ? `${kept} kept for reference` : '',
   ].filter(Boolean).join(', ') || 'nothing yet';
   const revealAfterRefresh = () => {
     const root = context.view.contentEl;
@@ -253,11 +199,9 @@ function renderNote(
     const nextPinned = root.querySelector?.<HTMLElement>('.sd-mat-pinned');
     if (nextSheet) revealStart(root, nextSheet, nextPinned ?? null);
   };
-  icon(note.createSpan({ cls: 'sd-mat-note-glyph' }), 'info');
-  const copy = note.createSpan({ cls: 'sd-mat-note-copy' });
   if (!narrowed) {
-    copy.createSpan({ text: `Showing what stage ${index + 1} uses: ${breakdown}. ` });
-    const showAll = textLink(copy, `Show all ${total}`, () => {
+    note.createSpan({ text: `What stage ${index + 1} uses: ${breakdown}.` });
+    const showAll = textLink(note, `Show all ${total}`, () => {
       setFilter(state, NO_FILTER);
       context.refresh();
       revealAfterRefresh();
@@ -265,20 +209,17 @@ function renderNote(
     showAll.setAttrs({ 'data-los-focus-key': 'mat-note-show-all', 'data-los-focus-return': 'mat-stage' });
     return;
   }
-  copy.createSpan({
-    text: `Stage ${index + 1} uses ${breakdown}; ${visibleCount} of ${universe.length} match ${matchWords(narrowed)}. `,
-  });
+  note.createSpan({ text: `Stage ${index + 1} uses ${breakdown}; ${visibleCount} of ${universe.length} match ${matchWords(narrowed)}.` });
   const clearLabel = allMatchingCount > visibleCount
     ? `Clear stage filter (${allMatchingCount} ${allMatchingCount === 1 ? 'match' : 'matches'})`
     : 'Clear stage filter';
-  const clearStage = textLink(copy, clearLabel, () => {
+  const clearStage = textLink(note, clearLabel, () => {
     setFilter(state, { ...state.filter, stage: null });
     context.refresh();
     revealAfterRefresh();
   });
   clearStage.setAttrs({ 'data-los-focus-key': 'mat-note-clear-stage', 'data-los-focus-return': 'mat-stage' });
-  copy.createSpan({ text: ' · ' });
-  const showAll = textLink(copy, `Show all ${total}`, () => {
+  const showAll = textLink(note, `Show all ${total}`, () => {
     setFilter(state, NO_FILTER);
     context.refresh();
     revealAfterRefresh();
@@ -290,35 +231,31 @@ function renderNote(
 
 type Narrowed = MaterialFilter | null;
 
+/** From this many materials on, a mixed group names its types above their rows. */
+const LONG_GROUP = 10;
+
 function matchWords(filter: MaterialFilter): string {
   const query = filter.query.trim();
   return query ? `“${query}”` : 'these filters';
 }
 
-/** Purpose-group header (Figma `Data / Purpose header`, 35:642): the whole header folds the group. */
+/** A purpose is a heading with one line on what it is for; the whole of it folds the group. */
 function groupHead(
   parent: HTMLElement,
   group: PurposeGroup,
   folded: boolean,
-  counted: string,
   says: string,
   toggle: () => void,
 ): void {
   const head = parent.createEl('button', {
     cls: 'sd-purpose-head is-clickable',
-    attr: {
-      type: 'button', 'aria-expanded': String(!folded), 'data-los-focus-key': `purpose-head:${group.purpose.key}`,
-      'aria-label': `${group.purpose.label}, ${counted}. ${folded ? 'Open' : 'Fold'} the group.`,
-    },
+    attr: { type: 'button', 'aria-expanded': String(!folded), 'data-los-focus-key': `purpose-head:${group.purpose.key}` },
   });
   head.addEventListener('click', toggle);
-  icon(head.createSpan({ cls: 'sd-purpose-tile' }), group.purpose.icon);
-  const text = head.createSpan({ cls: 'sd-purpose-text' });
-  const line = text.createSpan({ cls: 'sd-purpose-title-line' });
-  line.createSpan({ cls: 'sd-purpose-title', text: group.purpose.label });
-  line.createSpan({ cls: 'sd-purpose-count', text: counted });
-  text.createSpan({ cls: 'sd-purpose-says', text: says });
-  icon(head.createSpan({ cls: 'sd-purpose-chevron' }), folded ? 'chevron-right' : 'chevron-down');
+  const title = head.createSpan({ cls: 'sd-heading', text: group.purpose.label });
+  title.createSpan({ cls: 'sd-turn', attr: { 'aria-hidden': 'true' } });
+  head.createSpan({ cls: 'sd-purpose-says', text: says });
+  labelControl(head, `${group.purpose.label}. ${says} ${folded ? 'Open' : 'Fold'} the group.`);
 }
 
 function revealOpenedGroup(root: HTMLElement, id: string): void {
@@ -344,18 +281,13 @@ function renderGroup(
   const explicit = state.folded.get(key);
   const folded = explicit ?? Boolean(narrowed && !matches.length && !whole);
   const section = sheet.createDiv({ cls: 'sd-purpose', attr: { 'data-purpose': key, id: purposeAnchor(context.unit.id, key) } });
-  const best = total > 1 ? ' Best first.' : '';
-  let counted = String(total);
-  let says = `${group.purpose.says}${best}`;
+  let says = folded ? `${total} ${total === 1 ? 'material' : 'materials'}, folded away.` : group.purpose.says;
   if (narrowed && !whole) {
-    counted = matches.length === total ? String(total) : `${matches.length} of ${total}`;
-    says = matches.length
-      ? matches.length === total
-        ? `All ${total} match ${matchWords(narrowed)}.${best}`
-        : `${matches.length} match ${matchWords(narrowed)}. The other ${total - matches.length} stay one click away.${best}`
-      : `No match for ${matchWords(narrowed)}. Open the group to see all of them.`;
+    says = matches.length === total ? `All ${total} match ${matchWords(narrowed)}.`
+      : matches.length ? `${matches.length} of ${total} match ${matchWords(narrowed)}.`
+        : `No match for ${matchWords(narrowed)}. Open the group to see all of them.`;
   }
-  groupHead(section, group, folded, counted, says, () => {
+  groupHead(section, group, folded, says, () => {
     if (folded && narrowed && !matches.length) state.whole.add(key);
     state.folded.set(key, !folded);
     context.refresh();
@@ -365,18 +297,17 @@ function renderGroup(
   if (folded) return;
   const body = section.createDiv({ cls: 'sd-purpose-body' });
   const include = (material: LectureMaterial) => whole || shown(material);
-  if (group.showTypes) {
+  // Types stand together in one fixed order. A long, mixed group also names them,
+  // and then its rows need not; in a short one the word on each row is enough.
+  if (group.showTypes && total >= LONG_GROUP) {
     for (const type of group.types) {
       const rows = type.materials.filter(include);
       if (!rows.length) continue;
-      const sub = body.createDiv({ cls: 'sd-type-head', attr: { role: 'heading', 'aria-level': '3' } });
-      sub.createSpan({ cls: 'sd-type-label', text: type.type.plural });
-      sub.createSpan({ cls: 'sd-type-count', text: rows.length === type.materials.length ? String(rows.length) : `${rows.length} of ${type.materials.length}` });
-      sub.createSpan({ cls: 'sd-type-rule', attr: { 'aria-hidden': 'true' } });
-      for (const material of rows) renderMaterialRow(body, material, context, { bestFit: group.bestFit === material });
+      body.createDiv({ cls: 'sd-type-head', text: type.type.plural, attr: { role: 'heading', 'aria-level': '3' } });
+      for (const material of rows) renderMaterialRow(body, material, context, { bestFit: group.bestFit === material, typed: true });
     }
   } else {
-    for (const material of group.materials.filter(include)) {
+    for (const material of group.types.flatMap((type) => type.materials).filter(include)) {
       renderMaterialRow(body, material, context, { bestFit: group.bestFit === material });
     }
   }
@@ -425,51 +356,26 @@ function renderSide(
   narrowed: Narrowed,
   all: readonly LectureMaterial[],
   durable: StudyMapView,
-  sheet: HTMLElement,
   pinned: HTMLElement,
 ): void {
   const root = context.view.contentEl;
   root.onscroll = null;
-  if (layout !== 'flat' && groups.length) {
-    const index = sideGroup(side, 'On this page').createEl('nav', { cls: 'sd-index', attr: { 'aria-label': 'Material groups' } });
-    const entries: Array<{ button: HTMLButtonElement; anchor: HTMLElement }> = [];
-    for (const group of groups) {
+  if (layout !== 'flat') {
+    pageIndex(root, side, 'Material groups', groups.map((group) => {
       const matches = group.materials.filter(shown).length;
-      const item = index.createEl('button', {
-        cls: 'sd-index-item is-clickable',
-        attr: { type: 'button' },
-      });
-      icon(item.createSpan({ cls: 'sd-index-glyph' }), group.purpose.icon);
-      item.createSpan({ cls: 'sd-index-label', text: group.purpose.label });
-      item.createSpan({ cls: 'sd-index-count', text: narrowed && matches !== group.materials.length ? `${matches} of ${group.materials.length}` : String(group.materials.length) });
-      const id = purposeAnchor(context.unit.id, group.purpose.key);
-      const anchor = sheet.querySelector?.<HTMLElement>(`#${id}`);
-      if (anchor) entries.push({ button: item, anchor });
-      item.addEventListener('click', () => {
-        if (anchor?.querySelector('.sd-purpose-head')?.getAttribute('aria-expanded') === 'false') {
+      const all = group.materials.length;
+      const part = () => root.querySelector?.<HTMLElement>(`#${purposeAnchor(context.unit.id, group.purpose.key)}`);
+      return {
+        label: group.purpose.label,
+        count: narrowed && matches !== all ? `${matches} of ${all}` : String(all),
+        part,
+        before: () => {
+          if (part()?.querySelector('.sd-purpose-head')?.getAttribute('aria-expanded') !== 'false') return;
           state.folded.set(group.purpose.key, false);
           context.refresh();
-        }
-        const section = root.querySelector?.<HTMLElement>(`#${id}`);
-        if (!section || !section.getBoundingClientRect || !root.scrollTo) return;
-        const top = root.scrollTop + section.getBoundingClientRect().top - root.getBoundingClientRect().top - pinned.offsetHeight - 8;
-        const reducedMotion = root.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        root.scrollTo({ top, behavior: reducedMotion ? 'instant' : 'smooth' });
-      });
-    }
-    const syncIndex = () => {
-      const line = pinned.getBoundingClientRect().bottom + 12;
-      const atEnd = root.scrollTop > 0 && root.scrollHeight - root.clientHeight - root.scrollTop <= 2;
-      const current = atEnd ? entries.at(-1) : entries.filter(({ anchor }) => anchor.getBoundingClientRect().top <= line).at(-1) ?? entries[0];
-      for (const entry of entries) {
-        if (entry === current) entry.button.setAttr('aria-current', 'location');
-        else entry.button.removeAttribute('aria-current');
-      }
-    };
-    if (typeof pinned.getBoundingClientRect === 'function') {
-      root.onscroll = syncIndex;
-      syncIndex();
-    }
+        },
+      };
+    }), () => pinned.offsetHeight);
   }
 
   if (narrowed && all.length > 30) {
@@ -478,8 +384,8 @@ function renderSide(
       .filter((row) => row.count > 0);
     const group = sideGroup(side, 'Matches by stage');
     for (const row of byStage) {
-      const item = group.createEl('button', { cls: 'sd-index-item is-clickable', attr: { type: 'button', 'aria-label': `Show stage ${row.index + 1}` } });
-      item.createSpan({ cls: 'sd-index-label', text: `${row.index + 1} · ${row.stage.title}` });
+      const item = group.createEl('button', { cls: 'sd-index-item is-clickable', attr: { type: 'button' } });
+      item.createSpan({ cls: 'sd-index-label', text: `${row.index + 1}. ${stageName(row.stage.title)}` });
       item.createSpan({ cls: 'sd-index-count', text: String(row.count) });
       item.addEventListener('click', () => { setFilter(state, { ...state.filter, stage: row.index }); context.refresh(); });
     }
@@ -487,43 +393,33 @@ function renderSide(
     if (rest) group.createDiv({ cls: 'sd-side-small', text: `${rest === durable.stages.length ? 'No' : rest} ${rest === 1 && rest !== durable.stages.length ? 'other stage has' : 'other stages have'} no match.` });
   }
 
-  const legend = sideGroup(side, `Used in stages 1–${durable.stages.length}`).createDiv({ cls: 'sd-legend' });
-  for (const [use, words] of [['required', 'Required in that stage'], ['helps', 'Helps in that stage'], ['reference', 'Kept for reference there'], [null, 'Not used in that stage']] as const) {
-    const line = legend.createDiv({ cls: 'sd-legend-line' });
-    renderStageDots(line, [use]);
-    line.createSpan({ text: words });
-  }
-
-  if (layout !== 'flat') {
-    sideGroup(side, 'A good order').createEl('p', { cls: 'sd-note', text: 'Start with the lecture. If an idea does not click, take one Intuition source, then go straight to Practice. Theory is for when you want the full argument; Going deeper can wait for after the exam.' });
-    sideGroup(side, 'How each group is ordered').createEl('p', { cls: 'sd-note', text: 'Inside each type, best first: your picks, then what this lecture’s stages require, then what more of its stages use. The best row of the whole group is marked Best fit; a tie gets no mark.' });
-  } else {
-    sideGroup(side, 'How this list is ordered').createEl('p', { cls: 'sd-note', text: 'In study order, the lecture first and reference last; inside each kind, your picks, then what the stages require, then what more of them use.' });
-  }
+  sideGroup(side, 'A good order').createEl('p', {
+    cls: 'sd-note',
+    text: layout === 'flat'
+      ? 'The lecture first, reference last. Your own picks come before what the stages require.'
+      : 'Start with the lecture. If an idea does not click, take one Intuition source, then go straight to Practice. Theory is for when you want the full argument; Going deeper can wait for after the exam.',
+  });
 
   renderPicks(side, context, all);
 }
 
 /** Your picks: every choice the learner made for this lecture, matched to its row or named on its own. */
 function renderPicks(side: HTMLElement, context: MaterialRowContext, all: readonly LectureMaterial[]): void {
-  const group = sideGroup(side, 'Your picks');
   const picked = all.filter((material) => material.picked);
   const pickedRoutes = new Set(picked.map((material) => material.route?.routeId).filter(Boolean));
   const loose = asRecords(context.unit.record.source_selections).filter((selection) => {
     const routeId = asString(selection.route_id);
     return !routeId || !pickedRoutes.has(routeId);
   });
-  if (!picked.length && !loose.length) {
-    group.createEl('p', { cls: 'sd-note is-faint', text: 'None yet. “Choose for this lecture” on any material marks it as yours, and it moves to the top of its type.' });
-    return;
-  }
+  if (!picked.length && !loose.length) return;
+  const group = sideGroup(side, 'Your picks');
   for (const material of [...picked].sort((a, b) => compareStrings(a.title, b.title))) {
-    textLink(group, material.title, () => { context.open.add(material.key); context.refresh(); }).addClass('sd-link-quiet');
+    sideRow(group, material.title, () => { context.open.add(material.key); context.refresh(); });
   }
   for (const selection of loose) {
     const sourceId = asString(selection.source_id);
     const source = sourceId ? context.view.plugin.store.get(sourceId) : null;
     const name = source ? shortTitle(String(source.title ?? sourceId)) : sourceId ?? 'A material';
-    group.createDiv({ cls: 'sd-side-small', text: [name, asString(selection.locator)].filter(Boolean).join(' · ') });
+    group.createDiv({ cls: 'sd-side-small', text: [name, asString(selection.locator)].filter(Boolean).join(', ') });
   }
 }

@@ -57,6 +57,8 @@ export const DEFAULT_SETTINGS = {
   vaultLabel: '',
   showAiRecommendation: true,
   navMoreOpen: false,
+  /** The modules in work, listed under Modules in the sidebar. */
+  navModulesOpen: true,
   learnArea: 'program-bachelors',
   /**
    * Concepts the Atlas has been focused on, most recent first. The screen

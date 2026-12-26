@@ -557,8 +557,8 @@ function modulesLine(graph: AtlasGraph, conceptId: string): string {
   return modules.length ? modules.join(' · ') : 'No module evidence recorded';
 }
 
-/** Focus the inspector heading, or return focus to the originating row. */
-function applyFocus(root: HTMLElement, host: AtlasHost): void {
+/** Focus the inspector heading, or return focus to the originating row. A design calls it once its page is drawn. */
+export function applyFocus(root: HTMLElement, host: AtlasHost): void {
   const focusable = (el: HTMLElement | null | undefined) => {
     if (el && typeof el.focus === 'function') el.focus({ preventScroll: true });
   };
@@ -566,7 +566,7 @@ function applyFocus(root: HTMLElement, host: AtlasHost): void {
     host.focusConceptHeading = false;
     if (!host.focusInspector && !host.restoreFocus) {
       const heading = typeof root.querySelectorAll === 'function'
-        ? Array.from(root.querySelectorAll<HTMLElement>('h2'))
+        ? Array.from(root.querySelectorAll<HTMLElement>('h1, h2'))
           .find((node) => node.getAttribute('data-atlas-focus-heading') === 'true')
         : null;
       if (heading) { focusable(heading); return; }

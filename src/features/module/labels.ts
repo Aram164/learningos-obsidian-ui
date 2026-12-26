@@ -4,11 +4,11 @@
  */
 import type { ProjectionRecord } from '../../contracts/manifest';
 import type { ManifestStore } from '../../manifest-store';
-import { asLabel, asString } from '../../projection/readers';
+import { asLabel, asRecords, asString, asStrings } from '../../projection/readers';
 import { unifiedShortModuleLabel } from '../../labels/module-short';
 import { semesterLabel } from './logistics';
 
-export type Cover = 'wine' | 'teal' | 'ochre' | 'moss' | 'slate' | 'plum' | 'stone';
+export type Cover = 'wine' | 'teal' | 'ochre' | 'moss' | 'slate' | 'plum' | 'stone' | 'rust';
 
 const NAMED_COVERS: Readonly<Record<string, Cover>> = {
   'module-hu-aml': 'wine',
@@ -30,6 +30,30 @@ export function coverOf(module: ProjectionRecord | null | undefined): Cover {
   return ACADEMIC_COVERS[hash % ACADEMIC_COVERS.length] ?? 'wine';
 }
 
+/**
+ * One cloth per shelf of the Library, so a colour says the field wherever a book
+ * from that shelf is met. Presentation only.
+ */
+const SHELF_COVERS: Readonly<Record<string, Cover>> = {
+  'thematic-group-mathematics': 'teal',
+  'thematic-group-optimization': 'moss',
+  'thematic-group-machine-learning': 'wine',
+  'thematic-group-ml-systems': 'plum',
+  'thematic-group-data-systems': 'ochre',
+  'thematic-group-algorithms': 'rust',
+  'thematic-group-software': 'slate',
+  'thematic-group-method-admin': 'stone',
+};
+
+export function shelfCover(groupId: string | null | undefined): Cover {
+  return SHELF_COVERS[groupId ?? ''] ?? 'stone';
+}
+
+/** The cloth of the shelf a source stands on. */
+export function sourceCover(source: ProjectionRecord | null | undefined): Cover {
+  return shelfCover(asStrings(source?.thematic_group_ids)[0]);
+}
+
 /** "AML" from "Angewandtes Maschinelles Lernen (AML)", else the code, else initials. */
 export function moduleShort(module: ProjectionRecord | null | undefined): string {
   const title = asLabel(module);
@@ -49,24 +73,81 @@ export function moduleLongTitle(module: ProjectionRecord | null | undefined): st
 }
 
 export interface UnitLabel {
-  /** "02" for a numbered lecture/chapter/week, null for anything else. */
+  /** "2" for a numbered lecture/chapter/week, null for anything else. */
   readonly number: string | null;
-  /** "Lecture 02" for a lecture, else the short title. */
+  /** "Lecture 2" for a lecture, else the short title. */
   readonly place: string;
   readonly title: string;
 }
 
-/** Split "AML Lecture 02 — k-Nearest Neighbors" into place number and short title. */
+const PLACE = /(?:^|\s)(Lecture|Vorlesung|VL|Chapter|Kapitel|Week|Session)\s+(\d+)\s*[—–:-]\s*(.+)$/i;
+const NUMBERED = /^0*(\d+)\s*[—–-]\s+(.+)$/;
+
+/** Start a title with a capital, but leave a symbol alone: it is "k-Nearest Neighbors". */
+function capital(text: string): string {
+  return /^\p{Ll}\p{L}/u.test(text) ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+}
+
+/** The short name of the module's part a unit belongs to: "SaD" in the combined M2 module. */
+function partShort(unit: ProjectionRecord | null | undefined, module: ProjectionRecord | null | undefined): string {
+  const id = asString(unit?.component_id);
+  return asString(asRecords(module?.components).find((row) => id && row.id === id)?.short_title) ?? '';
+}
+
+/**
+ * Split "AML Lecture 02 — k-Nearest Neighbors" into place number and short title.
+ * "BS 02 - Operating System Basics" says the same with fewer words, and
+ * "Analysis Kapitel 3 — Folgen" says it in German.
+ */
 export function unitLabel(unit: ProjectionRecord | null | undefined, module?: ProjectionRecord | null): UnitLabel {
   const title = asLabel(unit);
-  const lecture = /(?:^|\s)(Lecture|Vorlesung|VL|Chapter|Week)\s+(\d+)\s*[—–:-]\s*(.+)$/i.exec(title);
-  if (lecture?.[1] && lecture[2] && lecture[3]) {
-    return { number: lecture[2], place: `${lecture[1]} ${lecture[2]}`, title: lecture[3] };
+  const placed = PLACE.exec(title);
+  if (placed?.[1] && placed[2] && placed[3]) {
+    const number = String(Number(placed[2]));
+    return { number, place: `${placed[1]} ${number}`, title: capital(placed[3]) };
   }
-  const short = module ? moduleShort(module) : '';
-  const bare = short && title.startsWith(`${short} `) ? title.slice(short.length + 1) : title;
-  const cased = bare.charAt(0).toUpperCase() + bare.slice(1);
-  return { number: null, place: cased.split(/\s*[—–:]\s*/)[0] ?? cased, title: cased };
+  // "Analysis — calibration" names its own part, so nothing is cut before a dash.
+  const short = [module ? moduleShort(module) : '', partShort(unit, module)]
+    .find((name) => name && title.startsWith(`${name} `) && !/^[—–-]/.test(title.slice(name.length + 1))) ?? '';
+  const bare = short ? title.slice(short.length + 1) : title;
+  const numbered = short ? NUMBERED.exec(bare) : null;
+  if (numbered?.[1] && numbered[2]) {
+    return { number: numbered[1], place: `Lecture ${numbered[1]}`, title: capital(numbered[2]) };
+  }
+  const cased = capital(bare).replace(/\s+[—–]\s+/, ': ');
+  return { number: null, place: cased.split(':')[0] ?? cased, title: cased };
+}
+
+/** The kinds of unit a module is made of. A single one, and the name of the list that holds them. */
+export const CONTENTS: Readonly<Record<string, readonly [one: string, many: string]>> = {
+  lecture: ['lecture', 'Lectures'], topic: ['topic', 'Topics'], milestone: ['milestone', 'Milestones'], bridge: ['bridge', 'Bridges'],
+};
+
+/** What some units are, counted: "15 lectures, 8 topics". An exam plan is not one of them. */
+export function contentsWords(units: readonly ProjectionRecord[]): string {
+  const counted = Object.entries(CONTENTS).map(([kind, [noun]]) => [noun, units.filter((unit) => unit.kind === kind).length] as const)
+    .filter(([, count]) => count);
+  // A bridge joins the parts of a module; it is worth a word only where there is nothing else.
+  const said = counted.length > 1 ? counted.filter(([noun]) => noun !== 'bridge') : counted;
+  return said.map(([noun, count]) => `${count} ${noun}${count === 1 ? '' : 's'}`).join(', ');
+}
+
+/** A stage's title without the plan's own running code: "AML.0 — cold calibration" is "Cold calibration". */
+export function stageName(title: string): string {
+  return capital(title.replace(/^[A-Za-z]\w*\.[A-Z]?\d*\s*[—–-]\s+/, ''));
+}
+
+/** "Summer 2026" or "Winter 2026/27", in the words of the semester's own record when there is one. */
+export function moduleSemester(store: Pick<ManifestStore, 'rows'>, module: ProjectionRecord | null | undefined): string {
+  const value = asString(module?.semester);
+  if (!value) return '';
+  const record = store.rows('semesters').find((row) => row.id === `semester-${value}`);
+  return record ? semesterWords(asLabel(record)) : semesterLabel(value).replace(' semester ', ' ');
+}
+
+/** "WiSe 2026/27" as "Winter 2026/27". */
+export function semesterWords(title: string): string {
+  return title.replace(/^WiSe /, 'Winter ').replace(/^SoSe /, 'Summer ');
 }
 
 export function shortSemester(value: string): string {

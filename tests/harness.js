@@ -103,6 +103,9 @@ class El {
     return this;
   }
   addEventListener(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
+  removeEventListener(ev, fn) {
+    if (this.listeners[ev]) this.listeners[ev] = this.listeners[ev].filter((handler) => handler !== fn);
+  }
   fire(ev, extra) {
     const e = Object.assign({ preventDefault() {}, stopPropagation() {} }, extra);
     (this.listeners[ev] || []).forEach((f) => f(e));

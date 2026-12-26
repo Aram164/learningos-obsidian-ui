@@ -64,7 +64,7 @@ export interface PluginStateRestoreResult {
 
 const PREFERENCE_KEYS = [
   'openHomeOnStartup', 'pinHome', 'collapseSidebars', 'collapseNavigatorWhenNarrow',
-  'showAiRecommendation', 'navMoreOpen', 'atlasAdvancedCanvas',
+  'showAiRecommendation', 'navMoreOpen', 'navModulesOpen', 'atlasAdvancedCanvas',
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

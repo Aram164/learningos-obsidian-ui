@@ -50,6 +50,15 @@ export function formatSittingDate(date: string): string {
     : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(parsed);
 }
 
+/** A date the way it is said: "30 September", with its year only when that is not this one. */
+export function spokenDate(date: string, now: Date = new Date()): string {
+  const parsed = new Date(`${date}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return date;
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric', month: 'long', ...(parsed.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  }).format(parsed);
+}
+
 /** One sitting in words: `2. Termin · 30 Sep 2026 · past`. */
 export function sittingText(sitting: ExamSitting): string {
   return [sitting.label, formatSittingDate(sitting.date),

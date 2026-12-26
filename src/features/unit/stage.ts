@@ -454,7 +454,7 @@ export function stageActionFor(stage: StageRecordView): StageAction {
     case 'skipped':
       return { label: 'Revisit stage', status: 'revisit' };
     default:
-      return { label: 'Activate stage', status: 'active' };
+      return { label: 'Mark as started', status: 'active' };
   }
 }
 

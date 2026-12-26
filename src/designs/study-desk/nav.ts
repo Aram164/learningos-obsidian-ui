@@ -1,18 +1,28 @@
 import { icon } from '../../components';
 import { enableButtonGroupKeyboardNavigation } from '../../accessibility/button-group';
 import { mountNavMore, primaryNavItems, renderNavItems } from '../../app/nav-shared';
+import type { ProjectionRecord } from '../../contracts/manifest';
+import { asString } from '../../projection/readers';
 import type { NavScreenHost } from '../screens';
 import { coverOf, moduleName, unitLabel } from './parts';
 import { inProgressUnits } from './study-work';
 import { setUnitMode } from './unit-mode';
 
+/** The courses still in work: what the sidebar lists under Modules. */
+function openCourses(view: NavScreenHost): ProjectionRecord[] {
+  const { store } = view.plugin;
+  return store.ready
+    ? store.openAcademicModules().filter((module) => module.kind === 'academic' && module.is_actionable === true)
+    : [];
+}
+
 /**
- * The one sidebar: search, seven destinations, the Review count, and maintenance
- * under More (Figma component `Desk / Sidebar`, 16:1682).
+ * The one sidebar: the mark, search, the destinations with the open courses under
+ * Modules, the Review count, and maintenance under More.
  *
- * The row is the kit's Sidebar Item measured off the design: 32 px, radius 8,
- * 13 px medium, a 16 px glyph. The kit's SF Symbols are not redistributable, so
- * the glyphs are Obsidian's bundled Lucide set.
+ * Exactly one row is marked: the course the page belongs to while its row is on
+ * show, otherwise the destination. The kit's SF Symbols are not redistributable,
+ * so the glyphs are Obsidian's bundled Lucide set.
  */
 export function renderDeskNav(view: NavScreenHost): void {
   const { plugin } = view;
@@ -20,12 +30,19 @@ export function renderDeskNav(view: NavScreenHost): void {
   root.empty();
   root.addClass('los-root', 'los-app-nav', 'sd-nav');
 
+  const courses = openCourses(view);
+  const course = plugin.activeNav === 'modules' && plugin.settings.navModulesOpen
+    ? courses.find((module) => module.id === plugin.activeModule) ?? null
+    : null;
+
+  const mark = (item: HTMLElement, active: boolean) => {
+    item.toggleClass('is-active', active);
+    item.setAttr('aria-current', active ? 'page' : 'false');
+  };
   const row = (parent: HTMLElement, iconName: string, label: string, key: string, action: () => unknown, count = 0) => {
-    const active = plugin.activeNav === key;
-    const item = parent.createEl('button', {
-      cls: `sd-nav-item is-clickable${active ? ' is-active' : ''}`,
-      attr: { type: 'button', 'aria-current': active ? 'page' : 'false' },
-    });
+    const holder = key === 'modules' ? parent.createDiv({ cls: 'sd-nav-modules' }) : parent;
+    const item = holder.createEl('button', { cls: 'sd-nav-item is-clickable', attr: { type: 'button' } });
+    mark(item, plugin.activeNav === key && !(key === 'modules' && course));
     icon(item.createSpan({ cls: 'sd-nav-glyph' }), iconName);
     item.createSpan({ cls: 'sd-nav-label', text: label });
     if (count) {
@@ -33,8 +50,46 @@ export function renderDeskNav(view: NavScreenHost): void {
       item.setAttr('aria-label', `${label}, ${count} waiting`);
     }
     item.addEventListener('click', () => action());
+    if (key === 'modules' && courses.length) renderCourses(holder, item);
   };
 
+  /** As in a macOS sidebar: the small arrow, or Left and Right on the row, folds the list. */
+  const renderCourses = (holder: HTMLElement, item: HTMLElement) => {
+    const open = plugin.settings.navModulesOpen;
+    holder.toggleClass('is-open', open);
+    item.setAttr('aria-expanded', String(open));
+    const fold = (next: boolean) => {
+      if (next === plugin.settings.navModulesOpen) return;
+      plugin.settings.navModulesOpen = next;
+      plugin.scheduleDraftSave();
+      renderDeskNav(view);
+      root.querySelector?.<HTMLElement>('.sd-nav-modules > .sd-nav-item')?.focus?.();
+    };
+    item.addEventListener('keydown', (event: KeyboardEvent) => {
+      if (event.key === 'ArrowRight') fold(true);
+      if (event.key === 'ArrowLeft') fold(false);
+    });
+    const twist = holder.createEl('button', {
+      cls: 'sd-nav-twist is-clickable',
+      attr: { type: 'button', tabindex: '-1', 'aria-hidden': 'true' },
+    });
+    twist.createSpan({ cls: 'sd-turn' });
+    twist.addEventListener('click', () => fold(!open));
+    if (!open) return;
+    const list = holder.createDiv({ cls: 'sd-nav-children' });
+    for (const module of courses) {
+      const child = list.createEl('button', {
+        cls: 'sd-nav-item sd-nav-shortcut is-clickable',
+        attr: { type: 'button', 'data-cover': coverOf(module) },
+      });
+      mark(child, module === course);
+      child.createSpan({ cls: 'sd-nav-spine' });
+      child.createSpan({ cls: 'sd-nav-label', text: moduleName(module) });
+      child.addEventListener('click', () => plugin.nav.openModule(asString(module.id) ?? ''));
+    }
+  };
+
+  root.createDiv({ cls: 'sd-nav-mark', attr: { 'aria-hidden': 'true' } });
   const search = root.createEl('button', {
     cls: 'sd-nav-search is-clickable',
     attr: { type: 'button', 'aria-label': 'Search LearningOS' },
@@ -51,6 +106,8 @@ export function renderDeskNav(view: NavScreenHost): void {
     primaryNavItems(plugin, {
       icons: { modules: 'folder', garden: 'leaf', review: 'circle-check' },
       openLibrary: () => plugin.nav.openLibraryHome('sources'),
+      // The clean start page, also from a topic that was left open.
+      openAtlas: () => plugin.nav.openAtlasSearch(''),
     }).filter((item) => item.key !== 'learn'),
     row,
   );
@@ -63,7 +120,8 @@ export function renderDeskNav(view: NavScreenHost): void {
     enableButtonGroupKeyboardNavigation(shortcuts, 'vertical');
     for (const { module, unit, unitId, done, total, next } of work) {
       const item = shortcuts.createEl('button', { cls: 'sd-nav-item sd-nav-shortcut', attr: { type: 'button', 'data-cover': coverOf(module) } });
-      const title = `${moduleName(module)} · ${unitLabel(unit, module).title}`;
+      const title = `${moduleName(module)}, ${unitLabel(unit, module).title}`;
+      item.createSpan({ cls: 'sd-nav-spine' });
       item.createSpan({ cls: 'sd-nav-label', text: title, attr: { title } });
       item.createSpan({ cls: 'sd-nav-count', text: `${done}/${total}` });
       item.addEventListener('click', () => {

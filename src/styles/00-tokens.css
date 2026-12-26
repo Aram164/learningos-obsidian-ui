@@ -35,22 +35,22 @@
   --los-h2-size: 17px;
   --los-h3-size: 15px;
 
-  /* ── Light: the Figma foundation palette ── */
-  --los-paper:          #f5eee7;  /* canvas */
-  --los-sidebar:        #ecdfd8;
-  --los-deep:           #e5dfd8;
-  --los-paper-2:        #fffdf9;  /* surface */
-  --los-paper-3:        #faf8f4;  /* subtle hover/inset */
-  --los-ink:            #16130f;
-  --los-ink-soft:       #625a4f;  /* muted text remains 4.5:1 on token washes */
-  --los-ink-faint:      #6c6359;  /* strengthened from Figma muted for 4.5:1 */
-  --los-rule:           #e0d8c9;
-  --los-rule-strong:    #91897d;  /* 3:1 non-text boundary contrast on paper */
-  --los-accent:         #8c1649;  /* brand / decisive action */
+  /* ── Light ── */
+  --los-paper:          #f5efe8;  /* the desk: every page lies on it */
+  --los-sidebar:        #ebe1d9;
+  --los-deep:           #e6dcd3;
+  --los-paper-2:        #fffdf9;  /* a sheet on the desk */
+  --los-paper-3:        #f9f5ef;  /* an inset inside a sheet */
+  --los-ink:            #17130f;
+  --los-ink-soft:       #5c5449;
+  --los-ink-faint:      #6b6257;
+  --los-rule:           #e1d8ca;
+  --los-rule-strong:    #90877b;  /* 3:1 non-text boundary contrast on paper */
+  --los-accent:         #8c1649;  /* the mark: where you are, where to start */
   --los-accent-strong:  #701038;
   --los-accent-soft:    #a32659;
-  --los-accent-wash:    #f4dce7;
-  --los-selected:       #f9e6ef;
+  --los-accent-wash:    #f6e1ea;
+  --los-selected:       #f8e8ef;
   --los-on-accent:      #ffffff;
   --los-success:        #24613e;
   --los-success-strong: #1e4d31;
@@ -61,9 +61,31 @@
   --los-warning:        #77500d;
   --los-warning-strong: #604008;
   --los-warning-wash:   #f8ebce;
-  --los-shadow-soft:    rgba(54, 38, 27, .08);
-  --los-shadow-raised:  0 1px 2px rgba(54, 38, 27, .06), 0 4px 16px rgba(54, 38, 27, .05);
-  --los-shadow-window:  0 2px 8px rgba(54, 38, 27, .08), 0 24px 64px rgba(54, 38, 27, .20);
+  --los-shadow-soft:    rgba(54, 38, 27, .09);
+  --los-shadow-raised:  0 1px 1px rgba(54, 38, 27, .05), 0 8px 22px -8px rgba(54, 38, 27, .16);
+  --los-shadow-window:  0 2px 8px rgba(54, 38, 27, .08), 0 20px 56px -8px rgba(54, 38, 27, .24);
+
+  /* Surfaces a design lays over any of the grounds above. They are veils of
+     ink or of light, so one value reads the same on desk, sheet and card. */
+  --los-hover:          rgba(23, 19, 15, .05);   /* the row under the pointer, the place you are in */
+  --los-control:        rgba(23, 19, 15, .06);   /* a control at rest */
+  --los-control-hover:  rgba(23, 19, 15, .10);
+  --los-control-on:     #ffffff;                 /* the chosen part of a switch */
+  --los-edge:           rgba(23, 19, 15, .09);   /* the hairline a raised thing shows */
+  --los-fill:           #8c1649;                 /* the one main action */
+  --los-fill-strong:    #761039;
+  --los-on-fill:        #ffffff;
+  --los-halo:           rgba(140, 22, 73, .15);
+  --los-peek:           #ffffff;                 /* the card that answers a resting pointer */
+  --los-fold-shade:     rgba(54, 38, 27, .13);   /* the shade in the fold of the open book */
+
+  /* The small drawn objects: slides, books, films, web pages. */
+  --los-object:         #ffffff;
+  --los-object-line:    #b6ab9d;
+  --los-object-bar:     #ded4c7;
+  --los-object-night:   #453d37;
+  --los-object-edge:    rgba(23, 19, 15, .16);
+  --los-foil:           #f3dfc1;                 /* titles and bands on cloth */
 
   /* State hues, warmed to sit on paper. These carry MEANING, so they stay
      distinguishable from the brand accent and from each other — and every
@@ -75,16 +97,17 @@
   --los-st-done:      var(--los-success);
   --los-st-shelve:    var(--los-info);
 
-  /* Spine colours: one per module or Atlas region, and always beside its name.
-     Only a design that draws spines reads them; a scheme that design offers
-     restates them for its own canvas. */
-  --los-cover-wine:   #8c1649;
-  --los-cover-teal:   #1f5f5b;
-  --los-cover-ochre:  #94590f;
-  --los-cover-moss:   #3f5f2c;
-  --los-cover-slate:  #3d4f73;
-  --los-cover-plum:   #6a4a7b;
-  --los-cover-stone:  #6c6359;
+  /* Book cloth. One colour belongs to one field everywhere: its module, its
+     shelf in the Library, the textbooks that come from that shelf. Always
+     beside a name, never the only signal. */
+  --los-cover-wine:   #7d2549;
+  --los-cover-teal:   #1f5a57;
+  --los-cover-ochre:  #8a5b1d;
+  --los-cover-moss:   #4b6236;
+  --los-cover-slate:  #40506f;
+  --los-cover-plum:   #634774;
+  --los-cover-stone:  #5d544c;
+  --los-cover-rust:   #7c3f28;
 
   --los-surface: var(--los-paper-2);
   --los-surface-raised: #ffffff;
@@ -104,52 +127,71 @@
 
 }
 
-/* ── Dark: Figma Study Desk Lamplight (evening) palette ───────────────────────
- * Follows Obsidian's own `.theme-dark` mode (DESIGN.md principle 2, Figma D3
- * `44:3977`). Every token pair meets numeric WCAG 2.2 AA contrast. */
+/* ── Dark: Lamplight ─────────────────────────────────────────────────────────
+ * Follows Obsidian's own `.theme-dark` mode (DESIGN.md principle 2). Every
+ * token pair meets numeric WCAG 2.2 AA contrast. A filled thing is the same
+ * deep wine as in daylight; the rose is only for marks and small text. */
 .theme-dark .los-root {
-  --los-paper:          #1a1411;
-  --los-sidebar:        #110d0b;
-  --los-deep:           #110d0b;
-  --los-paper-2:        #241c18;
-  --los-paper-3:        #2b221d;
-  --los-surface-raised: #2e241f;
-  --los-ink:            #f4eadf;
-  --los-ink-soft:       #cdbfb0;
-  --los-ink-faint:      #b5a696;
-  --los-rule:           #3a2f29;
-  --los-rule-strong:    #85766a;
-  --los-accent:         #ef9dbd;
-  --los-accent-strong:  #f6b8d0;
-  --los-accent-soft:    #e182a8;
-  --los-accent-wash:    #3a1e2b;
-  --los-selected:       #341b26;
+  --los-paper:          #1a1614;
+  --los-sidebar:        #110e0c;
+  --los-deep:           #110e0c;
+  --los-paper-2:        #231e1b;
+  --los-paper-3:        #2a2421;
+  --los-surface-raised: #2e2824;
+  --los-ink:            #f4ece3;
+  --los-ink-soft:       #cfc3b6;
+  --los-ink-faint:      #b2a598;
+  --los-rule:           #3a322d;
+  --los-rule-strong:    #857970;
+  --los-accent:         #eca1bb;
+  --los-accent-strong:  #f4bccf;
+  --los-accent-soft:    #dd86a6;
+  --los-accent-wash:    #361f29;
+  --los-selected:       #31202a;
   --los-on-accent:      #23101a;
   --los-success:        #8fd3a8;
   --los-success-strong: #a6e0bc;
   --los-success-wash:   #193022;
-  --los-info:           #93bee8;
-  --los-info-strong:    #aed0f2;
-  --los-info-wash:      #192a3d;
-  --los-warning:        #eec27a;
-  --los-warning-strong: #f5d298;
-  --los-warning-wash:   #3b2e15;
-  --los-shadow-soft:    rgba(8, 5, 3, .36);
-  --los-shadow-raised:  0 1px 2px rgba(8, 5, 3, .32), 0 4px 16px rgba(8, 5, 3, .28);
-  --los-shadow-window:  0 2px 8px rgba(8, 5, 3, .40), 0 24px 64px rgba(8, 5, 3, .55);
+  --los-info:           #9ac1e8;
+  --los-info-strong:    #b3d2f2;
+  --los-info-wash:      #1b2a3b;
+  --los-warning:        #ecc27c;
+  --los-warning-strong: #f3d199;
+  --los-warning-wash:   #382c16;
+  --los-shadow-soft:    rgba(6, 4, 3, .36);
+  --los-shadow-raised:  0 1px 1px rgba(6, 4, 3, .24), 0 8px 24px -6px rgba(6, 4, 3, .38);
+  --los-shadow-window:  0 2px 8px rgba(6, 4, 3, .36), 0 24px 64px -8px rgba(6, 4, 3, .62);
+  --los-hover:          rgba(255, 246, 236, .06);
+  --los-control:        rgba(255, 246, 236, .08);
+  --los-control-hover:  rgba(255, 246, 236, .13);
+  --los-control-on:     #4a423d;
+  --los-edge:           rgba(255, 246, 236, .09);
+  --los-fill:           #9c3659;
+  --los-fill-strong:    #ae4168;
+  --los-on-fill:        #fff6f9;
+  --los-halo:           rgba(236, 161, 187, .20);
+  --los-peek:           #38312c;
+  --los-fold-shade:     rgba(6, 4, 3, .42);
+  --los-object:         #ece5da;
+  --los-object-line:    #a59a8d;
+  --los-object-bar:     #cdc3b6;
+  --los-object-night:   #3a332e;
+  --los-object-edge:    rgba(6, 4, 3, .40);
+  --los-foil:           #f3dfc1;
   --los-st-active:      var(--los-success);
   --los-st-ready:       var(--los-accent);
   --los-st-attention:   var(--los-warning);
   --los-st-paused:      #dec07f;
   --los-st-done:        var(--los-success);
   --los-st-shelve:      var(--los-info);
-  --los-cover-wine:     #ef9dbd;
-  --los-cover-teal:     #86d0c9;
-  --los-cover-ochre:    #e8b56c;
-  --los-cover-moss:     #9cc986;
-  --los-cover-slate:    #9cb3dc;
-  --los-cover-plum:     #c8a3de;
-  --los-cover-stone:    #b8aba0;
+  --los-cover-wine:     #7d2549;
+  --los-cover-teal:     #1f5a57;
+  --los-cover-ochre:    #8a5b1d;
+  --los-cover-moss:     #4b6236;
+  --los-cover-slate:    #40506f;
+  --los-cover-plum:     #634774;
+  --los-cover-stone:    #5d544c;
+  --los-cover-rust:     #7c3f28;
 
   --los-color-scheme: dark;
 

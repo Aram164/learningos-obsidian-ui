@@ -150,7 +150,7 @@ interface RouterHost {
    * rather than calling `saveData` on its own.
    */
   persistSettings(): Promise<void>;
-  setActiveNav(nav: string): void;
+  setActiveNav(nav: string, route?: ApplicationRouteV1): void;
   /** Absent on narrow test hosts; when present, false retires queued work. */
   isLifecycleActive?(): boolean;
 }
@@ -759,7 +759,7 @@ export class ApplicationRouter {
     let hostFailure: { error: unknown } | null = null;
     let adopted = false;
     try {
-      this.plugin.setActiveNav(descriptor.nav);
+      this.plugin.setActiveNav(descriptor.nav, route);
       options.preparePane?.(leaf);
       try {
         await leaf.setViewState({ type: descriptor.type, active: true, state: descriptor.state });
@@ -792,7 +792,7 @@ export class ApplicationRouter {
       this.navigation.current = prior;
       if (!pane && this.leafAttached(leaf)) leaf.detach?.();
       if (this.isActive()) {
-        this.plugin.setActiveNav(this.descriptor(prior).nav);
+        this.plugin.setActiveNav(this.descriptor(prior).nav, prior);
       }
       if (hostFailure && stillOwned) throw hostFailure.error;
       return;

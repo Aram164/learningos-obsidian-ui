@@ -919,9 +919,9 @@ module.exports = async function run() {
     check('opening a pending stage from the rail writes nothing',
       calls.envelopes.length === before);
     check('a pending stage offers Activate, not Complete',
-      view.contentEl.findText('los-btn', 'Activate stage') !== null
+      view.contentEl.findText('los-btn', 'Mark as started') !== null
       && view.contentEl.findText('los-btn', 'Complete stage') === null);
-    view.contentEl.findText('los-btn', 'Activate stage')?.fire('click');
+    view.contentEl.findText('los-btn', 'Mark as started')?.fire('click');
     await waitFor(() => calls.envelope('stage.progress.update') && !plugin.gateway.isBusy);
     const sent = calls.envelopes.slice(before);
     check('activation sends one guarded stage.progress.update for the exact stage',
@@ -957,10 +957,10 @@ module.exports = async function run() {
     await plugin.nav.openUnit('unit-fixture-sad-l04', 'stage-fixture-self-test');
     const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
     check('Classic offers Activate for a pending stage and no Complete',
-      view.contentEl.findText('los-btn', 'Activate stage') !== null
+      view.contentEl.findText('los-btn', 'Mark as started') !== null
       && view.contentEl.findText('los-btn', 'Complete stage') === null);
     const before = calls.envelopes.length;
-    view.contentEl.findText('los-btn', 'Activate stage')?.fire('click');
+    view.contentEl.findText('los-btn', 'Mark as started')?.fire('click');
     await waitFor(() => calls.envelope('stage.progress.update') && !plugin.gateway.isBusy);
     check('Classic activation sends one activation envelope',
       calls.envelopes.length === before + 1

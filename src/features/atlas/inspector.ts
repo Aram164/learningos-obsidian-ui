@@ -170,7 +170,7 @@ function section(parent: HTMLElement, title: string): HTMLElement {
  * thing to read, never as a definition (UI audit ATL-06): definitions are
  * authored content with evidence, and the interface does not write them.
  */
-function bestReference(notes: readonly ProjectionRecord[], label: string): ProjectionRecord | null {
+export function bestReference(notes: readonly ProjectionRecord[], label: string): ProjectionRecord | null {
   const references = notes.filter((note) => projectedString(note.role) === 'reference');
   const wanted = foldCase(label);
   return references.find((note) => foldCase(projectedLabel(note)).includes(wanted))
@@ -612,6 +612,14 @@ function renderPathSection(
  * The relation inspector
  * ---------------------------------------------------------------------- */
 
+/** What the state of a connection's evidence means to the person reading it. */
+const EVIDENCE_WORDS: Readonly<Record<AtlasEdge['evidenceState'], string>> = {
+  verified: 'Quoted from a source, and checked',
+  missing: 'No quote from a source yet',
+  stale: 'The quoted source has changed since',
+  disputed: 'Disputed',
+};
+
 function renderRelationActionForm(
   parent: HTMLElement,
   host: AtlasHost,
@@ -727,18 +735,17 @@ function renderRelationInspector(
   fact('Context', edge.context ?? 'No context recorded. The schema permits that, and nothing is invented to fill it.');
   // The Atlas is agent-run (ADR-024 amendment): Aram reviews the keeper's
   // relations after the fact, so who added each one has to be visible.
-  fact('Added by', edge.origin === 'aram' ? 'You, in the app' : 'agent');
+  fact('Added by', edge.origin === 'aram' ? 'You, in the app' : 'The agent');
   const scopes = new Set([
     ...modulesFor(graph, edge.from).map((module) => module.label),
     ...modulesFor(graph, edge.to).map((module) => module.label),
   ]);
-  fact('Affected scopes', scopes.size ? [...scopes].join(' · ') : 'No module evidence recorded for either endpoint');
+  fact('Modules', scopes.size ? [...scopes].join(', ') : 'No module teaches either of them yet');
   fact('Status', edge.status === 'active'
     ? 'active'
     : `${edge.status}${edge.statusReason ? ` — ${edge.statusReason}` : ''}`);
   if (edge.pinned) fact('Pinned', 'Only an exact unpin is accepted');
-  fact('Evidence', edge.evidenceDisputed
-    ? 'disputed' : edge.evidenceState);
+  fact('Evidence', EVIDENCE_WORDS[edge.evidenceDisputed ? 'disputed' : edge.evidenceState]);
 
   if (edge.evidence.length) {
     const bindings = panel.createDiv({ cls: 'los-atlas-bindings' });

@@ -1,6 +1,6 @@
-import { button, disclosure, empty, filterTabs } from '../../components';
+import { button, disclosure, empty } from '../../components';
 import type { GardenScreenHost } from '../screens';
-import { deskHead, deskPage, sideGroup, textLink } from './parts';
+import { deskHead, deskPage, deskTabs, sideGroup, textLink } from './parts';
 
 const GARDEN_FILTERS = [
   ['all', 'All'],
@@ -19,7 +19,19 @@ export function renderDeskGarden(view: GardenScreenHost): boolean {
   const { plugin } = view;
   const { store, nav } = plugin;
   const root = deskPage(view.contentEl, 'garden', store);
-  deskHead(root, [{ label: 'Garden' }], view);
+  const entries = store.gardenEntries();
+  deskHead(root, [{ label: 'Garden' }], view, (slot) => deskTabs(
+    slot, root,
+    'Garden filters',
+    GARDEN_FILTERS,
+    view.filter,
+    (value) => view.setFilter(value),
+    (value) => (
+      value === 'all'
+        ? entries.length
+        : entries.filter((entry) => String(entry.state || 'seed') === value).length
+    ),
+  ));
 
   const head = root.createDiv({ cls: 'sd-title-copy' });
   head.createEl('h1', { cls: 'sd-title', text: 'Garden' });
@@ -33,20 +45,6 @@ export function renderDeskGarden(view: GardenScreenHost): boolean {
   const side = layout.createDiv({ cls: 'sd-side sd-garden-side' });
 
   view.renderComposer(main);
-
-  const entries = store.gardenEntries();
-  filterTabs(
-    main,
-    'Garden filters',
-    GARDEN_FILTERS,
-    view.filter,
-    (value) => view.setFilter(value),
-    (value) => (
-      value === 'all'
-        ? entries.length
-        : entries.filter((entry) => String(entry.state || 'seed') === value).length
-    ),
-  );
 
   const listHead = main.createDiv({ cls: 'sd-section-head' });
   listHead.createEl('h2', { cls: 'sd-heading', text: 'Growing ideas' });

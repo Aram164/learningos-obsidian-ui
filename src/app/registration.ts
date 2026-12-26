@@ -17,6 +17,8 @@ import {
   VIEW_SHELVING,
   VIEW_UNIT,
 } from '../constants';
+import type { ApplicationRouteV1 } from '../contracts/route-v1';
+import { moduleOfRoute } from './active-place';
 import type { AppSurface } from './surface';
 import { clearPalette } from './palette';
 import { applyInterfaceDesign, clearInterfaceDesign } from './interface-design';
@@ -61,7 +63,8 @@ export const APPLICATION_VIEW_TYPES = [
 
 type ApplicationPlugin = Plugin & AppSurface & {
   readonly activeNav: string;
-  setActiveNav(key: string): void;
+  readonly activeModule: string | null;
+  setActiveNav(key: string, route?: ApplicationRouteV1): void;
   isLifecycleActive(): boolean;
   requestManifestRefresh(options?: { ifChanged?: boolean }): void;
 };
@@ -101,7 +104,9 @@ export function registerApplication(plugin: ApplicationPlugin): void {
       || !APPLICATION_VIEW_TYPES.some((type) => type === state.type)) return;
     const route = plugin.router.fromLegacy(state);
     const nav = plugin.router.descriptor(route).nav;
-    if (nav !== plugin.activeNav) plugin.setActiveNav(nav);
+    if (nav !== plugin.activeNav || moduleOfRoute(plugin.store, route) !== plugin.activeModule) {
+      plugin.setActiveNav(nav, route);
+    }
   }));
 
   for (const event of ['create', 'modify', 'delete'] as const) {

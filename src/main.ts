@@ -9,6 +9,7 @@ import * as nodePath from 'node:path';
 
 import { APPLICATION_VIEW_TYPES, detachApplication, registerApplication } from './app/registration';
 import { BASE_VIEWS_DESIGN_ID, normalizeInterfaceDesign } from './app/interface-design';
+import { moduleOfRoute } from './app/active-place';
 import { AppNavigator } from './app/navigator';
 import { ApplicationRouter } from './app/router';
 import { UnitNoteModal } from './app/unit-note-modal';
@@ -58,6 +59,7 @@ import {
   type StartupIntegrityKind,
 } from './application/gateway-recovery';
 import type { AppSurface, LearningOSSettings } from './app/surface';
+import type { ApplicationRouteV1 } from './contracts/route-v1';
 import {
   GatewayError,
   asSessionReview,
@@ -240,6 +242,8 @@ export class LearningOSUI extends Plugin implements AppSurface {
   declare materials: MaterialTree;
   declare settings: LearningOSSettings;
   declare activeNav: string;
+  /** The route behind `activeNav`, so the sidebar can mark the module it is in. */
+  private activeRoute: ApplicationRouteV1 | null = null;
   declare recovery: SettingsGatewayRecoveryStore;
   declare abilityHorizon: AbilityHorizon;
   /** Shelving ticks for this load only: a restart is the honest boundary. */
@@ -1897,9 +1901,15 @@ export class LearningOSUI extends Plugin implements AppSurface {
 
   /** The active destination is a display fact, so the Navigator is the only
    *  thing it redraws — never the working view the learner is reading. */
-  setActiveNav(key: string): void {
+  setActiveNav(key: string, route: ApplicationRouteV1 | null = null): void {
     this.activeNav = key;
+    this.activeRoute = route;
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_NAV)) leaf.view?.render?.();
+  }
+
+  /** The module the place on screen belongs to, or null outside a module. */
+  get activeModule(): string | null {
+    return moduleOfRoute(this.store, this.activeRoute);
   }
 
   /**

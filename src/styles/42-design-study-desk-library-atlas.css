@@ -1,0 +1,493 @@
+/* Study Desk, the shelves and the map: a concept, the Atlas, its notes, the
+ * Library, the Garden, Review and the capture desk. The foundation is in 40,
+ * the course pages are in 41. */
+body.los-ui-study-desk {
+  /* ── One concept ─────────────────────────────────────────────────────────
+   * What it is, where it sits, where it is studied, how it is practised. */
+  .sd-atlas-concept-side { padding-block-start: 14px; }
+  .sd-atlas-def-card { margin-block-start: -9px; padding-inline: var(--sd-inset); }
+  .sd-atlas-def-card.is-compact { margin-block-start: -6px; }
+  .sd-plan-main > :is(.sd-related-ideas, .sd-atlas-study, .sd-atlas-practice, .sd-atlas-abilities) { margin-block-start: 14px; }
+  :is(.sd-related-ideas, .sd-atlas-study, .sd-atlas-practice, .sd-atlas-abilities) > .sd-heading { padding: 0 var(--sd-inset) 4px; }
+  .sd-atlas-study > .sd-quiet { padding-inline: var(--sd-inset); }
+  .los-root :is(.sd-atlas-sem-row, .sd-atlas-study-row, .sd-atlas-practice-row, .sd-atlas-ability-row) { padding-block: 9px; }
+
+  /* The reader's own mark. It is a quiet control until it says something. */
+  .los-root .sd-understood {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: var(--sd-control);
+    margin-block-end: 5px;
+    padding: 0 var(--sd-inset);
+    border: 0;
+    border-radius: 99px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink-soft);
+    font-size: 13px;
+    line-height: 18px;
+    transition: background-color var(--sd-quick), color var(--sd-quick);
+  }
+  .los-root .sd-understood:hover { background: var(--los-control); color: var(--los-ink); }
+  .sd-understood-check {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.25px var(--los-rule-strong);
+    transition: background-color var(--sd-quick), box-shadow var(--sd-quick);
+  }
+  .sd-understood-check svg { width: 11px; height: 11px; stroke-width: 3; opacity: 0; scale: .5; transition: opacity var(--sd-quick), scale var(--sd-quick) var(--sd-ease); }
+  .sd-understood[aria-pressed="true"] .sd-understood-check { background: var(--los-success-wash); box-shadow: none; color: var(--los-success); }
+  .sd-understood[aria-pressed="true"] .sd-understood-check svg { opacity: 1; scale: 1; }
+
+  /* ── Where it sits ───────────────────────────────────────────────────────
+   * Before on the left, after on the right, the concept itself in the middle. */
+  .sd-atlas-sits { display: flex; flex-direction: column; gap: 14px; }
+  .sd-atlas-hood.is-empty { padding-inline: var(--sd-inset); }
+  .sd-sheet.sd-atlas-hood { gap: 14px; padding: 17px 20px 20px; }
+  .sd-atlas-hood-map {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    column-gap: 52px;
+  }
+  .sd-atlas-hood-col { display: flex; flex-direction: column; min-width: 0; gap: 12px; }
+  .sd-atlas-hood-col.is-center { justify-content: center; padding-block-start: 30px; }
+  .los-root .sd-atlas-hood-label { margin: 0; color: var(--los-ink-soft); font-family: var(--sd-sans); font-size: 13px; font-weight: 600; line-height: 18px; letter-spacing: 0; }
+  .sd-atlas-hood-cards { display: flex; flex: 1 1 auto; flex-direction: column; justify-content: center; gap: 12px; }
+  .sd-atlas-center-card {
+    max-width: 150px;
+    padding: 10px 16px;
+    border-radius: 12px;
+    background: var(--los-fill);
+    box-shadow: inset 0 .5px 0 color-mix(in srgb, var(--los-on-fill) 24%, transparent), var(--los-shadow-raised);
+    color: var(--los-on-fill);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    text-align: center;
+    text-wrap: balance;
+  }
+  .sd-atlas-rel-card {
+    position: relative;
+    border-radius: 12px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--sd-card-lift);
+    transition: background-color var(--sd-quick);
+  }
+  .sd-atlas-rel-card:has(> .sd-atlas-rel-jump:hover) { background: color-mix(in srgb, var(--los-surface-raised) 92%, var(--los-ink)); }
+  .sd-atlas-rel-card.is-selected { box-shadow: var(--sd-card-lift), 0 0 0 1.5px var(--los-ink-soft); }
+  .los-root .sd-atlas-rel-jump {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 12px 15px 13px;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+  }
+  .sd-atlas-rel-jump strong { font-weight: 500; }
+  .sd-atlas-rel-why { color: var(--los-ink-soft); font-size: 12px; line-height: 16px; }
+  .sd-atlas-rel-warning { color: var(--los-warning); font-size: 12px; font-weight: 500; line-height: 16px; }
+
+  /* The details of a connection wait in the corner until the card is touched. */
+  .los-root .sd-tool.sd-atlas-rel-inspect { background: none; color: var(--los-ink-soft); opacity: 0; transition: opacity var(--sd-quick), background-color var(--sd-quick), color var(--sd-quick); }
+  .los-root .sd-tool.sd-atlas-rel-inspect:hover { background: var(--los-control-hover); color: var(--los-ink); }
+  :is(.sd-atlas-rel-card, .sd-atlas-sem-item):is(:hover, :focus-within, .is-selected) .sd-atlas-rel-inspect { opacity: 1; }
+  @media (hover: none) { .los-root .sd-tool.sd-atlas-rel-inspect { opacity: 1; } }
+  .sd-atlas-rel-card > .sd-atlas-rel-inspect { position: absolute; top: 5px; right: 5px; }
+  .sd-atlas-rel-card:is(:hover, :focus-within, .is-selected) .sd-atlas-rel-jump strong { padding-inline-end: 16px; }
+
+  .sd-concept-arrows {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    pointer-events: none;
+    stroke: color-mix(in srgb, var(--los-ink-soft) 58%, transparent);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.75px;
+  }
+
+  /* More of the map, on request: the ring behind it, and the whole way to it. */
+  .sd-atlas-hood-tools { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+  .los-root .sd-atlas-hood-toggle,
+  .los-root .sd-atlas-hood-toggle:hover {
+    gap: 7px;
+    min-height: 24px;
+    padding: 0 2px 0 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--los-ink-soft);
+  }
+  .los-root .sd-atlas-hood-toggle:hover { color: var(--los-ink); }
+  .sd-atlas-hood-toggle::before {
+    content: "";
+    flex: none;
+    width: 12px;
+    height: 12px;
+    background: currentColor;
+    mask: var(--sd-chevron) center / contain no-repeat;
+    transition: rotate var(--sd-quick) var(--sd-ease);
+  }
+  .sd-atlas-hood-toggle[aria-expanded="true"]::before { rotate: 90deg; }
+  .sd-atlas-far { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 40px; }
+  .sd-atlas-far-side { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .sd-atlas-far-side:only-child { grid-column: 1 / -1; }
+  .sd-atlas-path-box { display: flex; flex-direction: column; gap: 8px; }
+  .sd-atlas-sits > .sd-atlas-path-box { padding-inline: var(--sd-inset); }
+  .los-root .sd-path { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+  .sd-path-step { position: relative; display: flex; align-items: flex-start; gap: 12px; padding-block: 5px; }
+  .sd-path-step:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 32px;
+    bottom: -4px;
+    left: 11px;
+    width: 1.5px;
+    background: color-mix(in srgb, var(--los-ink-soft) 38%, transparent);
+  }
+  .sd-path-number {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--los-ink-soft) 62%, transparent);
+    color: var(--los-ink-soft);
+    font-size: 11.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .sd-path-step.is-here > .sd-path-number { background: var(--los-fill); box-shadow: 0 0 0 3px var(--los-halo); color: var(--los-on-fill); }
+  .los-root .sd-path-words {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    min-width: 0;
+    min-height: 0;
+    padding: 3px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+    text-align: left;
+    white-space: normal;
+  }
+  .los-root button.sd-path-words:hover { background: var(--los-hover); }
+  .sd-path-words strong { font-weight: 500; }
+
+  /* Names in a line of prose, each of them a way in. */
+  .sd-concept-chips { color: var(--los-ink-soft); font-size: 13px; line-height: 22px; text-wrap: pretty; }
+  .los-root .sd-concept-chip,
+  .los-root .sd-concept-chip:hover {
+    padding-block: 3px;
+    border-radius: 4px;
+    color: var(--los-ink-soft);
+    font-weight: 400;
+    text-decoration: none;
+    cursor: pointer;
+    transition: color var(--sd-quick);
+  }
+  .los-root .sd-concept-chip:hover { color: var(--los-ink); }
+  .sd-concept-chip:not(:last-child)::after { content: "; "; }
+  .los-root .los-btn.sd-concept-chip-more,
+  .los-root .los-btn.sd-concept-chip-more:hover {
+    display: inline;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--los-ink-faint);
+    font-weight: 400;
+    line-height: inherit;
+    vertical-align: baseline;
+  }
+  .los-root .los-btn.sd-concept-chip-more:hover { color: var(--los-ink); }
+  .sd-atlas-tray > .los-disclosure-body, .sd-atlas-tray .los-disclosure-body { display: flex; flex-direction: column; gap: 6px; }
+
+  /* ── Related ideas ────────────────────────────────────────────────────── */
+  .sd-atlas-sem-item { position: relative; }
+  .sd-atlas-sem-item.is-selected { border-radius: 10px; background: var(--los-control); }
+  .sd-atlas-sem-tools { position: absolute; top: 50%; right: 32px; display: flex; translate: 0 -50%; }
+  .sd-atlas-sem-item .sd-row-facts { padding-inline-end: 34px; }
+
+  /* ── Practice: a sheet, and its questions beside it on request ─────────── */
+  .sd-atlas-practice-note { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; }
+  .sd-atlas-practice-note > .los-btn { grid-area: 1 / 2; margin-inline-end: var(--sd-inset); }
+  .sd-atlas-practice-note > .los-atlas-practice-results { grid-column: 1 / -1; }
+
+  /* ── The record of a concept or of one connection ────────────────────────
+   * The same panel the Atlas has always had, set as a page of a register: plain
+   * rows, a term and its value, quotes in the reading face. */
+  :is(.sd-plan-main, .sd-atlas-browse) > .sd-fold { margin-inline-start: var(--sd-inset); }
+  .sd-side > .sd-fold { margin-inline-start: 8px; }
+  .sd-plan-main > .sd-atlas-tray { margin-block-start: 8px; }
+  .sd-plan-main > .sd-fold + .sd-fold { margin-block-start: -10px; }
+  .sd-atlas-record .los-disclosure-body { padding-block-start: 10px; }
+  .los-root .los-atlas-inspector { display: flex; flex-direction: column; gap: 12px; padding: 0; border: 0; border-radius: 0; background: none; }
+  .los-root .los-atlas-inspector > h2 { margin: 0; font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; letter-spacing: 0; }
+  .los-root .los-atlas-inspector .los-micro { color: var(--los-ink-soft); font-size: 12px; line-height: 17px; }
+  .los-root .los-atlas-inspector :is(.los-atlas-group-head, .los-atlas-kicker) { margin-block: 4px 0; font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .los-root .los-atlas-section-title { margin: 0; color: var(--los-ink); font-family: var(--sd-sans); font-size: 13px; font-weight: 600; line-height: 18px; letter-spacing: 0; }
+  .los-root .los-atlas-inspector-section { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; border: 0; }
+  .los-root .los-atlas-inspector-section + .los-atlas-inspector-section { margin-block-start: 6px; }
+  .los-root .los-atlas-absence { padding: 0; border: 0; border-radius: 0; background: none; color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .los-root .los-atlas-connections { display: flex; flex-direction: column; gap: 0; margin-inline: calc(0px - var(--sd-inset)); }
+  .los-root button.los-atlas-connection,
+  .los-root .los-atlas-inspector .los-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 7px var(--sd-inset);
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    box-shadow: none;
+    text-align: left;
+    white-space: normal;
+  }
+  .los-root :is(button.los-atlas-connection, .los-atlas-inspector .los-item):hover { background: var(--los-hover); }
+  .los-root .los-atlas-connection.is-selected { background: var(--los-control); outline: 0; }
+  .los-root .los-atlas-inspector .los-item { margin-inline: calc(0px - var(--sd-inset)); width: calc(100% + 2 * var(--sd-inset)); }
+  .los-root :is(.los-atlas-connection-title, .los-atlas-inspector .los-item-title) { font-size: 13px; font-weight: 500; line-height: 18px; }
+  .los-root .los-atlas-connection-context { color: var(--los-ink-soft); font-size: 13px; font-style: normal; line-height: 18px; }
+  .los-root .los-atlas-connection .los-micro { order: 3; color: var(--los-ink-faint); }
+  .los-root .los-atlas-inspector .los-badge { padding: 1px 7px; border: 0; border-radius: 6px; background: var(--los-control); color: var(--los-ink-soft); font-size: 11.5px; font-weight: 500; line-height: 16px; letter-spacing: 0; text-transform: none; }
+  .los-root .los-atlas-inspector > .los-badge { align-self: flex-start; margin-block-start: -4px; }
+  .los-root .los-atlas-provenance-row { grid-template-columns: minmax(0, 1fr) auto; gap: 1px 16px; padding: 6px 0; border: 0; border-radius: 0; background: none; }
+  .los-root .los-atlas-provenance-row > .los-btn { grid-area: 1 / 2 / span 2; }
+  .los-root .los-atlas-evidence { gap: 0; margin: 0; padding: 4px 0 0; border: 0; }
+  .los-root .los-atlas-evidence-unit-title { padding-block: 4px 0; color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .los-root .los-atlas-evidence-module { font-weight: 500; }
+
+  /* Facts: a quiet term, then its value. No boxes. */
+  .los-root .los-atlas-facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .los-root .los-atlas-fact { display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: baseline; gap: 2px 14px; padding: 0; border: 0; border-radius: 0; background: none; }
+  .los-root .los-atlas-inspector .los-atlas-fact > .los-micro { color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .los-root .los-atlas-fact-value { font-size: 13px; font-weight: 400; line-height: 18px; overflow-wrap: anywhere; }
+  .los-root .los-atlas-fact > .los-btn { justify-self: start; min-height: 0; padding: 0; border-radius: 4px; background: none; text-align: left; text-decoration: underline; text-decoration-color: var(--los-rule-strong); text-decoration-thickness: .5px; text-underline-offset: 3px; }
+  .los-root .los-atlas-fact > .los-btn:hover { text-decoration-color: currentColor; }
+  .los-root .los-atlas-fact > .los-atlas-endpoint-deprecated { grid-column: 2; }
+  .los-root .los-atlas-bindings { gap: 10px; margin: 2px 0 0; }
+  .los-root .los-atlas-binding { justify-items: start; gap: 4px; padding-inline-start: 14px; border-inline-start: 2px solid var(--los-rule); }
+  .los-root .los-atlas-binding-quote { font-family: var(--sd-serif); font-size: 15px; font-style: normal; line-height: 22px; text-wrap: pretty; }
+  .los-root .los-atlas-relation-actions { gap: 8px; margin: 4px 0 0; padding: 0; border: 0; }
+  .los-root .los-atlas-relation-actions > .los-atlas-reject-reason { flex: 0 1 220px; width: auto; }
+  .los-root :is(.los-atlas-questions, .los-atlas-question-list) { gap: 4px; margin: 0; padding: 0; border: 0; background: none; }
+
+  /* On the concept page the fold leaves out what the page above has already said. */
+  .sd-atlas-record .los-atlas-inspector > :is(.los-micro:first-child, h2, .los-atlas-understood),
+  .sd-atlas-record .los-atlas-inspector-section:is([data-atlas-section="path"], [data-atlas-section="practice"]),
+  .sd-atlas-record [data-atlas-section="sources"] > :is(.los-atlas-group-head:has(+ .los-atlas-evidence), .los-atlas-evidence, .los-item),
+  .sd-atlas-record [data-atlas-section="sources"] > .los-atlas-group-head:has(+ .los-item) { display: none; }
+  .sd-atlas-connection { position: relative; gap: 12px; padding: 18px 20px 20px; }
+  .sd-atlas-connection .los-atlas-inspector > h2 { padding-inline-end: 36px; }
+  /* The sentence already says which two concepts it joins, and how. */
+  .sd-atlas-connection .los-atlas-inspector > .los-micro:first-child,
+  .sd-atlas-connection .los-atlas-fact:nth-child(-n + 3) { display: none; }
+  /* Its close button, where a sheet has one. */
+  .los-root .sd-atlas-connection .los-atlas-inspector > .los-btn:last-child {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    width: var(--sd-control);
+    height: var(--sd-control);
+    min-height: 0;
+    padding: 0;
+    font-size: 0;
+  }
+  .sd-atlas-connection .los-atlas-inspector > .los-btn:last-child::before { content: ""; position: absolute; inset: 0; width: 14px; height: 14px; margin: auto; background: var(--los-ink-soft); mask: var(--sd-cross) center / contain no-repeat; }
+
+  .sd-atlas-record-tools { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-block-start: 20px; }
+  .sd-atlas-filtered-results { align-self: stretch; }
+  .sd-atlas-filtered-results:empty { display: none; }
+  .los-root .los-atlas-filters { align-items: flex-end; gap: 8px 12px; }
+  .los-root .los-atlas-filter { gap: 3px; }
+  .los-root .los-atlas-filter > .los-micro { color: var(--los-ink-soft); font-size: 12px; line-height: 16px; }
+  .los-root select.los-atlas-filter-select { min-height: var(--sd-control); }
+  .los-root .los-atlas-filters > .los-btn { padding-block: 5px; }
+  .los-root .los-atlas-filters > .los-btn:disabled { display: none; }
+  .los-root .los-atlas-match-count { margin: 0 0 4px; color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+
+  /* The editor of a connection: one sentence, built from its two ends. */
+  .los-root .los-atlas-editor { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px 20px; border: 0; border-radius: 16px; background: var(--los-paper-2); box-shadow: var(--sd-sheet-lift); }
+  .los-root .los-atlas-editor .los-atlas-kicker { color: var(--los-ink); font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; letter-spacing: 0; text-transform: none; }
+  .los-root .los-atlas-editor .los-micro { color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .los-root .los-atlas-editor-preview { padding: 12px 14px; border: 0; border-radius: 12px; background: var(--los-control); }
+  .los-root .los-atlas-editor-sentence { font-family: var(--sd-serif); font-size: 17px; font-weight: 400; line-height: 24px; }
+  .los-root .los-atlas-editor-field { gap: 4px; }
+  .los-root .los-atlas-editor-typegroup { gap: 6px; }
+  .los-root .los-atlas-editor-type.is-active { border: 0; background: var(--los-control-on); box-shadow: inset 0 .5px 0 var(--los-edge), 0 1px 2px var(--los-shadow-soft); color: var(--los-ink); }
+
+  /* ── The Atlas by topic ──────────────────────────────────────────────────
+   * One sheet for each field. A topic is its name and the names in it. */
+  .sd-page-tools > .los-filter-tabs { flex: none; margin-inline-start: auto; }
+  .sd-atlas-browse, .sd-atlas-search-results, .sd-part-list { display: flex; flex-direction: column; min-width: 0; gap: 16px; }
+  :is(.sd-atlas-browse, .sd-atlas-contents)[hidden], :is(.sd-atlas-search-results, .sd-atlas-contents):empty { display: none; }
+  .sd-atlas-home-side { padding-block-start: 2px; }
+  .sd-sheet:is(.sd-atlas-topic-group, .sd-atlas-check) { gap: 14px; padding: 18px 20px 22px; }
+  .sd-atlas-topic-group > .sd-section-head { align-items: center; flex-wrap: nowrap; padding-inline: 0; }
+  .sd-atlas-topic-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 36px; }
+  .sd-atlas-topic-card { display: flex; flex-direction: column; min-width: 0; gap: 3px; }
+  .sd-atlas-add::before { content: "+"; }
+  .sd-atlas-topic-top { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
+  .sd-atlas-topic-top > .sd-row-facts { color: var(--los-ink-faint); font-variant-numeric: tabular-nums; }
+  .los-root .sd-atlas-topic-top > h3 { min-width: 0; margin: 0; font-size: 17px; font-weight: 400; line-height: 24px; }
+  .los-root .sd-atlas-topic-name {
+    display: block;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink);
+    font-family: var(--sd-serif);
+    font-size: inherit;
+    font-weight: 400;
+    line-height: inherit;
+    letter-spacing: 0;
+    text-align: left;
+    white-space: normal;
+    text-decoration: underline transparent .5px;
+    text-underline-offset: 4px;
+    transition: text-decoration-color var(--sd-quick);
+  }
+  .los-root .sd-atlas-topic-name:hover { text-decoration-color: var(--los-ink-soft); }
+  /* A quiet way on, at the end of a heading's line. */
+  .los-root .sd-way {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    height: auto;
+    min-height: var(--sd-control);
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink-soft);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    transition: color var(--sd-quick);
+  }
+  .los-root .sd-way:hover { color: var(--los-ink); }
+  .sd-atlas-search-more { display: flex; gap: 8px; padding-inline: var(--sd-inset); }
+  .los-root .sd-side-label { margin: 0; padding: 10px 8px 2px; color: var(--los-ink-soft); font-family: var(--sd-sans); font-size: 12px; font-weight: 500; line-height: 16px; letter-spacing: 0; }
+  .sd-atlas-check { gap: 6px; }
+  .sd-atlas-check > .sd-concept-chips { margin-block-start: 4px; }
+  .los-root :is(.sd-atlas-check-row, .sd-atlas-check > .sd-more-row) { width: calc(100% + 2 * var(--sd-inset)); margin-inline: calc(0px - var(--sd-inset)); }
+
+  /* ── A part of the Atlas: its map ────────────────────────────────────────
+   * What stands further left comes first. Every group of joined concepts is a
+   * drawing of its own, so no line ever runs through another group. */
+  .sd-sheet.sd-part-map { gap: 16px; padding: 18px 20px 24px; }
+  .sd-part-map > .sd-section-head { padding-inline: 0; }
+  .sd-concept-map { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px 64px; margin: -8px -20px -16px; padding: 8px 20px 16px; overflow-x: auto; }
+  .sd-map-group {
+    --sd-map-card: 176px;
+    --sd-map-gap: 44px;
+    position: relative;
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(var(--sd-columns), minmax(0, 1fr));
+    column-gap: var(--sd-map-gap);
+    width: min(100%, var(--sd-columns) * var(--sd-map-card) + (var(--sd-columns) - 1) * var(--sd-map-gap));
+    min-width: calc(var(--sd-columns) * 128px + (var(--sd-columns) - 1) * var(--sd-map-gap));
+  }
+  .sd-map-column { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; gap: 12px; }
+  .sd-map-pass { flex: none; height: 6px; }
+  .los-root .sd-atlas-node-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 9px 13px 10px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--sd-card-lift);
+    color: var(--los-ink);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+    overflow-wrap: break-word;
+    text-align: left;
+    white-space: normal;
+    transition: background-color var(--sd-quick), opacity var(--sd-calm);
+  }
+  .sd-atlas-node-card > strong { max-width: 100%; font-weight: 500; }
+  .sd-map-under { color: var(--los-ink-soft); font-size: 12px; line-height: 16px; }
+  .los-root .sd-atlas-node-card:hover { background: color-mix(in srgb, var(--los-surface-raised) 92%, var(--los-ink)); }
+  /* From another part of the Atlas: it stands here because a line leads to it. */
+  .los-root .sd-atlas-node-card.is-away { background: var(--los-paper-2); box-shadow: inset 0 0 0 1px var(--los-rule); }
+  .sd-atlas-node-card.is-away > strong { color: var(--los-ink-soft); }
+  .sd-concept-map .sd-concept-arrows path { transition: opacity var(--sd-calm), stroke var(--sd-calm); }
+  /* Resting on a concept lights the way through it. Passing over it does not. */
+  .sd-concept-map.is-tracing :is(.sd-atlas-node-card:not(.is-on), .sd-concept-arrows path:not(.is-on)) { opacity: .3; transition-delay: 160ms; }
+  .sd-concept-map.is-tracing .sd-concept-arrows path.is-on { stroke: var(--los-ink-soft); transition-delay: 160ms; }
+  .sd-part-names { display: flex; flex-direction: column; gap: 6px; padding-inline: var(--sd-inset); }
+  .sd-part-names + .sd-part-names { margin-block-start: 8px; }
+
+  /* The same part as a glossary. */
+  .los-root .sd-atlas-list-row { align-items: baseline; gap: 16px; padding-block: 9px; }
+  .sd-atlas-list-row > .sd-row-copy { gap: 2px; }
+  .sd-gloss { max-width: 68ch; color: var(--los-ink-soft); font-size: 13px; line-height: 19px; text-wrap: pretty; }
+  .sd-gloss.is-missing { color: var(--los-ink-faint); }
+
+  @container sd-page (max-width: 860px) {
+    .sd-atlas-concept-side { padding-block-start: 0; }
+  }
+  @container sd-page (max-width: 640px) {
+    .sd-atlas-hood-map { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+    .sd-atlas-hood-col.is-center { align-items: flex-start; padding-block-start: 0; }
+    .sd-atlas-center-card { max-width: 100%; }
+    .sd-concept-arrows { display: none; }
+    .sd-atlas-far { grid-template-columns: minmax(0, 1fr); }
+    .sd-atlas-topic-grid { grid-template-columns: minmax(0, 1fr); }
+    /* Without room for columns the order is said in words instead. */
+    .sd-map-group { grid-template-columns: minmax(0, 1fr); width: 100%; min-width: 0; row-gap: 8px; }
+    .sd-map-column { gap: 8px; }
+    .sd-map-pass { display: none; }
+    .sd-atlas-node-card > .los-sr-only { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; clip-path: none; color: var(--los-ink-soft); font-size: 12px; line-height: 16px; white-space: normal; }
+  }
+}

@@ -20,7 +20,7 @@ export type NavSharedPlugin = Pick<
   | 'scheduleDraftSave'
   | 'store'
 > & {
-  readonly settings: InterfaceDesignSettings & { navMoreOpen: boolean };
+  readonly settings: InterfaceDesignSettings & { navMoreOpen: boolean; navModulesOpen: boolean };
   readonly nav: Pick<
     AppNavigator,
     | 'openAtlas'
@@ -64,6 +64,7 @@ export function primaryNavItems(
     readonly learnFirst?: boolean;
     readonly openModules?: () => unknown;
     readonly openLibrary?: () => unknown;
+    readonly openAtlas?: () => unknown;
   } = {},
 ): NavItem[] {
   const icons = options.icons ?? {};
@@ -90,7 +91,7 @@ export function primaryNavItems(
       key: 'abilities',
       label: 'Atlas',
       icon: 'map',
-      go: () => plugin.nav.openAtlas({ concept: null, lens: 'prerequisites' }),
+      go: options.openAtlas ?? (() => plugin.nav.openAtlas({ concept: null, lens: 'prerequisites' })),
     },
     { key: 'garden', label: 'Garden', icon: icons.garden ?? 'sprout', go: () => plugin.nav.openGarden() },
     {

@@ -1,4 +1,4 @@
-import { button, disclosure, empty, filterTabs, icon, plural, projectedExcerpt } from '../../components';
+import { button, disclosure, empty, icon, plural, projectedExcerpt } from '../../components';
 import {
   classifySourceAccess,
   classifySourcesOnce,
@@ -18,9 +18,9 @@ import {
 import { asLabel, asString } from '../../projection/readers';
 import { compareStrings, foldCase } from '../../sorting';
 import type { LibraryScreenHost } from '../screens';
-import { chevron, deskHead, deskPage, deskRow, moduleName, sideGroup, textLink } from './parts';
-
-const SPINE_COVERS = ['wine', 'teal', 'ochre', 'moss', 'slate', 'plum', 'stone'] as const;
+import { chevron, deskHead, deskHeading, deskPage, deskRow, deskTabs, moduleName, sideGroup, sideRow, textLink } from './parts';
+import { shelfCover } from '../../features/module/labels';
+import { peek } from './peek';
 
 type LibraryHomeTab = 'shelves' | 'all' | 'packs' | 'folders';
 const shelfFilterByLeaf = new WeakMap<
@@ -77,6 +77,8 @@ function renderSourceRowWithActions(
 
   const mainBtn = deskRow(wrap, 'sd-source-row sd-library-source-main', `Open source: ${source.title}`, openDetail);
   mainBtn.setAttr('data-record-id', source.id);
+  peek(mainBtn, () => ({ title: source.title, text: source.summary || source.purpose || byline,
+    facts: [['Access', access.badges.join(', ')]] }));
   const rowCopy = mainBtn.createSpan({ cls: 'sd-row-copy' });
   rowCopy.createSpan({ cls: 'sd-unit-title', text: source.title });
   if (byline) rowCopy.createSpan({ cls: 'sd-row-facts', text: byline });
@@ -159,6 +161,37 @@ export function renderDeskLibrary(view: LibraryScreenHost): boolean {
   return false;
 }
 
+function sourceSearch(toolbar: HTMLElement, view: LibraryScreenHost): void {
+  const searchField = toolbar.createEl('label', { cls: 'sd-search sd-library-search' });
+  icon(searchField.createSpan({ cls: 'sd-search-glyph' }), 'search');
+  const input = searchField.createEl('input', {
+    cls: 'sd-search-input los-library-global-search',
+    attr: {
+      type: 'search',
+      placeholder: 'Find a book, a video, an author',
+      'aria-label': 'Search learning sources',
+    },
+  });
+  input.value = view.query;
+  input.addEventListener('input', async () => {
+    view.query = input.value;
+    view.screen = 'home';
+    view.groupId = null;
+    await view.rememberSourceBrowser();
+    view.render();
+  });
+}
+
+/** Row length distinguishes collection sizes. The number beside the title is exact. */
+function shelfBooks(parent: HTMLElement, groupId: string, total: number): void {
+  const count = Math.min(total, 24, Math.round(2.05 * total ** 0.45));
+  const board = parent.createDiv({
+    cls: `sd-shelf-board${count < 10 && count > 1 ? ' is-short' : ''}`,
+    attr: { 'aria-hidden': 'true', 'data-cover': shelfCover(groupId) },
+  });
+  for (let index = 0; index < count; index += 1) board.createSpan({ cls: 'sd-shelf-spine' });
+}
+
 function renderAllSourcesBody(
   root: HTMLElement,
   view: LibraryScreenHost,
@@ -171,24 +204,7 @@ function renderAllSourcesBody(
 
   // Search bar + Full text / OCR
   const toolbar = body.createDiv({ cls: 'sd-library-toolbar' });
-  const searchField = toolbar.createEl('label', { cls: 'sd-search sd-library-search' });
-  icon(searchField.createSpan({ cls: 'sd-search-glyph' }), 'search');
-  const input = searchField.createEl('input', {
-    cls: 'sd-search-input los-library-global-search',
-    attr: {
-      type: 'search',
-      placeholder: 'Search sources, authors, or format…',
-      'aria-label': 'Search learning sources',
-    },
-  });
-  input.value = view.query;
-  input.addEventListener('input', async () => {
-    view.query = input.value;
-    view.screen = 'home';
-    view.groupId = null;
-    await view.rememberSourceBrowser();
-    view.render();
-  });
+  sourceSearch(toolbar, view);
 
   if (nav.fullTextAvailable()) {
     const ocr = button(toolbar, 'Full text / OCR', () => nav.openFullTextSearch(), 'quiet');
@@ -340,7 +356,6 @@ function renderAllSourcesBody(
 function renderLibraryHome(view: LibraryScreenHost): void {
   const { plugin: { store, nav } } = view;
   const root = deskPage(view.contentEl, 'library', store);
-  deskHead(root, [{ label: 'Library' }], view);
 
   const sources = readLibraryRecords(store.sources());
   const groups = store.thematicGroups();
@@ -349,26 +364,13 @@ function renderLibraryHome(view: LibraryScreenHost): void {
   const defaultMode: 'shelves' | 'all' = hasActiveSourceFilters(view) ? 'all' : view.homeMode;
   const activeTab: LibraryHomeTab = view.collection === 'topic-packs' ? 'packs' : defaultMode;
 
-  const head = root.createDiv({ cls: 'sd-title-row' });
-  const copy = head.createDiv({ cls: 'sd-title-copy' });
-  copy.createEl('h1', { cls: 'sd-title', text: 'Library' });
-  copy.createDiv({
-    cls: 'sd-facts',
-    text: [
-      plural(sources.length, 'source'),
-      plural(groups.length, 'shelf').replace(/shelfs$/, 'shelves'),
-      packs.length ? plural(packs.length, 'curated pack') : null,
-    ].filter(Boolean).join(' · '),
-  });
-
-  const controls = root.createDiv({ cls: 'sd-title-tools' });
-  filterTabs<LibraryHomeTab>(
-    controls,
+  deskHead(root, [{ label: 'Library' }], view, (slot) => deskTabs<LibraryHomeTab>(
+    slot, root,
     'Library views',
     [
       ['shelves', 'Shelves'],
       ['all', 'All sources'],
-      ['packs', 'Curated packs'],
+      ['packs', 'Packs'],
       ['folders', 'Folders'],
     ],
     activeTab,
@@ -393,7 +395,16 @@ function renderLibraryHome(view: LibraryScreenHost): void {
         }
       }
     },
-  );
+  ));
+
+  const head = root.createDiv({ cls: 'sd-title-row' });
+  const copy = head.createDiv({ cls: 'sd-title-copy' });
+  copy.createEl('h1', { cls: 'sd-title', text: 'Library' });
+  copy.createDiv({
+    cls: 'sd-facts',
+    text: activeTab === 'packs' ? plural(packs.length, 'curated pack')
+      : `${plural(sources.length, 'source')} on ${plural(groups.length, 'shelf').replace(/shelfs$/, 'shelves')}`,
+  });
 
   // Unified Study Desk All-sources browser — eliminates the duplicate Library header & tabs (§03).
   if (activeTab === 'all') {
@@ -421,34 +432,39 @@ function renderLibraryHome(view: LibraryScreenHost): void {
       }
     }
   } else {
-    // Quick access jump strip right above Shelves ("What can I open right now?")
+    const toolbar = main.createDiv({ cls: 'sd-library-toolbar sd-shelf-tools' });
+    sourceSearch(toolbar, view);
     const accessCounts = tallyClassifiedAccessFilters(classifySourcesOnce(sources, accessOptionsFor(view)));
-    const quickBar = main.createDiv({ cls: 'sd-library-quick-access' });
-    quickBar.createSpan({ cls: 'sd-eyebrow', text: 'Open right now' });
+    const quickBar = toolbar.createEl('details', { cls: 'sd-library-quick-access' });
+    quickBar.createEl('summary', { cls: 'los-btn', text: 'Any kind' });
+    quickBar.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        quickBar.open = false;
+        quickBar.querySelector('summary')?.focus();
+      }
+    });
+    quickBar.addEventListener('focusout', (event) => {
+      if (!quickBar.contains(event.relatedTarget as Node | null)) quickBar.open = false;
+    });
     renderAccessFilterBar(quickBar, accessCounts, 'all', (next) => {
       view.accessFilter = next;
       view.homeMode = 'all';
       view.render();
     });
 
-    // E1 Shelves 2-col grid with warm book-spine visual strip.
     if (groups.length) {
       const grid = main.createDiv({ cls: 'sd-shelf-grid' });
-      groups.forEach((group, groupIndex) => {
+      groups.forEach((group) => {
         const groupId = asString(group.id) ?? '';
         const groupSources = groupId ? store.sourcesForGroup(groupId) : [];
         const card = grid.createEl('button', {
           cls: 'sd-shelf-card is-clickable',
           attr: { type: 'button', 'aria-label': `Open shelf: ${asLabel(group)} (${plural(groupSources.length, 'source')})` },
         });
-        const spines = card.createDiv({ cls: 'sd-shelf-spines', attr: { 'aria-hidden': 'true' } });
-        const count = Math.min(Math.max(groupSources.length, 2), 5);
-        for (let i = 0; i < count; i += 1) {
-          const cover = SPINE_COVERS[(groupIndex + i) % SPINE_COVERS.length] ?? 'wine';
-          spines.createSpan({ cls: 'sd-shelf-spine', attr: { 'data-cover': cover } });
-        }
-        card.createEl('h2', { cls: 'sd-heading', text: asLabel(group) });
-        card.createDiv({ cls: 'sd-row-facts', text: plural(groupSources.length, 'source') });
+        shelfBooks(card, groupId, groupSources.length);
+        const line = card.createDiv({ cls: 'sd-shelf-label' });
+        line.createSpan({ cls: 'sd-row-title', text: asLabel(group) });
+        line.createSpan({ cls: 'sd-row-facts', text: String(groupSources.length) });
         if (typeof group.description === 'string' && group.description.trim()) {
           card.createEl('p', { cls: 'sd-note', text: projectedExcerpt(group.description, 140) });
         }
@@ -461,9 +477,9 @@ function renderLibraryHome(view: LibraryScreenHost): void {
     }
 
     if (packs.length) {
-      main.createEl('h2', { cls: 'sd-heading', text: 'Curated packs' });
-      const sheet = main.createDiv({ cls: 'sd-sheet' });
-      for (const pack of packs.slice(0, 6)) {
+      const sheet = main.createDiv({ cls: 'sd-curated-packs' });
+      deskHeading(sheet, 'Curated packs', () => nav.openLibraryHome('topic-packs'));
+      for (const pack of packs.slice(0, 3)) {
         const row = deskRow(sheet, 'sd-source-row', `Open curated pack: ${pack.title}`, () => nav.openTopicPackDetail(pack.id));
         const rowCopy = row.createSpan({ cls: 'sd-row-copy' });
         rowCopy.createSpan({ cls: 'sd-unit-title', text: pack.title });
@@ -485,22 +501,16 @@ function renderLibraryHome(view: LibraryScreenHost): void {
   if (usage.length) {
     const usedGroup = sideGroup(side, 'Used most in your lectures');
     for (const { source, units } of usage.slice(0, 5)) {
-      textLink(usedGroup, source.title, () => nav.openSourceDetail(source.id));
-      usedGroup.createDiv({ cls: 'sd-row-facts', text: `In ${plural(units, 'lecture')}` });
+      const row = sideRow(usedGroup, source.title, () => nav.openSourceDetail(source.id), { under: `In ${plural(units, 'lecture')}` });
+      peek(row, () => ({ title: source.title, text: source.summary || source.purpose || source.authors.join(', ') }));
     }
   }
 
-  const fullText = sideGroup(side, 'Search inside files');
-  if (nav.fullTextAvailable()) {
-    fullText.createEl('p', { cls: 'sd-note', text: 'Find words inside PDFs and authored notes with Omnisearch.' });
-    button(fullText, 'Open Omnisearch', () => nav.openFullTextSearch(), 'quiet');
-  } else {
-    fullText.createEl('p', { cls: 'sd-note', text: 'Omnisearch is not enabled in this vault. Structural search still works across all titles and metadata.' });
-  }
-
-  const foldersGroup = sideGroup(side, 'Browse by folder');
-  foldersGroup.createEl('p', { cls: 'sd-note', text: 'Walk the projection tree by domain, module, and local file folder.' });
-  textLink(foldersGroup, 'Open folder browser', () => nav.openLibraryFolder([]));
+  const available = nav.fullTextAvailable();
+  const fullText = sideGroup(side, 'Search inside your files', available ? () => nav.openFullTextSearch() : null);
+  fullText.createEl('p', { cls: 'sd-note', text: available
+    ? 'Find words inside your PDFs and notes.'
+    : 'Enable Omnisearch to search inside PDFs and notes.' });
 }
 
 function renderLibraryShelf(view: LibraryScreenHost, groupId: string): boolean {

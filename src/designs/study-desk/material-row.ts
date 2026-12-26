@@ -1,13 +1,13 @@
 /**
- * The one Material row (Figma `Data / Material row`, 35:613): the same shape on
- * the lecture's materials page and in the session.
+ * The one Material row: the same shape on the lecture's materials page, in a
+ * stage's list on the road and in the open book.
  *
- * Type icon · title · Best fit / Your pick / Course / Copy missing · one line on
- * what it is for · type, source, pages and where it is · the stages that use it.
- * The row opens the material; the chevron opens the details in place: the full
- * rationale, exact pages, where it is, its source and stages, then Open,
- * Inspect the pages, Show in Library, Choose for this lecture and, against one
- * stage, Rate.
+ * A small drawing says what it is before a word is read. Then its title, one line
+ * on what it is for, and on the right the stages that use it over the word for
+ * its type. The whole row opens the material. Resting on it shows the full
+ * reason, the pages and where it is kept; the chevron opens the details in place
+ * with Open, Inspect the pages, Show in Library, Choose for this lecture and,
+ * against one stage, Rate.
  *
  * Every action is an existing path: `openResource`, the span read Core already
  * answers, the guarded source selection, and the stage feedback write. Nothing
@@ -36,6 +36,7 @@ import {
   type Availability,
   type MaterialCardDeps,
 } from '../../features/unit/material-card';
+import { placeWords, readableReason } from '../../features/unit/material-words';
 import {
   materialAtStage,
   materialTypeDef,
@@ -48,13 +49,15 @@ import {
 import type { StageRecordView, UnitRecordView } from '../../features/unit/model';
 import { stageResourceRenderer } from '../../features/unit/stage';
 import type { UnitScreenHost } from '../screens';
+import { materialObject } from './objects';
+import { peek, type PeekCard } from './peek';
 
 export { shortLocator, shortTitle, usedInWords, whereLabel };
 
 export interface MaterialRowContext {
   readonly view: UnitScreenHost;
   readonly unit: UnitRecordView;
-  /** The durable plan's stages, in plan order: what the dots and "Used in" count. */
+  /** The durable plan's stages, in plan order: what "Stages 2, 5" and "Used in" count. */
   readonly stages: readonly StageRecordView[];
   readonly expected: Readonly<Record<string, number>>;
   /** Against one stage (a Stage filter, or the session): its placement is the one rated and inspected. */
@@ -67,11 +70,14 @@ export interface MaterialRowContext {
 
 export interface MaterialRowMarks {
   readonly bestFit?: boolean;
-  /** A flat list has no group headings, so each row names its purpose first. */
+  /** A flat list has no group headings, so each row names its purpose beside its type. */
   readonly purpose?: string;
+  /** The type is named above the row, so the row does not repeat it. */
+  readonly typed?: boolean;
   /**
-   * Inside one stage (the session, a stage's list on the plan; Figma D1): two
-   * lines and no stage dots. The one-line why moves into the opened details.
+   * Inside one stage (the open book, a stage's list on the road): a line icon, and
+   * the second line says what it is and where in it. The reason is in the peek
+   * and in the opened details.
    */
   readonly compact?: boolean;
 }
@@ -102,13 +108,27 @@ function tag(parent: HTMLElement, text: string, tone: 'neutral' | 'accent' | 'wa
   parent.createSpan({ cls: `sd-tag is-${tone}`, text });
 }
 
-export function renderStageDots(parent: HTMLElement, uses: readonly StageUse[]): void {
-  if (uses.length > 9) {
-    parent.createSpan({ cls: 'sd-mrow-stages', text: stageRuns(uses), attr: { title: usedInWords(uses) } });
-    return;
-  }
-  const strip = parent.createSpan({ cls: 'sd-dots', attr: { role: 'img', 'aria-label': usedInWords(uses) } });
-  for (const use of uses) strip.createSpan({ cls: `sd-dot is-${use ?? 'none'}` });
+/** "Stages 2, 5", or "All stages" when every one of several uses it; nothing when none does. */
+export function stageWords(uses: readonly StageUse[]): string {
+  const used = uses.filter(Boolean).length;
+  if (!used) return '';
+  return used > 1 && used === uses.length ? 'All stages' : stageRuns(uses);
+}
+
+/** What a resting pointer gets: the whole reason, and where to look. */
+function materialPeek(material: LectureMaterial, context: MaterialRowContext, availability: Availability): PeekCard {
+  const host = safeWebUrl(material.resource?.record.url ?? material.route?.record.url)?.hostname.replace(/^www\./, '');
+  const source = sourceOf(context, material);
+  return {
+    title: material.title,
+    text: material.why ?? (material.detail ? readableReason(material.detail).lead : null),
+    facts: ([
+      ['Pages', placeWords(material.locator) ?? ''],
+      ['From', source ? asLabel(source) : ''],
+      ['Kept', availability.kind === 'remote' && host ? host : whereLabel(availability)],
+      ['Used', material.uses.some(Boolean) ? usedInWords(material.uses) : ''],
+    ] as const).filter(([, value]) => value),
+  };
 }
 
 const detailScopes = new WeakMap<Set<string>, number>();
@@ -209,32 +229,31 @@ export function renderMaterialRow(
   });
   // Nothing to open: the row still answers, by opening its details.
   target.addEventListener('click', () => { if (opener) opener.go(); else toggle(); });
-  icon(target.createSpan({ cls: 'sd-mrow-tile' }), type.icon);
+  if (marks.compact) icon(target.createSpan({ cls: 'sd-mrow-glyph' }), type.icon);
+  else materialObject(target.createSpan({ cls: 'sd-mrow-tile' }), material.type, sourceOf(context, material));
   const body = target.createSpan({ cls: 'sd-mrow-body' });
   const titleLine = body.createSpan({ cls: 'sd-mrow-title-line' });
   titleLine.createSpan({ cls: 'sd-mrow-title', text: material.title });
-  if (marks.bestFit) tag(titleLine, 'Best fit', 'accent');
+  if (marks.bestFit) tag(titleLine, 'Best fit');
   if (material.picked) tag(titleLine, 'Your pick', 'accent');
-  if (material.course) tag(titleLine, 'Course');
   if (availability.kind === 'local-missing') tag(titleLine, 'Copy missing', 'warning');
-  if (material.why && !marks.compact && !multiAssignment) body.createSpan({ cls: 'sd-mrow-why', text: material.why });
-  const meta = [
-    marks.purpose,
-    type.singular,
-    originOf(context, material),
-    multiAssignment
-      ? `${stageAssignments.length} assignments`
-      : shortLocator(material.locator) ?? (!context.stage && placementVariants(material).length > 1 ? 'pages vary by stage' : null),
-    whereLabel(availability),
-  ];
-  body.createSpan({ cls: 'sd-mrow-meta', text: meta.filter(Boolean).join(' · ') });
+  const place = multiAssignment
+    ? `${stageAssignments.length} assignments`
+    : placeWords(material.locator) ?? (!context.stage && placementVariants(material).length > 1 ? 'pages vary by stage' : null);
+  // A course's own files need no origin: their type already says whose they are.
+  const origin = material.course ? null : originOf(context, material);
+  const says = marks.compact
+    ? [type.singular, place ?? origin].filter(Boolean).join(', ')
+    : material.why ?? [origin, place].filter(Boolean).join(', ');
+  if (says) body.createSpan({ cls: 'sd-mrow-says', text: says });
+  peek(target, () => materialPeek(material, context, availability));
 
   // Practice that lives in named notes gets those notes as links, so nobody
   // has to decode an id range (UI audit STG-02). The locator stays as written.
   const named = opener ? [] : namedNotes(material.locator, (id) => context.view.plugin.store.get(id));
   if (named.length) {
     const list = row.createDiv({ cls: 'sd-mrow-named', attr: { role: 'group', 'aria-label': `Notes named by ${material.title}` } });
-    list.createSpan({ cls: 'sd-row-facts', text: `Named here · ${named.length}` });
+    list.createSpan({ cls: 'sd-row-facts', text: 'Named here' });
     for (const note of named) {
       const link = button(list, note.title, () => context.view.plugin.nav.openRecord(note.record), 'tertiary');
       link.addClass('sd-link');
@@ -243,13 +262,18 @@ export function renderMaterialRow(
   }
 
   const right = main.createSpan({ cls: 'sd-mrow-right' });
-  if (!marks.compact) renderStageDots(right, material.uses);
+  if (!marks.compact) {
+    const use = right.createSpan({ cls: 'sd-mrow-use' });
+    const stages = stageWords(material.uses);
+    if (stages) use.createSpan({ cls: 'sd-mrow-stages', text: stages });
+    if (!marks.typed) use.createSpan({ cls: 'sd-mrow-kind', text: marks.purpose && marks.purpose !== type.singular ? `${type.singular}, ${marks.purpose.toLowerCase()}` : type.singular });
+  }
   const expand = right.createEl('button', {
     cls: 'sd-mrow-expand is-clickable',
     attr: { type: 'button', ...disclosure, 'aria-label': `${isOpen ? 'Hide' : 'Show'} details: ${material.title}` },
   });
   const chevron = expand.createSpan();
-  icon(chevron, isOpen ? 'chevron-up' : 'chevron-down');
+  icon(chevron, 'chevron-down');
   expand.addEventListener('click', toggle);
 
   // M1: when one stage has multiple placements of the same material, expose
@@ -269,10 +293,10 @@ export function renderMaterialRow(
         },
       });
       const copy = item.createSpan({ cls: 'sd-mrow-assignment-copy' });
-      const loc = shortLocator(assignment.locator);
+      const loc = placeWords(assignment.locator) ?? shortLocator(assignment.locator);
       copy.createSpan({
         cls: 'sd-mrow-assignment-label',
-        text: loc ? `Assignment ${index + 1} · ${loc}` : `Assignment ${index + 1}`,
+        text: loc ?? `Assignment ${index + 1}`,
       });
       if (assignment.why) {
         copy.createSpan({ cls: 'sd-mrow-assignment-why', text: assignment.why });
@@ -306,7 +330,6 @@ export function renderMaterialRow(
       else control.removeAttribute('aria-controls');
     }
     expand.setAttribute('aria-label', `${openNow ? 'Hide' : 'Show'} details: ${material.title}`);
-    icon(chevron, openNow ? 'chevron-up' : 'chevron-down');
   };
   disclosureSyncs.set(row, syncDisclosure);
 
@@ -327,6 +350,15 @@ function fact(parent: HTMLElement, label: string, value: string | null): void {
   const cell = parent.createDiv({ cls: 'sd-mrow-fact' });
   cell.createDiv({ cls: 'sd-mrow-fact-label', text: label });
   cell.createDiv({ cls: 'sd-mrow-fact-value', text: value });
+}
+
+/** One assignment's longer reason, without the sentence already above it. */
+function renderReason(parent: HTMLElement, detail: string, shown: string | null | undefined): void {
+  const reason = readableReason(detail);
+  if (reason.lead !== shown) parent.createEl('p', { cls: 'sd-mrow-rationale', text: reason.lead });
+  if (!reason.parts.length) return;
+  const facts = parent.createDiv({ cls: 'sd-mrow-facts' });
+  for (const [label, text] of reason.parts) fact(facts, label, text);
 }
 
 function renderDetails(
@@ -375,18 +407,16 @@ function renderDetails(
       const locText = assignment.locator ?? `Assignment ${index + 1}`;
       card.createDiv({
         cls: 'sd-mrow-fact-label',
-        text: assignment.locator ? `Assignment ${index + 1} · Pages ${assignment.locator}` : `Assignment ${index + 1}`,
+        text: assignment.locator ?? `Assignment ${index + 1}`,
       });
       if (assignment.why) {
         card.createEl('p', { cls: 'sd-mrow-rationale', text: assignment.why });
       }
-      if (assignment.detail && assignment.detail !== assignment.why) {
-        card.createEl('p', { cls: 'sd-mrow-rationale sd-mrow-assignment-detail-text', text: assignment.detail });
-      }
+      if (assignment.detail && assignment.detail !== assignment.why) renderReason(card, assignment.detail, assignment.why);
       if (routeId) renderRouteSpan(card, deps, routeId, spanPlacement);
       const pActions = card.createDiv({ cls: 'sd-mrow-actions' });
       if (pOpener) {
-        const btn = button(pActions, pOpener.label, () => pOpener.go(), 'cta');
+        const btn = button(pActions, pOpener.label, () => pOpener.go(), 'quiet');
         btn.setAttr('aria-label', `${pOpener.label}: ${material.title} (${locText})`);
       }
       if (routeId && pAvailability.kind === 'local') {
@@ -413,9 +443,9 @@ function renderDetails(
 
     const facts = details.createDiv({ cls: 'sd-mrow-facts' });
     const url = safeWebUrl(material.resource?.record.url ?? material.route?.record.url);
-    fact(facts, 'Where', [whereLabel(availability), url?.hostname.replace(/^www\./, '')].filter(Boolean).join(' · '));
-    fact(facts, 'Source', source ? asLabel(source) : null);
-    fact(facts, 'Used in', usedInWords(material.uses));
+    fact(facts, 'Kept', [whereLabel(availability), url?.hostname.replace(/^www\./, '')].filter(Boolean).join(', '));
+    fact(facts, 'From', source ? asLabel(source) : null);
+    fact(facts, 'Used', usedInWords(material.uses));
     const sharedActions = details.createDiv({ cls: 'sd-mrow-actions' });
     const sourceId = material.sourceId;
     if (sourceId && source) button(sharedActions, 'Show in Library', () => view.plugin.nav.openLibrary(sourceId), 'quiet');
@@ -431,7 +461,8 @@ function renderDetails(
 
   // A compact row kept its why for here; the full rationale follows when it says more.
   if (compact && material.why && !(material.detail ?? '').includes(material.why)) details.createEl('p', { cls: 'sd-mrow-rationale', text: material.why });
-  if (material.detail && !(compact && material.detail === material.why)) details.createEl('p', { cls: 'sd-mrow-rationale', text: material.detail });
+  const reason = material.detail && !(compact && material.detail === material.why) ? readableReason(material.detail) : null;
+  if (reason) details.createEl('p', { cls: 'sd-mrow-rationale', text: reason.lead });
   renderMaterialCautions(details, material.route?.record ?? material.resource?.record ?? {});
 
   const facts = details.createDiv({ cls: 'sd-mrow-facts' });
@@ -450,13 +481,14 @@ function renderDetails(
         .map((index) => `Stage ${index + 1}`);
       const detailNote = variant.detail && variant.detail !== variant.why ? variant.detail : null;
       const parts = [names.join(', '), variant.locator ? `pp. ${variant.locator}` : null, variant.why, detailNote].filter(Boolean);
-      list.createEl('li', { text: parts.join(' — ') });
+      list.createEl('li', { text: parts.join(': ') });
     }
   }
   const url = safeWebUrl(material.resource?.record.url ?? material.route?.record.url);
-  fact(facts, 'Where', [whereLabel(availability), url?.hostname.replace(/^www\./, '')].filter(Boolean).join(' · '));
-  fact(facts, 'Source', source ? asLabel(source) : null);
-  fact(facts, 'Used in', usedInWords(material.uses));
+  fact(facts, 'Kept', [whereLabel(availability), url?.hostname.replace(/^www\./, '')].filter(Boolean).join(', '));
+  fact(facts, 'From', source ? asLabel(source) : null);
+  fact(facts, 'Used', usedInWords(material.uses));
+  for (const [label, text] of reason?.parts ?? []) fact(facts, label, text);
   if (availability.kind === 'none' || availability.kind === 'local-missing') {
     details.createDiv({ cls: 'sd-mrow-gap', text: availability.detail });
   }
@@ -469,7 +501,7 @@ function renderDetails(
 
   const actions = details.createDiv({ cls: 'sd-mrow-actions' });
   let actionCount = 0;
-  if (opener) { button(actions, opener.label, () => opener.go(), 'cta'); actionCount += 1; }
+  if (opener) { button(actions, opener.label, () => opener.go(), 'quiet'); actionCount += 1; }
   if (routeId && availability.kind === 'local') {
     const status = routeSpanStatus(deps, routeId, spanPlacement);
     const inspect = button(actions, status === 'ready' ? 'Inspect again' : 'Inspect the pages', () => inspectRouteSpan(deps, routeId, spanPlacement), 'quiet');

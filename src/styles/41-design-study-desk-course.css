@@ -1,0 +1,711 @@
+/* Study Desk, the course: the road through a lecture, the open book of one stage,
+ * every material of a lecture, a module, and Home. The foundation is in 40. */
+body.los-ui-study-desk {
+  /* ── Two columns: the matter, and what belongs to it ─────────────────── */
+  .sd-plan-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 230px;
+    gap: 28px;
+    align-items: start;
+  }
+  .sd-plan-main { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+
+  /* ── The road through a lecture ──────────────────────────────────────────
+   * It comes from the lecture before, runs through every stage and goes on to
+   * the next. The part behind you is drawn stronger than the part ahead. */
+  .sd-road {
+    --road: color-mix(in srgb, var(--los-ink-soft) 38%, transparent);
+    --road-behind: color-mix(in srgb, var(--los-ink-soft) 72%, transparent);
+    display: flex;
+    flex-direction: column;
+  }
+  .sd-route { display: flex; flex-direction: column; }
+  .sd-stop { position: relative; padding: 14px 14px 14px 56px; }
+  .sd-stop::before,
+  .sd-stop::after,
+  .sd-road-end::before {
+    content: "";
+    position: absolute;
+    left: 25px;
+    width: 2px;
+    background: var(--road);
+  }
+  .sd-stop::before { top: 0; height: 6px; }
+  .sd-stop::after { top: 42px; bottom: 0; }
+  .sd-stop.is-done::before, .sd-stop.is-done::after { background: var(--road-behind); }
+  .sd-route:first-child > .sd-stop:first-child::before,
+  .sd-route:last-child > .sd-stop:last-child::after { display: none; }
+  .sd-stop-marker {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--los-ink-soft) 62%, transparent);
+    color: var(--los-ink-soft);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    transition: box-shadow var(--sd-quick), color var(--sd-quick);
+  }
+  .sd-stop-marker > span { display: inline-flex; }
+  .sd-stop-marker svg { width: 14px; height: 14px; stroke-width: 2.5; }
+  .sd-stop.is-done > .sd-stop-marker { background: var(--los-success-wash); box-shadow: none; color: var(--los-success); }
+  .sd-stop:has(.sd-stop-head:hover) > .sd-stop-marker { box-shadow: inset 0 0 0 1.5px var(--los-ink); color: var(--los-ink); }
+  .sd-stop.is-done:has(.sd-stop-head:hover) > .sd-stop-marker { box-shadow: inset 0 0 0 1.5px var(--los-success); color: var(--los-success); }
+
+  /* A station opens as a whole: its number, its name and its line light up together. */
+  .los-root .sd-stop-head {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 0;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 0 108px 0 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+  }
+  .sd-stop-head::before {
+    content: "";
+    position: absolute;
+    inset: -8px 92px -8px -12px;
+    border-radius: 10px;
+    background: var(--los-hover);
+    opacity: 0;
+    transition: opacity var(--sd-quick);
+  }
+  .sd-stop-head:hover::before { opacity: 1; }
+  .sd-stop-line { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+  .los-root .sd-stop-head .sd-heading { font-size: 20px; line-height: 26px; text-wrap: balance; }
+  .sd-stop.is-done .sd-stop-head .sd-heading { color: var(--los-ink-soft); }
+  .sd-stop-says {
+    position: relative;
+    display: -webkit-box;
+    max-width: 500px;
+    overflow: hidden;
+    color: var(--los-ink-soft);
+    font-size: 13px;
+    line-height: 18px;
+    text-wrap: pretty;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  /* The stage you are in is raised, with its first step on it. */
+  .sd-stop.is-here {
+    margin-block: 14px;
+    padding: 15px 18px 14px 56px;
+    border-radius: 16px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--sd-card-lift);
+  }
+  .sd-route > .is-here:first-child { margin-block-start: 0; }
+  .sd-stop.is-here::before { top: -14px; height: 43px; background: var(--road-behind); }
+  .sd-route > .is-here:first-child::before { top: 0; height: 29px; }
+  .sd-stop.is-here::after { top: 67px; bottom: -14px; }
+  .sd-stop.is-here > .sd-stop-marker { top: 34px; background: var(--los-fill); box-shadow: 0 0 0 5px var(--los-halo); color: var(--los-on-fill); }
+  .sd-stop-here { display: flex; align-items: center; gap: 10px; min-height: 18px; padding-inline-end: 110px; }
+  .sd-stop.is-here .sd-heading { margin-block: 4px 3px; }
+  .sd-stop.is-here .sd-reading { color: var(--los-ink-soft); }
+  .sd-stop-start { display: flex; align-items: center; gap: 14px; margin-block-start: 13px; padding-block-start: 12px; border-block-start: .5px solid var(--los-edge); }
+  .sd-stop-start > .los-btn { flex: none; margin-inline-start: auto; }
+  .sd-stop-start .sd-row-strong, .sd-stop-start .sd-row-facts { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sd-stop-start > .sd-object { zoom: 1.1; }
+
+  /* A stage's own materials open under it. */
+  .los-root .sd-stop-summary {
+    position: absolute;
+    top: 18px;
+    right: 14px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 6px;
+    color: var(--los-ink-soft);
+    font-size: 13px;
+    line-height: 18px;
+    transition: color var(--sd-quick);
+  }
+  .los-root .sd-stop-summary:hover { color: var(--los-ink); }
+  .sd-stop.is-here .sd-stop-summary { top: 15px; right: 18px; }
+  .sd-stop-summary > .sd-turn { rotate: 90deg; width: 11px; height: 11px; }
+  .los-root details[open] > .sd-stop-summary .sd-turn { rotate: 270deg; }
+  .sd-stop-materials .sd-stage-rows { margin-inline: -12px -4px; }
+  .sd-stage-part { padding-block: 12px 2px; color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+
+  /* Where the road comes from, and where it goes on. */
+  .los-root .sd-road-end {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 0;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink-faint);
+    font: inherit;
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+    transition: color var(--sd-quick);
+  }
+  .los-root .sd-road-end:hover { background: none; color: var(--los-ink); }
+  .los-root .sd-road-end.is-from { padding: 0 14px 10px 56px; }
+  .sd-road-end.is-from::before { top: 0; bottom: 0; background: linear-gradient(transparent, var(--road-behind) 70%); }
+  .los-root .sd-road-end.is-on { padding: 14px 14px 0 56px; }
+  .sd-road-end.is-on::before { top: 0; height: 30px; }
+  .sd-road-end.is-on::after {
+    content: "";
+    position: absolute;
+    top: 21px;
+    left: 21.5px;
+    width: 9px;
+    height: 9px;
+    border: solid color-mix(in srgb, var(--los-ink-soft) 62%, transparent);
+    border-width: 0 2px 2px 0;
+    rotate: 45deg;
+    transition: translate var(--sd-calm) var(--sd-ease);
+  }
+  .sd-road-end.is-on:hover::after { translate: 0 3px; }
+  .sd-road-next { display: inline-flex; align-items: center; gap: 6px; color: var(--los-ink); font-family: var(--sd-serif); font-size: 17px; line-height: 24px; }
+
+  /* The side column starts on the line of the card. */
+  .sd-plan-layout.is-plan > .sd-side { padding-block-start: 15px; }
+  .sd-plan-layout.is-plan:has(.sd-road-end.is-from) > .sd-side { padding-block-start: 43px; }
+
+  /* What is rarely needed waits in one row under the page. */
+  .sd-folds { display: flex; flex-wrap: wrap; column-gap: 28px; margin-block-start: 14px; padding-inline: var(--sd-inset); }
+  .sd-folds > .los-disclosure { flex: 1 1 100%; min-width: 0; }
+  @supports selector(::details-content) {
+    .sd-folds > .los-disclosure { display: contents; }
+    .sd-folds > .los-disclosure::details-content { order: 2; flex: 1 1 100%; min-width: 0; }
+  }
+
+  /* ── The open book of one stage ──────────────────────────────────────── */
+  .los-root.sd-session { gap: 0; padding-block-end: 24px; }
+  .sd-strip { display: flex; align-items: center; gap: 12px; height: 32px; margin-block: 12px 20px; padding-inline-start: 2px; }
+  .sd-strip-line { flex: 1 1 24px; min-width: 6px; height: 1.5px; border-radius: 1px; background: color-mix(in srgb, var(--los-ink-soft) 38%, transparent); }
+  .sd-strip-tab.is-done + .sd-strip-line { background: color-mix(in srgb, var(--los-ink-soft) 72%, transparent); }
+  .los-root .sd-strip-tab {
+    position: relative;
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    min-width: 0;
+    height: 24px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 99px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink-soft);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  /* A generous target around a small ring. */
+  .sd-strip-tab::after { content: ""; position: absolute; inset: -8px -6px; }
+  .los-root .sd-strip-tab:hover { background: none; color: var(--los-ink); }
+  .sd-strip-ring {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.25px color-mix(in srgb, var(--los-ink-soft) 62%, transparent);
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    transition: box-shadow var(--sd-quick);
+  }
+  .sd-strip-ring > span { display: inline-flex; }
+  .sd-strip-ring svg { width: 12px; height: 12px; stroke-width: 2.5; }
+  .sd-strip-tab:hover .sd-strip-ring { box-shadow: inset 0 0 0 1.25px var(--los-ink); }
+  .sd-strip-tab.is-done .sd-strip-ring { background: var(--los-success-wash); box-shadow: none; color: var(--los-success); }
+  .los-root .sd-strip-tab.is-current { color: var(--los-ink); font-weight: 500; cursor: default; }
+  .sd-strip-tab.is-current .sd-strip-ring { background: var(--los-fill); box-shadow: 0 0 0 4px var(--los-halo); color: var(--los-on-fill); }
+  /* The stage you are in and the one after it have their names; the others are a number away. */
+  .sd-strip-title { display: none; overflow: hidden; text-overflow: ellipsis; }
+  .sd-strip-tab.is-current,
+  .sd-strip-tab.is-current + .sd-strip-line + .sd-strip-tab { flex: 0 1 auto; }
+  .sd-strip-tab.is-current .sd-strip-title,
+  .sd-strip-tab.is-current + .sd-strip-line + .sd-strip-tab .sd-strip-title { display: inline; max-width: 300px; }
+  .sd-strip.is-dense { gap: 6px; }
+  .sd-strip.is-dense .sd-strip-tab:not(.is-near) .sd-strip-ring { width: 9px; height: 9px; font-size: 0; }
+  .sd-strip.is-dense .sd-strip-tab:not(.is-near) .sd-strip-ring svg { display: none; }
+  .sd-strip.is-dense .sd-strip-tab.is-done:not(.is-near) .sd-strip-ring { background: var(--los-success); }
+  .sd-page > .sd-compact-stage-picker { display: none; width: fit-content; max-width: 100%; }
+
+  /* Two pages and a fold. The edges at the sides are the stages behind you and
+   * the ones to come, so the book gets thinner on the right as you go on. */
+  .sd-book-spread {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    flex: 1 0 auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    min-height: 460px;
+    border-radius: 14px;
+    box-shadow: var(--los-shadow-raised);
+  }
+  .sd-book-spread::before,
+  .sd-book-spread::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: 4px;
+    bottom: 4px;
+    width: 40px;
+    border-radius: 13px;
+    --leaf: 2px;
+    background: repeating-linear-gradient(var(--from), color-mix(in srgb, var(--los-ink-soft) 34%, var(--los-paper-2)) 0 .75px, var(--los-paper-2) .75px var(--leaf));
+  }
+  .sd-book-spread::before { --from: 90deg; left: calc(var(--sd-read, 0) * -2px); }
+  .sd-book-spread::after { --from: 270deg; right: calc(var(--sd-left, 0) * -2px); }
+  .sd-page-left, .sd-page-right { display: flex; flex-direction: column; min-width: 0; padding: 44px 46px 24px; border: .5px solid var(--los-edge); }
+  .sd-page-left {
+    border-right: 0;
+    border-radius: 14px 0 0 14px;
+    background: linear-gradient(270deg, var(--los-fold-shade), color-mix(in srgb, var(--los-fold-shade) 26%, transparent) 14px, transparent 46px), var(--los-paper-2);
+  }
+  .sd-page-right {
+    border-left: 0;
+    border-radius: 0 14px 14px 0;
+    background: linear-gradient(90deg, var(--los-fold-shade), color-mix(in srgb, var(--los-fold-shade) 20%, transparent) 10px, transparent 34px), var(--los-paper-2);
+  }
+  .los-root .sd-page-left > .sd-title { padding-inline: 0; font-size: 34px; line-height: 41px; }
+  .sd-page-left > .sd-tag { align-self: flex-start; margin-block-start: 8px; }
+  .sd-page-left > .sd-lede { margin-block-start: 8px; }
+  .sd-page-left > .sd-quiet { margin-block-start: 20px; }
+
+  .sd-start-card { gap: 12px; margin-block-start: 24px; padding: 16px 18px; }
+  .sd-start-line { display: flex; align-items: center; gap: 16px; }
+  .sd-start-line > .sd-object { zoom: 1.45; }
+  .sd-start-line > .los-btn { flex: none; margin-inline-start: auto; }
+  .sd-start-line .sd-row-facts { margin-block-start: 1px; }
+  .sd-start-card .los-page-hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 10px;
+    margin-block: 6px 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--los-ink-soft);
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .sd-leaf-part { display: flex; flex-direction: column; margin-block-start: 28px; }
+  .sd-leaf-part > .sd-heading { padding-block-end: 4px; }
+  .sd-page-left .sd-stage-rows { margin-inline: -12px; }
+  .los-root .sd-stuck-summary { display: flex; flex-direction: column; align-items: flex-start; width: fit-content; border-radius: 6px; }
+  .sd-stuck-summary > .sd-heading { display: inline-flex; align-items: center; gap: 8px; }
+  .sd-stuck-summary .sd-turn { color: var(--los-ink-faint); }
+  .los-root .sd-stuck > .los-filter-tabs { margin-block: 12px 6px; }
+
+  .sd-leaf-foot { display: flex; align-items: center; gap: 4px; margin-block-start: auto; padding-block-start: 28px; }
+  .sd-pager { gap: 0; margin-inline-start: -8px; }
+  .sd-pager > .sd-row-facts { min-height: 28px; padding-inline: 8px; line-height: 28px; font-variant-numeric: tabular-nums; }
+  .los-root .sd-pager-step { background: none; color: var(--los-ink-soft); }
+  .los-root .sd-pager-step:hover { color: var(--los-ink); }
+  /* What finishes the stage stays in reach on a long page. */
+  .sd-foot-actions { position: sticky; bottom: 24px; justify-content: flex-end; }
+
+  .sd-leaf-head { display: flex; flex-direction: column; gap: 2px; }
+  .sd-proofs { display: flex; flex-direction: column; gap: 4px; margin: 18px -10px 0; }
+  .sd-proof { display: flex; align-items: flex-start; gap: 12px; padding: 8px 10px; border-radius: 10px; cursor: pointer; transition: background-color var(--sd-quick); }
+  .sd-proof:hover { background: var(--los-hover); }
+  .los-root .sd-proof > input[type="checkbox"] { width: 20px; height: 20px; margin-block-start: 2.5px; border-radius: 6px; }
+  .los-root .sd-proof > input[type="checkbox"]::before { width: 13px; height: 13px; }
+  .sd-proof .sd-reading { transition: color var(--sd-quick); }
+  .sd-proof.is-checked .sd-reading { color: var(--los-ink-soft); }
+  .sd-proof-criteria { margin: 14px 0 0; padding-inline-start: 1.1em; }
+  .sd-proof-criteria > li { padding-block: 4px; }
+
+  .sd-around { display: flex; flex-direction: column; margin-block-start: 22px; padding-block-start: 12px; border-block-start: .5px solid var(--los-edge); }
+  .los-root .sd-around-row { gap: 0; margin-inline: -10px; width: calc(100% + 20px); min-height: 32px; padding: 6px 10px; }
+  .sd-around-label { flex: none; width: 76px; color: var(--los-ink-soft); }
+  .sd-around-row > .sd-row-copy { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sd-around-row > .sd-chevron { margin-inline-start: 12px; }
+  .sd-leaf > .los-disclosure { margin-block-start: 12px; }
+
+  /* ── Every material of a lecture ─────────────────────────────────────── */
+  .sd-mat-pinned { position: sticky; z-index: 6; top: 52px; display: flex; flex-direction: column; gap: 8px; margin-block: -6px 0; padding-block: 6px 8px; background: var(--los-paper); }
+  .sd-mat-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-inline: var(--sd-inset); }
+  .sd-mat-search { flex: 1 1 200px; }
+  .sd-mat-count { color: var(--los-ink-soft); font-variant-numeric: tabular-nums; }
+  .sd-mat-count.is-whole { display: none; }
+  .sd-mat-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding-inline: var(--sd-inset); color: var(--los-ink-soft); }
+  .sd-mat-note.is-empty { display: none; }
+  .los-root .sd-mat-return {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    justify-content: flex-start;
+    gap: 4px;
+    max-width: 100%;
+    min-height: 24px;
+    padding: 2px 10px 2px 6px;
+    border: 0;
+    border-radius: 99px;
+    background: none;
+    color: var(--los-ink-soft);
+    font-size: 13px;
+    line-height: 18px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .los-root .sd-mat-return:hover { background: var(--los-hover); color: var(--los-ink); }
+  .sd-mat-sheet { display: flex; flex-direction: column; gap: 26px; }
+  .sd-mat-flat { display: flex; flex-direction: column; }
+  .sd-purpose { display: flex; flex-direction: column; gap: 8px; scroll-margin-top: 120px; }
+  .los-root .sd-purpose-head {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 0;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 0 var(--sd-inset);
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+  }
+  .los-root .sd-purpose-head:hover { background: none; }
+  .sd-purpose-head > .sd-heading { display: inline-flex; align-items: center; gap: 8px; }
+  .sd-purpose-says { color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  /* The fold shows itself to a pointer that comes near, and always when it is shut. */
+  .sd-purpose-head .sd-turn { color: var(--los-ink-faint); opacity: 0; transition: opacity var(--sd-quick), rotate var(--sd-quick) var(--sd-ease); }
+  .sd-purpose-head:is(:hover, :focus-visible, [aria-expanded="false"]) .sd-turn { opacity: 1; }
+  .sd-purpose-head[aria-expanded="true"] .sd-turn { rotate: 90deg; }
+  .sd-purpose-body { display: flex; flex-direction: column; }
+  .sd-type-head { padding: 12px 12px 2px 66px; color: var(--los-ink-soft); font-weight: 500; }
+  .sd-purpose-body > .sd-type-head:first-child { padding-block-start: 2px; }
+  .sd-purpose-more { padding: 6px 12px 4px 66px; }
+
+  .sd-mat-side { position: sticky; top: 64px; padding-block-start: 2px; }
+  .sd-index { display: flex; flex-direction: column; }
+  .los-root .sd-index-item {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    height: 28px;
+    min-height: 0;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--sd-quick);
+  }
+  .los-root .sd-index-item:hover { background: var(--los-hover); }
+  .los-root .sd-index-item[aria-current="location"] { background: var(--los-control); font-weight: 500; }
+  .sd-index-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sd-index-count { flex: none; color: var(--los-ink-faint); font-variant-numeric: tabular-nums; }
+
+  /* ── One material ────────────────────────────────────────────────────────
+   * The whole row opens it; the chevron unfolds what is known about it. */
+  .sd-mrow { border-radius: 10px; }
+  .sd-mrow-main { position: relative; display: flex; align-items: center; gap: 12px; padding: 8px 4px 8px 12px; border-radius: 10px; transition: background-color var(--sd-quick); }
+  .sd-mrow-main:hover { background: var(--los-hover); }
+  .los-root .sd-mrow-open {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 16px;
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+  }
+  .los-root .sd-mrow-open:hover { background: none; }
+  .sd-mrow-open::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
+  .los-root .sd-mrow-open:focus-visible { outline: 0; }
+  .sd-mrow-open:focus-visible::after { outline: 2px solid var(--los-accent); outline-offset: -2px; }
+  .sd-mrow-tile { display: grid; flex: none; place-items: center; width: 38px; min-height: 34px; }
+  .sd-mrow-glyph { display: inline-flex; flex: none; align-self: flex-start; padding-block-start: 1px; color: var(--los-ink-soft); }
+  .sd-mrow-glyph svg { width: 17px; height: 17px; stroke-width: 1.75; }
+  .sd-mrow-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+  /* Inline flow, so a tag follows the title's last word and never stands apart from it. */
+  .sd-mrow-title-line { display: block; min-width: 0; line-height: 18px; }
+  .sd-mrow-title-line > .sd-tag { vertical-align: 1px; }
+  .sd-mrow-title::after { content: '\00a0 '; }
+  .sd-mrow-title { color: var(--los-ink); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+  .sd-mrow-says { display: block; overflow: hidden; color: var(--los-ink-soft); font-size: 13px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+  .sd-mrow-right { display: flex; flex: none; align-items: center; gap: 8px; }
+  .sd-mrow-use { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 76px; font-size: 13px; line-height: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .sd-mrow-stages { color: var(--los-ink-soft); }
+  .sd-mrow-kind { color: var(--los-ink-faint); }
+  .los-root .sd-mrow-expand {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 99px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink-faint);
+    cursor: pointer;
+    transition: background-color var(--sd-quick), color var(--sd-quick);
+  }
+  .los-root .sd-mrow-expand:hover { background: var(--los-control); color: var(--los-ink); }
+  .sd-mrow-expand > span { display: inline-flex; transition: rotate var(--sd-quick) var(--sd-ease); }
+  .sd-mrow-expand[aria-expanded="true"] > span { rotate: 180deg; }
+  .sd-mrow-expand svg { width: 14px; height: 14px; }
+  .sd-mrow.is-compact .sd-mrow-main { align-items: flex-start; padding-block: 7px; }
+  .sd-mrow.is-compact .sd-mrow-open { gap: 11px; }
+  .sd-mrow.is-compact .sd-mrow-expand { margin-block: -3px; }
+
+  /* What is known about it, in place. */
+  .sd-mrow.is-open { background: var(--los-hover); }
+  .sd-mrow.is-open > .sd-mrow-main:hover { background: none; }
+  .sd-mrow-details { display: flex; flex-direction: column; gap: 12px; padding: 2px 20px 16px 66px; }
+  .sd-mrow.is-compact > .sd-mrow-details { padding-inline: 40px 16px; }
+  .sd-mrow-rationale { margin-block: 0; color: var(--los-ink); font-family: var(--sd-serif); font-size: 15px; line-height: 23px; white-space: pre-line; }
+  .sd-mrow-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 18px; }
+  .sd-mrow-fact { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .sd-mrow-fact-label { color: var(--los-ink-faint); font-size: 13px; line-height: 18px; }
+  .sd-mrow-fact-value { overflow-wrap: anywhere; }
+  .sd-mrow-gap { color: var(--los-ink-soft); }
+  .sd-mrow-variants > ul { margin: 4px 0 0; padding-inline-start: 1.2em; color: var(--los-ink); line-height: 19px; }
+  .sd-mrow-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: 2px; }
+  .sd-mrow-actions-gap { flex: 1 1 auto; }
+  .sd-mrow-named { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 0 12px 8px 40px; }
+
+  /* One material placed more than once in a stage: each place opens itself. */
+  .sd-mrow-assignments { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px 40px; }
+  .sd-mrow-assignment { display: flex; align-items: center; gap: 12px; padding-block: 4px; }
+  .sd-mrow-assignment-copy { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+  .sd-mrow-assignment-label { color: var(--los-ink); }
+  .sd-mrow-assignment-why { color: var(--los-ink-soft); }
+  .los-root .sd-mrow-assignment-open { flex: none; }
+  .sd-mrow-assignment-details { display: flex; flex-direction: column; gap: 14px; }
+  .sd-mrow-assignment-card { display: flex; flex-direction: column; gap: 6px; }
+  .sd-mrow-assignment-card + .sd-mrow-assignment-card { padding-block-start: 14px; border-block-start: .5px solid var(--los-edge); }
+
+  .sd-stage-rows { display: flex; flex-direction: column; }
+  .sd-kept { margin-block-start: 10px; }
+  .los-root .sd-kept-summary { display: flex; align-items: flex-start; gap: 11px; border-radius: 6px; color: var(--los-ink-soft); }
+  .los-root .sd-kept-summary:hover { color: var(--los-ink); }
+  .sd-kept-summary > .sd-turn { width: 13px; height: 13px; margin: 2.5px 2px 0; color: var(--los-ink-faint); }
+  .sd-kept-copy { display: flex; flex-direction: column; min-width: 0; }
+  .sd-kept-copy > .sd-row-facts { overflow: hidden; color: var(--los-ink-faint); text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ── The lecture's notes ─────────────────────────────────────────────── */
+  .sd-notes-card { align-items: flex-start; gap: 8px; }
+  .sd-notes-card > .los-btn { margin-block-start: 6px; }
+  .sd-notes-stages { display: flex; flex-direction: column; margin-block-start: 8px; }
+  .sd-notes-stages > .sd-heading { padding: 0 var(--sd-inset) 6px; }
+  .sd-note-stage-row .sd-unit-number { flex: none; width: 20px; color: var(--los-ink-faint); font-variant-numeric: tabular-nums; }
+  .sd-note-count { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+  .sd-note-count svg { width: 14px; height: 14px; }
+
+  @container sd-page (max-width: 860px) {
+    .sd-plan-layout { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+    .sd-plan-layout.is-plan > .sd-side, .sd-plan-layout.is-plan:has(.sd-road-end.is-from) > .sd-side { padding-block-start: 0; }
+    .sd-mat-side { position: static; }
+    .sd-page > .sd-strip { display: none; }
+    .sd-page > .sd-compact-stage-picker { display: inline-flex; margin-block: 8px 16px; }
+    .sd-book-spread { flex: none; grid-template-columns: minmax(0, 1fr); }
+    .sd-book-spread::before, .sd-book-spread::after { display: none; }
+    .sd-page-left { border-right: .5px solid var(--los-edge); border-bottom: 0; border-radius: 14px 14px 0 0; background: var(--los-paper-2); }
+    .sd-page-right { border-left: .5px solid var(--los-edge); border-radius: 0 0 14px 14px; background: linear-gradient(var(--los-fold-shade), transparent 22px), var(--los-paper-2); }
+  }
+  @container sd-page (max-width: 720px) {
+    .sd-page-left, .sd-page-right { padding: 28px 24px 20px; }
+    .sd-stop { padding-inline: 46px 8px; }
+    .sd-stop::before, .sd-stop::after, .sd-road-end::before { left: 17px; }
+    .sd-stop-marker { left: 4px; }
+    .sd-stop.is-here { padding-inline: 46px 14px; }
+    .los-root .sd-road-end.is-from, .los-root .sd-road-end.is-on { padding-inline-start: 46px; }
+    .sd-road-end.is-on::after { left: 13.5px; }
+    .los-root .sd-stop-head { padding-inline-end: 0; }
+    .sd-stop-head::before { inset-inline: -8px; }
+    .los-root .sd-stop:not(.is-here) .sd-stop-summary { position: static; margin-block-start: 6px; width: fit-content; }
+    .sd-mrow-use { min-width: 0; }
+    .sd-mrow-kind { display: none; }
+    .sd-mrow-details { padding-inline-start: 16px; }
+  }
+
+  /* ── The modules, and one module ─────────────────────────────────────────
+   * A list row is a small book in the module's own cloth. The module itself is
+   * that book, opened at its contents. */
+  .sd-modules-body, .sd-modules-groups, .sd-home-main, .sd-exam-preparation { display: flex; flex-direction: column; min-width: 0; gap: 16px; }
+  .sd-modules-layout > .sd-modules-side { padding-block-start: 14px; }
+  .sd-list-sheet { gap: 0; padding: 8px; }
+  .sd-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 16px; padding: 8px var(--sd-inset) 6px; }
+  .los-root .sd-module-row { gap: 14px; padding-block: 8px; }
+  .sd-module-row > .sd-object { margin-inline: 1px; }
+  .sd-module-progress { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; font-variant-numeric: tabular-nums; }
+  .sd-module-progress .sd-bar { width: 9px; }
+  .los-root .sd-module-hit { align-items: baseline; min-height: 28px; padding-block: 5px; padding-inline-start: 53px; }
+  .sd-more-modules > .sd-sheet { margin-block-start: 6px; }
+  .los-root .sd-more-summary { margin-inline-start: var(--sd-inset); }
+  .sd-more-modules .sd-object { opacity: .7; }
+
+  .sd-module-head { display: flex; align-items: center; gap: 12px; padding: 4px 0 6px var(--sd-inset); }
+  .sd-module-head .sd-book { padding: 18px 8px 12px 20px; }
+  .sd-module-head .sd-book-title { font-size: 18px; line-height: 22px; }
+  .sd-module-head .sd-book-title::after { content: ""; display: block; width: 18px; height: 1px; margin-block-start: 5px; background: currentColor; }
+  .sd-module-head .sd-book-foot { font-size: 12px; }
+  .sd-module-head .sd-title-copy { gap: 7px; }
+  .sd-book .sd-book-title.is-long { font-size: 12px; line-height: 16px; }
+
+  /* Where to go on. The card opens the plan, its button the stage itself. */
+  .sd-exam-item { flex-direction: row; align-items: center; gap: 4px; padding: 6px 20px 6px 6px; }
+  .los-root .sd-exam-item > .sd-exam-row { flex: 1 1 auto; width: auto; min-width: 0; padding: 10px 14px 10px 18px; }
+  .sd-exam-row > .sd-row-copy { gap: 4px; }
+  .los-root .sd-exam-item > .sd-exam-action { flex: none; min-height: 32px; padding-inline: 18px; }
+
+  /* The contents: a number, a name, and a row of dots to how much there is. */
+  .sd-unit-sheet { display: flex; flex-direction: column; }
+  .sd-unit-sheet > .sd-section-head { align-items: center; min-height: 32px; padding-block-end: 6px; }
+  .sd-unit-sheet + .sd-unit-sheet { margin-block-start: 8px; }
+  .sd-unit-sheet .sd-unit-row { align-items: baseline; gap: 12px; }
+  .sd-unit-number { flex: none; width: 20px; color: var(--los-ink-faint); font-variant-numeric: tabular-nums; }
+  .sd-unit-row.is-here :is(.sd-unit-number, .sd-row-next), .sd-hero-kicker { color: var(--los-accent); font-weight: 600; }
+  .sd-leader { flex: 1 1 20px; min-width: 10px; height: 2px; background: radial-gradient(circle, var(--los-rule) .8px, transparent 1.1px) left center / 7px 2px repeat-x; }
+  .sd-unit-row .sd-row-next { max-width: 33%; }
+  .sd-unit-sheet > .los-paused-units { margin: 6px var(--sd-inset) 0; }
+  .sd-unit-sheet > .los-paused-units > .los-disclosure-body { margin-inline: calc(-1 * var(--sd-inset)); }
+
+  /* The plan, its materials, its dates. */
+  .sd-plan-text { display: flex; flex-direction: column; gap: 6px; padding-block: 8px; }
+  .sd-plan-text > :not(.sd-section-head) { padding-inline: var(--sd-inset); }
+  .sd-plan-text > .sd-section-head { flex-wrap: nowrap; margin-block-end: 6px; }
+  .sd-plan-text > .sd-section-head > .los-btn { flex: none; }
+  .sd-plan-text > * + .sd-eyebrow { margin-block-start: 8px; }
+  .los-root .sd-plan-text > .sd-eyebrow { color: var(--los-ink-soft); }
+  .sd-page-tools { display: flex; align-items: center; gap: 8px; padding-inline: var(--sd-inset); }
+  .sd-page-tools > .sd-search { flex: 1 1 auto; }
+  .sd-page-tools > .los-filter-tabs { flex: none; }
+  .sd-purpose-title { padding-inline: var(--sd-inset); }
+  .los-root .sd-source-row { gap: 16px; padding-block: 8px; }
+  .sd-source-says { display: -webkit-box; overflow: hidden; color: var(--los-ink-soft); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .sd-inset { padding-inline: var(--sd-inset); }
+  .sd-date-sheet { display: flex; flex-direction: column; gap: 6px; }
+  .sd-date-sheet > :is(.sd-heading, .sd-note, .sd-reading) { padding-inline: var(--sd-inset); }
+  .sd-date-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 14px 24px; padding: 8px var(--sd-inset); }
+  .sd-date-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+  .sd-date-row.is-quiet :is(.sd-date-day, .sd-date-label) { color: var(--los-ink-soft); }
+  .sd-date-row > .sd-row-next { max-width: none; }
+  .sd-fact-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; padding-inline: 8px; }
+  .sd-fact-label { color: var(--los-ink-faint); }
+
+  /* Home. The shelf holds exactly the module destinations available here. */
+  .sd-page > .sd-home-head { flex: none; padding-bottom: 6px; }
+  .sd-home-main > div > .sd-heading { padding: 12px var(--sd-inset) 7px; }
+  .sd-home-main .sd-hero { flex-direction: row; align-items: center; gap: 18px; }
+  .sd-hero-copy { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 4px; }
+  .sd-hero .sd-hero-book { width: auto; padding: 0; flex: none; }
+  .sd-hero .sd-book { width: 64px; height: 84px; padding-inline: 14px 6px; }
+  .sd-home-plans .sd-plan-row { padding-block: 9px; }
+  .sd-checkin-card { padding: 12px 20px 16px; border-radius: 14px; background: var(--los-paper-2); }
+  .sd-checkin-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+  .sd-checkin-top .sd-checkin-title { font-weight: 500; }
+  .sd-page .sd-checkin-top .los-btn { background: none; color: var(--los-ink-soft); padding-inline: 0; }
+  .sd-checkin-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sd-checkin-option { position: relative; cursor: pointer; margin: 0; }
+  .sd-checkin-option input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
+  .sd-checkin-option span { display: block; padding: 5px 14px; background: var(--los-control); border-radius: 99px; }
+  .sd-checkin-option:hover span { background: var(--los-control-hover); }
+  .sd-checkin-option input:checked + span { background: var(--los-control-on); box-shadow: inset 0 0 0 1px var(--los-accent); }
+  .sd-checkin-option input:focus-visible + span { outline: 2px solid var(--los-accent); outline-offset: 2px; }
+  .sd-checkin-card .sd-checkin-actions:has(button:disabled) { display: none; }
+  .sd-checkin-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .sd-checkin-card .sd-checkin-actions { margin-top: 10px; }
+  .sd-quick-capture { display: flex; margin-inline: 8px; border-radius: 9px; background: var(--los-control); align-items: center; }
+  .sd-quick-capture:focus-within { box-shadow: 0 0 0 2px var(--los-accent); }
+  .sd-page .sd-quick-capture input.sd-quick-capture-input[type="text"]:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+    width: 100%; min-width: 0; padding: 6px 0 6px 11px; outline: 0; background: none; box-shadow: none;
+  }
+  .sd-home-list { display: flex; flex-wrap: wrap; gap: 18px clamp(10px, 2.4cqw, 24px); align-items: end; padding: 8px var(--sd-inset) 0; }
+  .sd-home-list:has(.sd-volume) { position: relative; padding-bottom: 3px; }
+  .sd-home-list:has(.sd-volume)::after, .sd-shelf-board::after {
+    content: ""; position: absolute; inset: auto 0 0; height: 3px; border-radius: 1.5px;
+    background: linear-gradient(var(--los-rule), var(--los-edge));
+    box-shadow: 0 3px 6px var(--los-shadow-soft);
+  }
+  .sd-home-list .sd-volume { width: auto; padding: 0; border-radius: 5px; }
+  .sd-volume .sd-book { width: clamp(80px, 10cqw, 102px); height: 116px; padding: 16px 2px 10px 19px; }
+  .sd-volume:nth-child(even) .sd-book { height: 110px; }
+  .sd-volume:nth-child(4n) .sd-book { height: 106px; }
+  .sd-volume .sd-book-title { font-size: 18px; line-height: 22px; }
+  .sd-book { transition: translate var(--sd-quick) var(--sd-ease); }
+  .sd-volume:is(:hover, :focus-visible) .sd-book, .sd-hero-book:hover .sd-book { translate: 0 -4px; }
+
+  @container sd-page (max-width: 620px) {
+    .sd-module-head { align-items: start; gap: 2px; }
+    .sd-module-head .sd-book { width: 62px; height: 88px; padding: 12px 4px 8px 14px; }
+    .sd-module-head .sd-book-title { font-size: 14px; }
+    .sd-exam-item, .sd-home-main .sd-hero { gap: 10px; flex-wrap: wrap; }
+    .sd-home-main .sd-hero { padding: 16px; }
+    .sd-hero-copy, .los-root .sd-exam-item > .sd-exam-row { flex-basis: 185px; }
+    .sd-unit-sheet .sd-unit-row { flex-wrap: wrap; gap: 2px 8px; }
+    .sd-unit-row .sd-row-title { flex: 1; }
+    .sd-unit-row .sd-row-next { flex-basis: 100%; max-width: 100%; text-align: left; }
+    .sd-unit-row:has(.sd-unit-number) .sd-row-next { padding-left: 28px; }
+    .sd-leader { display: none; }
+  }
+}

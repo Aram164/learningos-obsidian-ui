@@ -1,17 +1,31 @@
-import { button, filterTabs, icon, plural, projectedExcerpt } from '../../components';
+/**
+ * The modules, and one module as a book opened at its contents.
+ *
+ * The list groups what is open now, what is left from earlier semesters and what
+ * runs beside the degree. A module page names the exam plan or the lecture you
+ * can go on with, then lists its lectures like a table of contents.
+ */
+import { plural } from '../../components';
 import { resolveResumeTarget } from '../../features/home/model';
 import { todayItems } from '../../features/home/focus';
-import { MODULE_TABS, nonNull, normalizeUnitRecord, orderModuleUnits, readModuleRecord, readSourceEntries } from '../../features/module/model';
+import { nonNull, normalizeUnitRecord, orderModuleUnits, readModuleRecord, readSourceEntries, type ModuleTab, type UnitRecordView } from '../../features/module/model';
 import { examinationLabel } from '../../features/module/logistics';
-import { renderModuleUnitGroups } from '../../features/module/detail';
-import { examSittings, localToday, sittingText, stageStateWords } from '../../features/module/sittings';
+import { CONTENTS, contentsWords, moduleSemester, semesterWords } from '../../features/module/labels';
 import type { ProjectionRecord } from '../../contracts/manifest';
-import { asLabel, asString, asText } from '../../projection/readers';
+import type { ManifestStore } from '../../manifest-store';
+import { asLabel, asRecords, asString, asText } from '../../projection/readers';
 import { compareStrings, foldCase } from '../../sorting';
 import type { LearnScreenHost, ModuleDetailScreenHost, ModuleListScreenHost } from '../screens';
-import { chevron, coverOf, deskHead, deskPage, deskRow, moduleLongTitle, moduleName, moduleRow, moduleShort, sideGroup, stageBars, textLink, unitLabel } from './parts';
+import {
+  coverOf, deskHead, deskHeading, deskPage, deskRow, deskTabs, moduleLongTitle, moduleName, moduleState,
+  moreRow, searchField, sideGroup, sideRow, stageBars, unitLabel,
+} from './parts';
 import { currentSemesterKey, unitWork } from './study-work';
-import { setUnitMode } from './unit-mode';
+import { moduleBook } from './objects';
+import { peek } from './peek';
+import { conceptPeeks, lecturePeek, modulePeek } from './peek-cards';
+import { leadingPlace, modulePlaces, renderPlace } from './module-places';
+import { renderExamDates, renderModuleDates, renderModulePlan, renderModuleSources } from './module-tabs';
 
 const AREAS = [
   ['all', 'All'], ['program-bachelors', 'Bachelor’s'], ['program-skills', 'Skills'],
@@ -39,6 +53,40 @@ export function renderDeskLearn(view: LearnScreenHost): boolean {
   return true;
 }
 
+/* ───────────────────────────────── the list ────────────────────────────── */
+
+/** Where a module belongs, for a row that stands among others of its kind. */
+function moduleTerm(store: ManifestStore, module: ProjectionRecord): string {
+  const semester = moduleSemester(store, module);
+  if (semester) return semester;
+  if (module.kind === 'project') return '';
+  return module.area_id === 'program-job' ? 'Job' : module.area_id === 'program-skills' ? 'Skills' : '';
+}
+
+function moduleRow(parent: HTMLElement, store: ManifestStore, module: ProjectionRecord, term: boolean, open: () => unknown): void {
+  const id = asString(module.id) ?? '';
+  const state = moduleState(store, module);
+  const title = moduleLongTitle(module);
+  const row = deskRow(parent, 'sd-module-row', `Open module: ${asLabel(module)}${state ? `. ${state}` : ''}`, open);
+  row.setAttrs({ 'data-cover': coverOf(module), 'data-record-id': id });
+  row.createSpan({ cls: 'sd-object', attr: { 'data-object': 'book', 'aria-hidden': 'true' } });
+  const copy = row.createSpan({ cls: 'sd-row-copy' });
+  copy.createEl('strong', { cls: 'sd-row-title', text: title });
+  const units = store.unitsFor(id);
+  const facts = [term ? moduleTerm(store, module) : '', contentsWords(units) || (units.length ? plural(units.length, 'unit') : '')].filter(Boolean).join(', ');
+  if (facts) copy.createSpan({ cls: 'sd-row-facts', text: facts });
+  const { stages_total: total, stages_complete: done } = store.progress(id);
+  const progress = row.createSpan({ cls: 'sd-row-next sd-module-progress' });
+  if (total && done) {
+    const bars = Math.min(10, total);
+    stageBars(progress, bars, done === total ? bars : Math.min(bars - 1, Math.round(bars * done / total)));
+  }
+  // Open is what every module of this list is, so only another state is said.
+  progress.createSpan({ text: module.is_actionable !== true ? state
+    : !total ? 'No study plan yet' : done ? `${done} of ${total} stages done` : plural(total, 'stage') });
+  peek(row, () => modulePeek(store, module));
+}
+
 function renderModules(
   view: ModuleListScreenHost | LearnScreenHost,
   initial: Area,
@@ -53,38 +101,27 @@ function renderModules(
   }
   const state = filter;
   const root = deskPage(view.contentEl, 'modules', store);
-  deskHead(root, [{ label: 'Modules' }], view);
-  const head = root.createDiv({ cls: 'sd-title-row' });
-  const copy = head.createDiv({ cls: 'sd-title-copy' });
+  let controls = root;
+  deskHead(root, [{ label: 'Modules' }], view, (slot) => { controls = slot; });
+  const copy = root.createDiv({ cls: 'sd-title-copy' });
   copy.createEl('h1', { cls: 'sd-title', text: 'Modules' });
   const facts = copy.createDiv({ cls: 'sd-facts' });
-  const field = head.createEl('label', { cls: 'sd-search' });
-  icon(field.createSpan({ cls: 'sd-search-glyph' }), 'search');
-  const input = field.createEl('input', {
-    cls: 'sd-search-input',
-    attr: { type: 'search', placeholder: 'Find a module or lecture', 'aria-label': 'Find a module or lecture' },
-  });
-  input.value = query;
-  const controls = root.createDiv({ cls: 'sd-title-tools' });
   const layout = root.createDiv({ cls: 'sd-plan-layout sd-modules-layout' });
-  const body = layout.createDiv({ cls: 'sd-modules-body' });
-  const side = layout.createDiv({ cls: 'sd-side sd-modules-side' });
-  const upcoming = sideGroup(side, 'Coming up');
+  const main = layout.createDiv({ cls: 'sd-plan-main sd-modules-body' });
+  const tools = main.createDiv({ cls: 'sd-page-tools' });
+  const input = searchField(tools, 'Find a module or lecture', query, (value) => { onQuery?.(value); draw(); });
+  const body = main.createDiv({ cls: 'sd-modules-groups' });
+  const upcoming = sideGroup(layout.createDiv({ cls: 'sd-side' }), 'Coming up');
   const dates = todayItems(view).filter((item) => item.actionLabel !== 'Open review');
-  if (!dates.length) upcoming.createEl('p', { cls: 'sd-note', text: 'No dates ahead.' });
+  if (!dates.length) upcoming.createEl('p', { cls: 'sd-note', text: 'No dates ahead' });
   for (const item of dates) {
-    if (item.action) textLink(upcoming, item.title, item.action);
-    else upcoming.createSpan({ text: item.title });
-    upcoming.createDiv({ cls: 'sd-row-facts', text: item.detail });
+    const { action } = item;
+    if (action) sideRow(upcoming, item.title, () => action(), { under: item.detail });
+    else upcoming.createEl('p', { cls: 'sd-note', text: `${item.title}, ${item.detail}` });
   }
   const modules = store.modules().filter((module) => !module.compatibility_only)
     .sort((a, b) => compareStrings(asLabel(a), asLabel(b)));
-  const actionable = modules.filter((module) => module.is_actionable === true);
   const current = currentSemesterKey(store);
-  const counts = AREAS.map(([key, label]) => {
-    const count = actionable.filter((module) => areaOf(module) === key).length;
-    return [key, key === 'all' ? label : `${label} · ${count}`] as const;
-  });
   const open = (module: ProjectionRecord) => {
     const id = asString(module.id);
     if (!id) return;
@@ -93,7 +130,7 @@ function renderModules(
   };
   function drawFilters() {
     controls.empty();
-    filterTabs(controls, 'Module areas', counts, state.area, (area) => {
+    deskTabs(controls, root, 'Module areas', AREAS, state.area, (area) => {
       state.area = area;
       draw();
       drawFilters();
@@ -113,9 +150,9 @@ function renderModules(
     });
     const active = shown.filter((module) => module.is_actionable === true);
     const closed = shown.filter((module) => module.is_actionable !== true);
-    facts.setText(`${active.length} open · ${closed.length} closed`);
+    facts.setText([`${active.length} open`, closed.length && `${closed.length} closed`].filter(Boolean).join(', '));
     if (!shown.length) {
-      body.createEl('p', { cls: 'sd-quiet', text: needle ? `No module or lecture matches “${input.value.trim()}”.` : 'No modules in this area.' });
+      body.createEl('p', { cls: 'sd-quiet sd-inset', text: needle ? `No module or lecture matches “${input.value.trim()}”.` : 'No modules in this area.' });
       return;
     }
 
@@ -124,41 +161,47 @@ function renderModules(
     const past = academics.filter((module) => !currentCourses.includes(module));
     const projects = active.filter((module) => areaOf(module) === 'projects');
     const tracks = active.filter((module) => !academics.includes(module) && !projects.includes(module));
-    const append = (parent: HTMLElement, rows: readonly ProjectionRecord[]) => {
+    const append = (parent: HTMLElement, rows: readonly ProjectionRecord[], term: boolean) => {
       for (const module of rows) {
-        moduleRow(parent, store, module, () => open(module));
+        moduleRow(parent, store, module, term, () => open(module));
         for (const unit of lectureMatches.get(module) ?? []) {
           const id = asString(unit.id);
           if (!id) continue;
+          const label = unitLabel(unit, module);
           const hit = deskRow(parent, 'sd-module-hit', asLabel(unit), () => nav.openUnit(id));
-          hit.createSpan({ cls: 'sd-row-copy', text: asLabel(unit) });
-          chevron(hit);
+          hit.createSpan({ cls: 'sd-unit-number', text: label.number ?? '' });
+          hit.createSpan({ cls: 'sd-row-copy', text: label.title });
+          peek(hit, () => lecturePeek(store, unit));
         }
       }
     };
+    const semester = store.currentSemester();
     const groups = [
-      [store.currentSemester() ? `This semester · ${asLabel(store.currentSemester())}` : 'This semester', currentCourses],
-      [currentCourses.length ? 'Still open from earlier semesters' : 'Open courses', past],
-      ['Skills and job', tracks], ['Thesis and projects', projects],
+      ['This semester', semester ? semesterWords(asLabel(semester)) : '', currentCourses, false],
+      [currentCourses.length ? 'Still open from earlier semesters' : 'Open courses', '', past, true],
+      ['Skills and job', '', tracks, true], ['Thesis and projects', '', projects, false],
     ] as const;
-    for (const [title, rows] of groups) {
+    for (const [title, when, rows, term] of groups) {
       if (!rows.length) continue;
-      const group = body.createDiv({ cls: 'sd-sheet sd-module-list' });
-      group.createEl('h2', { cls: 'sd-group-head', text: `${title} · ${rows.length}` });
-      append(group, rows);
+      const group = body.createDiv({ cls: 'sd-sheet sd-list-sheet' });
+      const head = group.createDiv({ cls: 'sd-group-head' });
+      head.createEl('h2', { cls: 'sd-heading', text: title });
+      if (when) head.createSpan({ cls: 'sd-row-facts', text: when });
+      append(group, rows, term);
     }
     if (closed.length) {
-      const details = body.createEl('details', { cls: 'sd-more-modules' });
+      const details = body.createEl('details', { cls: 'sd-fold sd-more-modules' });
       details.open = Boolean(needle);
-      details.createEl('summary', { cls: 'sd-more-summary', text: `${closed.length} closed module${closed.length === 1 ? '' : 's'}` });
-      append(details.createDiv({ cls: 'sd-sheet sd-module-list' }), closed);
+      details.createEl('summary', { cls: 'sd-more-summary', text: plural(closed.length, 'closed module') });
+      append(details.createDiv({ cls: 'sd-sheet sd-list-sheet' }), closed, true);
     }
   }
 
-  input.addEventListener('input', () => { onQuery?.(input.value); draw(); });
   drawFilters();
   draw();
 }
+
+/* ──────────────────────────────── one module ───────────────────────────── */
 
 export function renderDeskModuleDetail(view: ModuleDetailScreenHost): boolean {
   const { plugin } = view;
@@ -166,87 +209,74 @@ export function renderDeskModuleDetail(view: ModuleDetailScreenHost): boolean {
   const module = readModuleRecord(record, view.moduleId);
   if (!record || !module) return false;
   const tab = view.tab ?? view.defaultTab(module);
-  const short = moduleShort(record);
   const root = deskPage(view.contentEl, 'module', plugin.store);
-  deskHead(root, [{ label: 'Modules', go: () => plugin.nav.openModules() }, { label: moduleName(record) }], view);
+  const units = plugin.store.unitsFor(module.id);
+  // Each view is called what it holds, and the side column's headings use the same words.
+  const names: Readonly<Record<ModuleTab, string>> = {
+    units: units.some((unit) => unit.kind === 'lecture') ? 'Lectures' : contentsHeading(units),
+    overview: 'Plan',
+    resources: 'Materials',
+    logistics: module.examination.type ? 'Exam' : 'Facts',
+  };
+  const tabs = (['units', 'overview', 'resources', 'logistics'] as const).map((key) => [key, names[key]] as const);
+  deskHead(root, [{ label: 'Modules', go: () => plugin.nav.openModules() }, { label: moduleName(record) }], view,
+    (slot) => deskTabs(slot, root, 'Module sections', tabs, tab, (key) => view.selectTab(key)));
 
-  const head = root.createDiv({ cls: 'sd-module-head', attr: { 'data-cover': coverOf(record) } });
-  const cover = head.createDiv({ cls: 'sd-book', attr: { 'aria-hidden': 'true' } });
-  cover.createDiv({ cls: 'sd-book-title', text: short });
-  if (module.semester) cover.createDiv({ cls: 'sd-book-foot', text: module.semester.replace(/^sose-/i, 'Summer ').replace(/^wise-/i, 'Winter ') });
-  const copy = head.createDiv({ cls: 'sd-module-copy' });
+  const head = root.createDiv({ cls: 'sd-module-head' });
+  moduleBook(head, record, module.semester.match(/\d{4}/)?.[0]);
+  const copy = head.createDiv({ cls: 'sd-title-copy' });
   copy.createEl('h1', { cls: 'sd-title', text: moduleLongTitle(record) });
-  const facts = view.headline(module);
+  const exam = module.examination.type ? foldFirst(examinationLabel(module.examination.type)) : '';
+  const facts = [moduleTerm(plugin.store, record), module.credits ? `${module.credits} LP` : '', exam].filter(Boolean).join(', ');
   if (facts) copy.createDiv({ cls: 'sd-facts', text: facts });
-  const headControls = copy.createDiv({ cls: 'sd-module-head-controls' });
-  filterTabs(headControls, 'Module sections',
-    [...MODULE_TABS].sort(([a], [b]) => (a === 'units' ? -1 : b === 'units' ? 1 : 0)), tab, (key) => view.selectTab(key));
-  const orderedAll = orderModuleUnits(
-    module,
-    plugin.store.unitsFor(module.id, null).map((row) => normalizeUnitRecord(row)).filter(nonNull),
-  );
-  const nextCandidate = orderedAll.find((unit) => plugin.store.mapForUnit(unit.id)?.is_study_candidate === true);
-  if (nextCandidate && tab === 'units') {
-    const nextWork = unitWork(plugin.store, nextCandidate.id);
-    const nextStage = nextWork?.next ?? null;
-    button(
-      headControls,
-      `Continue ${unitLabel(nextCandidate.record, record).place}`,
-      () => nextStage
-        ? plugin.nav.openUnit(nextCandidate.id, nextStage.id, (leaf) => setUnitMode(leaf, nextCandidate.id, 'session'))
-        : plugin.nav.openUnit(nextCandidate.id),
-      'cta',
-    ).addClass('sd-module-continue');
-  }
-
-  if (tab === 'overview') view.renderOverview(root, module);
-  else if (tab === 'resources') view.renderSources(root, module);
-  else if (tab === 'logistics') view.renderLogistics(root, module);
+  const layout = root.createDiv({ cls: 'sd-plan-layout sd-modules-layout' });
+  if (tab === 'overview') renderModulePlan(layout, view, record, module);
+  else if (tab === 'resources') renderModuleSources(layout, view, record, module);
+  else if (tab === 'logistics') renderModuleDates(layout, view, module);
   else {
-    const layout = root.createDiv({ cls: 'sd-plan-layout sd-modules-layout' });
     const main = layout.createDiv({ cls: 'sd-plan-main' });
-    renderExamPreparation(main, view, record, module);
-    renderUnitSheet(main, view, record, module);
-    renderModuleSide(layout, view, record, module);
+    const places = modulePlaces(view, module);
+    if (places.length) {
+      const section = main.createDiv({ cls: 'sd-exam-preparation' });
+      const leading = leadingPlace(places);
+      for (const place of places) renderPlace(section, view, record, place, place === leading);
+    }
+    renderContents(main, view, record, module);
+    renderModuleSide(layout, view, module);
   }
   return true;
+}
+
+function foldFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+/** "Lectures", "Sessions", "Topics": what the units of this list are called, "Units" when they are mixed. */
+function contentsHeading(units: readonly ProjectionRecord[]): string {
+  const listed = units.filter((unit) => unit.kind !== 'exam-block');
+  const kinds = new Set(listed.map((unit) => asString(unit.kind) ?? ''));
+  if (kinds.has('lecture') && !listed.some((unit) => unit.kind === 'topic')) return 'Lectures';
+  if (listed.length && listed.every((unit) => /^Session \d/.test(asLabel(unit)))) return 'Sessions';
+  return kinds.size === 1 ? CONTENTS[[...kinds][0] ?? '']?.[1] ?? 'Units' : 'Units';
 }
 
 function renderModuleSide(
   layout: HTMLElement,
   view: ModuleDetailScreenHost,
-  _record: ProjectionRecord,
   module: NonNullable<ReturnType<typeof readModuleRecord>>,
 ): void {
   const { plugin } = view;
   const side = layout.createDiv({ cls: 'sd-side sd-modules-side' });
 
-  const workspace = plugin.store.workspacesForModule(module.id)
-    .find((row) => row.is_open === true && asText(row.next_action));
+  renderExamDates(side, view, module);
+  const workspace = plugin.store.workspacesForModule(module.id).find((row) => row.is_open === true && asText(row.next_action));
   if (workspace) {
-    const plan = sideGroup(side, 'Your plan');
-    plan.createEl('strong', { text: asLabel(workspace) });
-    plan.createEl('p', { cls: 'sd-note', text: projectedExcerpt(asText(workspace.next_action) ?? '', 320) });
-    textLink(plan, 'Open plan', () => view.selectTab('overview'));
+    const open = () => view.selectTab('overview');
+    const row = sideRow(sideGroup(side, 'Plan', open), asLabel(workspace), open);
+    peek(row, () => ({ title: asLabel(workspace), text: asText(workspace.next_action) }));
   }
 
-  const sittings = examSittings(plugin.store.rows('academic_deadlines'), module.id, localToday());
-  if (module.examination.type || sittings.length) {
-    const exam = sideGroup(side, 'Exam');
-    if (module.examination.type) {
-      exam.createEl('strong', { text: examinationLabel(module.examination.type) });
-    }
-    if (sittings.length) {
-      for (const sitting of sittings.slice(0, 2)) {
-        exam.createDiv({ cls: 'sd-row-facts', text: sittingText(sitting) });
-      }
-    } else {
-      exam.createDiv({ cls: 'sd-row-facts', text: 'No sitting date recorded.' });
-    }
-    textLink(exam, 'Open logistics', () => view.selectTab('logistics'));
-  }
-
-  // M-02: Concept membership & direct bridge into the module's Atlas map.
+  // M-02: concept membership and the way into the module's map in the Atlas.
   const conceptIds = [...new Set(
     plugin.store.moduleConceptEdges()
       .filter((edge) => edge.module_id === module.id)
@@ -257,166 +287,90 @@ function renderModuleSide(
     const target = plugin.store.get(id);
     return target ? [{ id, title: asLabel(target) }] : [];
   });
-  const conceptGroup = sideGroup(side, concepts.length ? `Concepts · ${concepts.length}` : 'Concepts');
   if (concepts.length) {
-    const chips = conceptGroup.createDiv({ cls: 'sd-concept-chips' });
-    for (const concept of concepts.slice(0, 8)) {
-      button(
-        chips,
-        concept.title,
-        () => plugin.nav.openAtlas({ concept: concept.id, module: module.id, lens: 'prerequisites' }),
-        'quiet',
-      ).addClass('sd-concept-chip');
+    const atlas = () => plugin.nav.openAtlas({ concept: null, module: module.id, lens: 'prerequisites' });
+    const group = sideGroup(side, 'Concepts', atlas);
+    const preview = conceptPeeks(plugin.store);
+    concepts.sort((a, b) => compareStrings(a.title, b.title));
+    for (const concept of concepts.slice(0, 6)) {
+      const row = sideRow(group, concept.title, () =>
+        plugin.nav.openAtlas({ concept: concept.id, module: module.id, lens: 'prerequisites' }));
+      peek(row, () => preview(concept.id));
     }
-    if (concepts.length > 8) {
-      conceptGroup.createDiv({ cls: 'sd-row-facts', text: `+ ${concepts.length - 8} more in this module` });
-    }
-  } else {
-    conceptGroup.createEl('p', { cls: 'sd-note', text: 'No concepts linked to this module yet.' });
+    if (concepts.length > 6) moreRow(group, `${concepts.length - 6} more`, atlas);
   }
-  textLink(conceptGroup, 'Open in Atlas', () =>
-    plugin.nav.openAtlas({ concept: null, module: module.id, lens: 'prerequisites' }));
 
-  const sourceMap = plugin.store.sourceMap(module.id);
-  const sourceEntries = readSourceEntries(sourceMap?.sources);
-  if (sourceEntries.length) {
-    const byRole = new Map<string, number>();
-    for (const entry of sourceEntries) {
-      byRole.set(entry.role, (byRole.get(entry.role) ?? 0) + 1);
-    }
-    const materials = sideGroup(side, `Materials · ${sourceEntries.length}`);
-    for (const [role, count] of [...byRole.entries()].slice(0, 4)) {
-      materials.createDiv({ cls: 'sd-row-facts', text: `${role.replaceAll('-', ' ')} · ${plural(count, 'source')}` });
-    }
-    textLink(materials, 'Open all materials', () => view.selectTab('resources'));
+  const entries = readSourceEntries(plugin.store.sourceMap(module.id)?.sources);
+  if (entries.length) {
+    const open = () => view.selectTab('resources');
+    sideRow(sideGroup(side, 'Materials', open), `${plural(entries.length, 'source')} for this module`, open);
   }
 }
 
-/**
- * Exam preparation leads the module page. The projected unit kind says which
- * units prepare the exam; the study map's declared current stage says what to
- * do next. Lectures follow in their authored order, unchanged.
- *
- * UI audit 2026-12-05: the title gets the first line and the action is one
- * word, Continue (MOD-01); the next stage carries Core's own status
- * (HOME-02); the announced sittings say which are past, so an old plan's
- * dates are not read as today's (MOD-03); and an exam-preparation unit lives
- * here only, with its plan overview beside its resume (MOD-02).
- */
-function renderExamPreparation(
-  root: HTMLElement,
+/* ──────────────────────────────── the contents ─────────────────────────── */
+
+/** The table of contents. A module in two parts gets one list for each, so every list counts from one. */
+function renderContents(
+  main: HTMLElement,
   view: ModuleDetailScreenHost,
   record: ProjectionRecord,
   module: NonNullable<ReturnType<typeof readModuleRecord>>,
 ): void {
   const { plugin } = view;
-  const exams = orderModuleUnits(module, plugin.store.unitsFor(module.id, null)
-    .filter((row) => row.kind === 'exam-block')
-    .map((row) => normalizeUnitRecord(row)).filter(nonNull));
-  if (!exams.length) return;
-  const section = root.createDiv({ cls: 'sd-exam-preparation' });
-  section.createDiv({ cls: 'sd-eyebrow', text: 'Exam preparation' });
-  const sittings = examSittings(plugin.store.rows('academic_deadlines'), module.id, localToday());
-  if (sittings.length) {
-    section.createDiv({ cls: 'sd-row-facts sd-exam-sittings', text: `Sittings: ${sittings.map(sittingText).join('; ')}` });
-    if (sittings.every((sitting) => sitting.past)) {
-      section.createEl('p', {
-        cls: 'sd-note sd-exam-archived',
-        text: 'Every announced sitting is past, so this plan is shown as it was written. Dates in its stage titles are the plan’s own.',
-      });
-    }
-  }
-  const target = resolveResumeTarget(plugin.store);
-  const pointerUnitId = target.unit ? target.pointer.unit_id : null;
-  for (const unit of exams) {
-    const work = unitWork(plugin.store, unit.id);
-    const stages = work?.map.stages ?? [];
-    const done = work?.done ?? 0;
-    const label = unitLabel(plugin.store.get(unit.id), record);
-    const next = work?.next ?? null;
-    const finished = stages.length > 0 && done === stages.length;
-    const item = section.createDiv({ cls: 'sd-exam-item' });
-    const here = pointerUnitId !== null && pointerUnitId === unit.id;
-    const row = deskRow(item, `sd-unit-row sd-exam-row${here ? ' is-here' : ''}`,
-      next ? `Continue ${unit.title}: ${next.title}` : `Open unit: ${unit.title}`, () => {
-        view.selectedElementId = unit.id;
-        return next
-          ? plugin.nav.openUnit(unit.id, next.id, (leaf) => setUnitMode(leaf, unit.id, 'session'))
-          : plugin.nav.openUnit(unit.id);
-      });
-    const copy = row.createSpan({ cls: 'sd-row-copy' });
-    copy.createSpan({ cls: 'sd-unit-title', text: label.title });
-    const facts = [
-      stages.length ? `${done} of ${stages.length} stages completed` : null,
-      next ? `Next: stage ${stages.indexOf(next) + 1}, ${next.title} · ${stageStateWords(next.status)}` : null,
-    ].filter(Boolean).join(' · ');
-    if (facts) copy.createSpan({ cls: 'sd-row-facts', text: facts });
-    if (stages.length) stageBars(copy, stages.length, done);
-    row.createSpan({
-      cls: `sd-row-next sd-exam-action${finished ? ' is-done' : ''}`,
-      text: !work ? (unit.record.needs_study_map === true ? 'Needs a study map' : 'No study plan yet')
-        : finished ? 'Done' : next ? 'Continue' : 'Open plan',
-    });
-    chevron(row);
-    if (next) {
-      const overview = textLink(item, 'Plan overview', () => {
-        view.selectedElementId = unit.id;
-        return plugin.nav.openUnit(unit.id, null, (leaf) => setUnitMode(leaf, unit.id, 'plan'));
-      });
-      overview.addClass('sd-exam-overview');
-      overview.setAttr('aria-label', `Plan overview: ${unit.title}`);
-    }
-  }
-}
-
-function renderUnitSheet(
-  root: HTMLElement,
-  view: ModuleDetailScreenHost,
-  record: ProjectionRecord,
-  module: NonNullable<ReturnType<typeof readModuleRecord>>,
-): void {
-  const { plugin } = view;
-  if (module.components.length) {
-    const options: Array<readonly [string, string]> = [['', 'All components'], ...module.components.map((row) => [row.id, row.title] as const)];
-    filterTabs(root, 'Module components', options, view.componentId ?? '', (id) => view.selectComponent(id || null));
-  }
   const rows = plugin.store.unitsFor(module.id, view.componentId);
-  // An exam-preparation unit has its own section above (UI audit MOD-02).
+  // An exam-preparation unit has its own card above (UI audit MOD-02).
   const units = orderModuleUnits(module, rows.filter((row) => row.kind !== 'exam-block')
     .map((row) => normalizeUnitRecord(row)).filter(nonNull));
-  if (!units.length) {
-    if (rows.some((row) => row.kind === 'exam-block')) return;
-    root.createEl('p', { cls: 'sd-quiet', text: 'No units in this component. Choose All components.' });
-    return;
-  }
+  const longTitle = (id: string) => {
+    const part = asRecords(record.components).find((row) => row.id === id);
+    return asString(part?.title) ?? asString(part?.short_title) ?? '';
+  };
+  const parts = module.components.length && !view.componentId
+    ? [
+      ...module.components.map((part) => ({ title: longTitle(part.id), units: units.filter((unit) => unit.record.component_id === part.id) })),
+      { title: 'Both parts together', units: units.filter((unit) => !module.components.some((part) => part.id === unit.record.component_id)) },
+    ].filter((part) => part.units.length)
+    : [{ title: view.componentId ? longTitle(view.componentId) : contentsHeading(units.map((unit) => unit.record)), units }];
+  parts.forEach((part, index) => {
+    const sheet = main.createDiv({ cls: 'sd-unit-sheet' });
+    const head = sheet.createDiv({ cls: 'sd-section-head' });
+    deskHeading(head, part.title || 'Units');
+    if (!index && module.components.length) {
+      const options: ReadonlyArray<readonly [string, string]> = [['', 'All'], ...module.components.map((row) => [row.id, row.title] as const)];
+      deskTabs(head, view.contentEl, 'Module components', options, view.componentId ?? '', (id) => view.selectComponent(id || null));
+    }
+    if (!part.units.length) sheet.createEl('p', { cls: 'sd-quiet sd-inset', text: view.componentId ? 'Nothing in this part yet.' : 'No lectures recorded yet.' });
+    const numbered = part.units.some((unit) => unitLabel(unit.record, record).number);
+    for (const unit of part.units.filter((row) => row.status !== 'paused')) renderContentsRow(sheet, view, record, unit, numbered);
+    const paused = part.units.filter((row) => row.status === 'paused');
+    if (!paused.length) return;
+    const fold = sheet.createEl('details', { cls: 'sd-fold los-paused-units' });
+    fold.createEl('summary', { text: `Paused (${paused.length})` });
+    const body = fold.createDiv({ cls: 'los-disclosure-body' });
+    for (const unit of paused) renderContentsRow(body, view, record, unit, numbered);
+  });
+}
+
+function renderContentsRow(parent: HTMLElement, view: ModuleDetailScreenHost, record: ProjectionRecord, unit: UnitRecordView, numbered: boolean): void {
+  const { plugin } = view;
   // Only a pointer Core would resolve marks a row as here: an older projection
   // whose ids disagree on ownership marks nothing.
   const target = resolveResumeTarget(plugin.store);
-  const pointerUnitId = target.unit ? target.pointer.unit_id : null;
-  const sheet = root.createDiv({ cls: 'sd-sheet sd-unit-sheet' });
-  renderModuleUnitGroups(sheet, units, (parent, unit) => {
-    const work = unitWork(plugin.store, unit.id);
-    const stages = work?.map.stages ?? [];
-    const done = work?.done ?? 0;
-    const label = unitLabel(plugin.store.get(unit.id), record);
-    const here = pointerUnitId !== null && pointerUnitId === unit.id;
-    const row = deskRow(parent, `sd-unit-row${here ? ' is-here' : ''}`, `Open unit: ${unit.title}`, () => {
-      view.selectedElementId = unit.id;
-      return plugin.nav.openUnit(unit.id);
-    });
-    row.createSpan({ cls: 'sd-unit-number', text: label.number ?? '·' });
-    const copy = row.createSpan({ cls: 'sd-row-copy' });
-    const titleLine = copy.createSpan({ cls: 'sd-unit-title-line' });
-    titleLine.createSpan({ cls: 'sd-unit-title', text: label.title });
-    if (here) titleLine.createSpan({ cls: 'sd-here-pill', text: 'You are here' });
-    if (stages.length) copy.createSpan({ cls: 'sd-row-facts', text: `${done} of ${stages.length} stages completed` });
-    if (stages.length) stageBars(row, stages.length, done);
-    row.createSpan({
-      cls: `sd-row-next${done === stages.length && stages.length ? ' is-done' : ''}`,
-      text: !work ? (unit.record.needs_study_map === true ? 'Needs a study map' : 'No study plan yet')
-        : done === stages.length && stages.length ? 'Done'
-          : work.next ? `Stage ${stages.indexOf(work.next) + 1} · ${work.next.title}` : 'No open stage',
-    });
-    chevron(row);
+  const here = Boolean(target.unit) && target.pointer.unit_id === unit.id;
+  const work = unitWork(plugin.store, unit.id);
+  const total = work?.map.stages.length ?? 0;
+  const done = work?.done ?? 0;
+  const label = unitLabel(plugin.store.get(unit.id), record);
+  const row = deskRow(parent, `sd-unit-row${here ? ' is-here' : ''}`, `Open unit: ${unit.title}`, () => {
+    view.selectedElementId = unit.id;
+    return plugin.nav.openUnit(unit.id);
   });
+  if (numbered) row.createSpan({ cls: 'sd-unit-number', text: label.number ?? '' });
+  row.createSpan({ cls: 'sd-unit-title sd-row-title', text: label.title });
+  row.createSpan({ cls: 'sd-leader', attr: { 'aria-hidden': 'true' } });
+  const progress = !total ? (unit.record.needs_study_map ? 'Needs a study map' : 'No study plan yet')
+    : done === total ? 'Done' : done ? `${done} of ${total} done` : plural(total, 'stage');
+  row.createSpan({ cls: 'sd-row-next', text: here ? `You are here, ${progress}` : progress });
+  row.setAttr('data-record-id', unit.id);
+  peek(row, () => lecturePeek(plugin.store, unit.record));
 }

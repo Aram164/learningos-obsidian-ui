@@ -36,10 +36,12 @@ export type NavScreenPlugin = Pick<
   'abilityHorizon' | 'generate' | 'listAbilityDrafts' | 'scheduleDraftSave' | 'store' | 'settings'
 > & {
   readonly activeNav: string;
+  /** The module the place on screen belongs to, or null outside a module. */
+  readonly activeModule: string | null;
   readonly nav: Pick<
     AppNavigator,
-    | 'openAtlas' | 'openBoundary' | 'openCapture' | 'openDiagnostics' | 'openGarden' | 'openGlobalSearch'
-    | 'openHome' | 'openLearn' | 'openLibrary' | 'openLibraryHome' | 'openModules' | 'openReview' | 'openUnit'
+    | 'openAtlas' | 'openAtlasSearch' | 'openBoundary' | 'openCapture' | 'openDiagnostics' | 'openGarden' | 'openGlobalSearch'
+    | 'openHome' | 'openLearn' | 'openLibrary' | 'openLibraryHome' | 'openModule' | 'openModules' | 'openReview' | 'openUnit'
   >;
 };
 

@@ -12,13 +12,15 @@ const GLYPHS = {
   library: 'M4 4v16M9 4v16M14 5l5 15', map: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15',
   leaf: 'M5 20c0-9 6-15 15-15 0 9-6 15-15 15zM5 20l8-8', 'circle-check': 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12l3 3 5-6',
   ellipsis: 'M5 12h.01M12 12h.01M19 12h.01', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5',
-  'chevron-right': 'M9 5l7 7-7 7', 'chevron-down': 'M5 9l7 7 7-7', check: 'M5 12l5 5 9-10', plus: 'M12 5v14M5 12h14',
+  'chevron-left': 'M15 5l-7 7 7 7', 'chevron-right': 'M9 5l7 7-7 7', 'chevron-down': 'M5 9l7 7 7-7', check: 'M5 12l5 5 9-10', plus: 'M12 5v14M5 12h14',
   shield: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z', activity: 'M3 12h4l3-8 4 16 3-8h4', 'refresh-cw': 'M20 8a8 8 0 0 0-15-2M4 16a8 8 0 0 0 15 2M20 3v5h-5M4 21v-5h5',
 };
+// Obsidian's own icon table is not redistributable, so a tool that has it may hand it in as `__hostIcons`.
 export function setIcon(el, name) {
   el.replaceChildren();
-  const d = GLYPHS[name] ?? 'M5 5h14v14H5z';
-  el.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+  const host = globalThis.__hostIcons?.[name];
+  const shape = host ?? `<path d="${GLYPHS[name] ?? 'M5 5h14v14H5z'}"/>`;
+  el.innerHTML = `<svg class="svg-icon lucide-${name}" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="${host ? 2 : 1.7}" stroke-linecap="round" stroke-linejoin="round">${shape}</svg>`;
 }
 
 const proto = HTMLElement.prototype;
@@ -53,6 +55,10 @@ DocumentFragment.prototype.createEl = proto.createEl;
 // Material citations need the native host. The preview registers no protocol handlers.
 export function parseYaml() { throw new Error('YAML parsing requires Obsidian.'); }
 export async function loadPdfJs() { throw new Error('PDF loading requires Obsidian.'); }
+// Without Obsidian's math engine a formula stays readable as its source, as it does when typesetting fails.
+export async function loadMathJax() { throw new Error('Formulas require Obsidian.'); }
+export function renderMath(source) { return Object.assign(document.createElement('span'), { textContent: source }); }
+export async function finishRenderMath() {}
 
 export class Notice { constructor(message) { console.info('[Notice]', message); globalThis.__notices?.push(message); } hide() {} }
 

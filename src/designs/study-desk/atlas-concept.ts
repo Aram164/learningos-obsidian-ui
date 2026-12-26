@@ -1,720 +1,456 @@
-import { button, disclosure, plural } from '../../components';
+/**
+ * One concept, in the order a learner asks: what is it, where does it sit, where
+ * do I study it, how do I practise it. Who recorded what, and when, is one fold
+ * at the end of the page.
+ */
+import { revealInScroller } from '../../accessibility/reveal';
+import { formatUnderstoodDate } from '../../application/understood-state';
+import { button, disclosure, icon, plural } from '../../components';
+import type { ModuleConceptEvidence, ProjectionRecord } from '../../contracts/manifest';
 import {
   conceptLabel,
   evidenceFor,
   filtersActive,
   modulesFor,
   neighbourhood,
-  canonicalSentence,
-  strictPath,
-  type AtlasEdge,
   type AtlasGraph,
 } from '../../features/atlas/graph';
-import { renderInspector } from '../../features/atlas/inspector';
-import { renderFilters, renderResultsInto } from '../../features/atlas/shell';
+import { bestReference, renderInspector } from '../../features/atlas/inspector';
+import { noteWords } from '../../features/atlas/note-words';
 import { renderPracticeReview } from '../../features/atlas/practice';
 import { newDraft, renderRelationEditor } from '../../features/atlas/relation-editor';
-import { buildAtlasTopics } from '../../features/atlas/topics';
-import type { ModuleConceptEvidence, ProjectionRecord } from '../../contracts/manifest';
-import { asLabel, asString, asText, isRecord } from '../../projection/readers';
+import { applyFocus, renderFilters, renderResultsInto } from '../../features/atlas/shell';
+import { buildAtlasTopics, type AtlasTopicsModel } from '../../features/atlas/topics';
+import { asLabel, asString, asText } from '../../projection/readers';
 import { compareStrings, foldCase } from '../../sorting';
 import type { AtlasScreenHost } from '../screens';
-import { coverOf, deskHead, deskPage, moduleName, sideGroup, textLink } from './parts';
+import { agentMenu } from './agent-menu';
+import { openAtlasStart } from './atlas-part';
+import { conceptNames } from './concept-names';
+import { renderConceptHood, renderRelatedIdeas, type ConceptPlace } from './concept-hood';
+import {
+  chevron,
+  coverOf,
+  deskHead,
+  deskPage,
+  deskRow,
+  growingList,
+  moduleName,
+  sideGroup,
+  sideRow,
+  stageName,
+  textLink,
+  unitLabel,
+  type Crumb,
+} from './parts';
+import { peek } from './peek';
+import { conceptPeeks, lecturePeek, notePeek } from './peek-cards';
+import { unitWork } from './study-work';
 import { setUnitMode } from './unit-mode';
 
-
 const PEER_INITIAL_LIMIT = 12;
-const expandedPeersByLeaf = new WeakMap<object, Set<string>>();
+const STUDY_INITIAL_LIMIT = 6;
+const PRACTICE_INITIAL_LIMIT = 4;
+const SIDE_INITIAL_LIMIT = 4;
+const openRecords = new WeakMap<object, boolean>();
 
-function evidenceUnitId(row: ModuleConceptEvidence): string | null {
-  return 'unit_id' in row && typeof row.unit_id === 'string' && row.unit_id ? row.unit_id : null;
+type Ask = (request: string, kind: string) => void;
+
+function evidenceField(row: ModuleConceptEvidence, key: 'unit_id' | 'stage_id' | 'note_id'): string | null {
+  const value = (row as unknown as Record<string, unknown>)[key];
+  return typeof value === 'string' && value ? value : null;
 }
 
-function evidenceStageId(row: ModuleConceptEvidence): string | null {
-  return 'stage_id' in row && typeof row.stage_id === 'string' && row.stage_id ? row.stage_id : null;
+function titleOf(record: ProjectionRecord | null | undefined, id: string): string {
+  return record ? asLabel(record) : id;
 }
 
-function evidenceNoteId(row: ModuleConceptEvidence): string | null {
-  return 'note_id' in row && typeof row.note_id === 'string' && row.note_id ? row.note_id : null;
+/** Everything the agent can be asked about this concept, in one menu. */
+function renderAgentMenu(actions: HTMLElement, { view, graph, id, title }: ConceptPlace, ask: Ask, modules: string): void {
+  const aliases = graph.conceptById.get(id)?.aliases ?? [];
+  agentMenu(actions, title, [
+    {
+      label: 'Explain it',
+      note: 'In the words of your lectures',
+      run: () => ask(`Explain "${title}" (${id}) in the context of my modules (${modules || 'Atlas'}).`, 'atlas-explain-concept'),
+    },
+    {
+      label: 'Write a definition',
+      note: 'Short, with its source in your materials',
+      run: () => ask(`Draft a concise, cited definition for the concept "${title}" (${id}) using my linked materials.`, 'atlas-draft-definition'),
+    },
+    {
+      label: 'Check the connections',
+      note: 'Looks for missing or wrong ones',
+      run: () => ask(`Review the prerequisites, dependents, and semantic links for "${title}" (${id}) and suggest any missing or misordered connections.`, 'atlas-check-connections'),
+    },
+    {
+      label: 'Check the names',
+      note: 'Other names, or the same idea recorded twice',
+      run: () => ask(`Audit the aliases and possible duplicate concept entries for "${title}" (${id}). Current aliases: ${aliases.join(', ') || 'none'}.`, 'atlas-audit-aliases'),
+    },
+  ], [{ label: 'Connect it yourself', note: 'Add a connection by hand', run: () => { view.editor = newDraft(id); view.render(); } }]);
 }
 
-function evidenceSortKey(row: ModuleConceptEvidence): string {
-  return [evidenceUnitId(row) ?? '', evidenceStageId(row) ?? '', evidenceNoteId(row) ?? '', row.kind].join(':');
+/** The reader's own mark. Pressing it again takes the mark back. */
+function renderUnderstoodMark(parent: HTMLElement, { view, id }: ConceptPlace): void {
+  const { understood } = view.plugin;
+  const control = parent.createEl('button', { cls: 'sd-understood is-clickable', attr: { type: 'button' } });
+  icon(control.createSpan({ cls: 'sd-understood-check' }), 'check');
+  const words = control.createSpan();
+  const show = () => {
+    const date = understood.mark(id);
+    control.setAttr('aria-pressed', String(Boolean(date)));
+    words.setText(date ? `Understood on ${formatUnderstoodDate(date)}` : 'Mark as understood');
+  };
+  control.addEventListener('click', () => { void understood.toggle(id, !understood.mark(id)); });
+  understood.ensureLoaded(id, show);
+  show();
+}
+
+interface StudyPlace {
+  /** Lecture first, then the stage inside it: the order he meets them in. */
+  readonly order: readonly [string, number];
+  readonly module: ProjectionRecord | null;
+  /** Back returns to the row by this name (E10). */
+  readonly focusId: string;
+  readonly label: string;
+  readonly title: string;
+  readonly where: string;
+  readonly unit: ProjectionRecord | null;
+  readonly open: () => unknown;
+}
+
+/** Every stage and note a module names for this concept, in course order. */
+function studyPlaces({ view, graph, id }: ConceptPlace, modules: readonly string[]): StudyPlace[] {
+  const { store, nav } = view.plugin;
+  return modules.flatMap((moduleId) => {
+    const module = store.get(moduleId) ?? null;
+    const moduleTitle = titleOf(module, moduleId);
+    return evidenceFor(graph, moduleId, id).flatMap((row): StudyPlace[] => {
+      const unitId = evidenceField(row, 'unit_id');
+      const stageId = evidenceField(row, 'stage_id');
+      const noteId = evidenceField(row, 'note_id');
+      if (stageId && unitId) {
+        const unit = store.get(unitId) ?? null;
+        const stage = titleOf(store.stage(stageId) ?? store.get(stageId), stageId);
+        const index = (unitWork(store, unitId)?.map.stages ?? []).findIndex((candidate) => candidate.id === stageId);
+        return [{
+          order: [unitId, index],
+          module,
+          unit,
+          focusId: `evidence:${moduleId}:${unitId}:${stageId}`,
+          label: `${moduleTitle}: stage ${stage}`,
+          title: stageName(stage),
+          where: [moduleName(module), unit ? unitLabel(unit, module).place : unitId, index >= 0 ? `stage ${index + 1}` : ''].filter(Boolean).join(', '),
+          open: () => nav.openUnit(unitId, stageId, (leaf) => setUnitMode(leaf, unitId, 'session')),
+        }];
+      }
+      if (!noteId) return [];
+      const note = store.get(noteId);
+      return [{
+        order: ['', 0],
+        module,
+        unit: null,
+        focusId: `evidence:${moduleId}:note:${noteId}`,
+        label: `${moduleTitle}: note ${titleOf(note, noteId)}`,
+        title: note ? noteWords(note).name : noteId,
+        where: `${moduleName(module)}, note`,
+        open: () => (note ? nav.openRecord(note) : undefined),
+      }];
+    }).sort((left, right) => compareStrings(left.order[0], right.order[0]) || left.order[1] - right.order[1]);
+  });
+}
+
+function renderStudyPlaces(main: HTMLElement, { view, id }: ConceptPlace, places: readonly StudyPlace[]): void {
+  const section = main.createDiv({ cls: 'sd-atlas-study' });
+  section.createEl('h2', { cls: 'sd-heading', text: 'Where you study it' });
+  if (!places.length) {
+    section.createEl('p', { cls: 'sd-quiet', text: 'No lecture is linked to this concept yet.' });
+    return;
+  }
+  const list = section.createDiv({ cls: 'sd-atlas-study-items' });
+  growingList(list, view.leaf, `study:${id}`, places, STUDY_INITIAL_LIMIT, (place) => {
+    const row = list.createEl('button', {
+      cls: 'los-item sd-row sd-atlas-study-row is-clickable',
+      attr: { type: 'button', 'data-los-focus-id': place.focusId, 'aria-label': place.label },
+    });
+    row.createSpan({ cls: 'sd-object', attr: { 'aria-hidden': 'true', 'data-object': 'book', 'data-cover': coverOf(place.module) } });
+    const copy = row.createDiv({ cls: 'sd-row-copy' });
+    copy.createEl('strong', { cls: 'sd-row-strong', text: place.title });
+    copy.createDiv({ cls: 'sd-row-facts', text: place.where });
+    chevron(row);
+    const { unit } = place;
+    if (unit) peek(row, () => lecturePeek(view.plugin.store, unit));
+    row.addEventListener('click', () => {
+      view.selectedElementId = place.focusId;
+      void place.open();
+    });
+    return row;
+  });
+}
+
+/** Exercise banks and mock exams, with their questions on request. */
+function renderPractice(main: HTMLElement, { view, id }: ConceptPlace, notes: readonly ProjectionRecord[]): void {
+  if (!notes.length) return;
+  const section = main.createDiv({ cls: 'sd-atlas-practice' });
+  section.createEl('h2', { cls: 'sd-heading', text: 'Practise it' });
+  growingList(section, view.leaf, `practice:${id}`, notes, PRACTICE_INITIAL_LIMIT, (note) => {
+    const entry = section.createDiv({ cls: 'sd-atlas-practice-note' });
+    const words = noteWords(note);
+    const row = deskRow(entry, 'sd-atlas-practice-row', null, () => view.plugin.nav.openRecord(note));
+    row.createSpan({ cls: 'sd-object', attr: { 'aria-hidden': 'true', 'data-object': 'sheet' } });
+    const copy = row.createDiv({ cls: 'sd-row-copy' });
+    copy.createEl('strong', { cls: 'sd-row-strong', text: words.name });
+    if (words.under) copy.createDiv({ cls: 'sd-row-facts', text: words.under });
+    peek(row, () => notePeek(note));
+    renderPracticeReview(entry, view.plugin, note);
+    return row;
+  });
+}
+
+/** Only when an ability names this concept: an empty section would say nothing. */
+function renderAbilities(main: HTMLElement, { view, id }: ConceptPlace): void {
+  const { abilityHorizon, nav } = view.plugin;
+  abilityHorizon.ensure();
+  const abilities = abilityHorizon.current()?.abilities.filter((ability) => ability.concept_ids.includes(id)) ?? [];
+  if (!abilities.length) return;
+  const section = main.createDiv({ cls: 'sd-atlas-abilities' });
+  section.createEl('h2', { cls: 'sd-heading', text: 'What you should be able to do' });
+  for (const ability of abilities) {
+    const row = deskRow(section, 'sd-atlas-ability-row', null, () => nav.openAbilities({ ability: ability.id, detail: true }));
+    const copy = row.createDiv({ cls: 'sd-row-copy' });
+    copy.createEl('strong', { cls: 'sd-row-strong', text: ability.title });
+    copy.createDiv({
+      cls: 'sd-row-facts',
+      text: ability.evidence.length ? `${plural(ability.evidence.length, 'recorded attempt')}, ${ability.state}` : 'No attempt recorded yet',
+    });
+    chevron(row);
+  }
+}
+
+/** Concepts the same lectures teach. Sharing a lecture says nothing about order (ADR-016). */
+function renderPeers(
+  main: HTMLElement,
+  { view, graph, id, preview }: ConceptPlace,
+  modules: readonly string[],
+  units: ReadonlySet<string>,
+): void {
+  const linked = new Set([id]);
+  for (const edges of [graph.prerequisiteEdges, graph.dependentEdges, graph.semanticEdges]) {
+    for (const edge of edges.get(id) ?? []) {
+      linked.add(edge.from);
+      linked.add(edge.to);
+    }
+  }
+  const peers = [...new Set(modules.flatMap((moduleId) => (graph.conceptsByModule.get(moduleId) ?? [])
+    .filter((other) => !linked.has(other)
+      && evidenceFor(graph, moduleId, other).some((row) => units.has(evidenceField(row, 'unit_id') ?? '')))))];
+  if (!peers.length) return;
+  const fold = disclosure(main, `Also in the same lecture (${peers.length})`, 'sd-fold sd-atlas-tray');
+  fold.createEl('p', { cls: 'sd-note', text: 'They share a lecture with it. That says nothing about the order.' });
+  conceptNames(fold, {
+    view, graph, preview, key: `peers:${id}`, ids: peers, first: PEER_INITIAL_LIMIT,
+    attribute: 'data-peer-concept', open: (peer) => view.go({ concept: peer }),
+  });
+}
+
+/** Who recorded what: sources, questions, retired connections, and the search over all of them. */
+function renderRecord(main: HTMLElement, { view, graph, id }: ConceptPlace, detailsShown: boolean): void {
+  const fold = disclosure(main, 'Sources and history', 'sd-fold sd-atlas-record', {
+    open: filtersActive(view.filters) || openRecords.get(view.leaf) === true,
+    onToggle: (open) => openRecords.set(view.leaf, open),
+  });
+  // One details panel at a time: a selected connection has it, under the drawing.
+  if (!detailsShown) renderInspector(fold, view, graph, neighbourhood(graph, id, { depth: 1 }));
+  const tools = fold.createDiv({ cls: 'sd-atlas-record-tools' });
+  tools.createEl('h3', { cls: 'los-atlas-section-title', text: 'Find any connection' });
+  renderFilters(tools, view, graph);
+  renderResultsInto(tools.createDiv({ cls: 'sd-atlas-filtered-results' }), view, graph);
+  const connect = button(tools, 'Connect this concept', () => {
+    view.inspectorOrigin = 'connect-action';
+    view.editor = newDraft(id);
+    view.render();
+  }, 'quiet');
+  connect.setAttr('data-row-key', 'connect-action');
+}
+
+function renderSide(
+  side: HTMLElement,
+  { view, graph, id, title }: ConceptPlace,
+  model: AtlasTopicsModel,
+  notes: readonly ProjectionRecord[],
+  modules: readonly string[],
+  units: ReadonlySet<string>,
+): void {
+  const { store, nav } = view.plugin;
+  if (notes.length) {
+    const group = sideGroup(side, 'Your notes');
+    growingList(group, view.leaf, `notes:${id}`, notes, SIDE_INITIAL_LIMIT, (note) => {
+      const words = noteWords(note);
+      const row = sideRow(group, words.name, () => nav.openRecord(note), { under: words.under });
+      peek(row, () => notePeek(note));
+      return row;
+    });
+  }
+
+  const topics = model.topicsByConcept.get(id) ?? [];
+  const topicGroup = sideGroup(side, 'Topics');
+  topics.forEach((topic, index) => {
+    const row = sideRow(topicGroup, topic.title, () => {
+      view.concepts.homeAxis = 'topics';
+      view.concepts.selectedTopic = topic.id;
+      view.go({ concept: null, module: null, lens: 'prerequisites' });
+    });
+    row.addClass(index ? 'sd-atlas-topic-tag' : 'sd-atlas-primary-topic');
+    row.setAttr(index ? 'data-secondary-topic' : 'data-primary-topic', topic.id);
+  });
+  if (!topics.length) topicGroup.createEl('p', { cls: 'sd-note', text: 'No topic recorded yet.' });
+
+  const aliases = (graph.conceptById.get(id)?.aliases ?? []).filter((alias) => foldCase(alias) !== foldCase(title));
+  if (aliases.length) sideGroup(side, 'Also called').createEl('p', { cls: 'sd-note', text: aliases.join(', ') });
+
+  if (modules.length) {
+    const group = sideGroup(side, 'On the map of');
+    for (const moduleId of modules) {
+      const module = store.get(moduleId);
+      sideRow(group, module ? moduleName(module) : moduleId, () => view.go({ concept: null, module: moduleId, lens: 'prerequisites' }));
+    }
+  }
+
+  const boards = view.boardCatalog().filter((board) => board.kind === 'lecture' && units.has(board.id));
+  if (boards.length) {
+    const group = sideGroup(side, 'Lecture boards');
+    growingList(group, view.leaf, `boards:${id}`, boards, SIDE_INITIAL_LIMIT, (board) => {
+      const unit = store.get(board.id);
+      const module = store.get(asString(unit?.module_id) ?? '');
+      const words = unit ? unitLabel(unit, module) : null;
+      return sideRow(group, words?.title ?? board.title ?? board.id, () => void view.openAtlasBoard(board),
+        words ? { under: [moduleName(module), words.place].filter(Boolean).join(', ') } : {});
+    });
+  }
+
+  const wanted = foldCase(title);
+  const seeds = store.gardenEntries()
+    .filter((entry) => foldCase(`${asLabel(entry)} ${asString(entry.summary) ?? ''}`).includes(wanted));
+  if (seeds.length) {
+    const group = sideGroup(side, 'From your Garden', () => nav.openGarden());
+    for (const seed of seeds.slice(0, 2)) sideRow(group, asLabel(seed, 'Garden seed'), () => nav.openGarden());
+  }
+}
+
+/** The field or topic this concept was opened from, while the pane still holds it. */
+function openedFrom({ view, id }: ConceptPlace, topics: AtlasTopicsModel): Crumb[] {
+  const from = view.concepts.selectedTopic;
+  const topic = (topics.topicsByConcept.get(id) ?? []).find((entry) => entry.id === from || entry.domainId === from);
+  if (!topic) return [];
+  return [{
+    label: topic.id === from ? topic.title : topic.domainTitle,
+    go: () => view.go({ concept: null, module: null, lens: 'prerequisites' }),
+  }];
+}
+
+/** The definition, or an honest line that there is none and what to read instead (ATL-06). */
+function renderDefinition(main: HTMLElement, { view, graph, id, title }: ConceptPlace, notes: readonly ProjectionRecord[], ask: Ask): void {
+  const { nav, settings } = view.plugin;
+  const definition = asText(graph.conceptById.get(id)?.record?.description);
+  const lead = main.createDiv({ cls: `sd-atlas-def-card${definition ? '' : ' is-compact'}` });
+  if (definition) {
+    lead.createEl('p', { cls: 'sd-lede', text: definition });
+    return;
+  }
+  const words = lead.createEl('p', { cls: 'sd-note' });
+  words.createSpan({ text: 'No definition is written for this concept yet. ' });
+  const reference = bestReference(notes, title);
+  if (reference) {
+    words.createSpan({ text: 'Read about it in ' });
+    textLink(words, noteWords(reference).name, () => nav.openRecord(reference));
+    words.createSpan({ text: '. ' });
+  }
+  if (settings.showAiRecommendation) {
+    textLink(words, 'Ask the agent to draft it', () =>
+      ask(`Draft a concise, cited definition for "${title}" (${id}) using my linked materials.`, 'atlas-draft-definition'));
+  }
 }
 
 /**
- * Study Desk v3 Atlas Concept Page (Figma V3-C, 84:904 & V3-C' Ask the agent, 93:1727).
- *
- * Preserves:
- * - E10 stage evidence buttons with `.los-item`, `data-los-focus-id`, and exact `aria-label`
- * - D15 verbatim prerequisite rationale (`edge.context`) and honest absence
- * - Full ADR-024 relation inspector (pin, veto, retract, restore, edit, evidence bindings, history, questions)
- * - Scoped Codex/Claude agent handoff via `plugin.askAiScoped`
+ * The concept page (Figma 162:2904). Whatever it looks like, it keeps the named
+ * stage rows Back returns to (E10), each authored reason word for word and an
+ * honest absence (D10, D15), the full connection record with pin, veto, retract,
+ * restore, edit and evidence (ADR-024), and the scoped requests to the agent.
  */
-export function renderDeskAtlasConcept(
-  view: AtlasScreenHost,
-  graph: AtlasGraph,
-  conceptId: string,
-): boolean {
+export function renderDeskAtlasConcept(view: AtlasScreenHost, graph: AtlasGraph, conceptId: string): boolean {
   const { plugin } = view;
-  const { store, nav } = plugin;
+  const { store } = plugin;
   const concept = graph.conceptById.get(conceptId) ?? null;
   const title = concept?.label ?? conceptLabel(graph, conceptId);
-  const record = concept?.record ?? null;
-  const moduleContextId = view.state.module;
-  const moduleContext = moduleContextId ? store.get(moduleContextId) : null;
+  const place: ConceptPlace = { view, graph, id: conceptId, title, preview: conceptPeeks(store, graph) };
+  const modules = modulesFor(graph, conceptId).map((module) => module.id);
+  const detailsAsked = view.focusInspector;
 
   const root = deskPage(view.contentEl, 'atlas-concept', store);
-  const crumbs = [
-    { label: 'Atlas', go: () => view.go({ concept: null, module: null, lens: 'prerequisites' }) },
-    ...(moduleContext && moduleContextId
-      ? [{ label: moduleName(moduleContext), go: () => view.go({ concept: null, module: moduleContextId, lens: 'prerequisites' }) }]
-      : []),
+  const topics = buildAtlasTopics(store, graph);
+  const moduleId = view.state.module;
+  const module = moduleId ? store.get(moduleId) : null;
+  const actions = deskHead(root, [
+    { label: 'Atlas', go: () => openAtlasStart(view) },
+    ...(module ? [{ label: moduleName(module), go: () => view.go({ concept: null, module: moduleId, lens: 'prerequisites' }) }] : openedFrom(place, topics)),
     { label: title },
-  ];
-  const actions = deskHead(root, crumbs, view);
+  ], view);
 
-  // Concept-trail Back/Forward buttons (preserves AtlasView focus logic).
-  const cBack = button(actions, '‹ Prev concept', () => view.conceptBack(), 'quiet');
-  cBack.disabled = !view.canConceptBack;
-  cBack.setAttr('data-los-tab', 'concept-back');
-  const cFwd = button(actions, 'Next concept ›', () => view.conceptForward(), 'quiet');
-  cFwd.disabled = !view.canConceptForward;
-  cFwd.setAttr('data-los-tab', 'concept-forward');
-
-  const prereqEdges = graph.prerequisiteEdges.get(conceptId) ?? [];
-  const depEdges = graph.dependentEdges.get(conceptId) ?? [];
-  const semanticEdges = graph.semanticEdges.get(conceptId) ?? [];
-  const conceptModules = modulesFor(graph, conceptId).map((mod) => mod.id);
-  const moduleNames = conceptModules.map((id) => {
-    const rec = store.get(id);
-    return rec ? moduleName(rec) : id;
-  });
-
-  // V3-C' Ask the agent pull-down menu (93:1727)
-  const agentMenu = actions.createEl('details', { cls: 'sd-agent-menu' });
-  agentMenu.createEl('summary', { cls: 'los-btn los-btn--cta sd-agent-menu-trigger', text: 'Ask the agent ▾' });
-  const menuList = agentMenu.createDiv({ cls: 'sd-agent-menu-list', attr: { role: 'menu', 'aria-label': `Ask the agent about ${title}` } });
-  const closeAndAsk = (request: string, kind: string) => {
-    agentMenu.removeAttribute('open');
+  const moduleNames = modules.map((id) => { const record = store.get(id); return record ? moduleName(record) : id; }).join(', ');
+  const ask: Ask = (request, kind) => {
     void plugin.askAiScoped(request, {
       kind,
       concept_id: conceptId,
       concept_title: title,
-      modules: moduleNames.join(', '),
+      modules: moduleNames,
       aliases: (concept?.aliases ?? []).join(', '),
-      prerequisites: prereqEdges.map((e) => e.prerequisiteId ?? e.from).join(', '),
-      dependents: depEdges.map((e) => e.dependentId ?? e.to).join(', '),
+      prerequisites: (graph.prerequisiteEdges.get(conceptId) ?? []).map((edge) => edge.prerequisiteId ?? edge.from).join(', '),
+      dependents: (graph.dependentEdges.get(conceptId) ?? []).map((edge) => edge.dependentId ?? edge.to).join(', '),
     });
   };
-  const addMenuItem = (label: string, note: string, run: () => void) => {
-    const item = menuList.createEl('button', {
-      cls: 'sd-agent-menu-item is-clickable',
-      attr: { type: 'button', role: 'menuitem' },
-    });
-    item.createEl('strong', { text: label });
-    item.createSpan({ cls: 'sd-row-facts', text: note });
-    item.addEventListener('click', run);
-  };
-  addMenuItem(
-    'Draft definition',
-    'Write a short cited definition grounded in your module materials.',
-    () => closeAndAsk(`Draft a concise, cited definition for the concept "${title}" (${conceptId}) using my linked materials.`, 'atlas-draft-definition'),
-  );
-  addMenuItem(
-    'Check connections',
-    'Review prerequisite and semantic links around this concept.',
-    () => closeAndAsk(`Review the prerequisites, dependents, and semantic links for "${title}" (${conceptId}) and suggest any missing or misordered connections.`, 'atlas-check-connections'),
-  );
-  addMenuItem(
-    'Explain in chat',
-    'Walk through this idea in the context of your lectures.',
-    () => closeAndAsk(`Explain "${title}" (${conceptId}) in the context of my modules (${moduleNames.join(', ') || 'Atlas'}).`, 'atlas-explain-concept'),
-  );
-  addMenuItem(
-    'Audit aliases',
-    'Check alternative names and potential duplicates in the registry.',
-    () => closeAndAsk(`Audit the aliases and possible duplicate concept entries for "${title}" (${conceptId}). Current aliases: ${(concept?.aliases ?? []).join(', ') || 'none'}.`, 'atlas-audit-aliases'),
-  );
-  menuList.createDiv({ cls: 'sd-agent-menu-sep', attr: { role: 'separator' } });
-  addMenuItem(
-    'Connect manually',
-    'Open the inline relation editor to author a connection yourself.',
-    () => {
-      agentMenu.removeAttribute('open');
-      view.editor = newDraft(conceptId);
-      view.render();
-    },
-  );
-
-  // Page Title & Facts (Figma V4-B: primary topic kicker + "Also in" secondary topics)
-  const topicsModel = buildAtlasTopics(store, graph);
-  const conceptTopics = topicsModel.topicsByConcept.get(conceptId) ?? [];
-  const primaryTopic = conceptTopics[0] ?? null;
-  const secondaryTopics = conceptTopics.slice(1);
-  const openTopic = (topicId: string) => {
-    view.concepts.homeAxis = 'topics';
-    view.concepts.selectedTopic = topicId;
-    view.go({ concept: null, module: null, lens: 'prerequisites' });
-  };
-
-  const head = root.createDiv({ cls: 'sd-title-copy' });
-  if (primaryTopic) {
-    const kicker = head.createDiv({ cls: 'sd-atlas-topic-kicker' });
-    const primaryBtn = textLink(kicker, primaryTopic.title, () => openTopic(primaryTopic.id));
-    primaryBtn.addClass('sd-eyebrow', 'sd-atlas-primary-topic');
-    primaryBtn.setAttr('data-primary-topic', primaryTopic.id);
-    if (primaryTopic.domainTitle) {
-      kicker.createSpan({ cls: 'sd-row-facts', text: `· ${primaryTopic.domainTitle}` });
-    }
-  }
-  const heading = head.createEl('h1', { cls: 'sd-title', text: title });
-  heading.setAttr('data-atlas-focus-heading', 'true');
-  head.createDiv({
-    cls: 'sd-facts',
-    text: [
-      !primaryTopic ? 'Unassigned topic' : null,
-      plural(conceptModules.length, 'module'),
-      plural(prereqEdges.length, 'prerequisite'),
-      plural(depEdges.length, 'dependent'),
-      semanticEdges.length ? `${plural(semanticEdges.length, 'related link')}` : null,
-    ].filter(Boolean).join(' · '),
-  });
-  if (secondaryTopics.length) {
-    const alsoIn = head.createDiv({ cls: 'sd-atlas-also-in' });
-    alsoIn.createSpan({ cls: 'sd-row-facts', text: 'Also in' });
-    for (const topic of secondaryTopics) {
-      const tag = button(alsoIn, topic.title, () => openTopic(topic.id), 'quiet');
-      tag.addClass('sd-concept-chip', 'sd-atlas-topic-tag');
-      tag.setAttr('data-secondary-topic', topic.id);
-    }
-  }
+  renderAgentMenu(actions, place, ask, moduleNames);
 
   if (concept?.deprecatedRecord) {
-    const repId = asString(concept.deprecatedRecord.replaced_by);
+    const replacement = asString(concept.deprecatedRecord.replaced_by);
     const callout = root.createDiv({ cls: 'sd-callout' });
-    callout.createSpan({ text: `This concept is marked deprecated in the registry.${repId ? ' Replacement: ' : ''}` });
-    if (repId) {
-      textLink(callout, conceptLabel(graph, repId), () => view.go({ concept: repId, module: null }));
-    }
+    callout.createSpan({ text: replacement ? 'This concept is no longer used. It was replaced by ' : 'This concept is no longer used.' });
+    if (replacement) textLink(callout, conceptLabel(graph, replacement), () => view.go({ concept: replacement, module: null }));
   }
-
-  if (view.editor) {
-    renderRelationEditor(root, view, graph, view.editor);
-  }
+  if (view.editor) renderRelationEditor(root, view, graph, view.editor);
 
   const layout = root.createDiv({ cls: 'sd-plan-layout sd-atlas-concept-layout' });
   const main = layout.createDiv({ cls: 'sd-plan-main' });
   const side = layout.createDiv({ cls: 'sd-side sd-atlas-concept-side' });
 
-  // 1. DEFINITION (leads the Concept Page; compact 1-line bar when missing per Figma V4-B)
-  const description = asText(record?.description);
-  const defCard = main.createDiv({ cls: `sd-card sd-atlas-def-card${description ? '' : ' is-compact'}` });
-  if (description) {
-    defCard.createDiv({ cls: 'sd-eyebrow', text: 'Definition' });
-    defCard.createEl('p', { cls: 'sd-reading', text: description });
-    const bindings = Array.isArray(record?.description_evidence)
-      ? record.description_evidence.filter(isRecord)
-      : [];
-    if (bindings.length) {
-      const evList = defCard.createDiv({ cls: 'sd-atlas-def-evidence' });
-      for (const binding of bindings) {
-        const quote = asString(binding.quote);
-        const sourceId = asString(binding.source_id);
-        const page = typeof binding.page === 'number' ? `p. ${binding.page}` : '';
-        const item = evList.createDiv({ cls: 'sd-atlas-def-quote' });
-        if (quote) item.createEl('p', { cls: 'sd-note', text: `“${quote}”` });
-        const meta = [sourceId, page].filter(Boolean).join(' · ');
-        if (meta) item.createDiv({ cls: 'sd-row-facts', text: meta });
-        if (sourceId && store.get(sourceId)?.type === 'source') {
-          textLink(item, 'Open source', () => nav.openSourceDetail(sourceId));
-        }
-      }
-    }
-  } else {
-    const compact = defCard.createDiv({ cls: 'sd-atlas-def-compact-row' });
-    const copy = compact.createDiv({ cls: 'sd-row-copy' });
-    copy.createSpan({ cls: 'sd-eyebrow', text: 'Definition' });
-    copy.createSpan({ cls: 'sd-note', text: 'No definition is written for this concept yet.' });
-    if (plugin.settings.showAiRecommendation) {
-      button(compact, 'Ask the agent to draft it', () => {
-        closeAndAsk(`Draft a concise, cited definition for "${title}" (${conceptId}) using my linked materials.`, 'atlas-draft-definition');
-      }, 'quiet');
-    }
-  }
+  const head = main.createDiv({ cls: 'sd-title-row' });
+  head.createDiv({ cls: 'sd-title-copy' })
+    .createEl('h1', { cls: 'sd-title', text: title, attr: { tabindex: '-1', 'data-atlas-focus-heading': 'true' } });
+  renderUnderstoodMark(head.createDiv({ cls: 'sd-title-tools' }), place);
 
-  // 2. WHERE IT SITS (3-column visual neighborhood + depth 2 + semantic + learning path)
-  const hood = neighbourhood(graph, conceptId, { depth: view.state.depth });
-  const sits = main.createDiv({ cls: 'sd-atlas-sits' });
-  const sitsHead = sits.createDiv({ cls: 'sd-section-head' });
-  sitsHead.createEl('h2', { cls: 'sd-heading', text: 'Where it sits' });
-  const sitsControls = sitsHead.createDiv({ cls: 'sd-title-tools' });
+  // The notes about this concept first, then his own before the agent's.
+  const wanted = foldCase(title);
+  const rank = (note: ProjectionRecord) => (foldCase(asLabel(note)).includes(wanted) ? 0 : 3)
+    + (note.authorship === 'user' ? 0 : note.authorship === 'mixed' ? 1 : 2);
+  const notes = store.of('note')
+    .filter((note) => Array.isArray(note.concepts) && note.concepts.includes(conceptId))
+    .sort((left, right) => rank(left) - rank(right) || compareStrings(asLabel(left), asLabel(right)));
+  const practice = notes.filter((note) => note.role === 'exercise-bank' || note.role === 'mock-exam');
+  const units = new Set(modules.flatMap((id) => evidenceFor(graph, id, conceptId)
+    .flatMap((row) => evidenceField(row, 'unit_id') ?? [])));
 
-  const twoStepsLabel = sitsControls.createEl('label', { cls: 'sd-atlas-toggle' });
-  const twoStepsBox = twoStepsLabel.createEl('input', { attr: { type: 'checkbox' } });
-  twoStepsBox.checked = view.state.depth === 2;
-  if (view.state.depth === 2) twoStepsBox.setAttr('checked', 'checked');
-  twoStepsLabel.createSpan({ text: 'Show two steps' });
-  twoStepsBox.addEventListener('change', () => {
-    view.go({ depth: twoStepsBox.checked ? 2 : 1 });
-  });
+  renderDefinition(main, place, notes, ask);
+  const details = renderConceptHood(main, place);
+  renderRelatedIdeas(main, place);
+  renderStudyPlaces(main, place, studyPlaces(place, modules));
+  renderPractice(main, place, practice);
+  renderAbilities(main, place);
+  renderPeers(main, place, modules, units);
+  renderRecord(main, place, Boolean(details));
+  renderSide(side, place, topics, notes.filter((note) => !practice.includes(note)), modules, units);
 
-  const pathOpen = view.state.lens === 'path';
-  const pathBtn = button(sitsControls, pathOpen ? 'Hide learning path' : 'Learning path', () => {
-    view.go({ lens: pathOpen ? 'prerequisites' : 'path' });
-  }, 'quiet');
-  pathBtn.setAttr('aria-pressed', String(pathOpen));
-
-  const grid = sits.createDiv({ cls: 'sd-atlas-hood' });
-
-  const drawRelationCard = (parent: HTMLElement, edge: AtlasEdge, targetId: string) => {
-    const card = parent.createDiv({ cls: 'sd-atlas-rel-card' });
-    const jump = card.createEl('button', {
-      cls: 'sd-atlas-rel-jump is-clickable',
-      attr: { type: 'button', 'aria-label': `Open concept: ${conceptLabel(graph, targetId)}` },
-    });
-    jump.createEl('strong', { text: conceptLabel(graph, targetId) });
-    jump.createSpan({ cls: 'sd-row-facts', text: canonicalSentence(graph, edge) });
-    // D15: authored rationale verbatim.
-    if (edge.context) {
-      jump.createDiv({ cls: 'sd-note sd-atlas-rel-why', text: edge.context });
-    }
-    jump.addEventListener('click', () => view.go({ concept: targetId }));
-
-    const foot = card.createDiv({ cls: 'sd-atlas-rel-foot' });
-    const state = edge.evidenceDisputed ? 'disputed' : edge.evidenceState;
-    const evLabel = state === 'verified'
-      ? 'Verified'
-      : state === 'stale'
-        ? 'Stale citation'
-        : state === 'disputed'
-          ? 'Disputed'
-          : 'Uncited';
-    foot.createSpan({
-      cls: `sd-chip${state === 'verified' ? ' is-success' : ''}`,
-      text: evLabel,
-    });
-    const inspectBtn = textLink(foot, 'Inspect', () => {
-      view.inspectorOrigin = `relation:${edge.id}`;
-      view.focusInspector = true;
-      view.inspectEdge(edge.id);
-    });
-    inspectBtn.addClass('sd-atlas-rel-inspect');
-    inspectBtn.setAttrs({
-      'data-relation-id': edge.id,
-      'data-row-key': `relation:${edge.id}`,
-    });
-  };
-
-  // Column 1: LEARN FIRST (recorded prerequisites only — D10 never infers)
-  const colPre = grid.createDiv({ cls: 'sd-atlas-hood-col' });
-  colPre.createDiv({ cls: 'sd-eyebrow', text: `Learn first · ${prereqEdges.length}` });
-  if (prereqEdges.length) {
-    for (const edge of prereqEdges) {
-      const targetId = edge.prerequisiteId ?? edge.from;
-      drawRelationCard(colPre, edge, targetId);
-    }
-  } else {
-    colPre.createEl('p', { cls: 'sd-note', text: 'No prerequisite recorded.' });
-  }
-
-  // Column 2: THIS CONCEPT (center)
-  const colCenter = grid.createDiv({ cls: 'sd-atlas-hood-col is-center' });
-  colCenter.createDiv({ cls: 'sd-eyebrow', text: 'This concept' });
-  const centerCard = colCenter.createDiv({ cls: 'sd-atlas-center-card' });
-  centerCard.createEl('strong', { cls: 'sd-heading', text: title });
-  if (moduleNames.length) {
-    centerCard.createDiv({ cls: 'sd-row-facts', text: moduleNames.join(' · ') });
-  }
-
-  // Column 3: BUILDS ON IT (dependents)
-  const colDep = grid.createDiv({ cls: 'sd-atlas-hood-col' });
-  colDep.createDiv({ cls: 'sd-eyebrow', text: `Builds on it · ${depEdges.length}` });
-  if (depEdges.length) {
-    for (const edge of depEdges) {
-      const targetId = edge.dependentId ?? edge.to;
-      drawRelationCard(colDep, edge, targetId);
-    }
-  } else {
-    colDep.createEl('p', { cls: 'sd-note', text: 'Nothing in the registry builds on this yet.' });
-  }
-
-  // Optional 2-step expansion
-  if (view.state.depth === 2) {
-    const directIds = new Set<string>([
-      conceptId,
-      ...prereqEdges.map((e) => e.prerequisiteId ?? e.from),
-      ...depEdges.map((e) => e.dependentId ?? e.to),
-    ]);
-    const step2Pre = hood.strictEdges.filter((e) => e.prerequisiteId && !directIds.has(e.prerequisiteId));
-    const step2Dep = hood.strictEdges.filter((e) => e.dependentId && !directIds.has(e.dependentId));
-    if (step2Pre.length || step2Dep.length) {
-      const twoWrap = sits.createDiv({ cls: 'sd-atlas-tray' });
-      twoWrap.createDiv({ cls: 'sd-eyebrow', text: 'Two steps away' });
-      const chips = twoWrap.createDiv({ cls: 'sd-concept-chips' });
-      const seen = new Set<string>();
-      for (const id of [
-        ...step2Pre.map((e) => e.prerequisiteId!),
-        ...step2Dep.map((e) => e.dependentId!),
-      ]) {
-        if (seen.has(id)) continue;
-        seen.add(id);
-        button(chips, conceptLabel(graph, id), () => view.go({ concept: id }), 'quiet').addClass('sd-concept-chip');
-      }
-    }
-  }
-
-  // Inline Learning Path when toggled
-  if (pathOpen) {
-    const pathBox = sits.createDiv({ cls: 'sd-card sd-atlas-path-box' });
-    pathBox.createDiv({ cls: 'sd-eyebrow', text: 'Learning path to this concept' });
-    const path = strictPath(graph, conceptId);
-    if (!path.ok) {
-      pathBox.createEl('p', { cls: 'sd-note', text: `Cycle detected: ${path.cycle.join(' → ')}.` });
-    } else if (path.total === 1) {
-      pathBox.createEl('p', { cls: 'sd-note', text: 'No authored prerequisites, so the path is this concept alone.' });
-    } else {
-      const list = pathBox.createEl('ol', { cls: 'los-atlas-path-steps' });
-      for (const layer of path.layers) {
-        for (const stepConcept of layer) {
-          const li = list.createEl('li', { cls: 'los-atlas-path-step' });
-          const btn = li.createEl('button', {
-            cls: 'los-atlas-path-step-button is-clickable',
-            attr: { type: 'button' },
-          });
-          btn.createSpan({ text: stepConcept.label });
-          const incoming = graph.prerequisiteEdges.get(stepConcept.id) ?? [];
-          if (!incoming.length) btn.createDiv({ cls: 'sd-row-facts', text: 'Starting prerequisite' });
-          for (const edge of incoming) {
-            const evidence = edge.evidenceDisputed ? 'disputed' : edge.evidenceState;
-            btn.createDiv({
-              cls: 'sd-row-facts',
-              text: `${canonicalSentence(graph, edge)} · evidence ${evidence}`,
-            });
-          }
-          btn.addEventListener('click', () => view.go({ concept: stepConcept.id }));
-        }
-      }
-    }
-  }
-
-  // Deduplicated RELATED, NO LEARNING ORDER
-  if (semanticEdges.length) {
-    const relByNeighbor = new Map<string, AtlasEdge[]>();
-    for (const edge of semanticEdges) {
-      const other = edge.from === conceptId ? edge.to : edge.from;
-      const list = relByNeighbor.get(other) ?? [];
-      list.push(edge);
-      relByNeighbor.set(other, list);
-    }
-    const tray = sits.createDiv({ cls: 'sd-atlas-tray' });
-    tray.createDiv({ cls: 'sd-eyebrow', text: `Related, no learning order · ${relByNeighbor.size}` });
-    const list = tray.createDiv({ cls: 'sd-atlas-sem-list' });
-    for (const [neighborId, edges] of relByNeighbor.entries()) {
-      const phrases = edges.map((e) => canonicalSentence(graph, e)).join(' · ');
-      const why = edges.find((e) => e.context)?.context ?? '';
-      const row = list.createEl('button', {
-        cls: 'sd-atlas-sem-row is-clickable',
-        attr: { type: 'button', 'aria-label': `Open related concept: ${conceptLabel(graph, neighborId)} (${phrases})` },
-      });
-      row.createEl('strong', { text: conceptLabel(graph, neighborId) });
-      row.createSpan({ cls: 'sd-chip', text: phrases });
-      if (why) row.createDiv({ cls: 'sd-row-facts', text: why });
-      row.addEventListener('click', () => view.go({ concept: neighborId }));
-    }
-  }
-
-  // ALSO IN LECTURE (shared unit membership — explicitly non-ordering per ADR-016)
-  const teachingUnits = new Set<string>();
-  for (const modId of conceptModules) {
-    for (const row of evidenceFor(graph, modId, conceptId)) {
-      const uid = evidenceUnitId(row);
-      if (uid) teachingUnits.add(uid);
-    }
-  }
-  const sameLectureIds = new Set<string>();
-  for (const modId of conceptModules) {
-    for (const otherId of graph.conceptsByModule.get(modId) ?? []) {
-      if (otherId === conceptId
-          || prereqEdges.some((edge) => edge.to === otherId || edge.prerequisiteId === otherId)
-          || depEdges.some((edge) => edge.from === otherId || edge.dependentId === otherId)
-          || semanticEdges.some((edge) => edge.from === otherId || edge.to === otherId)) continue;
-      if (evidenceFor(graph, modId, otherId).some((row) => {
-        const uid = evidenceUnitId(row);
-        return Boolean(uid && teachingUnits.has(uid));
-      })) {
-        sameLectureIds.add(otherId);
-      }
-    }
-  }
-  if (sameLectureIds.size) {
-    const peers = [...sameLectureIds];
-    let expandedSet = expandedPeersByLeaf.get(view.leaf);
-    if (!expandedSet) {
-      expandedSet = new Set();
-      expandedPeersByLeaf.set(view.leaf, expandedSet);
-    }
-    const expandedForLeaf = expandedSet;
-    const tray = sits.createDiv({ cls: 'sd-atlas-tray is-dashed' });
-    tray.createDiv({ cls: 'sd-eyebrow', text: `Also in the same lecture · ${peers.length}` });
-    tray.createDiv({ cls: 'sd-row-facts', text: 'Shared lecture only — no prerequisite order is implied.' });
-    const chips = tray.createDiv({ cls: 'sd-concept-chips' });
-    // #34: expose remaining same-lecture peers on demand rather than silently truncating at 12.
-    const drawPeers = (focusTarget?: 'first-new' | 'toggle') => {
-      chips.empty();
-      const expanded = expandedForLeaf.has(conceptId);
-      const visible = expanded ? peers : peers.slice(0, PEER_INITIAL_LIMIT);
-      const rendered: HTMLButtonElement[] = [];
-      for (const id of visible) {
-        const chip = button(chips, conceptLabel(graph, id), () => view.go({ concept: id }), 'quiet');
-        chip.addClass('sd-concept-chip');
-        chip.setAttr('data-peer-concept', id);
-        rendered.push(chip);
-      }
-      if (peers.length > PEER_INITIAL_LIMIT) {
-        const remaining = peers.length - PEER_INITIAL_LIMIT;
-        const toggle = button(
-          chips,
-          expanded ? 'Show fewer' : `Show ${remaining} more`,
-          () => {
-            if (expanded) {
-              expandedForLeaf.delete(conceptId);
-              drawPeers('toggle');
-            } else {
-              expandedForLeaf.add(conceptId);
-              drawPeers('first-new');
-            }
-          },
-          'quiet',
-        );
-        toggle.addClass('sd-concept-chip', 'sd-concept-chip-more');
-        toggle.setAttr('aria-expanded', String(expanded));
-        if (focusTarget === 'toggle') toggle.focus({ preventScroll: true });
-      }
-      if (focusTarget === 'first-new') {
-        rendered[PEER_INITIAL_LIMIT]?.focus({ preventScroll: true });
-      }
-    };
-    drawPeers();
-  }
-
-  // 3. STUDY IT (Teaching evidence + Linked notes + Practice)
-  const studySection = main.createDiv({ cls: 'sd-atlas-study' });
-  studySection.createEl('h2', { cls: 'sd-heading', text: 'Study it' });
-  let hasStudyEvidence = false;
-  for (const modId of conceptModules) {
-    const rows = [...evidenceFor(graph, modId, conceptId)].sort((a, b) =>
-      compareStrings(evidenceSortKey(a), evidenceSortKey(b)),
-    );
-    if (!rows.length) continue;
-    hasStudyEvidence = true;
-    const modRec = store.get(modId);
-    const modTitle = modRec ? asLabel(modRec) : modId;
-    const group = studySection.createDiv({ cls: 'sd-card sd-atlas-study-group' });
-    const gHead = group.createDiv({ cls: 'sd-section-head' });
-    gHead.createEl('strong', { text: modTitle });
-    textLink(gHead, 'Open module', () => nav.openModule(modId));
-
-    const items = group.createDiv({ cls: 'sd-atlas-study-items' });
-    for (const row of rows) {
-      const stageId = evidenceStageId(row);
-      const unitId = evidenceUnitId(row);
-      const noteId = evidenceNoteId(row);
-      if (stageId && unitId) {
-        const stageRec = store.stage(stageId) ?? store.get(stageId);
-        const unitRec = store.get(unitId);
-        const stageTitle = stageRec ? asLabel(stageRec) : stageId;
-        const unitTitle = unitRec ? asLabel(unitRec) : unitId;
-        const focusId = `evidence:${modId}:${unitId}:${stageId}`;
-        const btn = items.createEl('button', {
-          cls: 'los-item sd-atlas-study-row is-clickable',
-          attr: {
-            type: 'button',
-            'data-los-focus-id': focusId,
-            'aria-label': `${modTitle}: stage ${stageTitle}`,
-          },
-        });
-        const copy = btn.createDiv({ cls: 'sd-row-copy' });
-        copy.createEl('strong', { text: stageTitle });
-        copy.createDiv({ cls: 'sd-row-facts', text: `Stage tag · ${unitTitle}` });
-        btn.addEventListener('click', () => {
-          view.selectedElementId = focusId;
-          void nav.openUnit(unitId, stageId, (leaf) => setUnitMode(leaf, unitId, 'session'));
-        });
-      } else if (noteId) {
-        const noteRec = store.get(noteId);
-        const noteTitle = noteRec ? asLabel(noteRec) : noteId;
-        const focusId = `evidence:${modId}:note:${noteId}`;
-        const btn = items.createEl('button', {
-          cls: 'los-item sd-atlas-study-row is-clickable',
-          attr: {
-            type: 'button',
-            'data-los-focus-id': focusId,
-            'aria-label': `${modTitle}: note ${noteTitle}`,
-          },
-        });
-        const copy = btn.createDiv({ cls: 'sd-row-copy' });
-        copy.createEl('strong', { text: noteTitle });
-        copy.createDiv({ cls: 'sd-row-facts', text: row.kind.replaceAll('-', ' ') });
-        btn.addEventListener('click', () => {
-          view.selectedElementId = focusId;
-          if (noteRec) void nav.openRecord(noteRec);
-        });
-      }
-    }
-  }
-
-  // Linked notes & practice exercises
-  const linkedNotes = store.of('note').filter((note) =>
-    Array.isArray(note.concepts) && note.concepts.includes(conceptId),
-  );
-  const practiceNotes = linkedNotes.filter((note) => {
-    const role = asString(note.role);
-    return role === 'exercise-bank' || role === 'mock-exam';
-  });
-  if (linkedNotes.length) {
-    hasStudyEvidence = true;
-    const notesCard = studySection.createDiv({ cls: 'sd-card sd-atlas-study-group' });
-    notesCard.createDiv({ cls: 'sd-eyebrow', text: `Linked notes · ${linkedNotes.length}` });
-    const authorshipLabel = (raw: string | null): string | null => {
-      if (raw === 'user') return 'Mine';
-      if (raw === 'mixed') return 'Mixed';
-      if (raw === 'operator-drafted') return 'agent';
-      if (raw === 'external') return 'External';
-      return null;
-    };
-    const sortedNotes = [...linkedNotes].sort((left, right) => {
-      const rank = (n: ProjectionRecord) => (n.authorship === 'user' ? 0 : n.authorship === 'mixed' ? 1 : 2);
-      return rank(left) - rank(right) || compareStrings(asLabel(left), asLabel(right));
-    });
-    for (const note of sortedNotes) {
-      const noteRow = notesCard.createDiv({ cls: 'sd-atlas-linked-note-row' });
-      textLink(noteRow, asLabel(note), () => nav.openRecord(note));
-      const badge = authorshipLabel(asString(note.authorship));
-      if (badge) noteRow.createSpan({ cls: 'sd-chip', text: badge });
-      if (practiceNotes.includes(note)) {
-        renderPracticeReview(noteRow, plugin, note);
-      }
-    }
-  }
-  if (!hasStudyEvidence) {
-    studySection.createEl('p', { cls: 'sd-quiet', text: 'No lecture stages or notes are linked to this concept yet.' });
-  }
-
-  // 4. WHAT YOU SHOULD BE ABLE TO DO (live abilities from abilityHorizon)
-  const abilitiesWrap = main.createDiv({ cls: 'sd-atlas-abilities' });
-  abilitiesWrap.createEl('h2', { cls: 'sd-heading', text: 'What you should be able to do' });
-  plugin.abilityHorizon.ensure();
-  const brief = plugin.abilityHorizon.current();
-  const matchingAbilities = brief
-    ? brief.abilities.filter((row) => row.concept_ids.includes(conceptId))
-    : [];
-  if (matchingAbilities.length) {
-    const sheet = abilitiesWrap.createDiv({ cls: 'sd-sheet' });
-    for (const ability of matchingAbilities) {
-      const row = sheet.createEl('button', {
-        cls: 'sd-row is-clickable sd-atlas-ability-row',
-        attr: { type: 'button', 'aria-label': `Open ability: ${ability.title}` },
-      });
-      const copy = row.createSpan({ cls: 'sd-row-copy' });
-      copy.createSpan({ cls: 'sd-unit-title', text: ability.title });
-      copy.createSpan({
-        cls: 'sd-row-facts',
-        text: ability.evidence.length
-          ? `${plural(ability.evidence.length, 'recorded attempt')} · ${ability.state}`
-          : `No recorded attempt · ${ability.state}`,
-      });
-      row.addEventListener('click', () => nav.openAbilities({ ability: ability.id, detail: true }));
-    }
-  } else {
-    abilitiesWrap.createEl('p', {
-      cls: 'sd-note',
-      text: brief
-        ? 'No abilities in the registry name this concept yet.'
-        : plugin.abilityHorizon.error
-          ? 'Ability records are unavailable right now.'
-          : 'Reading ability records…',
-    });
-    textLink(abilitiesWrap, 'Open Ability map', () => nav.openAbilities());
-  }
-
-  // RIGHT SIDEBAR
-  const topicGroup = sideGroup(side, `Topics · ${conceptTopics.length}`);
-  if (conceptTopics.length) {
-    const chips = topicGroup.createDiv({ cls: 'sd-concept-chips' });
-    for (const topic of conceptTopics) {
-      const chip = button(chips, topic.title, () => openTopic(topic.id), 'quiet');
-      chip.addClass('sd-concept-chip');
-      chip.setAttr('data-side-topic', topic.id);
-    }
-  } else {
-    topicGroup.createEl('p', { cls: 'sd-note', text: 'Unassigned — no topic recorded yet.' });
-  }
-
-  const modGroup = sideGroup(side, `In your modules · ${conceptModules.length}`);
-  if (conceptModules.length) {
-    for (const modId of conceptModules) {
-      const rec = store.get(modId);
-      const row = modGroup.createDiv({ cls: 'sd-atlas-side-mod', attr: rec ? { 'data-cover': coverOf(rec) } : {} });
-      row.createSpan({ cls: 'sd-atlas-side-dot', attr: { 'aria-hidden': 'true' } });
-      textLink(row, rec ? moduleName(rec) : modId, () => view.go({ concept: null, module: modId, lens: 'prerequisites' }));
-    }
-  } else {
-    modGroup.createEl('p', { cls: 'sd-note', text: 'Not assigned to a module yet.' });
-  }
-
-  const aliasGroup = sideGroup(side, 'Also called');
-  if (concept?.aliases.length) {
-    const chips = aliasGroup.createDiv({ cls: 'sd-concept-chips' });
-    for (const alias of concept.aliases) {
-      chips.createSpan({ cls: 'sd-chip', text: alias });
-    }
-  } else {
-    aliasGroup.createEl('p', { cls: 'sd-note', text: 'No aliases recorded.' });
-  }
-
-  const matchingBoards = view.boardCatalog().filter((entry) =>
-    (entry.kind === 'module' && conceptModules.includes(entry.id))
-    || (entry.kind === 'unit' && teachingUnits.has(entry.id)),
-  );
-  if (matchingBoards.length) {
-    const boardsGroup = sideGroup(side, 'Boards');
-    for (const board of matchingBoards.slice(0, 4)) {
-      textLink(boardsGroup, `Open ${board.title || board.id}`, () => void view.openAtlasBoard(board));
-    }
-  }
-
-  const gardenSeeds = store.gardenEntries().filter((entry: ProjectionRecord) => {
-    const text = foldCase(`${asLabel(entry)} ${asString(entry.summary) ?? ''}`);
-    return text.includes(foldCase(title));
-  });
-  const gardenGroup = sideGroup(side, 'Garden');
-  if (gardenSeeds.length) {
-    for (const seed of gardenSeeds.slice(0, 2)) {
-      textLink(gardenGroup, asLabel(seed, 'Garden seed'), () => nav.openGarden());
-    }
-  } else {
-    gardenGroup.createEl('p', { cls: 'sd-note', text: 'Keep unfinished questions or analogies in Garden.' });
-    textLink(gardenGroup, 'Open Garden', () => nav.openGarden());
-  }
-
-  // Full ADR-024 relation inspector, filters & history inside a disclosure
-  // (auto-opened when inspecting an edge or filtering connections)
-  const historyOpen = Boolean(view.edgeId || view.relationAction || filtersActive(view.filters));
-  const sourcesBox = disclosure(side, 'Sources, relations & history', 'sd-side-disclosure', {
-    open: historyOpen,
-    onToggle: () => {},
-  });
-  const connectAction = button(sourcesBox, 'Connect this concept', () => {
-    view.inspectorOrigin = 'connect-action';
-    view.editor = newDraft(conceptId);
-    view.render();
-  }, 'quiet');
-  connectAction.setAttr('data-row-key', 'connect-action');
-  renderFilters(sourcesBox, view, graph);
-  const filteredResults = sourcesBox.createDiv({ cls: 'sd-atlas-filtered-results' });
-  renderResultsInto(filteredResults, view, graph);
-  renderInspector(sourcesBox, view, graph, hood);
-
+  applyFocus(root, view);
+  if (detailsAsked && details) revealInScroller(root, details, details, root.querySelector?.<HTMLElement>('.sd-toolbar'));
   return true;
 }

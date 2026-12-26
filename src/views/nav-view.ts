@@ -21,6 +21,7 @@ type NavPlugin = Pick<
     AppNavigator,
     | 'openAbilities'
     | 'openAtlas'
+    | 'openAtlasSearch'
     | 'openBoundary'
     | 'openCapture'
     | 'openDiagnostics'
@@ -30,6 +31,7 @@ type NavPlugin = Pick<
     | 'openLearn'
     | 'openLibrary'
     | 'openLibraryHome'
+    | 'openModule'
     | 'openModules'
     | 'openProjects'
     | 'openReview'
@@ -37,6 +39,7 @@ type NavPlugin = Pick<
   >;
 } & {
   readonly activeNav: string;
+  readonly activeModule: string | null;
 };
 
 /**

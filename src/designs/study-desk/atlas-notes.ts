@@ -654,7 +654,7 @@ function renderAtlasTools(root: HTMLElement, host: AtlasScreenHost, index: DeskD
 export function renderDeskAtlasNotes(host: AtlasScreenHost): boolean {
   const { store, nav } = host.plugin;
   const root = deskPage(host.contentEl, 'atlas-notes', store);
-  deskHead(root, [{ label: 'Atlas' }], host);
+  deskHead(root, [{ label: 'Atlas' }], host, (slot) => renderAtlasVariants(slot, nav, 'domains', (target) => host.go(target)));
 
   const head = root.createDiv({ cls: 'sd-title-row' });
   const copy = head.createDiv({ cls: 'sd-title-copy' });
@@ -674,9 +674,6 @@ export function renderDeskAtlasNotes(host: AtlasScreenHost): boolean {
     cls: 'sd-facts',
     text: `${count(index.notes.length, 'note')} · ${count(totalShelves, 'source shelf')}`,
   });
-
-  const navRow = root.createDiv({ cls: 'sd-title-tools' });
-  renderAtlasVariants(navRow, nav, 'domains', (target) => host.go(target));
 
   // Search + Mine quick shortcut + authorship & role filters
   const controls = root.createDiv({ cls: 'los-domain-controls sd-notes-controls' });

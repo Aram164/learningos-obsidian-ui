@@ -539,6 +539,8 @@ export class AtlasView extends ItemView implements AtlasHost {
   private pendingConceptBrowse: symbol | null = null;
   private pendingConceptPlace: { domain: string | null; browseAll: boolean; recentsOnly: boolean } | null = null;
   private routeAdopted = false;
+  /** The last move brought this pane here from another place in the Atlas. */
+  private arrived = false;
   private readonly conceptPast: AtlasRouteState[] = [];
   private readonly conceptFuture: AtlasRouteState[] = [];
   private pendingConceptTraversal: { direction: 'back' | 'forward'; target: AtlasRouteState } | null = null;
@@ -638,6 +640,8 @@ export class AtlasView extends ItemView implements AtlasHost {
    * clearing any pre-existing module/domain/browse/connection filters.
    */
   startSearch(query: string): void {
+    // A chosen topic is a place of its own: Back returns to it from the clean start page.
+    if (this.concepts.selectedTopic && !this.arrived) this.plugin.router.recordLocalStep(this.leaf);
     this.query = query;
     this.module = null;
     this.concepts.selectedTopic = null;
@@ -650,6 +654,7 @@ export class AtlasView extends ItemView implements AtlasHost {
     this.edgeId = null;
     this.relationAction = null;
     this.render();
+    this.contentEl.scrollTop = 0;
   }
 
   get canConceptBack(): boolean { return !this.pendingConceptTraversal && this.conceptPast.length > 0; }
@@ -798,6 +803,7 @@ export class AtlasView extends ItemView implements AtlasHost {
       || isCorpus(this.lens) !== isCorpus(previous.lens)
       || (isCorpus(this.lens) && this.lens !== previous.lens)
     );
+    this.arrived = destinationChanged;
     if (destinationChanged) {
       this.contentEl.scrollTop = 0;
       const parent = scrollParent(this.contentEl);
