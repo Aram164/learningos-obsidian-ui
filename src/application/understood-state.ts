@@ -1,5 +1,9 @@
 import type { GatewayClient } from '../gateway-client';
 import { errorMessage } from '../projection/readers';
+import { UI_GESTURE_CAPABILITIES } from '../contracts/gateway-v2';
+
+/** The mark needs a Core that can keep it. Without one, no screen offers it. */
+export const UNDERSTOOD_OFFERED = UI_GESTURE_CAPABILITIES.includes('understood.set');
 
 const LONG_MONTHS: readonly string[] = [
   'January', 'February', 'March', 'April', 'May', 'June',

@@ -4,7 +4,7 @@
  * at the end of the page.
  */
 import { revealInScroller } from '../../accessibility/reveal';
-import { formatUnderstoodDate } from '../../application/understood-state';
+import { formatUnderstoodDate, UNDERSTOOD_OFFERED } from '../../application/understood-state';
 import { button, disclosure, icon, plural } from '../../components';
 import type { ModuleConceptEvidence, ProjectionRecord } from '../../contracts/manifest';
 import {
@@ -94,6 +94,7 @@ function renderAgentMenu(actions: HTMLElement, { view, graph, id, title }: Conce
 
 /** The reader's own mark. Pressing it again takes the mark back. */
 function renderUnderstoodMark(parent: HTMLElement, { view, id }: ConceptPlace): void {
+  if (!UNDERSTOOD_OFFERED) return;
   const { understood } = view.plugin;
   const control = parent.createEl('button', { cls: 'sd-understood is-clickable', attr: { type: 'button' } });
   icon(control.createSpan({ cls: 'sd-understood-check' }), 'check');

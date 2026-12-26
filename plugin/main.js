@@ -45451,7 +45451,229 @@ function revealHorizontally(root, target) {
   return delta;
 }
 
+// src/contracts/gateway-v2.ts
+var import_responses_validator = __toESM(require_responses_validator());
+var GATEWAY_SCHEMA_VERSION = 2;
+var DEFINITIVE_NO_COMMIT_CODES = [
+  "INVALID_REQUEST",
+  "UNKNOWN_CAPABILITY",
+  "STALE_SNAPSHOT",
+  "REVISION_CONFLICT",
+  "OUT_OF_SCOPE",
+  "AMBIGUOUS_MIGRATION",
+  "VALIDATION_FAILED",
+  "PROJECTION_FAILED",
+  "UNCONFIRMED"
+];
+function isDefinitiveNoCommitCode(code) {
+  return typeof code === "string" && DEFINITIVE_NO_COMMIT_CODES.includes(code);
+}
+function nonEmpty(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+function isSha256(value) {
+  return typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value);
+}
+var UI_GESTURE_CAPABILITIES = [
+  // The learner's own study record, admitted from any channel in Core.
+  "atlas.question.save",
+  "capture.create",
+  "detour.create",
+  "detour.resolve",
+  "garden.seed.create",
+  "source.feedback.record",
+  "stage.attachment.add",
+  "stage.progress.update",
+  "unit.note.append",
+  "unit.source-selection.set",
+  /*
+   * Canonical changes this app may authorize, and only this app: Core admits
+   * these to a gesture over `channel: "ui"` alone. Each is applied from a
+   * screen that shows the exact change first, and that deliberate Save or
+   * Apply is the explicit approval their contracts always required — ADR-017
+   * designed the Atlas for exactly this, and a readable refusal was still a
+   * refusal of a current architecture decision (review
+   * workbench/audits/repair-review-2026-09-13, D1).
+   *
+   * A capability reaching this list must have a screen that renders the
+   * concrete change before the control that sends it. Adding one here because
+   * "the app needs it" reintroduces the thing the allowlist exists to stop.
+   */
+  "concept.relations.change",
+  "practice.verification.record",
+  "review.apply",
+  "review.prepare",
+  "unit.map.import",
+  /*
+   * Added 2026-09-23 (Aram): the two append-only ability records, sent only
+   * from Review, where the exact claim or connection is on screen above
+   * "Confirm & record". Core admits both over `ui` only.
+   */
+  "ability.candidate.append",
+  "learner.ability-observation.append",
+  /*
+   * R2 (2026-12-11): Aram's scientific judgment on one canonical claim, sent
+   * only from the Atlas note panel, where the pinned evidence, the claim and
+   * its status are on screen above the verdict buttons. Core admits it over
+   * `ui` only and refuses the operator path, so no agent can relay a verdict.
+   */
+  "claim.review.record",
+  /*
+   * Step 4 (2026-12-25): Aram's own "Understood" click on a topic or lecture
+   * point. It writes only the private study folder beside Core (no receipt),
+   * so it travels through the app's UI ingress through setUnderstood and Core
+   * refuses every other door in the handler itself.
+   */
+  "understood.set"
+];
+var UI_GESTURE_SET = new Set(UI_GESTURE_CAPABILITIES);
+function isGestureCapability(capability) {
+  return UI_GESTURE_SET.has(capability);
+}
+var GESTURE_UNAVAILABLE_RECOVERY = {
+  "module.plan.import": "A module plan is applied from a reviewed file after its preflight, through an operator request. Nothing was changed.",
+  "route.patch": "Material details change through the reviewed route-patch preflight and an operator request. Nothing was changed.",
+  "note.revise": "Rewriting a note body is a semantic edit: it needs an explicit request and a reviewable diff. Your text is kept here; nothing was changed."
+};
+function gestureUnavailableMessage(capability) {
+  return GESTURE_UNAVAILABLE_RECOVERY[capability] ?? `LearningOS does not accept ${capability} from a direct action in this app, because it writes canonical content. It needs a reviewed operator request. Nothing was changed.`;
+}
+var REQUEST_SCOPED_ARTIFACT_PREFIXES = {
+  "capture.create": "capture-request",
+  "garden.seed.create": "garden-request"
+};
+function isRequestScopedCapability(capability) {
+  return Object.prototype.hasOwnProperty.call(
+    REQUEST_SCOPED_ARTIFACT_PREFIXES,
+    capability
+  );
+}
+function requestArtifactId(capability, idempotencyKey) {
+  const prefix = REQUEST_SCOPED_ARTIFACT_PREFIXES[capability];
+  if (!prefix) {
+    throw new GatewayError(
+      `${capability} does not use request-scoped artifacts; nothing was written.`,
+      null,
+      { code: "INVALID_REQUEST", retryable: false }
+    );
+  }
+  if (!nonEmpty(idempotencyKey)) {
+    throw new GatewayError(
+      `${capability} needs an idempotency key to guard its request; nothing was written.`,
+      null,
+      { code: "INVALID_REQUEST", retryable: false }
+    );
+  }
+  return `${prefix}:${idempotencyKey}`;
+}
+function gatewayApprovalSubject(capability, expectedSnapshot, expectedRevisions, payload, sessionId) {
+  const subject = {
+    schema_version: GATEWAY_SCHEMA_VERSION,
+    capability,
+    channel: "ui",
+    expected_snapshot: expectedSnapshot,
+    expected_revisions: expectedRevisions,
+    payload
+  };
+  if (sessionId !== void 0) subject.session_id = sessionId;
+  return subject;
+}
+function hasLoneSurrogate(text5) {
+  for (let index = 0; index < text5.length; index += 1) {
+    const unit = text5.charCodeAt(index);
+    if (unit >= 55296 && unit <= 56319) {
+      const next = text5.charCodeAt(index + 1);
+      if (!(next >= 56320 && next <= 57343)) return true;
+      index += 1;
+    } else if (unit >= 56320 && unit <= 57343) {
+      return true;
+    }
+  }
+  return false;
+}
+function plainRecord(value) {
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return null;
+  return value;
+}
+function canonicalJson(value) {
+  if (value === null) return "null";
+  switch (typeof value) {
+    case "boolean":
+      return value ? "true" : "false";
+    case "string":
+      if (hasLoneSurrogate(value)) {
+        throw new TypeError("canonicalJson refuses a lone surrogate");
+      }
+      return JSON.stringify(value);
+    case "number":
+      if (!Number.isSafeInteger(value) || Object.is(value, -0)) {
+        throw new TypeError(`canonicalJson refuses a non-integer JSON number: ${String(value)}`);
+      }
+      return String(value);
+    case "object": {
+      if (Array.isArray(value)) {
+        return `[${Array.from(value, (item) => canonicalJson(item === void 0 ? null : item)).join(",")}]`;
+      }
+      const object = plainRecord(value);
+      if (!object) {
+        throw new TypeError("canonicalJson refuses a non-plain object");
+      }
+      const members = [];
+      for (const key of Object.keys(object).sort(unicodeCodePointCompare)) {
+        const member = object[key];
+        if (member === void 0) continue;
+        if (hasLoneSurrogate(key)) {
+          throw new TypeError("canonicalJson refuses a lone surrogate in a key");
+        }
+        members.push(`${JSON.stringify(key)}:${canonicalJson(member)}`);
+      }
+      return `{${members.join(",")}}`;
+    }
+    default:
+      throw new TypeError(`canonicalJson refuses ${typeof value}`);
+  }
+}
+function unicodeCodePointCompare(left, right) {
+  const leftPoints = [...left].map((value) => value.codePointAt(0) ?? 0);
+  const rightPoints = [...right].map((value) => value.codePointAt(0) ?? 0);
+  const shared = Math.min(leftPoints.length, rightPoints.length);
+  for (let index = 0; index < shared; index += 1) {
+    const leftPoint = leftPoints[index] ?? 0;
+    const rightPoint = rightPoints[index] ?? 0;
+    if (leftPoint !== rightPoint) {
+      return leftPoint - rightPoint;
+    }
+  }
+  return leftPoints.length - rightPoints.length;
+}
+async function gatewaySubjectSha256(subject) {
+  const bytes = new TextEncoder().encode(canonicalJson(subject));
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return `sha256:${[...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+function asGatewaySuccessV2(value, expected) {
+  if (!(0, import_responses_validator.validateGatewaySuccessV2)(value) || value.request_id !== expected.requestId || value.idempotency_key !== expected.idempotencyKey || value.capability !== expected.capability) {
+    throw new GatewayError(
+      "LearningOS did not return a complete Gateway V2 receipt, so the change is unconfirmed. Your draft was kept.",
+      null,
+      { code: "UNCONFIRMED", retryable: false }
+    );
+  }
+  return value;
+}
+function asGatewayFailureV2(value, expected) {
+  return (0, import_responses_validator.validateGatewayFailureV2)(value) && value.request_id === expected.requestId && value.idempotency_key === expected.idempotencyKey && value.capability === expected.capability ? value : null;
+}
+function asGatewayRequestV2(value) {
+  if (!(0, import_responses_validator.validateGatewayRequestV2)(value) || value.channel !== "ui") return null;
+  if (value.approval.kind === "direct-user-gesture") return value;
+  if (value.approval.kind === "approved-delivery" && value.capability === "ai-action.delivery.apply") return value;
+  return null;
+}
+
 // src/application/understood-state.ts
+var UNDERSTOOD_OFFERED = UI_GESTURE_CAPABILITIES.includes("understood.set");
 var LONG_MONTHS = [
   "January",
   "February",
@@ -45581,10 +45803,10 @@ function emptyFields() {
     quote: ""
   };
 }
-function canonicalJson(value) {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+function canonicalJson2(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson2).join(",")}]`;
   if (isRecord(value)) {
-    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson2(value[key])}`).join(",")}}`;
   }
   return JSON.stringify(value ?? null);
 }
@@ -45609,7 +45831,7 @@ function createFormState(item) {
     outcome: "",
     uncertainDetail: null,
     draftBaselineSha256: item?.content_sha256 ?? null,
-    draftBaselineStoredRowJson: item ? canonicalJson(item.stored_row ?? null) : null,
+    draftBaselineStoredRowJson: item ? canonicalJson2(item.stored_row ?? null) : null,
     removed: false,
     lastItem: item ?? null,
     reconcileDeferred: false
@@ -45663,7 +45885,7 @@ var PracticeSessionStore = class {
       form.lastItem = item;
       if (form.draftBaselineSha256 === null) {
         form.draftBaselineSha256 = item.content_sha256;
-        form.draftBaselineStoredRowJson = canonicalJson(item.stored_row ?? null);
+        form.draftBaselineStoredRowJson = canonicalJson2(item.stored_row ?? null);
       }
     }
     return form;
@@ -45917,7 +46139,7 @@ var PracticeSessionStore = class {
     }
     form.removed = false;
     form.lastItem = nextItem;
-    const nextStoredJson = canonicalJson(nextItem.stored_row ?? null);
+    const nextStoredJson = canonicalJson2(nextItem.stored_row ?? null);
     const activeDraft = hasDraftValues(form.fields);
     if (!activeDraft && form.phase !== "uncertain") {
       form.draftBaselineSha256 = nextItem.content_sha256;
@@ -45992,7 +46214,7 @@ var PracticeSessionStore = class {
     form.reviewSummary = prepared;
     form.phase = "previewing";
     form.draftBaselineSha256 = item.content_sha256;
-    form.draftBaselineStoredRowJson = canonicalJson(item.stored_row ?? null);
+    form.draftBaselineStoredRowJson = canonicalJson2(item.stored_row ?? null);
     this.notify(noteId, sourceToken);
   }
   returnToEdit(noteId, item, sourceToken) {
@@ -46026,7 +46248,7 @@ var PracticeSessionStore = class {
     form.feedback = "Draft discarded.";
     form.removed = false;
     form.draftBaselineSha256 = item.content_sha256;
-    form.draftBaselineStoredRowJson = canonicalJson(item.stored_row ?? null);
+    form.draftBaselineStoredRowJson = canonicalJson2(item.stored_row ?? null);
     this.notify(noteId, sourceToken);
     return true;
   }
@@ -46811,6 +47033,7 @@ function renderPracticeReview(parent, plugin, note) {
 
 // src/features/understood-button.ts
 function renderUnderstoodButton(parent, understood, target, cls) {
+  if (!UNDERSTOOD_OFFERED) return;
   const label = () => {
     const date = understood.mark(target);
     return date ? `Understood on ${formatUnderstoodDate(date)} \xB7 undo` : "Understood";
@@ -48736,14 +48959,14 @@ function verifiedTemplate(entry, text5) {
   if (!template || !mergeBoards([], {}, template).ok) return null;
   return template;
 }
-function canonicalJson2(value) {
+function canonicalJson3(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson2).join(",")}]`;
+  if (Array.isArray(value)) return `[${value.map(canonicalJson3).join(",")}]`;
   const keys = Object.keys(value).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson2(value[k])}`).join(",")}}`;
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson3(value[k])}`).join(",")}}`;
 }
 function boardObjectSha256(object) {
-  return sha256Hex(canonicalJson2(object));
+  return sha256Hex(canonicalJson3(object));
 }
 function formatPreviewChanges(previousManagedIds, nextManagedIds, working, mergedCanvas, migrations, layoutConflicts = []) {
   const before = new Map([...working.nodes ?? [], ...working.edges ?? []].map((object) => [String(object.id), object]));
@@ -48885,7 +49108,7 @@ function verifyPersistedSettlementSemantics(journal, expectedSidecar, settledSid
   const afterManagedSet = new Set(pending2.after_managed_ids);
   const estSet = new Set(reviewed.established_ids);
   const orderedEstablished = expectedSidecar.managed_ids.filter((id) => estSet.has(id));
-  if (orderedEstablished.length !== reviewed.established_ids.length || canonicalJson2(orderedEstablished) !== canonicalJson2([...reviewed.established_ids])) {
+  if (orderedEstablished.length !== reviewed.established_ids.length || canonicalJson3(orderedEstablished) !== canonicalJson3([...reviewed.established_ids])) {
     return false;
   }
   const evidenceById = new Map((pending2.object_evidence ?? []).map((row2) => [row2.id, row2]));
@@ -48901,7 +49124,7 @@ function verifyPersistedSettlementSemantics(journal, expectedSidecar, settledSid
   }
   const orderedCandidates = pending2.after_managed_ids.filter((id) => candidateSet.has(id));
   const orderedAmbiguous = pending2.after_managed_ids.filter((id) => ambiguousSet.has(id));
-  if (canonicalJson2(orderedCandidates) !== canonicalJson2([...reviewed.adoption_candidate_ids]) || canonicalJson2(orderedAmbiguous) !== canonicalJson2([...reviewed.ambiguous_ids])) {
+  if (canonicalJson3(orderedCandidates) !== canonicalJson3([...reviewed.adoption_candidate_ids]) || canonicalJson3(orderedAmbiguous) !== canonicalJson3([...reviewed.ambiguous_ids])) {
     return false;
   }
   for (const id of reviewed.authored_ids) {
@@ -48928,7 +49151,7 @@ function verifyPersistedSettlementSemantics(journal, expectedSidecar, settledSid
     isNodeId: (id) => !id.startsWith("los-rel-") && evidenceById.get(id)?.kind === "node"
   });
   if (!rebuilt.ok) return false;
-  return rebuilt.plan.reviewedIdentitySha256 === reviewed.reviewed_identity_sha256 && canonicalJson2([...rebuilt.plan.approvedAdoptionIds]) === canonicalJson2([...reviewed.approved_adoption_ids]) && canonicalJson2([...rebuilt.plan.geometryUncertainIds]) === canonicalJson2([...reviewed.geometry_uncertain_ids]) && rebuilt.plan.settledSidecarText === settledSidecarText && rebuilt.plan.settledSidecarSha256 === journal.settled_sidecar_sha256;
+  return rebuilt.plan.reviewedIdentitySha256 === reviewed.reviewed_identity_sha256 && canonicalJson3([...rebuilt.plan.approvedAdoptionIds]) === canonicalJson3([...reviewed.approved_adoption_ids]) && canonicalJson3([...rebuilt.plan.geometryUncertainIds]) === canonicalJson3([...reviewed.geometry_uncertain_ids]) && rebuilt.plan.settledSidecarText === settledSidecarText && rebuilt.plan.settledSidecarSha256 === journal.settled_sidecar_sha256;
 }
 function parseSettlementJournal(text5, entry) {
   try {
@@ -48994,7 +49217,7 @@ function parseSettlementEvidence(text5, journal) {
     if (raw.reviewed_reconciliation !== void 0) {
       intentPayload.reviewed_reconciliation = raw.reviewed_reconciliation;
     }
-    if (sha256Hex(canonicalJson2(intentPayload)) !== journal.settlement_id) return null;
+    if (sha256Hex(canonicalJson3(intentPayload)) !== journal.settlement_id) return null;
     if (!verifyPersistedSettlementSemantics(journal, expectedSidecar, raw.settled_sidecar_text, reviewed)) {
       return null;
     }
@@ -49021,7 +49244,7 @@ function buildSettlementIntent(args) {
   if (args.reviewedReconciliation !== void 0) {
     intentPayload.reviewed_reconciliation = args.reviewedReconciliation;
   }
-  const settlementId = sha256Hex(canonicalJson2(intentPayload));
+  const settlementId = sha256Hex(canonicalJson3(intentPayload));
   const evidencePath = settlementEvidencePath(args.entry, settlementId);
   const evidenceRecord = {
     schema_version: 1,
@@ -49105,7 +49328,7 @@ function finalizeReconciliationPlan(args) {
   );
   const settledSidecarText = JSON.stringify(settledSidecar) + "\n";
   const settledSidecarSha256 = sha256Hex(settledSidecarText);
-  const reviewedIdentitySha256 = sha256Hex(canonicalJson2({
+  const reviewedIdentitySha256 = sha256Hex(canonicalJson3({
     boardKind: args.entry.kind,
     boardId: args.entry.id,
     workingPath: args.entry.working_path,
@@ -49222,7 +49445,7 @@ function rederiveSettledSidecarText(args) {
   });
   if (!rebuilt.ok) return null;
   const plan = rebuilt.plan;
-  const sameIds = (a, b) => canonicalJson2([...a]) === canonicalJson2([...b]);
+  const sameIds = (a, b) => canonicalJson3([...a]) === canonicalJson3([...b]);
   if (reviewed.reviewed_identity_sha256 !== plan.reviewedIdentitySha256 || !sameIds(reviewed.established_ids, plan.establishedIds) || !sameIds(reviewed.adoption_candidate_ids, plan.adoptionCandidateIds) || !sameIds(reviewed.approved_adoption_ids, plan.approvedAdoptionIds) || !sameIds(reviewed.ambiguous_ids, plan.ambiguousIds) || !sameIds(reviewed.authored_ids, plan.authoredIds) || !sameIds(reviewed.geometry_uncertain_ids, plan.geometryUncertainIds)) {
     return null;
   }
@@ -49242,7 +49465,7 @@ function sidecarMatchesCompletedOrStagedBase(currentSidecarText, restingSha, res
     void 0,
     currentSidecar.geometry_uncertain_ids
   );
-  return canonicalJson2(strippedCurrent) === canonicalJson2(restingSidecar);
+  return canonicalJson3(strippedCurrent) === canonicalJson3(restingSidecar);
 }
 var BoardController = class {
   constructor(port) {
@@ -50182,7 +50405,7 @@ var BoardController = class {
       approvedAdoptionIds: []
     });
     if (!recomputedDefault.ok) return recomputedDefault;
-    const sameIds = (a, b) => canonicalJson2([...a]) === canonicalJson2([...b]);
+    const sameIds = (a, b) => canonicalJson3([...a]) === canonicalJson3([...b]);
     const defaultPlan = recomputedDefault.plan;
     if (defaultPlan.reviewedIdentitySha256 !== preview.defaultPlan.reviewedIdentitySha256 || defaultPlan.settledSidecarSha256 !== preview.defaultPlan.settledSidecarSha256 || sha256Hex(JSON.stringify(preview.defaultPlan.settledSidecar) + "\n") !== preview.defaultPlan.settledSidecarSha256 || !sameIds(preview.establishedIds, defaultPlan.establishedIds) || !sameIds(preview.adoptionCandidateIds, defaultPlan.adoptionCandidateIds) || !sameIds(preview.ambiguousIds, defaultPlan.ambiguousIds) || !sameIds(preview.authoredIds, defaultPlan.authoredIds) || !sameIds(preview.geometryUncertainIds, defaultPlan.geometryUncertainIds) || !sameIds(preview.defaultPlan.targetManagedIds, defaultPlan.targetManagedIds) || preview.defaultPlan.targetTemplateSha256 !== defaultPlan.targetTemplateSha256) {
       return { ok: false, reason: "Preview ownership record does not match the current board state. Review again." };
@@ -50199,7 +50422,7 @@ var BoardController = class {
     const plan = recomputed.plan;
     if (expectedProposal !== void 0) {
       const expectedUnique = new Set(expectedProposal.approvedAdoptionIds);
-      if (expectedUnique.size !== expectedProposal.approvedAdoptionIds.length || canonicalJson2([...expectedUnique].sort()) !== canonicalJson2(plan.approvedAdoptionIds) || expectedProposal.proposedSidecarSha256 !== plan.settledSidecarSha256 || expectedProposal.reviewedIdentitySha256 !== plan.reviewedIdentitySha256 || !sameIds(expectedProposal.establishedIds, plan.establishedIds) || !sameIds(expectedProposal.adoptionCandidateIds, plan.adoptionCandidateIds) || !sameIds(expectedProposal.ambiguousIds, plan.ambiguousIds) || !sameIds(expectedProposal.authoredIds, plan.authoredIds) || !sameIds(expectedProposal.geometryUncertainIds, plan.geometryUncertainIds) || !sameIds(expectedProposal.targetManagedIds, plan.targetManagedIds)) {
+      if (expectedUnique.size !== expectedProposal.approvedAdoptionIds.length || canonicalJson3([...expectedUnique].sort()) !== canonicalJson3(plan.approvedAdoptionIds) || expectedProposal.proposedSidecarSha256 !== plan.settledSidecarSha256 || expectedProposal.reviewedIdentitySha256 !== plan.reviewedIdentitySha256 || !sameIds(expectedProposal.establishedIds, plan.establishedIds) || !sameIds(expectedProposal.adoptionCandidateIds, plan.adoptionCandidateIds) || !sameIds(expectedProposal.ambiguousIds, plan.ambiguousIds) || !sameIds(expectedProposal.authoredIds, plan.authoredIds) || !sameIds(expectedProposal.geometryUncertainIds, plan.geometryUncertainIds) || !sameIds(expectedProposal.targetManagedIds, plan.targetManagedIds)) {
         return {
           ok: false,
           reason: "Proposed reconciliation ownership changed after review; approval invalidated. Review again."
@@ -52682,6 +52905,7 @@ function renderAgentMenu(actions, { view, graph, id, title }, ask, modules) {
   } }]);
 }
 function renderUnderstoodMark(parent, { view, id }) {
+  if (!UNDERSTOOD_OFFERED) return;
   const { understood } = view.plugin;
   const control2 = parent.createEl("button", { cls: "sd-understood is-clickable", attr: { type: "button" } });
   icon(control2.createSpan({ cls: "sd-understood-check" }), "check");
@@ -56926,7 +57150,7 @@ function learningActionLabel(kind) {
 var import_obsidian7 = require("obsidian");
 
 // src/contracts/material-span.ts
-var import_responses_validator = __toESM(require_responses_validator());
+var import_responses_validator2 = __toESM(require_responses_validator());
 function record(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
 }
@@ -56951,7 +57175,7 @@ function spanFile(item) {
   };
 }
 function asMaterialSpan(value) {
-  if (!(0, import_responses_validator.validateMaterialSpanWire)(value)) return null;
+  if (!(0, import_responses_validator2.validateMaterialSpanWire)(value)) return null;
   const response = value;
   const unitId = response.unit_id;
   const moduleId = response.module_id;
@@ -65423,9 +65647,9 @@ var AtlasView = class extends import_obsidian16.ItemView {
 var import_obsidian17 = require("obsidian");
 
 // src/contracts/masters-planning.ts
-var import_responses_validator2 = __toESM(require_responses_validator());
+var import_responses_validator3 = __toESM(require_responses_validator());
 function asMastersPlanningDashboard(value, knownConceptIds = /* @__PURE__ */ new Set()) {
-  if (!(0, import_responses_validator2.validateMastersPlanningDashboardV1)(value)) return null;
+  if (!(0, import_responses_validator3.validateMastersPlanningDashboardV1)(value)) return null;
   const catalog = value.catalog;
   if (!catalog) return value.comparisons.length === 0 ? value : null;
   const sourceIds = new Set(catalog.candidate_sources.map((source) => source.id));
@@ -71148,227 +71372,6 @@ var import_node_os = require("node:os");
 var import_node_path = require("node:path");
 var import_node_process3 = __toESM(require("node:process"));
 
-// src/contracts/gateway-v2.ts
-var import_responses_validator3 = __toESM(require_responses_validator());
-var GATEWAY_SCHEMA_VERSION = 2;
-var DEFINITIVE_NO_COMMIT_CODES = [
-  "INVALID_REQUEST",
-  "UNKNOWN_CAPABILITY",
-  "STALE_SNAPSHOT",
-  "REVISION_CONFLICT",
-  "OUT_OF_SCOPE",
-  "AMBIGUOUS_MIGRATION",
-  "VALIDATION_FAILED",
-  "PROJECTION_FAILED",
-  "UNCONFIRMED"
-];
-function isDefinitiveNoCommitCode(code) {
-  return typeof code === "string" && DEFINITIVE_NO_COMMIT_CODES.includes(code);
-}
-function nonEmpty(value) {
-  return typeof value === "string" && value.trim().length > 0;
-}
-function isSha256(value) {
-  return typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value);
-}
-var UI_GESTURE_CAPABILITIES = [
-  // The learner's own study record, admitted from any channel in Core.
-  "atlas.question.save",
-  "capture.create",
-  "detour.create",
-  "detour.resolve",
-  "garden.seed.create",
-  "source.feedback.record",
-  "stage.attachment.add",
-  "stage.progress.update",
-  "unit.note.append",
-  "unit.source-selection.set",
-  /*
-   * Canonical changes this app may authorize, and only this app: Core admits
-   * these to a gesture over `channel: "ui"` alone. Each is applied from a
-   * screen that shows the exact change first, and that deliberate Save or
-   * Apply is the explicit approval their contracts always required — ADR-017
-   * designed the Atlas for exactly this, and a readable refusal was still a
-   * refusal of a current architecture decision (review
-   * workbench/audits/repair-review-2026-09-13, D1).
-   *
-   * A capability reaching this list must have a screen that renders the
-   * concrete change before the control that sends it. Adding one here because
-   * "the app needs it" reintroduces the thing the allowlist exists to stop.
-   */
-  "concept.relations.change",
-  "practice.verification.record",
-  "review.apply",
-  "review.prepare",
-  "unit.map.import",
-  /*
-   * Added 2026-09-23 (Aram): the two append-only ability records, sent only
-   * from Review, where the exact claim or connection is on screen above
-   * "Confirm & record". Core admits both over `ui` only.
-   */
-  "ability.candidate.append",
-  "learner.ability-observation.append",
-  /*
-   * R2 (2026-12-11): Aram's scientific judgment on one canonical claim, sent
-   * only from the Atlas note panel, where the pinned evidence, the claim and
-   * its status are on screen above the verdict buttons. Core admits it over
-   * `ui` only and refuses the operator path, so no agent can relay a verdict.
-   */
-  "claim.review.record",
-  /*
-   * Step 4 (2026-12-25): Aram's own "Understood" click on a topic or lecture
-   * point. It writes only the private study folder beside Core (no receipt),
-   * so it travels through the app's UI ingress through setUnderstood and Core
-   * refuses every other door in the handler itself.
-   */
-  "understood.set"
-];
-var UI_GESTURE_SET = new Set(UI_GESTURE_CAPABILITIES);
-function isGestureCapability(capability) {
-  return UI_GESTURE_SET.has(capability);
-}
-var GESTURE_UNAVAILABLE_RECOVERY = {
-  "module.plan.import": "A module plan is applied from a reviewed file after its preflight, through an operator request. Nothing was changed.",
-  "route.patch": "Material details change through the reviewed route-patch preflight and an operator request. Nothing was changed.",
-  "note.revise": "Rewriting a note body is a semantic edit: it needs an explicit request and a reviewable diff. Your text is kept here; nothing was changed."
-};
-function gestureUnavailableMessage(capability) {
-  return GESTURE_UNAVAILABLE_RECOVERY[capability] ?? `LearningOS does not accept ${capability} from a direct action in this app, because it writes canonical content. It needs a reviewed operator request. Nothing was changed.`;
-}
-var REQUEST_SCOPED_ARTIFACT_PREFIXES = {
-  "capture.create": "capture-request",
-  "garden.seed.create": "garden-request"
-};
-function isRequestScopedCapability(capability) {
-  return Object.prototype.hasOwnProperty.call(
-    REQUEST_SCOPED_ARTIFACT_PREFIXES,
-    capability
-  );
-}
-function requestArtifactId(capability, idempotencyKey) {
-  const prefix = REQUEST_SCOPED_ARTIFACT_PREFIXES[capability];
-  if (!prefix) {
-    throw new GatewayError(
-      `${capability} does not use request-scoped artifacts; nothing was written.`,
-      null,
-      { code: "INVALID_REQUEST", retryable: false }
-    );
-  }
-  if (!nonEmpty(idempotencyKey)) {
-    throw new GatewayError(
-      `${capability} needs an idempotency key to guard its request; nothing was written.`,
-      null,
-      { code: "INVALID_REQUEST", retryable: false }
-    );
-  }
-  return `${prefix}:${idempotencyKey}`;
-}
-function gatewayApprovalSubject(capability, expectedSnapshot, expectedRevisions, payload, sessionId) {
-  const subject = {
-    schema_version: GATEWAY_SCHEMA_VERSION,
-    capability,
-    channel: "ui",
-    expected_snapshot: expectedSnapshot,
-    expected_revisions: expectedRevisions,
-    payload
-  };
-  if (sessionId !== void 0) subject.session_id = sessionId;
-  return subject;
-}
-function hasLoneSurrogate(text5) {
-  for (let index = 0; index < text5.length; index += 1) {
-    const unit = text5.charCodeAt(index);
-    if (unit >= 55296 && unit <= 56319) {
-      const next = text5.charCodeAt(index + 1);
-      if (!(next >= 56320 && next <= 57343)) return true;
-      index += 1;
-    } else if (unit >= 56320 && unit <= 57343) {
-      return true;
-    }
-  }
-  return false;
-}
-function plainRecord(value) {
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return null;
-  return value;
-}
-function canonicalJson3(value) {
-  if (value === null) return "null";
-  switch (typeof value) {
-    case "boolean":
-      return value ? "true" : "false";
-    case "string":
-      if (hasLoneSurrogate(value)) {
-        throw new TypeError("canonicalJson refuses a lone surrogate");
-      }
-      return JSON.stringify(value);
-    case "number":
-      if (!Number.isSafeInteger(value) || Object.is(value, -0)) {
-        throw new TypeError(`canonicalJson refuses a non-integer JSON number: ${String(value)}`);
-      }
-      return String(value);
-    case "object": {
-      if (Array.isArray(value)) {
-        return `[${Array.from(value, (item) => canonicalJson3(item === void 0 ? null : item)).join(",")}]`;
-      }
-      const object = plainRecord(value);
-      if (!object) {
-        throw new TypeError("canonicalJson refuses a non-plain object");
-      }
-      const members = [];
-      for (const key of Object.keys(object).sort(unicodeCodePointCompare)) {
-        const member = object[key];
-        if (member === void 0) continue;
-        if (hasLoneSurrogate(key)) {
-          throw new TypeError("canonicalJson refuses a lone surrogate in a key");
-        }
-        members.push(`${JSON.stringify(key)}:${canonicalJson3(member)}`);
-      }
-      return `{${members.join(",")}}`;
-    }
-    default:
-      throw new TypeError(`canonicalJson refuses ${typeof value}`);
-  }
-}
-function unicodeCodePointCompare(left, right) {
-  const leftPoints = [...left].map((value) => value.codePointAt(0) ?? 0);
-  const rightPoints = [...right].map((value) => value.codePointAt(0) ?? 0);
-  const shared = Math.min(leftPoints.length, rightPoints.length);
-  for (let index = 0; index < shared; index += 1) {
-    const leftPoint = leftPoints[index] ?? 0;
-    const rightPoint = rightPoints[index] ?? 0;
-    if (leftPoint !== rightPoint) {
-      return leftPoint - rightPoint;
-    }
-  }
-  return leftPoints.length - rightPoints.length;
-}
-async function gatewaySubjectSha256(subject) {
-  const bytes = new TextEncoder().encode(canonicalJson3(subject));
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
-  return `sha256:${[...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-}
-function asGatewaySuccessV2(value, expected) {
-  if (!(0, import_responses_validator3.validateGatewaySuccessV2)(value) || value.request_id !== expected.requestId || value.idempotency_key !== expected.idempotencyKey || value.capability !== expected.capability) {
-    throw new GatewayError(
-      "LearningOS did not return a complete Gateway V2 receipt, so the change is unconfirmed. Your draft was kept.",
-      null,
-      { code: "UNCONFIRMED", retryable: false }
-    );
-  }
-  return value;
-}
-function asGatewayFailureV2(value, expected) {
-  return (0, import_responses_validator3.validateGatewayFailureV2)(value) && value.request_id === expected.requestId && value.idempotency_key === expected.idempotencyKey && value.capability === expected.capability ? value : null;
-}
-function asGatewayRequestV2(value) {
-  if (!(0, import_responses_validator3.validateGatewayRequestV2)(value) || value.channel !== "ui") return null;
-  if (value.approval.kind === "direct-user-gesture") return value;
-  if (value.approval.kind === "approved-delivery" && value.capability === "ai-action.delivery.apply") return value;
-  return null;
-}
-
 // src/application/draft-store.ts
 function emptyUiDrafts() {
   return {
@@ -72877,7 +72880,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:494be9ec9ca839466be8f774e8f2fab1cb16ed71559b86ebc860233fe936d4fa" : "unavailable";
+  return true ? "sha256:1a72fc65d1003569984c1113835328f659460847076f5fcbf22c0cf86dbc8d0e" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

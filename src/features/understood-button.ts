@@ -1,5 +1,5 @@
 import { button } from '../components';
-import { formatUnderstoodDate, type UnderstoodState } from '../application/understood-state';
+import { formatUnderstoodDate, UNDERSTOOD_OFFERED, type UnderstoodState } from '../application/understood-state';
 
 /** The one button for his private mark. A mark that arrives later changes only this button. */
 export function renderUnderstoodButton(
@@ -8,6 +8,7 @@ export function renderUnderstoodButton(
   target: string,
   cls: string,
 ): void {
+  if (!UNDERSTOOD_OFFERED) return;
   const label = (): string => {
     const date = understood.mark(target);
     return date ? `Understood on ${formatUnderstoodDate(date)} · undo` : 'Understood';
