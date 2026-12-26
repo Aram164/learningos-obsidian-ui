@@ -40,7 +40,9 @@ const ARRAY_STATUS_LITERALS = new Set([
  */
 const STATUS_COMPARISON_ALLOWLIST = new Map([
   ['src/projection/readers.ts', { max: 1, reason: 'Single stageProgress() helper counting complete stages.' }],
-  ['src/designs/study-desk/unit.ts', { max: 8, reason: 'Display labels, chips, and stage-strip checks for stages.' }],
+  ['src/designs/study-desk/unit-context.ts', { max: 3, reason: 'How a stage is drawn: done, skipped or paused, as Core says.' }],
+  ['src/features/home/study-work.ts', { max: 1, reason: 'Start or Continue on a button, from the map status Core publishes.' }],
+  ['src/designs/study-desk/modules.ts', { max: 2, reason: 'Paused units are drawn in a closed fold under their part.' }],
   ['src/features/unit/stage.ts', { max: 6, reason: 'Stage transition dispatch, display labels, and complete badge.' }],
   ['src/features/unit/shell.ts', { max: 2, reason: 'Stage rail complete/skipped marker rendering.' }],
   ['src/features/module/detail.ts', { max: 3, reason: 'Paused unit disclosure grouping and unit badge.' }],

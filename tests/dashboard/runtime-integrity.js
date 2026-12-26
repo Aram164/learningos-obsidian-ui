@@ -241,8 +241,8 @@ module.exports = async function run() {
     const actions = root.find('los-diagnostic-actions')[0];
     check('Diagnostics leads with the advisory and report timestamp',
       root.allText().includes('Advisory: Rebuild the fixture projection.')
-      && root.allText().includes('2099-04-01T12:00:00Z')
-      && root.children.indexOf(actions) < root.children.indexOf(technical));
+      && /Checked [12] Apr, \d\d:\d\d/.test(root.allText())
+      && root.children.indexOf(actions) < root.children.indexOf(technical), root.allText().slice(0, 260));
     check('technical versions and interpreter remain reachable in a closed disclosure',
       technical?.tag === 'details' && technical.getAttribute('open') === null
       && technical.allText().includes('Python interpreter')

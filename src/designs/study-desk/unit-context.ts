@@ -45,11 +45,6 @@ export function stageLook(stage: StageRecordView, hereId: string | null): StageL
   return { done, here: !done && stage.id === hereId, tag };
 }
 
-/** Core's word on whether this lecture was ever worked on: it decides between Start and Continue. */
-export function hasBegun(context: UnitContext): boolean {
-  return context.durable.record.status !== 'not-started';
-}
-
 export function showMode(context: UnitContext, mode: Exclude<UnitMode, 'session'>): void {
   // #25: leaving a stage session is a step Back returns to. Switching the
   // lecture's own tabs (Stages, Materials, Notes) is not: it stays one place.

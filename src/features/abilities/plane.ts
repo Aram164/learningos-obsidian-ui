@@ -1,5 +1,5 @@
 import { manifestFreshness } from '../../components';
-import { button, empty, filterTabs } from '../../components';
+import { button, empty, filterTabs, plural } from '../../components';
 import { renderAtlasVariants } from '../atlas/domains';
 import { enableButtonGroupKeyboardNavigation } from '../../accessibility/button-group';
 import { revealInScroller, scrollParent } from '../../accessibility/reveal';
@@ -33,6 +33,8 @@ import { renderAbilityDetail } from './detail';
 import { renderExpansionState } from './expansion';
 import type { AbilityHost } from './ports';
 import { mountAbilityViewport } from './viewport';
+
+const abilityCount = (count: number): string => (count === 1 ? '1 ability' : `${count} abilities`);
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -342,7 +344,7 @@ function renderPlane(
     }, 'quiet');
     fit.addClass('los-ability-overview-group');
     fit.setAttrs({ 'data-los-tab': `overview-${region.group.key}`, 'data-overview-group': region.group.key });
-    fit.createSpan({ cls: 'los-micro', text: `${region.nodes.length} abilities · ${region.group.edges.length} preparation connections` });
+    fit.createSpan({ cls: 'los-micro', text: `${abilityCount(region.nodes.length)} · ${plural(region.group.edges.length, 'preparation connection')}` });
   }
   const viewport = panel.createDiv({ cls: 'los-ability-viewport', attr: {
     tabindex: '0', role: 'region', 'aria-label': 'Ability preparation canvas. Drag the background or use the focused wheel to pan. Pinch or Ctrl plus wheel zooms at the pointer. Plus and minus zoom; F fits all; arrow keys pan.',
@@ -354,7 +356,7 @@ function renderPlane(
     const heading = canvas.createDiv({ cls: 'los-ability-region-head', attr: { 'data-ability-group': group.key } });
     heading.setAttr('style', `left:${region.x}px;top:${region.y}px`);
     heading.createEl('h2', { text: group.title });
-    heading.createSpan({ cls: 'los-micro', text: `${group.nodes.length} abilities` });
+    heading.createSpan({ cls: 'los-micro', text: abilityCount(group.nodes.length) });
     for (const column of group.columns) {
       if (!group.edges.length) continue;
       const head = canvas.createDiv({ cls: 'los-ability-column-head' });
@@ -561,7 +563,7 @@ function renderSelectionDock(parent: HTMLElement, host: AbilityHost, plane: Abil
   const info = dock.createDiv(); info.createEl('strong', { text: row.title });
   const outside = new Set(row.preparation_routes.flatMap((route) => [...route.supported, ...route.missing_or_uncertain]).filter((id) => !plane.rowOf.has(id)));
   const hiddenPeers = [...bridgePeers].filter((id) => !visible.has(id)).length;
-  info.createDiv({ cls: 'los-micro', text: `${neighbours.prerequisites.size} loaded immediate prerequisites · ${neighbours.dependents.size} loaded immediate dependents${host.attention.bridgesVisible ? ` · ${bridgePeers.size} reviewed bridge peers${hiddenPeers ? ` (${hiddenPeers} hidden by folding)` : ''}` : ''}${hidden ? ` · ${hidden} folded incident connections` : ''}${outside.size ? ` · ${outside.size} complete route members outside loaded horizon` : ''}` });
+  info.createDiv({ cls: 'los-micro', text: `${plural(neighbours.prerequisites.size, 'loaded immediate prerequisite')} · ${plural(neighbours.dependents.size, 'loaded immediate dependent')}${host.attention.bridgesVisible ? ` · ${plural(bridgePeers.size, 'reviewed bridge peer')}${hiddenPeers ? ` (${hiddenPeers} hidden by folding)` : ''}` : ''}${hidden ? ` · ${plural(hidden, 'folded incident connection')}` : ''}${outside.size ? ` · ${plural(outside.size, 'complete route member')} outside loaded horizon` : ''}` });
   // #28: focus stays on the toggle; an opened panel off screen is revealed.
   const details = button(dock, 'Details', () => {
     host.attention.inspector = !host.attention.inspector; host.attention.routes = false; host.render();
@@ -803,7 +805,7 @@ function renderList(
     block.createEl('h2', { text: group.title });
     block.createDiv({
       cls: 'los-micro',
-      text: `${group.nodes.length} ${group.nodes.length === 1 ? 'ability' : 'abilities'} · ${group.reviewedBridgeCount} reviewed ${group.reviewedBridgeCount === 1 ? 'bridge' : 'bridges'}`,
+      text: `${abilityCount(group.nodes.length)} · ${plural(group.reviewedBridgeCount, 'reviewed bridge')}`,
     });
     const rows = block.createDiv({
       cls: 'los-ability-list-rows',
@@ -821,7 +823,7 @@ function renderList(
       row.createSpan({ cls: `los-ability-list-state is-${node.row.state}`, text: STATE_LABEL[node.row.state] });
       row.createSpan({
         cls: 'los-ability-list-meta',
-        text: `${node.row.preparation_routes.length} ${node.row.preparation_routes.length === 1 ? 'route' : 'routes'} · ${node.bridgeCount} ${node.bridgeCount === 1 ? 'bridge' : 'bridges'}`,
+        text: `${plural(node.row.preparation_routes.length, 'route')} · ${plural(node.bridgeCount, 'bridge')}`,
       });
       row.addEventListener('click', () => host.go({ group: group.key, ability: node.id, detail: false }));
     }

@@ -8,7 +8,7 @@ import { resolveResumeTarget } from '../../features/home/model';
 import { nonNull, normalizeUnitRecord, orderModuleUnits, type ModuleRecordView, type UnitRecordView } from '../../features/module/model';
 import type { ModuleDetailScreenHost } from '../screens';
 import { deskRow, labelControl, stageName, unitLabel } from './parts';
-import { unitWork } from './study-work';
+import { hasBegun, unitWork } from './study-work';
 import { setUnitMode } from './unit-mode';
 
 export interface ModulePlace {
@@ -35,7 +35,7 @@ export function modulePlaces(view: ModuleDetailScreenHost, module: ModuleRecordV
   return units.map((unit) => {
     const work = unitWork(store, unit.id);
     const here = unit.id === pointer;
-    return { unit, work, here, going: here || work?.next?.status === 'active' || (work?.done ?? 0) > 0, exam: exams.length > 0 };
+    return { unit, work, here, going: here || (work ? hasBegun(work.map) : false), exam: exams.length > 0 };
   });
 }
 

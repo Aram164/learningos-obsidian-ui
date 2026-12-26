@@ -6390,875 +6390,6 @@ body.los-ui-study-desk.theme-dark :is(.titlebar, .workspace-ribbon, .workspace-t
 .los-atlas-evidence-unit + .los-atlas-evidence-unit { border-top: 1px solid var(--los-line); }
 .los-atlas-evidence-unit-title { font-weight: 600; overflow-wrap: anywhere; }
 .los-atlas-boards .los-atlas-board-controls { margin-top: var(--los-2); }
-/* Study Desk secondary screens, Atlas and Library. Shared controls and typography follow in 40. */
-body.los-ui-study-desk {
-  .sd-atlas-search { position: relative; }
-  .sd-search-results:not(:empty) {
-    position: absolute;
-    z-index: 5;
-    top: 28px;
-    right: 0;
-    width: 280px;
-    max-width: 90cqw;
-    padding: 4px;
-    border-radius: 10px;
-    background: var(--los-surface-raised);
-    box-shadow: 0 8px 28px var(--los-shadow-soft), inset 0 0 0 .5px var(--los-rule);
-  }
-  .sd-search-none { padding: 8px; }
-
-  .sd-unit-title { font-family: var(--sd-serif); font-size: 17px; line-height: 24px; }
-  .sd-concept-chips { display: flex; gap: 5px; flex-wrap: wrap; }
-  .los-root .sd-concept-chip { height: auto; max-width: 100%; padding-inline: 8px; border-radius: 99px; white-space: normal; }
-
-  /* ── Atlas ────────────────────────────────────────────────────────────── */
-  .sd-atlas-layout { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 20px; align-items: start; }
-  .sd-atlas-layout.is-wide { grid-template-columns: minmax(0, 1fr) 240px; }
-  .sd-map-canvas { position: relative; width: 100%; min-height: 470px; aspect-ratio: 610 / 480; }
-  .sd-map-lines { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .sd-map-lines line { stroke: var(--los-rule-strong); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
-  .sd-region {
-    position: absolute;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 12px;
-    overflow: hidden;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--sd-cover) 15%, var(--los-paper-2));
-    box-shadow: inset 0 0 0 1px var(--sd-cover);
-  }
-  .sd-region-head {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    width: 100%;
-    height: auto;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    color: var(--los-ink);
-    text-align: left;
-    white-space: normal;
-    cursor: pointer;
-  }
-  .sd-region-head:hover .sd-heading { text-decoration: underline; }
-  .sd-region-chips { display: flex; flex-wrap: wrap; gap: 5px; }
-  .los-root .sd-chip-button, .los-root .sd-chip-button:hover {
-    min-height: 20px;
-    padding: 1px 9px;
-    border-radius: 99px;
-    background: var(--los-paper-2);
-    box-shadow: 0 .5px 1px var(--los-shadow-soft);
-    color: var(--los-ink);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 17px;
-    white-space: normal;
-    text-align: left;
-  }
-  .los-root .sd-chip-button.is-here, .los-root .sd-chip-button.is-here:hover { background: var(--los-accent); color: var(--los-on-accent); font-weight: 600; }
-  .sd-map-badge {
-    position: absolute;
-    z-index: 1;
-    padding: 1px 8px;
-    border-radius: 99px;
-    background: var(--los-paper-2);
-    box-shadow: inset 0 0 0 .5px var(--los-rule-strong);
-    color: var(--los-ink);
-    font-size: 11.5px;
-    font-weight: 500;
-    white-space: nowrap;
-    transform: translate(-50%, -50%);
-  }
-  .sd-map-rest { display: flex; flex-wrap: wrap; gap: 8px; }
-  .sd-ungrouped {
-    flex: 0 1 auto;
-    width: auto;
-    padding: 5px 12px;
-    border: 0;
-    border-radius: 10px;
-    background: none;
-    box-shadow: inset 0 0 0 1px var(--los-rule-strong);
-  }
-  .sd-map-foot { margin-top: 4px; }
-  .sd-concept-list { display: flex; flex-direction: column; }
-  .sd-study-row { padding: 8px 8px; border-radius: 6px; box-shadow: inset 0 -.5px 0 var(--los-rule); justify-content: space-between; }
-  .sd-study-row strong { flex: 1 1 auto; min-width: 0; font-weight: 600; }
-  .sd-study-row .sd-row-next { max-width: 60%; }
-
-  .sd-region-sheet { min-height: 480px; }
-  .sd-order-scroll { overflow-x: auto; }
-  .sd-order-canvas { position: relative; padding-bottom: 8px; }
-  .sd-order-labels, .sd-order-grid {
-    display: grid;
-    grid-template-columns: repeat(var(--sd-columns), minmax(150px, 1fr));
-    column-gap: 40px;
-  }
-  .sd-order-labels { margin-bottom: 8px; }
-  .sd-order-grid { position: relative; z-index: 1; grid-auto-rows: minmax(34px, auto); row-gap: 8px; align-items: center; justify-items: start; }
-  .sd-node {
-    display: block;
-    width: fit-content;
-    max-width: 100%;
-    height: auto;
-    min-height: 30px;
-    padding: 5px 12px;
-    border: 0;
-    border-radius: 11px;
-    background: var(--los-paper-2);
-    box-shadow: inset 0 0 0 1px var(--los-rule-strong), 0 1px 3px var(--los-shadow-soft);
-    color: var(--los-ink);
-    font-size: 13px;
-    font-weight: 400;
-    text-align: left;
-    white-space: normal;
-    cursor: pointer;
-  }
-  .sd-node:hover { box-shadow: inset 0 0 0 1px var(--los-accent), 0 2px 8px var(--los-shadow-soft); }
-  .sd-node.is-visiting { background: var(--los-paper-3); box-shadow: inset 0 0 0 .5px var(--los-rule-strong); color: var(--los-ink-soft); }
-  .sd-node.is-selected { background: var(--los-accent); box-shadow: 0 2px 8px var(--los-shadow-soft); color: var(--los-on-accent); font-weight: 600; }
-  .sd-node-meta { margin-top: 1px; color: var(--los-ink-soft); font-size: 11.5px; font-weight: 400; }
-  .sd-node.is-selected .sd-node-meta { color: inherit; }
-  .sd-unlinked { display: flex; flex-direction: column; gap: 4px; margin-top: auto; padding: 12px 14px; border-radius: 10px; background: var(--los-paper-3); }
-  .sd-unlinked-names { display: flex; flex-wrap: wrap; gap: 2px 14px; }
-  .sd-unlinked-names .sd-link, .sd-unlinked-names .sd-link:hover { color: var(--los-ink-soft); font-weight: 400; }
-  .sd-region-side, .sd-concept-side { gap: 14px; }
-  .sd-region-side .los-btn--cta, .sd-concept-side .los-btn--cta { align-self: flex-start; }
-  .sd-where { display: flex; flex-direction: column; gap: 6px; margin-top: auto; }
-  .sd-minimap { position: relative; width: 100%; max-width: 130px; aspect-ratio: 610 / 480; border-radius: 8px; background: var(--los-paper-3); box-shadow: inset 0 0 0 .5px var(--los-rule); }
-  .sd-minimap-region { position: absolute; border-radius: 3px; background: color-mix(in srgb, var(--sd-cover) 28%, var(--los-paper-2)); }
-  .sd-minimap-region.is-here { background: var(--sd-cover); }
-
-  .sd-concept-sheet { gap: 18px; }
-  .sd-focus-canvas { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px; padding-bottom: 14px; box-shadow: inset 0 -.5px 0 var(--los-rule); }
-  .sd-focus-lane { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center; gap: 12px; min-height: 120px; }
-  .sd-focus-lane > .sd-eyebrow { align-self: flex-start; margin-bottom: auto; }
-  .sd-focus-lane > :last-child { margin-bottom: auto; }
-  .sd-focus-node { padding: 8px 12px; }
-  .sd-focus-node strong { font-weight: 500; }
-  .sd-node-gap { padding: 10px 12px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--los-rule-strong); color: var(--los-ink-soft); font-size: 12.5px; }
-  .sd-related { display: flex; flex-direction: column; gap: 4px; }
-  .sd-related-row { align-items: flex-start; padding: 8px 0; border-radius: 6px; }
-  .sd-related-row:hover:not(:disabled) { background: none; box-shadow: none; }
-  .sd-related-row:hover strong { color: var(--los-accent); }
-  .sd-related-kind { flex: none; width: 96px; color: var(--los-info); font-size: 13px; }
-  .sd-related-row strong { font-weight: 600; }
-  .sd-focus-foot { display: flex; gap: 14px; margin-top: auto; }
-  .sd-all { display: flex; flex-direction: column; gap: 4px; }
-  .sd-link-summary { color: var(--los-accent); font-size: 13px; font-weight: 600; cursor: pointer; }
-  .sd-empty-state { display: flex; flex-direction: column; gap: 8px; padding: 12px 4px; color: var(--los-ink-soft); }
-
-  .sd-route-line { overflow-x: auto; }
-  .sd-route-track { position: relative; display: flex; min-width: max-content; padding: 14px 10px 4px; }
-  .sd-route-point { position: relative; display: flex; flex: 1 1 0; flex-direction: column; gap: 4px; min-width: 150px; padding-right: 12px; }
-  .sd-route-point:not(:last-child)::before { content: ""; position: absolute; top: 5.5px; right: 0; left: 7px; height: 3px; background: var(--los-success); }
-  .sd-route-dot { position: relative; z-index: 1; width: 14px; height: 14px; margin-bottom: 8px; border-radius: 7px; background: var(--los-paper-2); box-shadow: inset 0 0 0 2.5px var(--los-success); }
-  .sd-route-point.is-end .sd-route-dot { background: var(--los-accent); box-shadow: none; }
-  .sd-route-name { display: block; width: fit-content; height: auto; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--los-ink); font-size: 13px; font-weight: 400; text-align: left; white-space: normal; cursor: pointer; }
-  .sd-route-point.is-end .sd-route-name { font-weight: 600; }
-  .sd-route-name:hover { color: var(--los-accent); }
-
-  .sd-overlap { min-width: 420px; table-layout: fixed; }
-  .sd-overlap tbody th { padding: 6px 10px 6px 0; text-align: left; }
-  .sd-overlap td { min-width: 44px; padding: 3px; text-align: center; }
-  .sd-overlap td.is-self { background: var(--los-paper-3); }
-  .sd-overlap-cell {
-    width: 100%;
-    height: 28px;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--los-accent) var(--sd-share), var(--los-paper-2));
-    box-shadow: none;
-    color: var(--los-ink);
-    font-size: 13px;
-    font-variant-numeric: tabular-nums;
-    cursor: pointer;
-  }
-  .sd-overlap-cell.is-selected { box-shadow: inset 0 0 0 2px var(--los-accent); font-weight: 600; }
-
-  .sd-page {
-    --sd-deep: color-mix(in srgb, var(--los-ink) 7%, var(--los-paper));
-    --sd-open: color-mix(in srgb, var(--los-ink) 2.5%, var(--los-paper));
-  }
-
-  /* ── Atlas · a concept explains its links (F1, D15) ──────────────────── */
-  .sd-need { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-  .sd-need-why { max-width: 220px; color: var(--los-ink-soft); font-size: 12px; line-height: 16px; }
-  .sd-signpost .sd-row-facts { font-size: 12px; }
-
-  /* ── Atlas · a module at a glance (F5, D14) ──────────────────────────── */
-  .sd-mm-sheet { gap: 16px; padding: 24px 20px 20px; }
-  .sd-mm-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-  .sd-mm-title { margin: 0; color: var(--los-ink); font-family: var(--sd-serif); font-size: 20px; font-weight: 500; line-height: 26px; }
-  .sd-mm-subtitle { color: var(--los-ink-faint); font-size: 13px; line-height: 18px; }
-  .sd-mm-guide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 32px; }
-  .sd-mm-guide .sd-side-group { gap: 6px; }
-  .sd-mm-guide .sd-eyebrow { color: var(--los-ink-faint); font-weight: 600; letter-spacing: .6px; }
-  .sd-mm-note { margin: 0; color: var(--los-ink-soft); font-family: var(--sd-serif); font-size: 14px; line-height: 22px; }
-  .sd-mm-lectures { display: flex; flex-direction: column; }
-  .sd-mm-lecture { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 0 16px; border-top: 1px solid var(--los-rule); }
-  .sd-mm-lecture.is-here { margin: 0 -12px; padding-right: 12px; padding-left: 12px; border-radius: 10px; background: var(--sd-open); }
-  .sd-mm-lecture-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .sd-mm-number { flex: none; color: var(--los-ink-faint); font-size: 11px; font-weight: 600; line-height: 14px; font-variant-numeric: tabular-nums; }
-  .sd-mm-lecture-title { margin: 0; overflow: hidden; color: var(--los-ink); font-family: inherit; font-size: 14px; font-weight: 600; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
-  .sd-mm-lecture-head .sd-tag { flex: none; }
-  .sd-tag.is-success { background: var(--los-success-wash); color: var(--los-success); }
-  .los-root .sd-mm-open, .los-root .sd-mm-open:hover { flex: none; font-size: 12px; line-height: 16px; }
-  .sd-mm-summary { overflow: hidden; color: var(--los-ink-soft); font-size: 12px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
-  .sd-mm-ideas { position: relative; display: flex; align-items: flex-start; gap: 22px; padding-bottom: 14px; overflow-x: auto; overflow-y: hidden; }
-  .sd-mm-column { position: relative; z-index: 1; display: flex; flex: none; flex-direction: column; gap: 10px; width: 118px; }
-  .sd-mm-idea {
-    padding: 4px 8px;
-    border: 1px solid var(--los-rule-strong);
-    border-radius: 8px;
-    background: var(--los-paper-2);
-    color: var(--los-ink);
-    font-size: 12px;
-    line-height: 16px;
-    overflow-wrap: anywhere;
-  }
-  .sd-mm-links { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
-  .sd-mm-link, .sd-mm-arrowhead { fill: none; stroke: var(--los-rule-strong); stroke-width: 1.25px; stroke-linecap: round; stroke-linejoin: round; }
-  .sd-mm-foot { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid var(--los-rule); }
-  .sd-mm-foot-line { color: var(--los-ink-soft); font-size: 12px; line-height: 16px; }
-  .sd-mm-foot-line .sd-link { font-size: 12px; }
-
-  /* ── Compact panes ─ */
-  @container sd-page (max-width: 860px) {
-    .sd-atlas-layout, .sd-atlas-layout.is-wide { grid-template-columns: minmax(0, 1fr); }
-    .sd-focus-canvas { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-    .sd-mm-guide { grid-template-columns: minmax(0, 1fr); }
-  }
-
-  /* ── v3 Sidebar shortcut, Search modal, Diagnostics Pages & Capture (V3-E/E'/F, A4) ── */
-  .sd-nav-search-label { flex: 1 1 auto; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--los-ink-soft); }
-  .sd-nav-search-kbd {
-    flex: none;
-    padding: 0 5px;
-    border-radius: 4px;
-    background: var(--los-paper-3);
-    color: var(--los-ink-soft);
-    font-size: 10.5px;
-    font-weight: 600;
-    line-height: 16px;
-  }
-  .modal.los-modal--global-search {
-    border-radius: 14px;
-    background: var(--los-surface-raised);
-    box-shadow: var(--los-shadow-window);
-    border: 1px solid var(--los-rule);
-  }
-  .los-global-search { background: var(--los-surface-raised); border-radius: 14px; padding: 20px 22px; }
-  .los-global-search .los-global-search-input {
-    border-radius: 10px;
-    border: 1px solid var(--los-rule);
-    background: var(--los-paper-2);
-    color: var(--los-ink);
-  }
-  .los-global-search .los-search-tabs {
-    background: color-mix(in srgb, var(--los-ink) 8%, transparent);
-    padding: 2px;
-    gap: 2px;
-  }
-  .los-global-search .los-search-tab {
-    padding: 3px 13px;
-    border-radius: 99px;
-    background: transparent;
-    box-shadow: none;
-    color: var(--los-ink-soft);
-  }
-  .los-global-search .los-search-tab.is-active {
-    background: var(--los-surface-raised);
-    box-shadow: 0 1px 2px var(--los-shadow-soft);
-    color: var(--los-ink);
-  }
-  .los-diagnostic-pages {
-    background: var(--los-surface-raised);
-    border-color: var(--los-rule);
-    box-shadow: var(--los-shadow-raised);
-  }
-  .los-capture-panel {
-    border-radius: 12px;
-    border: 1px solid var(--los-rule);
-    background: var(--los-surface-raised);
-    box-shadow: var(--los-shadow-raised);
-  }
-
-  .sd-notes-stages { display: flex; flex-direction: column; gap: 10px; }
-  .sd-note-stage-row { align-items: center; }
-
-  .sd-compact-stage-picker { display: none; flex: none; }
-  .sd-page .los-section { margin: 0; max-width: none; width: 100%; }
-  .sd-compact-stage-select {
-    height: 28px;
-    padding: 0 10px;
-    border: 1px solid var(--los-rule);
-    border-radius: 7px;
-    background: var(--los-surface-raised);
-    color: var(--los-ink);
-    font: inherit;
-    font-size: 12.5px;
-  }
-  @container sd-page (max-width: 760px) {
-    .sd-compact-stage-picker { display: flex; align-items: center; gap: 8px; }
-    .sd-compact-stage-picker > label { display: flex; align-items: center; gap: 8px; width: 100%; }
-    .sd-compact-stage-picker select { flex: 1 1 auto; min-width: 0; }
-  }
-
-  /* Library shelves use a single field colour, shared with the books in Materials. */
-  .sd-page .sd-shelf-tools { margin-inline: var(--sd-inset); gap: 8px; }
-  .sd-page .sd-shelf-tools .sd-search { flex: 1 1 160px; max-width: none; }
-  .sd-shelf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
-  .los-root .sd-shelf-card {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: start;
-    height: auto;
-    min-width: 0;
-    padding: 10px var(--sd-inset);
-    border: 0;
-    border-radius: 12px;
-    background: none;
-    box-shadow: none;
-    color: var(--los-ink);
-    font-size: 13px;
-    font-weight: 400;
-    white-space: normal;
-    text-align: left;
-    transition: background-color var(--sd-quick);
-  }
-  .los-root .sd-shelf-card:hover { background: var(--los-hover); }
-  .sd-shelf-label { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; margin: 12px 0 2px; }
-  .sd-shelf-card .sd-note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .sd-shelf-board { position: relative; display: flex; align-items: flex-end; height: 60px; padding: 0 12px 4px 6px; gap: 1px; }
-  .sd-shelf-board .sd-shelf-spine {
-    position: relative;
-    flex: 0 1 11px;
-    height: 40px;
-    border-radius: 2px 2px 0 0;
-    background:
-      linear-gradient(transparent 6px, var(--los-foil) 6px 6.6px, transparent 6.6px calc(100% - 8px), var(--los-foil) calc(100% - 8px) calc(100% - 7.5px), transparent calc(100% - 7.5px)),
-      linear-gradient(90deg, transparent, color-mix(in srgb, var(--los-foil) 20%, transparent) 26%, transparent 78%, var(--los-shadow-soft)), var(--sd-cover);
-    transform-origin: bottom left;
-    transition: translate var(--sd-quick) var(--sd-ease);
-  }
-  .sd-shelf-spine:nth-child(odd)::before, .sd-shelf-spine:nth-child(4n)::before {
-    content: ""; position: absolute; left: 44%; top: 11px; height: 10px; width: 1.5px; background: var(--los-foil); opacity: .8;
-  }
-  .sd-shelf-spine:nth-child(3n+1) { flex-basis: 9px; height: 44px; }
-  .sd-shelf-spine:nth-child(4n+2) { flex-basis: 13px; height: 42px; }
-  .sd-shelf-spine:nth-child(5n+1) { height: 47px; }
-  .sd-shelf-spine:nth-child(7n) { height: 37px; }
-  .sd-shelf-board.is-short > :last-child { rotate: 10deg; }
-  .sd-shelf-card:is(:hover, :focus-visible) .sd-shelf-spine:nth-child(3n+2) { translate: 0 -3px; }
-  .sd-curated-packs > .sd-heading { padding: 10px var(--sd-inset) 6px; }
-  .sd-curated-packs .sd-unit-title { font: 500 13px/18px var(--sd-sans); }
-  .sd-library-side { padding-top: 6px; }
-  .sd-library-quick-access { position: relative; }
-  .sd-library-quick-access > summary::after, .sd-agent-menu-trigger::after {
-    content: ""; width: 12px; height: 12px; background: currentColor; mask: var(--sd-chevron) center / contain no-repeat; rotate: 90deg;
-  }
-  .sd-library-quick-access .sd-library-access-bar {
-    position: absolute; z-index: 4; top: calc(100% + 6px); right: 0;
-    padding: 6px; border-radius: 14px; background: var(--los-surface-raised); box-shadow: var(--los-shadow-window);
-    width: min(216px, 75cqw); max-height: 50vh; overflow-y: auto;
-  }
-  .sd-page .sd-library-quick-access .sd-library-access-pill { width: 100%; justify-content: start; border-radius: 8px; background: none; color: var(--los-ink); }
-  .sd-page .sd-library-quick-access .sd-library-access-pill:hover { background: var(--los-control-hover); }
-  @container sd-page (max-width: 585px) {
-    .sd-shelf-grid { grid-template-columns: minmax(0, 1fr); }
-    .sd-library-source-row { flex-direction: column; align-items: stretch; padding-block: 8px; }
-    .sd-library-row-actions { padding-left: 12px; }
-    .sd-page .sd-shelf-tools { justify-content: end; }
-    .sd-curated-packs .sd-source-row { flex-wrap: wrap; }
-  }
-  .sd-source-row { align-items: center; }
-  .sd-source-use-head { padding: 8px 12px 4px; }
-  .sd-verdict-card { gap: 8px; }
-
-  .sd-garden-layout .los-garden-seed-composer {
-    padding: 16px 18px;
-    border: 1px solid var(--los-rule);
-    border-radius: 12px;
-    background: var(--los-surface-raised);
-    box-shadow: var(--los-shadow-raised);
-    margin-bottom: 4px;
-  }
-  .sd-garden-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: 12px;
-  }
-  .sd-garden-grid .los-garden-card {
-    border: 1px solid var(--los-rule);
-    border-radius: 12px;
-    background: var(--los-surface-raised);
-    box-shadow: var(--los-shadow-raised);
-    padding: 14px 16px;
-  }
-  .sd-garden-placeholder {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 4px;
-    padding: 18px 16px;
-    border: 1px dashed var(--los-rule-strong);
-    border-radius: 12px;
-    background: transparent;
-  }
-  .sd-garden-step { display: flex; gap: 10px; align-items: flex-start; }
-  .sd-garden-step-num {
-    flex: none;
-    display: inline-grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    border-radius: 99px;
-    background: var(--los-paper-3);
-    color: var(--los-ink-soft);
-    font-size: 11px;
-    font-weight: 650;
-  }
-
-  /* F3 Review & D5 Session End modal warm Study Desk polish */
-  .los-review-view .los-review-pane,
-  .los-review-view .los-review-detail {
-    border: 1px solid var(--los-rule);
-    border-radius: 12px;
-    background: var(--los-surface-raised);
-    box-shadow: var(--los-shadow-raised);
-    padding: 16px 18px;
-  }
-  .los-review-view .los-review-item.is-selected {
-    background: var(--los-paper-2);
-    border-left: 3px solid var(--los-accent);
-  }
-  .modal.los-modal--session-end {
-    border-radius: 14px;
-    background: var(--los-surface-raised);
-    box-shadow: var(--los-shadow-window);
-    border: 1px solid var(--los-rule);
-  }
-  .los-session-modal { background: var(--los-surface-raised); border-radius: 14px; }
-
-  /* ── Stage E: Study Desk v4 Atlas (V4-A Topics-first Home, V3-B/B' Map & List, V4-B Concept) ── */
-  .sd-atlas-search-wrap, .sd-atlas-recents, .sd-atlas-topic-focus, .sd-field-edge {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-inline: var(--sd-inset);
-  }
-  .sd-atlas-search { flex: 1 1 260px; min-width: 0; }
-  .sd-atlas-search-results { display: flex; flex-direction: column; gap: 8px; }
-  .sd-atlas-search-results:empty { display: none; }
-  .sd-atlas-topic-group {
-    display: flex; flex-direction: column; gap: 20px; padding: 20px 24px 24px;
-    background: var(--los-paper-2); border-radius: 16px; box-shadow: var(--sd-sheet-lift); scroll-margin-top: 90px;
-  }
-  .sd-atlas-topic-group-head, .sd-atlas-topic-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-  .sd-atlas-topic-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 238px), 1fr)); gap: 24px 32px; }
-  .sd-atlas-topic-card { min-width: 0; }
-  .los-root .sd-atlas-topic-title { margin: 0 0 5px; }
-  .los-root .sd-atlas-topic-title .sd-link { color: var(--los-ink); font: 400 17px/22px var(--sd-serif); text-align: left; }
-  .sd-atlas-topic-chips { gap: 0 4px; }
-  .los-root.sd-page .sd-atlas-topic-chips .los-btn.sd-concept-chip {
-    display: inline; padding: 0; min-height: 0; height: auto; border: 0; background: none;
-    color: var(--los-ink-soft); font: 400 13px/20px var(--sd-sans); overflow-wrap: anywhere; text-align: left;
-  }
-  .sd-atlas-topic-chips .sd-concept-chip:not(:last-child)::after { content: ','; }
-  .los-root.sd-page .sd-atlas-topic-chips .los-btn.sd-concept-chip-more { color: var(--los-accent); }
-  .los-root.sd-page .sd-atlas-topic-chips .los-btn.sd-concept-chip:hover, .sd-atlas-topic-title .sd-link:hover { text-decoration: underline; }
-  .sd-atlas-home-side .sd-side-row[aria-current="location"] { background: var(--los-control); }
-  .sd-map-toggle[aria-expanded="true"] .sd-chevron { rotate: 90deg; }
-  .sd-field-edge { padding: 4px 0; }
-  .sd-atlas-add::before { content: '+'; }
-  .sd-atlas-also-in { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 6px; }
-  .sd-library-all { display: flex; flex-direction: column; gap: 12px; }
-  .sd-library-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-  .sd-library-search { flex: 1 1 280px; max-width: 560px; }
-  .sd-library-access-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
-  .sd-library-access-pill { font-size: 12px; padding: 4px 10px; }
-  .sd-library-source-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    border-bottom: 1px solid var(--los-rule);
-    padding-right: 10px;
-  }
-  .sd-library-source-row:last-child { border-bottom: none; }
-  .sd-library-source-main { flex: 1 1 auto; min-width: 0; }
-  .sd-library-access-badges { display: inline-flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
-  .sd-library-access-badge.is-record-only { opacity: 0.78; }
-  .sd-library-row-actions {
-    flex: none;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
-  .sd-library-dest-action { white-space: nowrap; }
-  .sd-library-peer-facets { margin-top: 0; }
-  /* ── Phase D: Study Desk v4 Notes & shelves (V4-D Writing-first) ── */
-  .sd-notes-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 10px;
-    margin-bottom: 10px;
-  }
-  .sd-notes-search { flex: 1 1 240px; max-width: 440px; }
-  .sd-notes-quick-auth { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .sd-notes-quick-pill { font-size: 12px; padding: 4px 10px; }
-  .sd-notes-list { max-height: none; overflow: visible; gap: 0; }
-  .sd-notes-preview { max-height: none; overflow: visible; position: sticky; top: 12px; }
-  .sd-notes-section { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
-  .sd-notes-section-head { display: flex; align-items: baseline; gap: 8px; }
-  .sd-notes-section-head .sd-heading { margin: 0; }
-  .sd-notes-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 2px 10px 2px 4px;
-    background: transparent;
-    border: none;
-    border-radius: 0;
-    border-bottom: 1px solid var(--los-rule);
-  }
-  .sd-notes-row:last-child { border-bottom: none; }
-  .sd-notes-row.is-selected {
-    background: var(--los-accent-wash);
-    border-color: transparent;
-    border-bottom: 1px solid var(--los-rule);
-  }
-  .sd-notes-row.is-selected:last-child { border-bottom: none; }
-  .sd-notes-row.is-fragment { padding-left: 16px; }
-  .sd-notes-row-select {
-    flex: 1 1 auto;
-    min-width: 0;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    text-align: left;
-    gap: 10px;
-    border: none;
-    box-shadow: none;
-    background: transparent;
-    padding: 9px 10px;
-  }
-  .sd-notes-row-select:hover { background: transparent; border-color: transparent; }
-  .sd-notes-row-excerpt {
-    display: block;
-    margin-top: 3px;
-    font-size: 12px;
-    line-height: 17px;
-    color: var(--los-ink-soft);
-  }
-  .sd-notes-match-reason {
-    display: inline-block;
-    align-self: flex-start;
-    width: fit-content;
-    margin-top: 4px;
-    padding: 1px 8px;
-    border-radius: 99px;
-    background: var(--los-accent-wash);
-    color: var(--los-accent);
-    font-size: 11px;
-    font-weight: 600;
-  }
-  .sd-notes-previewing {
-    flex: none;
-    white-space: nowrap;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--los-accent);
-  }
-  .sd-notes-row-open { flex: none; white-space: nowrap; }
-  .sd-notes-group { border-bottom: 1px solid var(--los-rule); }
-  .sd-notes-group:last-child { border-bottom: none; }
-  .sd-notes-group-head {
-    width: 100%;
-    text-align: left;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 10px 14px;
-    border: none;
-    box-shadow: none;
-    background: transparent;
-  }
-  .sd-notes-group-state { flex: none; font-size: 12px; color: var(--los-ink-soft); }
-  .sd-notes-group-body {
-    border-top: 1px solid var(--los-rule);
-    background: var(--los-paper-2);
-  }
-  .sd-notes-preview {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 16px 18px;
-    border: 1px solid var(--los-rule);
-    border-radius: 12px;
-    background: var(--los-surface-raised);
-    box-shadow: var(--los-shadow-raised);
-  }
-  .sd-notes-preview-title { margin: 0; font-size: 19px; line-height: 25px; }
-  .sd-notes-preview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .sd-notes-excerpt { padding-top: 2px; }
-  .sd-notes-section-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .sd-notes-details { margin-top: 6px; }
-  .sd-atlas-def-card.is-compact { padding: 10px 14px; }
-  .sd-atlas-def-compact-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 14px;
-  }
-  .sd-atlas-module-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 14px;
-  }
-  .sd-atlas-mod-card {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 16px 18px 14px;
-    border: 1px solid var(--los-rule);
-    border-radius: 12px;
-    background: var(--los-surface-raised);
-    box-shadow: var(--los-shadow-raised);
-    overflow: hidden;
-  }
-  .sd-atlas-mod-stripe {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 3px;
-    background: var(--sd-cover, var(--los-accent));
-  }
-  .sd-atlas-mod-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-  .sd-atlas-mod-top h3 { font-size: 18px; line-height: 24px; }
-  .sd-atlas-cov-bars { display: flex; flex-direction: column; gap: 6px; }
-  .sd-atlas-cov-row {
-    display: grid;
-    grid-template-columns: 74px minmax(0, 1fr) 44px;
-    align-items: center;
-    gap: 8px;
-  }
-  .sd-atlas-cov-track {
-    display: block;
-    height: 5px;
-    border-radius: 99px;
-    background: var(--los-paper-3);
-    overflow: hidden;
-  }
-  .sd-atlas-cov-fill {
-    display: block;
-    height: 100%;
-    border-radius: 99px;
-    background: var(--sd-cover, var(--los-accent));
-  }
-  .sd-atlas-cov-num { text-align: right; font-variant-numeric: tabular-nums; }
-  .sd-atlas-mod-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 2px; }
-  .sd-atlas-board-links { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-
-  /* V3-B Interactive SVG DAG */
-  .sd-atlas-dag-stage {
-    position: relative;
-    padding: 18px 16px;
-    border: 1px solid var(--los-rule);
-    border-radius: 12px;
-    background: var(--los-paper-2);
-    overflow-x: auto;
-  }
-  .sd-atlas-dag-svg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    z-index: 1;
-    color: var(--los-rule-strong);
-  }
-  .sd-atlas-dag-edge {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    opacity: 0.72;
-    transition: opacity 140ms ease, stroke-width 140ms ease, color 140ms ease;
-  }
-  .sd-atlas-dag-edge.is-highlighted {
-    color: var(--los-accent);
-    stroke: var(--los-accent);
-    stroke-width: 2.25;
-    opacity: 1;
-  }
-  .sd-atlas-dag-edge.is-dimmed { opacity: 0.16; }
-  .sd-atlas-dag-cols {
-    position: relative;
-    z-index: 2;
-    display: grid;
-    gap: 20px 44px;
-    grid-template-columns: repeat(3, minmax(170px, 1fr));
-  }
-  .sd-atlas-dag-cols.is-cols-2 { grid-template-columns: repeat(2, minmax(190px, 1fr)); }
-  .sd-atlas-dag-cols.is-cols-1 { grid-template-columns: minmax(0, 1fr); }
-  .sd-atlas-dag-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-  .sd-atlas-dag-col-head { padding-bottom: 4px; border-bottom: 1px solid var(--los-rule); }
-  .sd-atlas-dag-col-nodes { display: flex; flex-direction: column; gap: 10px; }
-  .sd-atlas-node-card {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 5px;
-    width: 100%;
-    padding: 10px 12px;
-    border: 1px solid var(--los-rule);
-    border-radius: 10px;
-    background: var(--los-surface-raised);
-    box-shadow: var(--los-shadow-raised);
-    color: var(--los-ink);
-    text-align: left;
-    cursor: pointer;
-    transition: opacity 140ms ease, border-color 140ms ease, transform 140ms ease;
-  }
-  .sd-atlas-node-card:hover,
-  .sd-atlas-node-card.is-highlighted {
-    border-color: var(--los-accent);
-    background: var(--los-surface-raised);
-  }
-  .sd-atlas-node-card.is-dimmed { opacity: 0.42; }
-  .sd-atlas-node-top { display: flex; align-items: flex-start; gap: 7px; width: 100%; }
-  .sd-atlas-def-dot {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    margin-top: 5px;
-    border-radius: 99px;
-    border: 1.5px solid var(--los-rule-strong);
-    background: transparent;
-  }
-  .sd-atlas-def-dot.is-defined {
-    border-color: var(--los-success);
-    background: var(--los-success);
-  }
-  .sd-atlas-node-label { font-weight: 600; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
-  .sd-atlas-node-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 15px; }
-  .sd-atlas-node-lec {
-    padding: 0 6px;
-    border-radius: 4px;
-    background: var(--los-paper-3);
-    color: var(--los-ink-soft);
-    font-size: 11px;
-    font-weight: 600;
-  }
-  .sd-atlas-node-deg { color: var(--los-ink-soft); font-size: 11px; }
-  .sd-atlas-tray {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 12px 14px;
-    border: 1px solid var(--los-rule);
-    border-radius: 10px;
-    background: var(--los-paper-2);
-  }
-  .sd-atlas-tray.is-dashed { border-style: dashed; background: transparent; }
-  .sd-atlas-list-bar { justify-content: space-between; }
-  .sd-atlas-list-row { align-items: center; gap: 10px; }
-
-  /* V3-C Concept Page & V3-C' Ask the agent popover */
-  .sd-agent-menu { position: relative; }
-  .sd-agent-menu-trigger { list-style: none; cursor: pointer; }
-  .sd-agent-menu-trigger::-webkit-details-marker { display: none; }
-  .sd-agent-menu-list {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 6px);
-    z-index: 30;
-    min-width: 260px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 6px;
-    border: 1px solid var(--los-rule);
-    border-radius: 12px;
-    background: var(--los-surface-raised);
-    box-shadow: var(--los-shadow-window);
-  }
-  .sd-agent-menu-item {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    width: 100%;
-    padding: 8px 10px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--los-ink);
-    text-align: left;
-    cursor: pointer;
-  }
-  .sd-agent-menu-item:hover { background: var(--los-paper-2); }
-  .sd-agent-menu-sep { height: 1px; margin: 4px 6px; background: var(--los-rule); }
-  .sd-atlas-def-card { gap: 10px; }
-  .sd-atlas-def-evidence { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--los-rule); }
-  .sd-atlas-def-quote { display: flex; flex-direction: column; gap: 3px; padding-left: 10px; border-left: 2px solid var(--los-rule-strong); }
-  .sd-atlas-sits, .sd-atlas-study, .sd-atlas-abilities { display: flex; flex-direction: column; gap: 12px; }
-  .sd-atlas-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--los-ink-soft); cursor: pointer; }
-  .sd-atlas-def-card, .sd-atlas-study > .sd-heading, .sd-atlas-abilities > .sd-heading, .sd-related-ideas > .sd-heading {
-    padding-inline: var(--sd-inset);
-  }
-  .sd-atlas-hood {
-    display: grid; position: relative; align-items: center; padding: 20px;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.25fr);
-    gap: clamp(32px, 5cqw, 56px); background: var(--los-paper-2); border-radius: 16px; box-shadow: var(--sd-sheet-lift);
-  }
-  .sd-concept-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: none; stroke: var(--los-ink-faint); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6px; }
-  .sd-atlas-hood-col { display: flex; flex-direction: column; min-width: 0; gap: 12px; overflow-wrap: anywhere; }
-  .sd-atlas-center-card, .sd-atlas-rel-card { padding: 12px; border-radius: 10px; box-shadow: var(--sd-card-lift); }
-  .sd-atlas-center-card { text-align: center; background: var(--los-fill); color: var(--los-on-fill); }
-  .sd-atlas-rel-card { background: var(--los-surface-raised); }
-  .los-root button.sd-atlas-rel-jump {
-    display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; height: auto;
-    white-space: normal; border: 0; padding: 0; box-shadow: none; background: transparent;
-    color: var(--los-ink); text-align: left; cursor: pointer; overflow-wrap: anywhere;
-  }
-  .sd-atlas-rel-jump:hover strong, .sd-atlas-rel-card.has-warning summary { color: var(--los-accent); }
-  .sd-atlas-rel-why, .sd-atlas-rel-details { font-size: 12px; line-height: 17px; }
-  .sd-atlas-rel-foot { display: flex; flex-direction: column; gap: 6px; }
-  .sd-related-ideas > .sd-heading { margin-bottom: 8px; }
-  .los-root.sd-page .los-item.sd-atlas-study-row { padding-block: 9px; height: auto; border: 0; background: none; }
-  .los-root.sd-page .los-item.sd-atlas-study-row:hover { background: var(--los-hover); }
-  .los-root .sd-agent-menu-item { height: auto; white-space: normal; }
-  .sd-agent-menu-list { min-width: min(260px, 85cqw); }
-  .sd-atlas-linked-note-row { display: flex; flex-direction: column; gap: 4px; }
-  .sd-atlas-ability-row { align-items: center; }
-  .sd-atlas-side-mod { display: flex; align-items: center; gap: 8px; }
-  .sd-atlas-side-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--sd-cover, var(--los-accent)); flex: none; }
-
-  @container sd-page (max-width: 640px) {
-    .sd-atlas-hood { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-    .sd-concept-arrows { display: none; }
-  }
-  @container sd-page (max-width: 780px) {
-    .sd-atlas-dag-cols { grid-template-columns: minmax(0, 1fr); }
-    .sd-atlas-dag-svg { display: none; }
-  }
-}
 /* Study Desk, the foundation. Figma OYWzCiANiWjVWwwu5GTYrz, page "v6 Refined Study Desk".
  *
  * A desk, sheets lying on it, and one open book. There are three depths and no
@@ -7292,6 +6423,7 @@ body.los-ui-study-desk {
   /* Lucide's own shapes as masks, so a fold, a pull-down and a tick are drawn once. */
   --sd-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");
   --sd-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19.5 6.5 9.6 17 4.5 11.9'/%3E%3C/svg%3E");
+  --sd-cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E");
   --sd-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M0 1.4C0 .63.63 0 1.4 0h1.2C3.37 0 4 .63 4 1.4V20h18.6c.77 0 1.4.63 1.4 1.4v1.2c0 .77-.63 1.4-1.4 1.4H2.4A2.4 2.4 0 0 1 0 21.6V1.4Z'/%3E%3Cpath fill-rule='evenodd' d='M15.5 3a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17Zm0 4a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z'/%3E%3C/svg%3E");
 
   /* ── The host: one quiet page, no chrome competing with it ─────────────── */
@@ -7380,6 +6512,9 @@ body.los-ui-study-desk {
     outline: 2px solid var(--los-accent);
     outline-offset: 2px;
   }
+
+  /* A heading that only receives the focus is a place to read on from, not a control. */
+  .los-root :is(h1, h2, h3, h4)[tabindex="-1"]:focus-visible { outline: none; }
 
   /* A switch: one track, one raised thumb. The thumb is the chosen part's own
    * ground, so it can slide from the part chosen before (parts.ts, slideThumb). */
@@ -7548,6 +6683,24 @@ body.los-ui-study-desk {
   }
   .los-root :is(.los-btn--menu, .sd-agent-menu-item):hover { background: var(--los-control-hover); }
   .los-root .los-btn--menu:active:not(:disabled) { scale: 1; }
+  .sd-agent-menu { position: relative; }
+  .sd-agent-menu:not([open]) > .sd-agent-menu-list { display: none; }
+  .sd-agent-menu-trigger::after { content: ""; width: 12px; height: 12px; margin-inline-end: -3px; background: var(--los-ink-soft); mask: var(--sd-chevron) center / contain no-repeat; rotate: 90deg; }
+  .los-root .sd-agent-menu-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    height: auto;
+    padding: 6px 10px 7px;
+    border: 0;
+    box-shadow: none;
+    color: var(--los-ink);
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .sd-agent-menu-item strong { font-weight: 500; }
+  .sd-agent-menu-item .sd-row-facts { font-size: 12px; line-height: 16px; }
+  .sd-agent-menu-sep { height: .5px; margin: 5px 10px; background: var(--los-rule-strong); }
 
   /* ── Sidebar ──────────────────────────────────────────────────────────── */
   .los-root.sd-nav {
@@ -7713,6 +6866,7 @@ body.los-ui-study-desk {
   .sd-history-button svg { display: block; width: 17px; height: 17px; }
   .sd-crumbs { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; line-height: 18px; white-space: nowrap; }
   .los-root .sd-crumb {
+    display: block;
     min-width: 0;
     min-height: 0;
     padding: 2px 0;
@@ -7723,10 +6877,12 @@ body.los-ui-study-desk {
     color: var(--los-ink-soft);
     font: inherit;
     overflow: hidden;
+    text-align: start;
     text-overflow: ellipsis;
     white-space: nowrap;
     transition: color var(--sd-quick);
   }
+  .los-root button.sd-crumb:first-child { flex: none; }
   .los-root button.sd-crumb:hover { color: var(--los-ink); }
   .sd-crumb.is-current { color: var(--los-ink); font-weight: 500; }
   .sd-crumb-sep { display: inline-flex; flex: none; color: var(--los-ink-faint); }
@@ -7884,6 +7040,8 @@ body.los-ui-study-desk {
   .sd-side-row strong { font-weight: 400; }
   .sd-side-row .sd-row-facts { font-size: 12px; line-height: 16px; }
   .sd-side-row > .sd-row-facts { flex: none; margin-inline-start: auto; padding-block-start: 1px; }
+  .los-root :is(.sd-more-row, .sd-side-row.is-quiet) { color: var(--los-ink-faint); }
+  .los-root :is(.sd-more-row, .sd-side-row.is-quiet):hover { color: var(--los-ink); }
 
   /* ── The search field of a page ───────────────────────────────────────── */
   .sd-search {
@@ -7896,9 +7054,10 @@ body.los-ui-study-desk {
     padding: 0 10px;
     border-radius: 99px;
     background: var(--los-control);
-    box-shadow: inset 0 0 0 .5px var(--los-rule-strong);
-    transition: box-shadow var(--sd-quick);
+    cursor: text;
+    transition: background-color var(--sd-quick), box-shadow var(--sd-quick);
   }
+  .sd-search:hover { background: var(--los-control-hover); }
   .sd-search:focus-within { box-shadow: 0 0 0 2px var(--los-accent); }
   .los-root .sd-search input.sd-search-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
     appearance: none;
@@ -8096,10 +7255,16 @@ body.los-ui-study-desk {
     .sd-page > .sd-toolbar { flex-wrap: wrap; gap: 6px 10px; padding: 10px 12px 8px; }
     .sd-toolbar-centre { order: 3; flex: 1 1 100%; justify-content: flex-start; }
     .sd-toolbar-actions { flex: none; }
+    .sd-page .sd-side { padding-inline: 4px; }
+    /* Two filters and a search do not fit on one line: the search keeps its own. */
+    .sd-page-tools:has(> :nth-child(3)) { flex-wrap: wrap; }
+    .sd-page-tools:has(> :nth-child(3)) > .sd-search { flex: 1 1 100%; }
   }
 
   @container sd-page (min-width: 721px) {
     .sd-toolbar-centre .los-filter-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(84px, 1fr); }
+    /* Five views would push the way back out of the bar at equal widths. */
+    .sd-toolbar-centre .los-filter-tabs:has(> :nth-child(5)) { grid-auto-columns: auto; }
     .sd-toolbar-centre .los-filter-tabs > .los-btn { padding-inline: 10px; white-space: nowrap; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -8696,44 +7861,74 @@ body.los-ui-study-desk {
     .sd-mrow-details { padding-inline-start: 16px; }
   }
 
-  /* Module catalogue and the contents page of one volume. */
-  .sd-modules-body, .sd-home-main, .sd-exam-preparation { display: flex; flex-direction: column; min-width: 0; gap: 16px; }
-  .sd-modules-body .sd-module-list { padding: 8px; gap: 0; }
-  .sd-module-list > .sd-group-head { padding: 10px 12px 6px; }
-  .sd-modules-body .sd-module-row {
-    display: grid;
-    grid-template-columns: 5px minmax(0, 1fr) minmax(90px, .4fr) minmax(78px, .36fr) auto;
-    gap: 12px;
-    padding-block: 12px;
-  }
-  .sd-module-progress { display: flex; flex-direction: column; gap: 5px; }
-  .sd-module-progress .sd-bar { flex: 1 1 0; max-width: 9px; }
-  .sd-module-row .sd-module-next { max-width: none; text-align: left; }
-  .sd-modules-body .sd-module-hit { padding-left: 32px; }
-  .sd-more-summary { padding: 8px 12px; }
-  .sd-module-head { display: flex; align-items: center; gap: 12px; padding: 4px 0 8px var(--sd-inset); }
+  /* ── The modules, and one module ─────────────────────────────────────────
+   * A list row is a small book in the module's own cloth. The module itself is
+   * that book, opened at its contents. */
+  .sd-modules-body, .sd-modules-groups, .sd-home-main, .sd-exam-preparation { display: flex; flex-direction: column; min-width: 0; gap: 16px; }
+  .sd-modules-layout > .sd-modules-side { padding-block-start: 14px; }
+  .sd-list-sheet { gap: 0; padding: 8px; }
+  .sd-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 16px; padding: 8px var(--sd-inset) 6px; }
+  .los-root .sd-module-row { gap: 14px; padding-block: 8px; }
+  .sd-module-row > .sd-object { margin-inline: 1px; }
+  .sd-module-progress { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; font-variant-numeric: tabular-nums; }
+  .sd-module-progress .sd-bar { width: 9px; }
+  .los-root .sd-module-hit { align-items: baseline; min-height: 28px; padding-block: 5px; padding-inline-start: 53px; }
+  .sd-more-modules > .sd-sheet { margin-block-start: 6px; }
+  .los-root .sd-more-summary { margin-inline-start: var(--sd-inset); }
+  .sd-more-modules .sd-object { opacity: .7; }
+
+  .sd-module-head { display: flex; align-items: center; gap: 12px; padding: 4px 0 6px var(--sd-inset); }
   .sd-module-head .sd-book { padding: 18px 8px 12px 20px; }
   .sd-module-head .sd-book-title { font-size: 18px; line-height: 22px; }
-  .sd-module-head .sd-book-title::after { content: ""; display: block; width: 18px; height: 1px; background: currentColor; margin-top: 5px; }
+  .sd-module-head .sd-book-title::after { content: ""; display: block; width: 18px; height: 1px; margin-block-start: 5px; background: currentColor; }
   .sd-module-head .sd-book-foot { font-size: 12px; }
   .sd-module-head .sd-title-copy { gap: 7px; }
   .sd-book .sd-book-title.is-long { font-size: 12px; line-height: 16px; }
-  .sd-page .sd-exam-item { padding: 0; gap: 0; }
-  .sd-exam-item .sd-exam-row { padding: 16px 20px 16px 24px; border-radius: 16px; gap: 20px; }
-  .sd-exam-row .sd-row-copy { gap: 5px; }
-  .sd-exam-action { flex: none; border-radius: 99px; padding: 5px 16px; font-weight: 500; background: var(--los-fill); color: var(--los-on-fill); }
-  .sd-exam-row:hover .sd-exam-action { background: var(--los-fill-strong); }
-  .sd-exam-item .sd-exam-overview { align-self: flex-start; margin: -4px 24px 12px; }
-  .sd-modules-side { padding-top: 14px; }
-  .sd-unit-sheet > .sd-heading, .sd-home-main > div > .sd-heading { padding: 12px var(--sd-inset) 7px; }
+
+  /* Where to go on. The card opens the plan, its button the stage itself. */
+  .sd-exam-item { flex-direction: row; align-items: center; gap: 4px; padding: 6px 20px 6px 6px; }
+  .los-root .sd-exam-item > .sd-exam-row { flex: 1 1 auto; width: auto; min-width: 0; padding: 10px 14px 10px 18px; }
+  .sd-exam-row > .sd-row-copy { gap: 4px; }
+  .los-root .sd-exam-item > .sd-exam-action { flex: none; min-height: 32px; padding-inline: 18px; }
+
+  /* The contents: a number, a name, and a row of dots to how much there is. */
+  .sd-unit-sheet { display: flex; flex-direction: column; }
+  .sd-unit-sheet > .sd-section-head { align-items: center; min-height: 32px; padding-block-end: 6px; }
+  .sd-unit-sheet + .sd-unit-sheet { margin-block-start: 8px; }
   .sd-unit-sheet .sd-unit-row { align-items: baseline; gap: 12px; }
   .sd-unit-number { flex: none; width: 20px; color: var(--los-ink-faint); font-variant-numeric: tabular-nums; }
   .sd-unit-row.is-here :is(.sd-unit-number, .sd-row-next), .sd-hero-kicker { color: var(--los-accent); font-weight: 600; }
-  .sd-leader { flex: 1 1 20px; min-width: 10px; height: 2px; background: radial-gradient(circle, var(--los-rule-strong) .7px, transparent 1px) left center / 7px 2px repeat-x; }
+  .sd-leader { flex: 1 1 20px; min-width: 10px; height: 2px; background: radial-gradient(circle, var(--los-rule) .8px, transparent 1.1px) left center / 7px 2px repeat-x; }
   .sd-unit-row .sd-row-next { max-width: 33%; }
+  .sd-unit-sheet > .los-paused-units { margin: 6px var(--sd-inset) 0; }
+  .sd-unit-sheet > .los-paused-units > .los-disclosure-body { margin-inline: calc(-1 * var(--sd-inset)); }
+
+  /* The plan, its materials, its dates. */
+  .sd-plan-text { display: flex; flex-direction: column; gap: 6px; padding-block: 8px; }
+  .sd-plan-text > :not(.sd-section-head) { padding-inline: var(--sd-inset); }
+  .sd-plan-text > .sd-section-head { flex-wrap: nowrap; margin-block-end: 6px; }
+  .sd-plan-text > .sd-section-head > .los-btn { flex: none; }
+  .sd-plan-text > * + .sd-eyebrow { margin-block-start: 8px; }
+  .los-root .sd-plan-text > .sd-eyebrow { color: var(--los-ink-soft); }
+  .sd-page-tools { display: flex; align-items: center; gap: 8px; padding-inline: var(--sd-inset); }
+  .sd-page-tools > .sd-search { flex: 1 1 auto; }
+  .sd-page-tools > .los-filter-tabs { flex: none; }
+  .sd-purpose-title { padding-inline: var(--sd-inset); }
+  .los-root .sd-source-row { gap: 16px; padding-block: 8px; }
+  .sd-source-says { display: -webkit-box; overflow: hidden; color: var(--los-ink-soft); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .sd-inset { padding-inline: var(--sd-inset); }
+  .sd-date-sheet { display: flex; flex-direction: column; gap: 6px; }
+  .sd-date-sheet > :is(.sd-heading, .sd-note, .sd-reading) { padding-inline: var(--sd-inset); }
+  .sd-date-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 14px 24px; padding: 8px var(--sd-inset); }
+  .sd-date-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+  .sd-date-row.is-quiet :is(.sd-date-day, .sd-date-label) { color: var(--los-ink-soft); }
+  .sd-date-row > .sd-row-next { max-width: none; }
+  .sd-fact-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; padding-inline: 8px; }
+  .sd-fact-label { color: var(--los-ink-faint); }
 
   /* Home. The shelf holds exactly the module destinations available here. */
   .sd-page > .sd-home-head { flex: none; padding-bottom: 6px; }
+  .sd-home-main > div > .sd-heading { padding: 12px var(--sd-inset) 7px; }
   .sd-home-main .sd-hero { flex-direction: row; align-items: center; gap: 18px; }
   .sd-hero-copy { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 4px; }
   .sd-hero .sd-hero-book { width: auto; padding: 0; flex: none; }
@@ -8759,10 +7954,10 @@ body.los-ui-study-desk {
     width: 100%; min-width: 0; padding: 6px 0 6px 11px; outline: 0; background: none; box-shadow: none;
   }
   .sd-home-list { display: flex; flex-wrap: wrap; gap: 18px clamp(10px, 2.4cqw, 24px); align-items: end; padding: 8px var(--sd-inset) 0; }
-  .sd-home-list:has(.sd-volume) { position: relative; padding-bottom: 5px; }
+  .sd-home-list:has(.sd-volume) { position: relative; padding-bottom: 3px; }
   .sd-home-list:has(.sd-volume)::after, .sd-shelf-board::after {
-    content: ""; position: absolute; inset: auto 0 0; height: 5px; border-radius: 3px;
-    background: linear-gradient(var(--los-rule-strong), var(--los-rule));
+    content: ""; position: absolute; inset: auto 0 0; height: 3px; border-radius: 1.5px;
+    background: linear-gradient(var(--los-rule), var(--los-edge));
     box-shadow: 0 3px 6px var(--los-shadow-soft);
   }
   .sd-home-list .sd-volume { width: auto; padding: 0; border-radius: 5px; }
@@ -8774,21 +7969,898 @@ body.los-ui-study-desk {
   .sd-volume:is(:hover, :focus-visible) .sd-book, .sd-hero-book:hover .sd-book { translate: 0 -4px; }
 
   @container sd-page (max-width: 620px) {
-    .sd-modules-body .sd-module-row { grid-template-columns: 5px minmax(0, 1fr) auto; gap: 5px 10px; }
-    .sd-module-row .sd-spine { grid-area: 1 / 1 / 4 / 2; }
-    .sd-module-row .sd-row-copy { grid-area: 1 / 2; }
-    .sd-module-row .sd-module-progress { grid-area: 2 / 2; }
-    .sd-module-row .sd-module-next { grid-area: 3 / 2; }
-    .sd-module-row .sd-chevron { grid-area: 1 / 3 / 4 / 4; }
     .sd-module-head { align-items: start; gap: 2px; }
     .sd-module-head .sd-book { width: 62px; height: 88px; padding: 12px 4px 8px 14px; }
     .sd-module-head .sd-book-title { font-size: 14px; }
-    .sd-exam-item .sd-exam-row, .sd-home-main .sd-hero { gap: 10px; padding: 16px; flex-wrap: wrap; }
-    .sd-hero-copy, .sd-exam-row .sd-row-copy { flex-basis: 185px; }
+    .sd-exam-item, .sd-home-main .sd-hero { gap: 10px; flex-wrap: wrap; }
+    .sd-home-main .sd-hero { padding: 16px; }
+    .sd-hero-copy, .los-root .sd-exam-item > .sd-exam-row { flex-basis: 185px; }
     .sd-unit-sheet .sd-unit-row { flex-wrap: wrap; gap: 2px 8px; }
     .sd-unit-row .sd-row-title { flex: 1; }
     .sd-unit-row .sd-row-next { flex-basis: 100%; max-width: 100%; text-align: left; }
     .sd-unit-row:has(.sd-unit-number) .sd-row-next { padding-left: 28px; }
     .sd-leader { display: none; }
+  }
+}
+/* Study Desk, the shelves and the map: a concept, the Atlas, its notes, the
+ * Library, the Garden, Review and the capture desk. The foundation is in 40,
+ * the course pages are in 41. */
+body.los-ui-study-desk {
+  /* ── One concept ─────────────────────────────────────────────────────────
+   * What it is, where it sits, where it is studied, how it is practised. */
+  .sd-atlas-concept-side { padding-block-start: 14px; }
+  .sd-atlas-def-card { margin-block-start: -9px; padding-inline: var(--sd-inset); }
+  .sd-atlas-def-card.is-compact { margin-block-start: -6px; }
+  .sd-plan-main > :is(.sd-related-ideas, .sd-atlas-study, .sd-atlas-practice, .sd-atlas-abilities) { margin-block-start: 14px; }
+  :is(.sd-related-ideas, .sd-atlas-study, .sd-atlas-practice, .sd-atlas-abilities) > .sd-heading { padding: 0 var(--sd-inset) 4px; }
+  .sd-atlas-study > .sd-quiet { padding-inline: var(--sd-inset); }
+  .los-root :is(.sd-atlas-sem-row, .sd-atlas-study-row, .sd-atlas-practice-row, .sd-atlas-ability-row) { padding-block: 9px; }
+
+  /* The reader's own mark. It is a quiet control until it says something. */
+  .los-root .sd-understood {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: var(--sd-control);
+    margin-block-end: 5px;
+    padding: 0 var(--sd-inset);
+    border: 0;
+    border-radius: 99px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink-soft);
+    font-size: 13px;
+    line-height: 18px;
+    transition: background-color var(--sd-quick), color var(--sd-quick);
+  }
+  .los-root .sd-understood:hover { background: var(--los-control); color: var(--los-ink); }
+  .sd-understood-check {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.25px var(--los-rule-strong);
+    transition: background-color var(--sd-quick), box-shadow var(--sd-quick);
+  }
+  .sd-understood-check svg { width: 11px; height: 11px; stroke-width: 3; opacity: 0; scale: .5; transition: opacity var(--sd-quick), scale var(--sd-quick) var(--sd-ease); }
+  .sd-understood[aria-pressed="true"] .sd-understood-check { background: var(--los-success-wash); box-shadow: none; color: var(--los-success); }
+  .sd-understood[aria-pressed="true"] .sd-understood-check svg { opacity: 1; scale: 1; }
+
+  /* ── Where it sits ───────────────────────────────────────────────────────
+   * Before on the left, after on the right, the concept itself in the middle. */
+  .sd-atlas-sits { display: flex; flex-direction: column; gap: 14px; }
+  .sd-atlas-hood.is-empty { padding-inline: var(--sd-inset); }
+  .sd-sheet.sd-atlas-hood { gap: 14px; padding: 17px 20px 20px; }
+  .sd-atlas-hood-map {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    column-gap: 52px;
+  }
+  .sd-atlas-hood-col { display: flex; flex-direction: column; min-width: 0; gap: 12px; }
+  .sd-atlas-hood-col.is-center { justify-content: center; padding-block-start: 30px; }
+  .los-root .sd-atlas-hood-label { margin: 0; color: var(--los-ink-soft); font-family: var(--sd-sans); font-size: 13px; font-weight: 600; line-height: 18px; letter-spacing: 0; }
+  .sd-atlas-hood-cards { display: flex; flex: 1 1 auto; flex-direction: column; justify-content: center; gap: 12px; }
+  .sd-atlas-center-card {
+    max-width: 150px;
+    padding: 10px 16px;
+    border-radius: 12px;
+    background: var(--los-fill);
+    box-shadow: inset 0 .5px 0 color-mix(in srgb, var(--los-on-fill) 24%, transparent), var(--los-shadow-raised);
+    color: var(--los-on-fill);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    text-align: center;
+    text-wrap: balance;
+  }
+  .sd-atlas-rel-card {
+    position: relative;
+    border-radius: 12px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--sd-card-lift);
+    transition: background-color var(--sd-quick);
+  }
+  .sd-atlas-rel-card:has(> .sd-atlas-rel-jump:hover) { background: color-mix(in srgb, var(--los-surface-raised) 92%, var(--los-ink)); }
+  .sd-atlas-rel-card.is-selected { box-shadow: var(--sd-card-lift), 0 0 0 1.5px var(--los-ink-soft); }
+  .los-root .sd-atlas-rel-jump {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 12px 15px 13px;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+  }
+  .sd-atlas-rel-jump strong { font-weight: 500; }
+  .sd-atlas-rel-why { color: var(--los-ink-soft); font-size: 12px; line-height: 16px; }
+  .sd-atlas-rel-warning { color: var(--los-warning); font-size: 12px; font-weight: 500; line-height: 16px; }
+
+  /* The details of a connection wait in the corner until the card is touched. */
+  .los-root .sd-tool.sd-atlas-rel-inspect { background: none; color: var(--los-ink-soft); opacity: 0; transition: opacity var(--sd-quick), background-color var(--sd-quick), color var(--sd-quick); }
+  .los-root .sd-tool.sd-atlas-rel-inspect:hover { background: var(--los-control-hover); color: var(--los-ink); }
+  :is(.sd-atlas-rel-card, .sd-atlas-sem-item):is(:hover, :focus-within, .is-selected) .sd-atlas-rel-inspect { opacity: 1; }
+  @media (hover: none) { .los-root .sd-tool.sd-atlas-rel-inspect { opacity: 1; } }
+  .sd-atlas-rel-card > .sd-atlas-rel-inspect { position: absolute; top: 5px; right: 5px; }
+  .sd-atlas-rel-card:is(:hover, :focus-within, .is-selected) .sd-atlas-rel-jump strong { padding-inline-end: 16px; }
+
+  .sd-concept-arrows {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    pointer-events: none;
+    stroke: color-mix(in srgb, var(--los-ink-soft) 58%, transparent);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.75px;
+  }
+
+  /* More of the map, on request: the ring behind it, and the whole way to it. */
+  .sd-atlas-hood-tools { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+  .los-root .sd-atlas-hood-toggle,
+  .los-root .sd-atlas-hood-toggle:hover {
+    gap: 7px;
+    min-height: 24px;
+    padding: 0 2px 0 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--los-ink-soft);
+  }
+  .los-root .sd-atlas-hood-toggle:hover { color: var(--los-ink); }
+  .sd-atlas-hood-toggle::before {
+    content: "";
+    flex: none;
+    width: 12px;
+    height: 12px;
+    background: currentColor;
+    mask: var(--sd-chevron) center / contain no-repeat;
+    transition: rotate var(--sd-quick) var(--sd-ease);
+  }
+  .sd-atlas-hood-toggle[aria-expanded="true"]::before { rotate: 90deg; }
+  .sd-atlas-far { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 40px; }
+  .sd-atlas-far-side { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .sd-atlas-far-side:only-child { grid-column: 1 / -1; }
+  .sd-atlas-path-box { display: flex; flex-direction: column; gap: 8px; }
+  .sd-atlas-sits > .sd-atlas-path-box { padding-inline: var(--sd-inset); }
+  .los-root .sd-path { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+  .sd-path-step { position: relative; display: flex; align-items: flex-start; gap: 12px; padding-block: 5px; }
+  .sd-path-step:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 32px;
+    bottom: -4px;
+    left: 11px;
+    width: 1.5px;
+    background: color-mix(in srgb, var(--los-ink-soft) 38%, transparent);
+  }
+  .sd-path-number {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--los-ink-soft) 62%, transparent);
+    color: var(--los-ink-soft);
+    font-size: 11.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .sd-path-step.is-here > .sd-path-number { background: var(--los-fill); box-shadow: 0 0 0 3px var(--los-halo); color: var(--los-on-fill); }
+  .los-root .sd-path-words {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    min-width: 0;
+    min-height: 0;
+    padding: 3px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+    text-align: left;
+    white-space: normal;
+  }
+  .los-root button.sd-path-words:hover { background: var(--los-hover); }
+  .sd-path-words strong { font-weight: 500; }
+
+  /* Names in a line of prose, each of them a way in. */
+  .sd-concept-chips { color: var(--los-ink-soft); font-size: 13px; line-height: 22px; text-wrap: pretty; }
+  .los-root .sd-concept-chip,
+  .los-root .sd-concept-chip:hover {
+    padding-block: 3px;
+    border-radius: 4px;
+    color: var(--los-ink-soft);
+    font-weight: 400;
+    text-decoration: none;
+    cursor: pointer;
+    transition: color var(--sd-quick);
+  }
+  .los-root .sd-concept-chip:hover { color: var(--los-ink); }
+  .sd-concept-chip:not(:last-child)::after { content: "; "; }
+  .los-root .los-btn.sd-concept-chip-more,
+  .los-root .los-btn.sd-concept-chip-more:hover {
+    display: inline;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--los-ink-faint);
+    font-weight: 400;
+    line-height: inherit;
+    vertical-align: baseline;
+  }
+  .los-root .los-btn.sd-concept-chip-more:hover { color: var(--los-ink); }
+  .sd-atlas-tray > .los-disclosure-body, .sd-atlas-tray .los-disclosure-body { display: flex; flex-direction: column; gap: 6px; }
+
+  /* ── Related ideas ────────────────────────────────────────────────────── */
+  .sd-atlas-sem-item { position: relative; }
+  .sd-atlas-sem-item.is-selected { border-radius: 10px; background: var(--los-control); }
+  .sd-atlas-sem-tools { position: absolute; top: 50%; right: 32px; display: flex; translate: 0 -50%; }
+  .sd-atlas-sem-item .sd-row-facts { padding-inline-end: 34px; }
+
+  /* ── Practice: a sheet, and its questions beside it on request ─────────── */
+  .sd-atlas-practice-note { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; }
+  .sd-atlas-practice-note > .los-btn { grid-area: 1 / 2; margin-inline-end: var(--sd-inset); }
+  .sd-atlas-practice-note > .los-atlas-practice-results { grid-column: 1 / -1; }
+
+  /* ── The record of a concept or of one connection ────────────────────────
+   * The same panel the Atlas has always had, set as a page of a register: plain
+   * rows, a term and its value, quotes in the reading face. */
+  :is(.sd-plan-main, .sd-atlas-browse) > .sd-fold { margin-inline-start: var(--sd-inset); }
+  .sd-side > .sd-fold { margin-inline-start: 8px; }
+  .sd-plan-main > .sd-atlas-tray { margin-block-start: 8px; }
+  .sd-plan-main > .sd-fold + .sd-fold { margin-block-start: -10px; }
+  .sd-atlas-record .los-disclosure-body { padding-block-start: 10px; }
+  .los-root .los-atlas-inspector { display: flex; flex-direction: column; gap: 12px; padding: 0; border: 0; border-radius: 0; background: none; }
+  .los-root .los-atlas-inspector > h2 { margin: 0; font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; letter-spacing: 0; }
+  .los-root .los-atlas-inspector .los-micro { color: var(--los-ink-soft); font-size: 12px; line-height: 17px; }
+  .los-root .los-atlas-inspector :is(.los-atlas-group-head, .los-atlas-kicker) { margin-block: 4px 0; font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .los-root .los-atlas-section-title { margin: 0; color: var(--los-ink); font-family: var(--sd-sans); font-size: 13px; font-weight: 600; line-height: 18px; letter-spacing: 0; }
+  .los-root .los-atlas-inspector-section { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; border: 0; }
+  .los-root .los-atlas-inspector-section + .los-atlas-inspector-section { margin-block-start: 6px; }
+  .los-root .los-atlas-absence { padding: 0; border: 0; border-radius: 0; background: none; color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .los-root .los-atlas-connections { display: flex; flex-direction: column; gap: 0; margin-inline: calc(0px - var(--sd-inset)); }
+  .los-root button.los-atlas-connection,
+  .los-root .los-atlas-inspector .los-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 7px var(--sd-inset);
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    box-shadow: none;
+    text-align: left;
+    white-space: normal;
+  }
+  .los-root :is(button.los-atlas-connection, .los-atlas-inspector .los-item):hover { background: var(--los-hover); }
+  .los-root .los-atlas-connection.is-selected { background: var(--los-control); outline: 0; }
+  .los-root .los-atlas-inspector .los-item { margin-inline: calc(0px - var(--sd-inset)); width: calc(100% + 2 * var(--sd-inset)); }
+  .los-root :is(.los-atlas-connection-title, .los-atlas-inspector .los-item-title) { font-size: 13px; font-weight: 500; line-height: 18px; }
+  .los-root .los-atlas-connection-context { color: var(--los-ink-soft); font-size: 13px; font-style: normal; line-height: 18px; }
+  .los-root .los-atlas-connection .los-micro { order: 3; color: var(--los-ink-faint); }
+  .los-root .los-atlas-inspector .los-badge { padding: 1px 7px; border: 0; border-radius: 6px; background: var(--los-control); color: var(--los-ink-soft); font-size: 11.5px; font-weight: 500; line-height: 16px; letter-spacing: 0; text-transform: none; }
+  .los-root .los-atlas-inspector > .los-badge { align-self: flex-start; margin-block-start: -4px; }
+  .los-root .los-atlas-provenance-row { grid-template-columns: minmax(0, 1fr) auto; gap: 1px 16px; padding: 6px 0; border: 0; border-radius: 0; background: none; }
+  .los-root .los-atlas-provenance-row > .los-btn { grid-area: 1 / 2 / span 2; }
+  .los-root .los-atlas-evidence { gap: 0; margin: 0; padding: 4px 0 0; border: 0; }
+  .los-root .los-atlas-evidence-unit-title { padding-block: 4px 0; color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .los-root .los-atlas-evidence-module { font-weight: 500; }
+
+  /* Facts: a quiet term, then its value. No boxes. */
+  .los-root .los-atlas-facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .los-root .los-atlas-fact { display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: baseline; gap: 2px 14px; padding: 0; border: 0; border-radius: 0; background: none; }
+  .los-root .los-atlas-inspector .los-atlas-fact > .los-micro { color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .los-root .los-atlas-fact-value { font-size: 13px; font-weight: 400; line-height: 18px; overflow-wrap: anywhere; }
+  .los-root .los-atlas-fact > .los-btn { justify-self: start; min-height: 0; padding: 0; border-radius: 4px; background: none; text-align: left; text-decoration: underline; text-decoration-color: var(--los-rule-strong); text-decoration-thickness: .5px; text-underline-offset: 3px; }
+  .los-root .los-atlas-fact > .los-btn:hover { text-decoration-color: currentColor; }
+  .los-root .los-atlas-fact > .los-atlas-endpoint-deprecated { grid-column: 2; }
+  .los-root .los-atlas-bindings { gap: 10px; margin: 2px 0 0; }
+  .los-root .los-atlas-binding { justify-items: start; gap: 4px; padding-inline-start: 14px; border-inline-start: 2px solid var(--los-rule); }
+  .los-root .los-atlas-binding-quote { font-family: var(--sd-serif); font-size: 15px; font-style: normal; line-height: 22px; text-wrap: pretty; }
+  .los-root .los-atlas-relation-actions { gap: 8px; margin: 4px 0 0; padding: 0; border: 0; }
+  .los-root .los-atlas-relation-actions > .los-atlas-reject-reason { flex: 0 1 220px; width: auto; }
+  .los-root :is(.los-atlas-questions, .los-atlas-question-list) { gap: 4px; margin: 0; padding: 0; border: 0; background: none; }
+
+  /* On the concept page the fold leaves out what the page above has already said. */
+  .sd-atlas-record .los-atlas-inspector > :is(.los-micro:first-child, h2, .los-atlas-understood),
+  .sd-atlas-record .los-atlas-inspector-section:is([data-atlas-section="path"], [data-atlas-section="practice"]),
+  .sd-atlas-record [data-atlas-section="sources"] > :is(.los-atlas-group-head:has(+ .los-atlas-evidence), .los-atlas-evidence, .los-item),
+  .sd-atlas-record [data-atlas-section="sources"] > .los-atlas-group-head:has(+ .los-item) { display: none; }
+  .sd-atlas-connection { position: relative; gap: 12px; padding: 18px 20px 20px; }
+  .sd-atlas-connection .los-atlas-inspector > h2 { padding-inline-end: 36px; }
+  /* The sentence already says which two concepts it joins, and how. */
+  .sd-atlas-connection .los-atlas-inspector > .los-micro:first-child,
+  .sd-atlas-connection .los-atlas-fact:nth-child(-n + 3) { display: none; }
+  /* Its close button, where a sheet has one. */
+  .los-root .sd-atlas-connection .los-atlas-inspector > .los-btn:last-child {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    width: var(--sd-control);
+    height: var(--sd-control);
+    min-height: 0;
+    padding: 0;
+    font-size: 0;
+  }
+  .sd-atlas-connection .los-atlas-inspector > .los-btn:last-child::before { content: ""; position: absolute; inset: 0; width: 14px; height: 14px; margin: auto; background: var(--los-ink-soft); mask: var(--sd-cross) center / contain no-repeat; }
+
+  .sd-atlas-record-tools { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-block-start: 20px; }
+  .sd-atlas-filtered-results { align-self: stretch; }
+  .sd-atlas-filtered-results:empty { display: none; }
+  .los-root .los-atlas-filters { align-items: flex-end; gap: 8px 12px; }
+  .los-root .los-atlas-filter { gap: 3px; }
+  .los-root .los-atlas-filter > .los-micro { color: var(--los-ink-soft); font-size: 12px; line-height: 16px; }
+  .los-root select.los-atlas-filter-select { min-height: var(--sd-control); }
+  .los-root .los-atlas-filters > .los-btn { padding-block: 5px; }
+  .los-root .los-atlas-filters > .los-btn:disabled { display: none; }
+  .los-root .los-atlas-match-count { margin: 0 0 4px; color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+
+  /* The editor of a connection: one sentence, built from its two ends. */
+  .los-root .los-atlas-editor { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px 20px; border: 0; border-radius: 16px; background: var(--los-paper-2); box-shadow: var(--sd-sheet-lift); }
+  .los-root .los-atlas-editor .los-atlas-kicker { color: var(--los-ink); font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; letter-spacing: 0; text-transform: none; }
+  .los-root .los-atlas-editor .los-micro { color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .los-root .los-atlas-editor-preview { padding: 12px 14px; border: 0; border-radius: 12px; background: var(--los-control); }
+  .los-root .los-atlas-editor-sentence { font-family: var(--sd-serif); font-size: 17px; font-weight: 400; line-height: 24px; }
+  .los-root .los-atlas-editor-field { gap: 4px; }
+  .los-root .los-atlas-editor-typegroup { gap: 6px; }
+  .los-root .los-atlas-editor-type.is-active { border: 0; background: var(--los-control-on); box-shadow: inset 0 .5px 0 var(--los-edge), 0 1px 2px var(--los-shadow-soft); color: var(--los-ink); }
+
+  /* ── The Atlas by topic ──────────────────────────────────────────────────
+   * One sheet for each field. A topic is its name and the names in it. */
+  .sd-page-tools > .los-filter-tabs { flex: none; margin-inline-start: auto; }
+  .sd-atlas-browse, .sd-atlas-search-results, .sd-part-list { display: flex; flex-direction: column; min-width: 0; gap: 16px; }
+  :is(.sd-atlas-browse, .sd-atlas-contents)[hidden], :is(.sd-atlas-search-results, .sd-atlas-contents):empty { display: none; }
+  .sd-atlas-home-side { padding-block-start: 2px; }
+  .sd-sheet:is(.sd-atlas-topic-group, .sd-atlas-check) { gap: 14px; padding: 18px 20px 22px; }
+  .sd-atlas-topic-group > .sd-section-head { align-items: center; flex-wrap: nowrap; padding-inline: 0; }
+  .sd-atlas-topic-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 36px; }
+  .sd-atlas-topic-card { display: flex; flex-direction: column; min-width: 0; gap: 3px; }
+  .sd-atlas-add::before { content: "+"; }
+  .sd-atlas-topic-top { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
+  .sd-atlas-topic-top > .sd-row-facts { color: var(--los-ink-faint); font-variant-numeric: tabular-nums; }
+  .los-root .sd-atlas-topic-top > h3 { min-width: 0; margin: 0; font-size: 17px; font-weight: 400; line-height: 24px; }
+  .los-root .sd-atlas-topic-name {
+    display: block;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink);
+    font-family: var(--sd-serif);
+    font-size: inherit;
+    font-weight: 400;
+    line-height: inherit;
+    letter-spacing: 0;
+    text-align: left;
+    white-space: normal;
+    text-decoration: underline transparent .5px;
+    text-underline-offset: 4px;
+    transition: text-decoration-color var(--sd-quick);
+  }
+  .los-root .sd-atlas-topic-name:hover { text-decoration-color: var(--los-ink-soft); }
+  /* A quiet way on, at the end of a heading's line. */
+  .los-root .sd-way {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    height: auto;
+    min-height: var(--sd-control);
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink-soft);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    transition: color var(--sd-quick);
+  }
+  .los-root .sd-way:hover { color: var(--los-ink); }
+  .sd-atlas-search-more { display: flex; gap: 8px; padding-inline: var(--sd-inset); }
+  .los-root .sd-side-label { margin: 0; padding: 10px 8px 2px; color: var(--los-ink-soft); font-family: var(--sd-sans); font-size: 12px; font-weight: 500; line-height: 16px; letter-spacing: 0; }
+  .sd-atlas-check { gap: 6px; }
+  .sd-atlas-check > .sd-concept-chips { margin-block-start: 4px; }
+  .los-root :is(.sd-atlas-check-row, .sd-atlas-check > .sd-more-row) { width: calc(100% + 2 * var(--sd-inset)); margin-inline: calc(0px - var(--sd-inset)); }
+
+  /* ── A part of the Atlas: its map ────────────────────────────────────────
+   * What stands further left comes first. Every group of joined concepts is a
+   * drawing of its own, so no line ever runs through another group. */
+  .sd-sheet.sd-part-map { gap: 16px; padding: 18px 20px 24px; }
+  .sd-part-map > .sd-section-head { padding-inline: 0; }
+  .sd-concept-map { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px 64px; margin: -8px -20px -16px; padding: 8px 20px 16px; overflow-x: auto; }
+  .sd-map-group {
+    --sd-map-card: 176px;
+    --sd-map-gap: 44px;
+    position: relative;
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(var(--sd-columns), minmax(0, 1fr));
+    column-gap: var(--sd-map-gap);
+    width: min(100%, var(--sd-columns) * var(--sd-map-card) + (var(--sd-columns) - 1) * var(--sd-map-gap));
+    min-width: calc(var(--sd-columns) * 128px + (var(--sd-columns) - 1) * var(--sd-map-gap));
+  }
+  .sd-map-column { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; gap: 12px; }
+  .sd-map-pass { flex: none; height: 6px; }
+  .los-root .sd-atlas-node-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 9px 13px 10px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--los-surface-raised);
+    box-shadow: var(--sd-card-lift);
+    color: var(--los-ink);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+    overflow-wrap: break-word;
+    text-align: left;
+    white-space: normal;
+    transition: background-color var(--sd-quick), opacity var(--sd-calm);
+  }
+  .sd-atlas-node-card > strong { max-width: 100%; font-weight: 500; }
+  .sd-map-under { color: var(--los-ink-soft); font-size: 12px; line-height: 16px; }
+  .los-root .sd-atlas-node-card:hover { background: color-mix(in srgb, var(--los-surface-raised) 92%, var(--los-ink)); }
+  /* From another part of the Atlas: it stands here because a line leads to it. */
+  .los-root .sd-atlas-node-card.is-away { background: var(--los-paper-2); box-shadow: inset 0 0 0 1px var(--los-rule); }
+  .sd-atlas-node-card.is-away > strong { color: var(--los-ink-soft); }
+  .sd-concept-map .sd-concept-arrows path { transition: opacity var(--sd-calm), stroke var(--sd-calm); }
+  /* Resting on a concept lights the way through it. Passing over it does not. */
+  .sd-concept-map.is-tracing :is(.sd-atlas-node-card:not(.is-on), .sd-concept-arrows path:not(.is-on)) { opacity: .3; transition-delay: 160ms; }
+  .sd-concept-map.is-tracing .sd-concept-arrows path.is-on { stroke: var(--los-ink-soft); transition-delay: 160ms; }
+  .sd-part-names { display: flex; flex-direction: column; gap: 6px; padding-inline: var(--sd-inset); }
+  .sd-part-names + .sd-part-names { margin-block-start: 8px; }
+
+  /* The same part as a glossary. */
+  .los-root .sd-atlas-list-row { align-items: baseline; gap: 16px; padding-block: 9px; }
+  .sd-atlas-list-row > .sd-row-copy { gap: 2px; }
+  .sd-gloss { max-width: 68ch; color: var(--los-ink-soft); font-size: 13px; line-height: 19px; text-wrap: pretty; }
+  .sd-gloss.is-missing { color: var(--los-ink-faint); }
+
+  @container sd-page (max-width: 860px) {
+    .sd-atlas-concept-side { padding-block-start: 0; }
+  }
+  @container sd-page (max-width: 640px) {
+    .sd-atlas-hood-map { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+    .sd-atlas-hood-col.is-center { align-items: flex-start; padding-block-start: 0; }
+    .sd-atlas-center-card { max-width: 100%; }
+    .sd-concept-arrows { display: none; }
+    .sd-atlas-far { grid-template-columns: minmax(0, 1fr); }
+    .sd-atlas-topic-grid { grid-template-columns: minmax(0, 1fr); }
+    /* Without room for columns the order is said in words instead. */
+    .sd-map-group { grid-template-columns: minmax(0, 1fr); width: 100%; min-width: 0; row-gap: 8px; }
+    .sd-map-column { gap: 8px; }
+    .sd-map-pass { display: none; }
+    .sd-atlas-node-card > .los-sr-only { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; clip-path: none; color: var(--los-ink-soft); font-size: 12px; line-height: 16px; white-space: normal; }
+  }
+
+  /* ── Notes: a lecture's notes stand on one row, the drawn objects under their words ── */
+  .sd-notes-main { gap: 36px; }
+  .sd-notes-area { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 64px; }
+  .sd-notes-section { display: flex; flex-direction: column; }
+  .sd-notes-section > .sd-type-head { margin: 0; padding: 4px 12px 4px; font-size: 13px; line-height: 18px; }
+  .sd-notes-section .sd-more-row { margin-inline-start: 54px; }
+  .sd-notes-course { --sd-notes-columns: minmax(0, 1fr) repeat(var(--sd-parts, 3), 76px); }
+  .sd-notes-course-head { display: grid; grid-template-columns: var(--sd-notes-columns); align-items: end; }
+  .sd-notes-course-head > .sd-type-head { margin: 0; padding: 4px 12px; font-size: 13px; line-height: 18px; }
+  .sd-notes-column { padding-block-end: 4px; color: var(--los-ink-faint); font-size: 12px; line-height: 18px; text-align: center; }
+  .sd-notes-set { border-radius: 10px; }
+  .sd-notes-set-line { display: grid; grid-template-columns: var(--sd-notes-columns); align-items: center; border-radius: 10px; transition: background-color var(--sd-quick); }
+  .sd-notes-set-line:hover { background: var(--los-hover); }
+  .los-root .sd-notes-set-head { gap: 14px; min-height: 42px; padding: 8px 8px 8px 12px; }
+  .los-root .sd-notes-set-head:hover:not(:disabled) { background: none; }
+  .sd-notes-set-head > .sd-unit-number { flex: none; width: 20px; color: var(--los-ink-faint); font-size: 13px; font-variant-numeric: tabular-nums; text-align: end; }
+  .sd-notes-set-name { min-width: 0; color: var(--los-ink); font-size: 13px; font-weight: 500; line-height: 18px; overflow-wrap: anywhere; }
+  .sd-notes-cell { display: grid; place-items: center; }
+  .los-root .sd-notes-part { display: grid; place-items: center; width: 48px; min-height: 38px; padding: 0; }
+  .los-root .sd-notes-part:hover:not(:disabled) { background: var(--los-control); }
+  .sd-notes-part > .sd-object { zoom: .86; transition: translate var(--sd-quick) var(--sd-ease); }
+  .sd-notes-part:is(:hover, :focus-visible) > .sd-object { translate: 0 -2px; }
+  .sd-notes-set.is-open, .sd-notes-group.is-open { background: var(--los-hover); }
+  .sd-notes-set.is-open > .sd-notes-set-line:hover { background: none; }
+  .sd-notes-group { border-radius: 10px; }
+  .los-root .sd-notes-group-head { gap: 16px; padding: 8px 14px 8px 12px; }
+  .sd-notes-group-head > .sd-turn { flex: none; color: var(--los-ink-faint); }
+  .sd-notes-group-head[aria-expanded="true"] > .sd-turn { rotate: 90deg; }
+  /* More than one sheet: the notes of one document lie on each other. */
+  .sd-object.sd-notes-pile { box-shadow: 3px -3px 0 -1px var(--los-paper-2), 3px -3px 0 0 var(--los-rule-strong), var(--sd-card-lift); }
+  .sd-notes-group-body { display: flex; flex-direction: column; padding: 0 0 8px 34px; }
+  .sd-notes-group-body[hidden], .sd-mrow-details[hidden] { display: none; }
+  .sd-note-details { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .sd-note-details > :is(.sd-mrow-rationale, .sd-note) { margin: 0; }
+  .sd-note-details .sd-concept-chips { margin: 0; }
+  .sd-note-details .los-btn { align-self: flex-start; }
+  .sd-notes-search-section { gap: 0; }
+  .los-root .sd-notes-library { align-self: flex-start; }
+  @container sd-page (max-width: 640px) {
+    .sd-notes-course { --sd-notes-columns: minmax(0, 1fr) repeat(var(--sd-parts, 3), 42px); }
+    .sd-notes-column { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .los-root .sd-notes-part { width: 40px; }
+    .sd-notes-group-body { padding-inline-start: 0; }
+  }
+
+  /* ── The Library: shelves, sources, reading lists ── */
+  .sd-library-shelves { gap: 22px; }
+  .sd-library-shelves > .sd-page-tools { margin-block-end: 0; padding-inline: var(--sd-inset); }
+  .sd-shelf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+  .los-root .sd-shelf-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: start;
+    height: auto;
+    min-width: 0;
+    padding: 10px var(--sd-inset);
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink);
+    font-size: 13px;
+    font-weight: 400;
+    white-space: normal;
+    text-align: left;
+    transition: background-color var(--sd-quick);
+  }
+  .los-root .sd-shelf-card:hover { background: var(--los-hover); }
+  .sd-shelf-label { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; margin: 12px 0 2px; }
+  .sd-shelf-card .sd-note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .sd-shelf-board { position: relative; display: flex; align-items: flex-end; height: 60px; padding: 0 12px 4px 6px; gap: 1px; }
+  .sd-shelf-board .sd-shelf-spine {
+    position: relative;
+    flex: 0 1 11px;
+    height: 40px;
+    border-radius: 2px 2px 0 0;
+    background:
+      linear-gradient(transparent 6px, var(--los-foil) 6px 6.6px, transparent 6.6px calc(100% - 8px), var(--los-foil) calc(100% - 8px) calc(100% - 7.5px), transparent calc(100% - 7.5px)),
+      linear-gradient(90deg, transparent, color-mix(in srgb, var(--los-foil) 20%, transparent) 26%, transparent 78%, var(--los-shadow-soft)), var(--sd-cover);
+    transform-origin: bottom left;
+    transition: translate var(--sd-quick) var(--sd-ease);
+  }
+  .sd-shelf-spine:nth-child(odd)::before, .sd-shelf-spine:nth-child(4n)::before {
+    content: ""; position: absolute; left: 44%; top: 11px; height: 10px; width: 1.5px; background: var(--los-foil); opacity: .8;
+  }
+  .sd-shelf-spine:nth-child(3n+1) { flex-basis: 9px; height: 44px; }
+  .sd-shelf-spine:nth-child(4n+2) { flex-basis: 13px; height: 42px; }
+  .sd-shelf-spine:nth-child(5n+1) { height: 47px; }
+  .sd-shelf-spine:nth-child(7n) { height: 37px; }
+  .sd-shelf-board.is-short > :last-child { rotate: 10deg; }
+  .sd-shelf-card:is(:hover, :focus-visible) .sd-shelf-spine:nth-child(3n+2) { translate: 0 -3px; }
+  .sd-library-lists > .sd-heading { padding: 0 var(--sd-inset) 6px; }
+  .sd-library-list-main { gap: 26px; }
+  .los-root .sd-list-row { gap: 16px; padding: 8px 12px; }
+  .sd-list-row > .sd-row-next { max-width: none; }
+  /* Three books on each other: a list of sources, not one of them. */
+  .sd-object.sd-list-books { box-shadow: 3px 3px 0 -1px var(--los-paper-2), 3px 3px 0 0 var(--los-rule-strong), var(--sd-card-lift); }
+  .sd-library-facets { flex-wrap: wrap; margin-block-start: -6px; }
+  .sd-library-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .sd-library-source-row .sd-mrow-use { min-width: 0; }
+  .sd-library-source-row .sd-library-dest-action { color: var(--los-ink-soft); }
+  .sd-library-dest-action svg { width: 15px; height: 15px; }
+  .sd-library-trouble { color: var(--los-warning); }
+  .sd-reading-list { gap: 26px; }
+  .sd-reading-list-about { display: flex; flex-direction: column; gap: 8px; }
+  .sd-reading-list-about > .sd-reading { margin: 0; }
+  .sd-reading-list .sd-mrow-main { align-items: flex-start; }
+  .los-root .sd-reading-list .sd-mrow-open { align-items: flex-start; }
+  .sd-mrow-open > .sd-unit-number { flex: none; width: 18px; color: var(--los-ink-faint); font-size: 13px; font-variant-numeric: tabular-nums; line-height: 34px; text-align: end; }
+  .sd-mrow-says.sd-library-why { overflow: visible; text-overflow: clip; white-space: normal; }
+  .sd-source-actions { margin-block: 4px 20px; }
+  .sd-source-main { gap: 32px; }
+  .sd-source-main > .sd-reading { margin: 0; max-width: 62ch; }
+  .sd-source-use, .sd-source-verdict { display: flex; flex-direction: column; gap: 8px; }
+  .los-root .sd-source-use-row { width: 100%; }
+  .sd-source-use-head { margin: 0; padding: 4px 12px; }
+  .sd-source-says-lines { display: flex; flex-direction: column; gap: 4px; }
+  .sd-source-path { overflow-wrap: anywhere; }
+  .los-root .sd-source-url { display: block; max-width: 100%; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+  @container sd-page (max-width: 640px) {
+    .sd-shelf-grid { grid-template-columns: minmax(0, 1fr); }
+    .sd-library-source-row .sd-mrow-use { display: none; }
+  }
+
+  /* ── Folders: the same sources as a file browser, without its own boxes ── */
+  .sd-folders { container: sd-folders / inline-size; padding-inline: var(--sd-inset); }
+  .sd-folders > .los-finder { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 36px; align-items: start; }
+  .sd-folders .los-finder > .los-finder-sidebar { grid-column: 1; grid-row: 1; margin-inline-start: calc(-1 * var(--sd-inset)); padding: 0; border: 0; border-radius: 0; background: none; }
+  .sd-folders .los-finder-main { display: flex; flex-direction: column; grid-column: 2; grid-row: 1; min-width: 0; }
+  .sd-folders .los-finder-places + .los-finder-places { margin-block-start: 22px; }
+  .sd-folders .los-finder-places-title { margin: 0 0 6px; padding: 0 var(--sd-inset); color: var(--los-ink); font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+  .sd-folders .los-finder-place { min-height: 28px; padding: 5px var(--sd-inset); border-radius: 8px; }
+  .sd-folders .los-finder-place:hover { background: var(--los-hover); }
+  .sd-folders .los-finder-place.is-active { background: var(--los-control); color: var(--los-ink); font-weight: 500; }
+  .sd-folders .los-finder-place .los-finder-place-icon { color: var(--los-ink-soft); }
+  .sd-folders .los-finder-place-icon svg { width: 15px; height: 15px; }
+  .sd-folders .los-finder-pathbar { margin-block-end: 12px; padding: 0; border: 0; }
+  .sd-folders .los-finder-pathbar:not(:has(.los-finder-path-sep)) { display: none; }
+  .sd-folders .los-finder-toolbar { gap: 8px; margin-block-end: 18px; }
+  .sd-folders .los-finder-up:disabled { display: none; }
+  .sd-folders input.los-finder-filter:not([type="checkbox"]):not([type="radio"]):not([type="file"]) { min-height: 28px; padding: 4px 14px; border: 0; border-radius: 999px; background: var(--los-control); box-shadow: none; }
+  .sd-folders input.los-finder-filter:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus { box-shadow: 0 0 0 2px var(--los-accent); }
+  .sd-folders .los-finder-layouts { padding: 2px; border: 0; border-radius: 999px; background: var(--los-control); }
+  .sd-folders .los-finder-layouts .los-btn { min-width: 0; min-height: 24px; padding: 2px 12px; border: 0; border-radius: 999px; background: none; box-shadow: none; color: var(--los-ink-soft); }
+  .sd-folders .los-finder-layouts .los-btn[aria-pressed="true"] { background: var(--los-control-on); box-shadow: inset 0 .5px 0 var(--los-edge), 0 1px 2px var(--los-shadow-soft); color: var(--los-ink); font-weight: 500; }
+  /* Both say again what the page's title and the panel beside the list say. */
+  .sd-folders .los-finder-note { display: none; }
+  .sd-folders .los-finder-interaction-hint { order: 9; max-width: 68ch; margin: 22px 0 0; color: var(--los-ink-faint); }
+  .sd-folders .los-finder-coverage { order: 8; margin: 22px 0 0; padding: 0; border: 0; background: none; }
+  .sd-folders .los-finder-coverage.is-attention { color: var(--los-warning); }
+  .sd-folders .los-finder-body { grid-template-columns: minmax(0, 1fr) 208px; gap: 32px; }
+  .sd-folders .los-finder-list { margin-inline: -12px; border: 0; border-radius: 0; background: none; overflow: visible; }
+  .sd-folders .los-finder-list-header { padding: 0 12px 6px; border: 0; background: none; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .sd-folders :is(.los-finder-list-header, .los-finder-row) { grid-template-columns: 18px minmax(0, 1fr) 84px auto; }
+  .sd-folders .los-finder-list-header { grid-template-columns: 18px minmax(0, 1fr) 84px 74px; }
+  .sd-folders .los-finder-row { min-height: 46px; padding: 6px 12px; border: 0; border-radius: 8px; }
+  .sd-folders .los-finder-row:hover { background: var(--los-hover); }
+  .sd-folders .los-finder-row.is-selected { background: var(--los-control); box-shadow: none; }
+  .sd-folders .los-finder-row .los-finder-row-icon { color: var(--los-ink-soft); }
+  .sd-folders .los-finder-row-title { font-weight: 500; }
+  .sd-folders .los-finder-row-detail { color: var(--los-ink-soft); font-size: 13px; }
+  .sd-folders .los-finder-row-count { color: var(--los-ink-soft); }
+  .sd-folders .los-finder-columns { border-color: var(--los-rule); border-radius: 12px; background: none; }
+  .sd-folders .los-finder-column { border-color: var(--los-rule); }
+  .sd-folders .los-finder-column.is-current { background: none; }
+  .sd-folders .los-finder-column-title { border: 0; background: var(--los-paper); color: var(--los-ink-soft); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .sd-folders .los-finder-column-row { margin-inline: 6px; width: calc(100% - 12px); padding-inline: 8px; border-radius: 8px; }
+  .sd-folders .los-finder-column-row:hover { background: var(--los-hover); }
+  .sd-folders .los-finder-column-row:is(.is-open, .is-selected) { background: var(--los-control); color: var(--los-ink); }
+  .sd-folders .los-finder-column-row.is-selected :is(.los-finder-row-icon, .los-finder-row-chevron) { color: var(--los-ink-soft); }
+  .sd-folders .los-finder-inspector { padding: 0; border: 0; border-radius: 0; background: none; }
+  .sd-folders .los-finder-inspector-icon { display: none; }
+  .sd-folders .los-finder-inspector h2 { font-size: 13px; font-weight: 600; line-height: 18px; }
+  .sd-folders .los-finder-inspector-kind { margin-block-end: 10px; color: var(--los-ink-soft); font-size: 13px; }
+  .sd-folders .los-finder-inspector p { color: var(--los-ink-soft); font-size: 13px; line-height: 19px; }
+  .sd-folders .los-finder-inspector-facts dt { color: var(--los-ink-faint); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .sd-folders .los-finder-inspector-facts dd { font-size: 13px; }
+  .sd-folders .los-finder-inspector-alias { padding: 0; background: none; color: var(--los-ink-soft); }
+  @container sd-folders (max-width: 1040px) {
+    .sd-folders :is(.los-finder-row, .los-finder-list-header) { grid-template-columns: 18px minmax(0, 1fr) auto; }
+    .sd-folders :is(.los-finder-row-kind, .los-finder-list-header) { display: none; }
+  }
+  @container sd-folders (max-width: 720px) {
+    .sd-folders > .los-finder, .sd-folders .los-finder-body { grid-template-columns: minmax(0, 1fr); }
+    .sd-folders .los-finder > .los-finder-sidebar { position: static; grid-row: 2; }
+    .sd-folders .los-finder-main { grid-column: 1; }
+  }
+}
+/* Study Desk, the quieter pages: Garden, Capture, Review, Diagnostics,
+ * Abilities, the search window and the dialogs. They keep the markup of their
+ * features. This file takes away the boxes, the capitals and the rose labels, and
+ * gives them the page's own lines. */
+body.los-ui-study-desk {
+  .sd-page .los-section { margin: 0; max-width: none; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+
+  /* ── Writing something down: Garden and Capture ── */
+  .los-root :is(.los-garden-seed-editor, .los-capture-editor) {
+    min-height: 96px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    font-family: var(--sd-serif);
+    font-size: 16px;
+    line-height: 25px;
+    resize: vertical;
+  }
+  .sd-garden .los-garden-seed-composer { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  /* The empty field asks its own question. */
+  .sd-garden .los-garden-seed-composer > :is(h2, p) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sd-garden .los-garden-composer-actions { display: flex; align-items: center; gap: 10px; margin: 0; }
+  .sd-garden input.los-garden-seed-title:not([type="checkbox"]):not([type="radio"]) { flex: 0 1 280px; width: auto; }
+  .sd-garden .sd-garden-layout > .sd-plan-main { gap: 34px; }
+  .sd-garden .sd-section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 20px; padding-inline: var(--sd-inset); }
+  .sd-garden .sd-garden-list { display: flex; flex-direction: column; gap: 26px; margin-block-start: -18px; }
+  .sd-garden .los-garden-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0; padding: 0 var(--sd-inset); border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-garden .los-garden-card > .los-card-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 0; }
+  .sd-garden .los-garden-card h2 { margin: 0; font-family: var(--sd-serif); font-size: 18px; font-weight: 400; line-height: 24px; }
+  .sd-garden .los-garden-card .los-badge { min-height: 0; padding: 0; border: 0; background: none; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; }
+  .sd-garden .los-garden-tags { display: flex; flex-wrap: wrap; gap: 2px 10px; order: 1; margin: 0; }
+  .sd-garden .los-garden-card > .los-garden-actions { order: 2; margin: 6px 0 0; padding: 0; border: 0; }
+  .sd-garden .los-garden-details { order: 3; margin: 0; }
+  .sd-garden-step { padding: 2px 8px 8px; }
+  .sd-garden-step-name { color: var(--los-ink); }
+
+  .sd-capture-main { padding-inline: var(--sd-inset); }
+  .sd-capture-main > .los-section > h2 { margin: 0 0 22px; color: var(--los-ink-soft); font-family: var(--sd-sans); font-size: 13px; font-weight: 400; line-height: 18px; letter-spacing: 0; }
+  .sd-capture-main .los-capture-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 32px 56px; align-items: start; }
+  .sd-capture-main .los-capture-panel { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-capture-main .los-capture-panel > :is(input:not([type="file"]), textarea) { width: 100%; margin: 0; }
+  .sd-capture-main .los-capture-panel h3 { margin: 0; font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; }
+  .sd-capture-main .los-capture-panel p { margin: 0 0 4px; color: var(--los-ink-soft); font-size: 13px; line-height: 19px; }
+  .sd-capture-main .los-draft-status { min-height: 18px; color: var(--los-ink-faint); }
+  .sd-capture-main input[type="file"] { max-width: 100%; color: var(--los-ink-soft); font-size: 13px; }
+  .sd-capture-main input[type="file"]::file-selector-button { min-height: 28px; margin-inline-end: 10px; padding: 4px 14px; border: 0; border-radius: 999px; background: var(--los-control); color: var(--los-ink); font: inherit; font-weight: 500; }
+  .sd-capture-main input[type="file"]:hover::file-selector-button { background: var(--los-control-hover); }
+
+  /* ── A lecture without a study map ── */
+  .sd-unplanned > .sd-note { max-width: 62ch; }
+  .sd-unplanned > .los-actions { flex-wrap: wrap; margin: 4px 0 0; }
+
+  /* ── Review: what waits on the left, the open one beside it ── */
+  .sd-review .los-review-summary { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 0 14px; margin: 0; padding-block: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .sd-review .los-review-count { color: inherit; font-size: inherit; font-weight: 400; }
+  .sd-review .los-review-summary .los-micro { color: var(--los-ink-faint); font-size: 13px; }
+  .sd-review-main > .los-review-split { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 28px 44px; align-items: start; }
+  .sd-review-main .los-review-pane { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-review-main .los-review-list-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sd-review-main .los-review-items { display: flex; flex-direction: column; gap: 2px; }
+  .los-root .sd-review-main .los-review-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; height: auto; padding: 8px var(--sd-inset); border: 0; border-radius: 8px; background: none; box-shadow: none; text-align: start; white-space: normal; }
+  .los-root .sd-review-main .los-review-item:hover { background: var(--los-hover); }
+  .los-root .sd-review-main .los-review-item.is-selected { background: var(--los-control); }
+  .sd-review-main .los-review-item-title { color: var(--los-ink); font-size: 13px; font-weight: 500; line-height: 18px; }
+  .sd-review-main .los-review-item-context { color: var(--los-ink-soft); font-size: 13px; font-weight: 400; line-height: 18px; }
+  .sd-review-main > .los-review-queue-note { max-width: 60ch; margin: 14px 0 0; padding-inline: var(--sd-inset); color: var(--los-ink-soft); font-size: 13px; }
+  /* With items in the list, the list explains itself. */
+  .sd-review-main .los-review-pane > .los-review-queue-note { display: none; }
+  .sd-review-main .los-review-detail { display: flex; flex-direction: column; gap: 0; max-width: 62ch; padding: 4px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-review-main .los-review-eyebrow { margin: 0; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; line-height: 18px; letter-spacing: 0; text-transform: none; }
+  .sd-review-main .los-review-detail > h2 { margin: 2px 0 6px; font-family: var(--sd-serif); font-size: 26px; font-weight: 400; line-height: 32px; text-wrap: balance; }
+  .sd-review-main .los-review-lede { margin: 0; color: var(--los-ink); font-family: var(--sd-serif); font-size: 16px; line-height: 25px; }
+  .sd-review-main .los-review-rule { display: none; }
+  .sd-review-main .los-review-actions { margin: 18px 0 0; padding: 0; border: 0; }
+  .sd-review-main .los-review-part { margin: 24px 0 0; padding: 0; }
+  .sd-review-main .los-review-part > h3 { margin: 0 0 4px; color: var(--los-ink); font-family: var(--sd-sans); font-size: 13px; font-weight: 600; line-height: 18px; }
+  .sd-review-main .los-review-part > p { margin: 0; color: var(--los-ink-soft); font-size: 13px; line-height: 19px; }
+  .sd-review-main .los-review-claim { padding: 0; border: 0; border-radius: 0; background: none; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; line-height: 19px; }
+  .sd-review-main .is-claim-draft .los-review-claim, .sd-review-main .is-connection-draft .los-review-claim { color: var(--los-ink); font-family: var(--sd-serif); font-size: 16px; line-height: 25px; }
+  .sd-review-main .los-review-problems { margin: 18px 0 0; padding: 0; border: 0; background: none; color: var(--los-warning); }
+  .sd-review-main .los-review-draft-badge { align-self: flex-start; margin: 18px 0 0; padding: 0; border: 0; background: none; color: var(--los-ink-faint); }
+  .los-root .sd-review-main .los-chip { max-width: 100%; margin: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--los-ink); font-size: 13px; text-decoration: underline; text-decoration-color: var(--los-rule-strong); text-underline-offset: 3px; }
+  .los-root .sd-review-main .los-chip:hover { text-decoration-color: currentcolor; }
+  .sd-review-main .los-chip-icon { display: none; }
+
+  /* ── Diagnostics: one column of plain readings ── */
+  .sd-diagnostics-main { display: flex; flex-direction: column; gap: 30px; max-width: 760px; padding-inline: var(--sd-inset); }
+  .sd-diagnostics-main .los-diagnostic-status { display: flex; align-items: baseline; gap: 10px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-diagnostics-main .los-diagnostic-status strong { font-size: 13px; font-weight: 600; }
+  .sd-diagnostics-main .los-diagnostic-glyph { flex: none; width: 14px; color: var(--los-ink-soft); font-size: 14px; line-height: 18px; text-align: center; }
+  .sd-diagnostics-main .los-micro { color: var(--los-ink-soft); font-size: 13px; line-height: 19px; }
+  .sd-diagnostics-main .los-section { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  .sd-diagnostics-main .los-section > h2 { margin: 0; font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; }
+  .sd-diagnostics-main .los-section > p { max-width: 66ch; margin: 0; color: var(--los-ink-soft); font-size: 13px; line-height: 19px; }
+  .sd-diagnostics-main .los-section > .los-fact-list { width: 100%; }
+  .sd-diagnostics-main .los-diagnostic-pages { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 32px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-diagnostics-main .los-diagnostic-pages-copy { flex: 1 1 380px; max-width: 60ch; }
+  .sd-diagnostics-main .los-diagnostic-pages-copy > strong { display: block; margin-block-end: 6px; font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; }
+  .sd-diagnostics-main .los-actions { margin: 0; }
+  .sd-diagnostics-main .los-health-check { width: 100%; margin: 0; padding: 8px 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-diagnostics-main .los-health-check-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .sd-diagnostics-main .los-health-check-head > strong { font-size: 13px; font-weight: 500; }
+  .sd-diagnostics-main .los-badge { min-height: 0; padding: 0; border: 0; background: none; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; }
+  .sd-diagnostics-main .los-health-remedy { margin: 2px 0 0; color: var(--los-warning); font-size: 13px; line-height: 19px; }
+  .sd-diagnostics-main .los-diagnostic-report { max-width: 100%; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--los-control); overflow-x: auto; }
+
+  /* ── Abilities ── */
+  .sd-abilities .los-context-stamp { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .sd-abilities-main { display: flex; flex-direction: column; gap: 16px; }
+  .sd-abilities-main .los-ability-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 0 var(--sd-inset); border: 0; background: none; }
+  .sd-abilities-main .los-ability-toolbar-right { flex: 1 1 260px; }
+  .sd-abilities-main .los-ability-search-label { flex: 1 1 auto; }
+  .los-root .sd-abilities-main input.los-ability-search:not([type="checkbox"]):not([type="radio"]) { width: 100%; padding-inline: 14px; border-radius: 999px; box-shadow: none; }
+  .sd-abilities-main .los-ability-search-scope { display: none; }
+  .sd-abilities-main .los-ability-plane { gap: 28px; padding: 0; border: 0; border-radius: 0; background: none; }
+  .sd-abilities-main .los-ability-graph { padding: 14px 16px; border: 0; border-radius: 16px; background: var(--los-paper-2); box-shadow: var(--sd-sheet-lift); }
+  .sd-abilities-main .los-ability-plane.is-unread { padding: 0 var(--sd-inset); }
+  .sd-abilities-main .los-ability-column-head { color: var(--los-ink-soft); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .sd-abilities-main .los-ability-graph-foot { margin: 0; padding: 12px 0 0; border: 0; color: var(--los-ink-faint); }
+  .sd-abilities-main .los-ability-graph-foot .los-micro { max-width: 90ch; color: var(--los-ink-faint); font-size: 12px; line-height: 17px; }
+  .sd-abilities-main .los-ability-inspector { padding: 4px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .los-root .sd-abilities-main :is(h2, h3, div).los-ability-eyebrow { margin: 0; color: var(--los-ink-soft); font-family: var(--sd-sans); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .los-root .sd-abilities-main .los-ability-inspector-section h3 { color: var(--los-ink); font-family: var(--sd-sans); font-size: 13px; font-weight: 600; letter-spacing: 0; line-height: 18px; text-transform: none; }
+  .sd-abilities-main .los-ability-status { padding: 0; border: 0; background: none; }
+  /* The highlight is a step in light, not another colour. */
+  .los-root .sd-abilities-main .los-ability-node.is-neighbour { border-width: 1px; border-color: var(--los-rule-strong); background: var(--los-control); }
+  .los-root .sd-abilities-main .los-ability-node.is-selected { border-color: var(--los-accent); background: var(--los-control-on); }
+  .sd-abilities-main :is(.los-ability-edge, .los-ability-arrow).is-incident { stroke: var(--los-ink-soft); stroke-width: 2; }
+  .sd-abilities-main .los-ability-selection-dock { margin: 0 0 6px; padding: 2px 0 14px; border: 0; border-block-end: .5px solid var(--los-edge); border-radius: 0; background: none; }
+  .sd-abilities-main .los-ability-list { gap: 30px; border: 0; background: none; }
+  .sd-abilities-main .los-ability-list-group { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .los-root .sd-abilities-main .los-ability-list-group > h2 { margin: 0; padding: 0 var(--sd-inset); font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; letter-spacing: 0; }
+  .sd-abilities-main .los-ability-list-group > .los-micro { padding: 0 var(--sd-inset) 4px; color: var(--los-ink-soft); font-size: 13px; }
+  .sd-abilities-main .los-ability-list-rows { border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .los-root .sd-abilities-main .los-ability-list-row { padding: 8px var(--sd-inset); border: 0; border-radius: 8px; background: none; box-shadow: none; }
+  .los-root .sd-abilities-main .los-ability-list-row:hover { background: var(--los-hover); }
+  .sd-abilities-main :is(.los-ability-list-title, .los-ability-list-state) { font-weight: 500; }
+  .sd-abilities-main .los-ability-detail { gap: 30px; width: auto; max-width: 760px; padding-inline: var(--sd-inset); }
+  .sd-abilities-main :is(.los-ability-detail-head, .los-ability-detail-section) { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .los-root .sd-abilities-main .los-ability-detail-head h1 { margin: 2px 0 10px; font-family: var(--sd-serif); font-size: 34px; font-weight: 400; line-height: 40px; letter-spacing: -.005em; text-wrap: balance; }
+  .los-root .sd-abilities-main .los-ability-detail-section > h2 { margin: 0 0 2px; font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; letter-spacing: 0; }
+  .sd-abilities-main .los-ability-detail .los-micro { color: var(--los-ink-soft); font-size: 13px; line-height: 19px; }
+  .sd-abilities-main .los-ability-detail .los-ability-claim { margin: 6px 0; font-family: var(--sd-serif); font-size: 16px; font-weight: 400; line-height: 25px; }
+  .sd-abilities-main .los-ability-detail :is(.los-ability-route, .los-ability-evidence) { margin-block-start: 14px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-abilities-main .los-ability-draft-row { border: 0; }
+  .sd-abilities-main .los-ability-scope { padding-inline: var(--sd-inset); color: var(--los-ink-soft); font-size: 13px; }
+
+  /* ── The search window ── */
+/* The colours exist inside .los-root only, so a dialog's surface is its content. */
+  .modal[class*="los-modal--"] { padding: 0; border: 0; border-radius: 16px; background: none; }
+  .modal[class*="los-modal--"] > .los-root { padding: 28px 28px 24px; border-radius: 16px; background: var(--los-surface-raised); box-shadow: var(--los-shadow-window); }
+  .modal.los-modal--global-search { width: min(660px, calc(100vw - 48px)); max-height: min(680px, calc(100vh - 120px)); overflow: hidden; }
+  .modal.los-modal--global-search > .los-root.los-global-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr) auto; max-height: inherit; padding: 0; overflow: hidden; }
+  .los-global-search > .los-search-header { display: contents; }
+  .los-global-search > .los-search-header > div { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .los-global-search > .los-search-header > .los-btn { grid-area: 1 / 2; align-self: center; margin-inline-end: 14px; padding-inline: 12px; background: none; box-shadow: none; color: var(--los-ink-soft); font-weight: 400; }
+  .los-global-search > .los-search-header > .los-btn:hover { background: var(--los-hover); color: var(--los-ink); }
+  .los-root.los-global-search > input.los-global-search-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) { grid-area: 1 / 1; width: 100%; height: 56px; margin: 0; padding: 0 20px; border-radius: 0; background: none; box-shadow: none; font-size: 17px; line-height: 24px; }
+  .los-root.los-global-search > input.los-global-search-input:focus-visible { outline: none; }
+  .los-global-search > .los-search-tabs { grid-area: 2 / 1 / 3 / 3; justify-self: stretch; display: flex; width: auto; max-width: none; flex-wrap: wrap; justify-content: flex-start; gap: 2px; margin: 0; padding: 0 12px 10px; border: 0; border-block-end: .5px solid var(--los-edge); border-radius: 0; background: none; }
+  .los-root .los-global-search .los-search-tab, .los-root.los-global-search .los-search-tab { min-height: 26px; padding: 3px 11px; border: 0; border-radius: 999px; background: none; box-shadow: none; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; text-decoration: none; }
+  .los-root.los-global-search .los-search-tab:hover { color: var(--los-ink); }
+  .los-root.los-global-search .los-search-tab.is-active { background: var(--los-control-on); color: var(--los-ink); font-weight: 500; }
+  .los-global-search > .los-search-results { grid-area: 3 / 1 / 4 / 3; max-height: none; margin: 0; padding: 8px; overflow-y: auto; }
+  .los-global-search .los-search-summary { display: block; margin: 0; padding: 6px 12px 2px; color: var(--los-ink-faint); font-size: 13px; }
+  .los-global-search .los-search-summary > .los-micro { display: none; }
+  .los-global-search .los-search-result-list { display: flex; flex-direction: column; gap: 0; border: 0; background: none; }
+  .los-global-search .los-search-group-head { display: flex; justify-content: space-between; margin: 0; padding: 14px 12px 5px; border: 0; background: none; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .los-global-search .los-search-group-count { color: var(--los-ink-faint); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .los-root.los-global-search .los-search-result { display: block; width: 100%; height: auto; min-height: 0; padding: 7px 12px; border: 0; border-radius: 8px; background: none; box-shadow: none; text-align: start; }
+  .los-root.los-global-search .los-search-result:is(:hover, .is-focused) { background: var(--los-control); }
+  .los-global-search .los-search-result strong { display: block; color: var(--los-ink); font-size: 13px; font-weight: 500; line-height: 18px; }
+  .los-global-search .los-search-result-meta { color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .los-global-search .los-search-alias { margin-inline-start: 10px; color: var(--los-ink-faint); }
+  .los-global-search .los-search-open { display: none; }
+  .los-global-search .los-search-more { padding: 10px 12px; color: var(--los-ink-faint); font-size: 13px; }
+  .los-global-search > .los-search-atlas { grid-area: 4 / 1 / 5 / 3; margin: 0; padding: 8px 12px 10px; border: 0; border-block-start: .5px solid var(--los-edge); }
+  .los-global-search > .los-search-atlas > :is(.los-search-elsewhere-head, p) { display: none; }
+  .los-global-search > .los-search-atlas > .los-actions { display: flex; flex-wrap: wrap; gap: 2px; margin: 0; }
+  .los-root.los-global-search > .los-search-atlas .los-btn { min-height: 26px; padding: 3px 11px; border-radius: 999px; background: none; box-shadow: none; color: var(--los-ink-soft); font-weight: 400; }
+  .los-root.los-global-search > .los-search-atlas .los-btn:hover { background: var(--los-hover); color: var(--los-ink); }
+
+  /* Inside a dialog: one step smaller than a page, and no box inside the sheet. */
+  .modal[class*="los-modal--"] > .los-root h1 { margin: 2px 0 6px; font-family: var(--sd-serif); font-size: 26px; font-weight: 400; line-height: 32px; letter-spacing: 0; }
+  .los-session-modal .los-section { margin: 22px 0 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .los-session-modal .los-section > h2 { margin: 0 0 6px; font-family: var(--sd-sans); font-size: 13px; font-weight: 600; line-height: 18px; }
+  .los-session-modal .los-section > code { display: block; padding: 0; background: none; color: var(--los-ink-soft); font-size: 12px; line-height: 19px; overflow-wrap: anywhere; }
+  .los-session-modal > input.los-search:not([type="checkbox"]) { width: 100%; margin: 22px 0 0; }
+  .los-session-modal > .los-row { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; padding: 0; border: 0; color: var(--los-ink-soft); font-size: 13px; }
+  .los-session-modal > .los-actions { margin: 20px 0 0; }
+  .modal .los-root :is(.los-unit-note-context, .los-unit-note-attachments) { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .modal .los-root :is(.los-unit-note-context, .los-unit-note-attachments) > .los-kicker { margin: 0 0 2px; color: var(--los-ink); font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+  .modal .los-root .los-file-input { color: var(--los-ink-soft); font-size: 13px; }
+  .modal .los-root .los-file-input::file-selector-button { min-height: 28px; margin-inline-end: 10px; padding: 4px 14px; border: 0; border-radius: 999px; background: var(--los-control); color: var(--los-ink); font: inherit; font-weight: 500; }
+  .modal .los-root .los-note-editor.los-unit-note-editor { min-height: 132px; margin: 0; }
+
+  @container sd-page (max-width: 700px) {
+    .sd-review-main > .los-review-split, .sd-capture-main .los-capture-grid { grid-template-columns: minmax(0, 1fr); }
+    .sd-review-main .los-review-detail { padding-inline: var(--sd-inset); }
   }
 }

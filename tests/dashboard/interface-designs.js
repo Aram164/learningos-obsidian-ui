@@ -6,6 +6,11 @@ const { createSourceModuleLoader } = require('../source-module-loader');
 /** The body the plugin writes to in this harness, however a test reached it. */
 const body = () => global.document.body;
 
+/** The lecture page's one filled action opens the stage's book, whether the lecture was begun or not. */
+function startStage(root) {
+  root.find('sd-stop-start')[0]?.find('los-btn--cta')[0]?.fire('click');
+}
+
 module.exports = async function run() {
   heading('E10: stage links, exam preparation and review feedback');
   {
@@ -92,14 +97,15 @@ module.exports = async function run() {
     const home = app.workspace.getLeavesOfType(VIEW.home)[0].view.contentEl;
     const headings = home.find('sd-heading').map((node) => node.allText());
     check('HOME-01: with nothing to resume, the plans’ own next action comes before the roster',
-      headings.includes('Your plans say next') && headings.indexOf('Your plans say next') < headings.indexOf('Modules'),
+      headings.includes('Your plans') && headings.indexOf('Your plans') < headings.indexOf('Modules'),
       headings.join(' | '));
     const plan = home.find('sd-plan-row')[0];
     check('HOME-01: the plan’s words stay verbatim, and the row says where the full plan lives',
       plan?.find('sd-plan-action')[0]?.allText().startsWith('Work the Conditional probability and Bayes stage')
-      && plan.allText().includes('the full plan is on the module page'), plan?.allText());
+      && plan.allText().includes('Open full plan on the module page'), plan?.allText());
     check('HOME-02: module progress says what it counts',
-      home.find('sd-module-progress').some((node) => / of \d+ stages completed$/.test(node.allText())));
+      home.find('sd-module-row').some((node) => /, \d+ of \d+ stages completed/.test(node.allText())),
+      home.find('sd-module-row').map((node) => node.allText()).join(' | '));
     await plugin.nav.openGarden();
     const garden = app.workspace.getLeavesOfType(VIEW.garden)[0].view.contentEl;
     const card = garden.find('los-garden-card')[0];
@@ -112,8 +118,8 @@ module.exports = async function run() {
     const unitRoot = app.workspace.getLeavesOfType(VIEW.unit)[0].view.contentEl;
     check('REV-02: a unit with no study map offers no End session and says why',
       unitRoot.findText('los-btn', 'End session') === null
-      && unitRoot.find('los-unit-session-state')[0]?.allText() === 'Not studying here yet: this unit has no study map.'
-      && unitRoot.find('los-unit-session-state')[0].getAttribute('role') === 'status');
+      && unitRoot.find('sd-facts')[0]?.allText() === 'Not studying here yet: this unit has no study map.'
+      && unitRoot.find('sd-facts')[0].getAttribute('role') === 'status');
     const resources = unitRoot.findText('los-btn', 'Open module resources');
     check('REV-02: with no material mapped, the unit points to its module’s sources',
       resources !== null && unitRoot.allText().includes('No material is mapped to this unit yet'), unitRoot.allText().slice(0, 400));
@@ -139,23 +145,22 @@ module.exports = async function run() {
     await plugin.nav.openModule('module-fixture-aml');
     const root = app.workspace.getLeavesOfType(VIEW.module)[0].view.contentEl;
     const section = root.find('sd-exam-preparation')[0];
-    check('MOD-03: the announced sittings are listed from Core, each past one marked',
-      section?.find('sd-exam-sittings')[0]?.allText()
-        === 'Sittings: 1. Termin · 1 Feb 2020 · past · withdrawn; 2. Termin · 2 Mar 2020 · past',
-      section?.find('sd-exam-sittings')[0]?.allText());
-    check('MOD-03: when every sitting is past, the plan says it is shown as written',
-      section.find('sd-exam-archived')[0]?.allText().includes('Every announced sitting is past'));
-    const row = section.find('sd-exam-row')[0];
+    const sittings = root.find('sd-exam-sitting').map((node) => node.allText());
+    check('MOD-03: the announced sittings are listed from Core, each past one marked, the latest first',
+      sittings.length === 2 && sittings[0].includes('2. Termin') && sittings[0].includes('2 March 2020, over')
+      && sittings[1].includes('1. Termin') && sittings[1].includes('1 February 2020, withdrawn'), sittings.join(' | '));
+    const item = section.find('sd-exam-item')[0];
+    const row = item.find('sd-exam-row')[0];
     check('MOD-01: the title leads, the action is one word, and the next stage is supporting text',
-      row.find('sd-unit-title')[0]?.allText() !== '' && row.find('sd-exam-action')[0]?.allText() === 'Continue'
-      && row.find('sd-row-facts')[0]?.allText().includes('0 of 2 stages completed · Next: stage 1, ')
-      && row.find('sd-row-facts')[0]?.allText().endsWith('· in progress'), row.allText());
+      row.find('sd-unit-title')[0]?.allText() === 'AML exam preparation' && item.find('sd-exam-action')[0]?.allText().startsWith('Continue')
+      && row.allText().includes('In progress') && row.find('sd-row-facts').at(-1)?.allText().startsWith('Stage 1 of 2: '), row.allText());
     check('MOD-02: the exam-preparation unit is listed once, in its own section',
       !root.find('sd-unit-sheet')[0]?.allText().includes('AML exam preparation')
-      && section.findText('sd-exam-overview', 'Plan overview')?.getAttribute('aria-label') === 'Plan overview: AML exam preparation');
-    section.findText('sd-exam-overview', 'Plan overview').fire('click');
+      && root.find('sd-unit-title').filter((node) => node.allText().includes('AML exam preparation')).length === 1
+      && row.allText().startsWith('Open the plan: AML exam preparation'));
+    row.fire('click');
     await waitFor(() => app.workspace.getLeavesOfType(VIEW.unit)[0]?.view.contentEl.find('sd-route').length === 1);
-    check('MOD-02: Plan overview opens the plan, not the session',
+    check('MOD-02: the card opens the plan, not the session',
       app.workspace.getLeavesOfType(VIEW.unit)[0].view.contentEl.find('sd-book-spread').length === 0);
     plugin.onunload();
   }
@@ -177,26 +182,27 @@ module.exports = async function run() {
     await plugin.nav.openUnit('unit-fixture-sad-l04', 'stage-fixture-conditioning');
     const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
     const root = () => view.contentEl;
-    root().findText('los-btn', 'Continue stage').fire('click');
+    startStage(root());
     await waitFor(() => root().find('sd-book-spread').length === 1);
     const strip = root().find('sd-strip')[0];
     const tabs = strip.find('sd-strip-tab');
     check('STG-01: a long plan keeps the stage and its neighbours titled and shrinks the rest',
       strip.classes.has('is-long') && tabs.length === 7
       && tabs.map((tab) => tab.classes.has('is-near')).join() === 'true,true,true,false,false,false,false');
-    const preview = root().find('sd-proof-preview')[0];
+    const proofPage = root().find('sd-page-right')[0];
+    const tally = () => root().find('sd-proof-tally')[0]?.allText();
     check('STG-03: what finishes the stage sits beside Start here',
-      preview?.allText().includes('To finish this stage') && preview.allText().includes('Explain the medical-test result cold.')
-      && preview.find('sd-proof-preview-count')[0]?.allText() === '0 of 1 proof ticked');
+      root().find('sd-start-card').length === 1 && proofPage.allText().includes('Then close it and prove it')
+      && proofPage.allText().includes('Explain the medical-test result cold.')
+      && tally() === 'The stage is finished when it is true.', tally());
     const box = root().find('sd-proof')[0].children.find((node) => node.tag === 'input');
     box.checked = true; box.fire('change');
-    check('STG-03: the count follows the ticks on the proof page',
-      preview.find('sd-proof-preview-count')[0]?.allText() === '1 of 1 proof ticked');
+    check('STG-03: the count follows the ticks on the proof page', tally().startsWith('1 of 1.'), tally());
     const named = root().find('sd-mrow-named')[0];
     check('STG-02: practice named by note id lists the notes by title',
-      named?.allText().includes('Named here · 2') && named.findText('sd-link', 'Fixture probability reference') !== null
-      && named.findText('sd-link', 'Fixture Python wiring crosswalk')?.getAttribute('aria-label') === 'Open note: Fixture Python wiring crosswalk');
-    named.findText('sd-link', 'Fixture probability reference').fire('click');
+      named?.allText().includes('Named here') && named.find('los-btn').length === 2 && named.findText('los-btn', 'Fixture probability reference') !== null
+      && named.findText('los-btn', 'Fixture Python wiring crosswalk')?.getAttribute('aria-label') === 'Open note: Fixture Python wiring crosswalk');
+    named.findText('los-btn', 'Fixture probability reference').fire('click');
     check('STG-02: a named note opens through the record route', opened.join() === 'note-fixture-probability');
     plugin.onunload();
   }
@@ -353,7 +359,7 @@ module.exports = async function run() {
       && view.contentEl.find('sd-material-grid').length === 0 && view.contentEl.findText('sd-mat-count', '4 of 4') !== null);
     view.contentEl.findText('los-filter-tab', 'Stages').fire('click');
 
-    view.contentEl.findText('los-btn', 'Continue stage').fire('click');
+    startStage(view.contentEl);
     await waitFor(() => view.contentEl.find('sd-book-spread').length === 1);
     const spread = view.contentEl;
     check('choosing to work opens the open-book session',
@@ -362,7 +368,7 @@ module.exports = async function run() {
     check('the session has one filled action', filled().length === 1);
     check('stage history and every secondary action stay reachable',
       ['Pause unit', 'Skip stage', 'Report prerequisite gap', 'Prepare shelving'].every((label) => spread.allText().includes(label))
-      && spread.allText().includes('Stage notes and history'));
+      && spread.find('sd-around')[0]?.allText().includes('Write a takeaway while you work'));
 
     const boxes = spread.find('sd-proof').map((row) => row.children.find((child) => child.tag === 'input'));
     const before = calls.envelopes.length;
@@ -417,7 +423,8 @@ module.exports = async function run() {
     const root = () => view.contentEl;
     check('V3-B: opening Atlas for a module draws its module concept map and Map/List toggle',
       view.state.module === 'module-fixture-m2' && view.state.concept === null
-      && root().find('sd-atlas-dag-stage').length === 1
+      && root().find('sd-part-map').length === 1
+      && root().find('sd-atlas-node-card').find((card) => card.getAttribute('data-concept-id') === 'concept-bayes')?.allText().includes('Needs Conditional probability')
       && root().findText('los-filter-tab', 'List') !== null);
     root().findText('los-filter-tab', 'List').fire('click');
     await waitFor(() => root().find('sd-atlas-list-row').length > 0);
@@ -448,12 +455,13 @@ module.exports = async function run() {
     await plugin.nav.openAtlas({ module: 'module-fixture-m2', concept: null, lens: 'prerequisites' });
     const root = () => app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl;
     check(status + ' links cannot create learning order or mark external-only concepts isolated',
-      root().find('sd-atlas-node-card').length === 0 && !root().allText().includes('Not connected yet')
-      && root().allText().includes('2 connected') && root().allText().includes('0 prerequisite links')
-      && root().findText('sd-concept-chip', 'Conditional probability') !== null);
+      root().find('sd-atlas-node-card').length > 0
+      && !root().find('sd-atlas-node-card').some((card) => card.getAttribute('data-concept-id') === 'concept-bayes' && card.allText().includes('Needs'))
+      && root().allText().includes('Bayes theorem') && !root().allText().includes('Not connected yet'),
+      root().find('sd-atlas-node-card').map((card) => card.allText()).join(' | '));
     root().findText('los-filter-tab', 'List').fire('click');
     check(status + ' module list agrees with active cross-module links',
-      Boolean(root().findText('los-filter-tab', 'Not connected · 0')));
+      root().find('sd-atlas-list-row').length > 0 && !root().allText().includes('Not connected yet'));
     check(status + ' navigation leaves the history unchanged', calls.envelopes.length === before);
     plugin.onunload();
   }
@@ -461,13 +469,12 @@ module.exports = async function run() {
     const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' } });
     await plugin.nav.openAtlas({ concept: 'concept-logistic-regression', lens: 'path' });
     const root = () => app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl;
-    const steps = root().find('sd-atlas-path-box')[0]?.find('los-atlas-path-step') ?? [];
+    const steps = root().find('sd-atlas-path-box')[0]?.find('sd-path-step') ?? [];
     check('a path names every incoming prerequisite with its own evidence, in learning order',
       steps.length === 3 && steps[0].allText().includes('Probability')
       && steps[1].allText().includes('Conditional probability')
-      && steps[2].allText().includes('Logistic regression') && steps[2].allText().includes('Conditional probability')
-      && !root().find('sd-atlas-path-box')[0].allText().includes('Bayes theorem')
-      && steps[2].allText().split('missing').length === 2);
+      && steps[2].allText().includes('Logistic regression') && steps[2].allText().includes('Needs Conditional probability')
+      && !root().find('sd-atlas-path-box')[0].allText().includes('Bayes theorem'), steps.map((node) => node.allText()).join(' | '));
     root().findText('los-btn', 'Hide learning path').fire('click');
     await tick();
     check('the path deep link can be closed', root().find('sd-atlas-path-box').length === 0);
@@ -475,7 +482,7 @@ module.exports = async function run() {
     const hood = root().find('sd-atlas-hood')[0].allText();
     check('authored subjects are explicit for prerequisites and dependents',
       hood.includes('Bayes theorem requires Conditional probability')
-      && hood.includes('Nothing in the registry builds on this yet.')
+      && hood.includes('Nothing recorded builds on it yet.')
       && root().find('sd-atlas-sem-list')[0]?.allText().includes('Logistic regression builds on Bayes theorem'));
     plugin.onunload();
   }
@@ -504,9 +511,9 @@ module.exports = async function run() {
     await plugin.nav.openModules();
     const modulesView = app.workspace.getLeavesOfType(VIEW.module)[0].view;
     check('the Study Desk module catalogue is not empty',
-      modulesView.contentEl.find('sd-module-list').length > 0
+      modulesView.contentEl.find('sd-list-sheet').length > 0
       && modulesView.contentEl.allText().includes('Fixture Statistics'));
-    const moduleRow = modulesView.contentEl.find('sd-module-list')[0].children
+    const moduleRow = modulesView.contentEl.find('sd-module-row')
       .find(row => row.allText().includes('Fixture Statistics'));
     moduleRow.fire('click');
     await waitFor(() => modulesView.contentEl.find('sd-module-head').length === 1);
@@ -517,7 +524,7 @@ module.exports = async function run() {
     const search = modulesView.contentEl.find('sd-search-input')[0];
     search.value = 'no such fixture module'; search.fire('input');
     check('a genuinely unmatched Study Desk module query keeps its empty state',
-      modulesView.contentEl.find('sd-module-list').length === 0
+      modulesView.contentEl.find('sd-module-row').length === 0
       && modulesView.contentEl.allText().includes('No module or lecture matches “no such fixture module”.'));
 
     await plugin.nav.openUnit('unit-fixture-sad-l04');
@@ -532,11 +539,12 @@ module.exports = async function run() {
       view.contentEl.findText('los-btn', 'Complete stage') === null
       && next && view.contentEl.find('sd-proof').length === 0
       && view.contentEl.find('sd-proof-criteria')[0]?.children.length > 0
-      && view.contentEl.findText('sd-proof-tally', 'Proof checks are session-only.'));
+      && view.contentEl.findText('sd-proof-tally', 'You finished this stage.'));
     check('the completed session keeps one filled action',
       view.contentEl.find('los-btn--cta').length === 1);
-    check('stage tabs expose the full stage name and status on hover',
-      view.contentEl.find('sd-strip-tab')[1].getAttribute('title').includes('Conditional probability and Bayes'));
+    check('stage tabs expose the full stage name and their state',
+      view.contentEl.find('sd-strip-tab')[1].getAttribute('aria-label').includes('Conditional probability and Bayes')
+      && view.contentEl.find('sd-strip-tab')[0].getAttribute('aria-label').endsWith(', done'));
     next?.fire('click');
     await waitFor(() => view.stageId === 'stage-fixture-conditioning');
     check('Next opens the following stage in the session', view.stageId === 'stage-fixture-conditioning'
@@ -653,8 +661,8 @@ module.exports = async function run() {
       JSON.stringify(ids) === JSON.stringify(['module-fixture-aml', 'module-fixture-m2', 'module-fixture-python']), JSON.stringify(ids));
     check('a second active unit promotes nothing: rows keep their aggregate factual state',
       root().find('sd-module-row').every((row) => {
-        const next = row.find('sd-row-next')[0]?.allText() ?? '';
-        return !row.find('sd-eyebrow').length && next !== '' && !next.includes(' · ') && !next.includes('Stage ');
+        const words = row.find('los-sr-only')[0]?.allText() ?? '';
+        return !row.find('sd-here').length && / of \d+ stages completed$|No study plan yet$/.test(words) && !words.includes('Stage ');
       }));
     check('every pool row is a plain module target, not a stage shortcut',
       root().find('sd-module-row').every((row) => row.tag === 'button' && (row.getAttribute('aria-labelledby') ?? '').length > 0));
@@ -710,14 +718,15 @@ module.exports = async function run() {
   heading('study desk: one validated study marker and browse-context navigation');
   {
     const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' } });
+    const { browserDom } = require('./browser-dom');
     await plugin.nav.openAtlas({ lens: 'prerequisites' });
-    const atlas = () => app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl;
+    const atlas = () => browserDom(app.workspace.getLeavesOfType(VIEW.atlas)[0].view.contentEl);
     atlas().findText('los-filter-tab', 'Courses').fire('click');
     check('V4-A Atlas Courses home draws no fabricated study marker',
       atlas().find('sd-atlas-mod-card').length > 0
       && !atlas().allText().includes('You are here'));
     const m2Card = atlas().find('sd-atlas-mod-card').find((card) => card.getAttribute('data-module-id') === 'module-fixture-m2');
-    m2Card.findText('los-btn', 'Open map').fire('click');
+    m2Card.fire('click');
     await waitFor(() => app.workspace.getLeavesOfType(VIEW.atlas)[0].view.state.module === 'module-fixture-m2');
     const bayesNode = atlas().find('sd-atlas-node-card').find((node) => node.getAttribute('data-concept-id') === 'concept-bayes');
     bayesNode.fire('click');
@@ -731,7 +740,9 @@ module.exports = async function run() {
     check('the validated pointer marks exactly its own unit row in the module sheet',
       sheet.find('sd-unit-row').filter((row) => row.classes.has('is-here')).length === 1);
     check('M-02: Module Detail sidebar surfaces linked concepts and Atlas link',
-      sheet.allText().includes('Concepts') && sheet.findText('sd-link', 'Open in Atlas') !== null);
+      sheet.find('sd-heading-link').some((link) => link.allText() === 'Concepts')
+      && sheet.find('sd-side-row').some((row) => row.allText().includes('Bayes theorem')),
+      sheet.find('sd-heading-link').map((link) => link.allText()).join('|'));
     plugin.onunload();
   }
   {
@@ -773,11 +784,11 @@ module.exports = async function run() {
     const home = () => app.workspace.getLeavesOfType(VIEW.home)[0].view.contentEl;
     check('V3-D: past exam sittings surface an honest check-in banner with Later dismissal',
       home().find('sd-checkin-card').length === 1
-      && home().find('sd-checkin-card')[0].allText().includes('exam sitting passed'));
+      && home().find('sd-checkin-title')[0].allText() === 'How did the AMLF exam on 1 February 2020 go?', home().find('sd-checkin-title')[0]?.allText());
     const sent = [];
     plugin.askAiScoped = async (request, context) => { sent.push({ request, context }); return request; };
     const banner = home().find('sd-checkin-card')[0];
-    const proceed = banner.findText('los-btn', 'Continue');
+    const proceed = banner.findText('los-btn', 'Continue with the agent');
     const choices = banner.find('sd-checkin-option').map((label) => label.children[0]);
     proceed.fire('click');
     check('the agent never receives a default exam result', proceed.disabled && !sent.length && !choices.some((r) => r.checked));
@@ -801,17 +812,17 @@ module.exports = async function run() {
       unitEl().findText('los-filter-tab', 'Notes') !== null);
     unitEl().findText('los-filter-tab', 'Notes').fire('click');
     check('C5: Notes tab renders session note card and stage notes list',
-      unitEl().find('sd-notes-session-card').length === 1 && unitEl().find('sd-note-stage-row').length > 0);
+      unitEl().find('sd-notes-card').length === 1 && unitEl().find('sd-note-stage-row').length > 0);
 
     await plugin.nav.openLibraryHome('sources');
     const libEl = () => app.workspace.getLeavesOfType(VIEW.library)[0].view.contentEl;
     check('E1: Study Desk Library opens on Shelves with Folders reachable',
       libEl().find('sd-shelf-card').length > 0 && libEl().findText('los-filter-tab', 'Folders') !== null);
     libEl().find('sd-shelf-card')[0].fire('click');
-    await waitFor(() => libEl().find('sd-source-row').length > 0);
+    await waitFor(() => libEl().find('sd-library-source-row').length > 0);
     check('E2: opening a shelf shows faceted source rows',
-      libEl().find('sd-source-row').length > 0);
-    libEl().find('sd-source-row')[0].fire('click');
+      libEl().find('sd-library-source-row').length > 0);
+    libEl().find('sd-library-source-row')[0].find('is-clickable')[0].fire('click');
     await waitFor(() => libEl().allText().includes('Where you use it'));
     check('E3: source detail shows Where you use it and Where it is',
       libEl().allText().includes('Where you use it') && libEl().allText().includes('Where it is'));
@@ -909,11 +920,11 @@ module.exports = async function run() {
     const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk' } });
     await plugin.nav.openUnit('unit-fixture-sad-l04', 'stage-fixture-conditioning');
     const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
-    view.contentEl.findText('los-btn', 'Continue stage')?.fire('click');
+    startStage(view.contentEl);
     await waitFor(() => view.contentEl.find('sd-book-spread').length === 1);
     const before = calls.envelopes.length;
     const tab = view.contentEl.find('sd-strip-tab')
-      .find((node) => node.getAttribute('title')?.includes('Practice and self-test'));
+      .find((node) => node.getAttribute('aria-label')?.includes('Practice and self-test'));
     tab?.fire('click');
     await waitFor(() => view.stageId === 'stage-fixture-self-test');
     check('opening a pending stage from the rail writes nothing',
@@ -938,7 +949,7 @@ module.exports = async function run() {
     } });
     await plugin.nav.openUnit('unit-fixture-sad-l04', 'stage-fixture-conditioning');
     const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
-    view.contentEl.findText('los-btn', 'Continue stage')?.fire('click');
+    startStage(view.contentEl);
     await waitFor(() => view.contentEl.find('sd-book-spread').length === 1);
     check('a paused stage offers Resume, not Complete',
       view.contentEl.findText('los-btn', 'Resume stage') !== null
@@ -997,7 +1008,7 @@ module.exports = async function run() {
     await waitFor(() => view.stageId === 'stage-fixture-self-test');
     check('Study Desk Next opens the self-test stage', view.stageId === 'stage-fixture-self-test');
     const rail = view.contentEl.find('sd-strip-tab')
-      .find((node) => node.getAttribute('title')?.includes('Conditional probability and Bayes'));
+      .find((node) => node.getAttribute('aria-label')?.includes('Conditional probability and Bayes'));
     rail?.fire('click');
     await waitFor(() => view.stageId === 'stage-fixture-conditioning');
     check('the stage rail can still open the skipped stage explicitly',
@@ -1049,13 +1060,18 @@ module.exports = async function run() {
     const name = (node) => node.getAttribute('aria-label') ?? node.find('los-sr-only')[0]?.allText();
     const unitRows = elements(root).filter(node => node.tag === 'button' && name(node)?.startsWith('Open unit: '));
     const current = unitRows.filter(node => !paused?.contains(node));
+    // Study Desk gives each part of the module its own list, so the paused fold closes its part.
+    const lists = design === 'study-desk' ? root.find('sd-unit-sheet') : [root];
+    const order = design === 'study-desk'
+      ? 'Open unit: SaD Lecture 02 — Descriptive statistics|Open unit: Analysis exam prep'
+      : 'Open unit: Analysis exam prep|Open unit: SaD Lecture 02 — Descriptive statistics';
+    const inPausedList = unitRows.filter(row => lists.find(list => list.contains(paused)).contains(row));
     check(`${design}: current sessions retain authored order before the paused disclosure`,
-      current.map(name).join('|')
-        === 'Open unit: Analysis exam prep|Open unit: SaD Lecture 02 — Descriptive statistics'
-      && unitRows.length === 3 && unitRows[2] === unitRows.find(row => paused?.contains(row)));
+      current.map(name).join('|') === order
+      && unitRows.length === 3 && paused?.contains(inPausedList.at(-1)), unitRows.map(name).join('|'));
     check(`${design}: paused sessions use a closed native disclosure and remain labelled`,
       paused?.tag === 'details' && !paused.hasAttribute('open')
-      && paused.children[0].allText() === 'Paused sessions · 1');
+      && paused.children[0].allText() === (design === 'study-desk' ? 'Paused (1)' : 'Paused sessions · 1'), paused?.children[0].allText());
     if (paused) paused.open = true;
     unitRows.find(row => paused?.contains(row))?.fire('click');
     await waitFor(() => app.workspace.getLeavesOfType(VIEW.unit).length > 0);

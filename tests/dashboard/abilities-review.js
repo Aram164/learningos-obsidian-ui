@@ -85,7 +85,8 @@ module.exports = async function run() {
     root().findText('los-btn', 'Bridges · 1').fire('click');
     check('reviewed immediate bridge peer has separate styling and count',
       abilityNode(root(), 'ability-fixture-bayes-aml').classes.has('is-bridged')
-      && root().find('los-ability-selection-dock')[0].allText().includes('1 reviewed bridge peers')
+      && root().find('los-ability-selection-dock')[0].allText().includes('1 reviewed bridge peer')
+      && !root().find('los-ability-selection-dock')[0].allText().includes('1 reviewed bridge peers')
       && root().find('los-ability-bridge').length === 1);
     const band = root().find('los-ability-bridge')[0];
     const bridgeViewport = root().find('los-ability-viewport')[0];

@@ -39,7 +39,7 @@ async function runDesign(design) {
 
   await plugin.nav.openAtlas({ concept: 'concept-bayes', lens: 'prerequisites' });
   await waitFor(() => root().find('los-atlas-inspector').length === 1);
-  const titles = root().find('los-atlas-section-title').map((node) => node.allText());
+  const titles = root().find('los-atlas-inspector')[0].find('los-atlas-section-title').map((node) => node.allText());
   check(`${design}: inspector sections render in the specified order`,
     JSON.stringify(titles) === JSON.stringify(SECTIONS), titles.join('|'));
 

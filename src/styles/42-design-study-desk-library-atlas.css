@@ -635,8 +635,8 @@ body.los-ui-study-desk {
   .sd-folders input.los-finder-filter:not([type="checkbox"]):not([type="radio"]):not([type="file"]) { min-height: 28px; padding: 4px 14px; border: 0; border-radius: 999px; background: var(--los-control); box-shadow: none; }
   .sd-folders input.los-finder-filter:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus { box-shadow: 0 0 0 2px var(--los-accent); }
   .sd-folders .los-finder-layouts { padding: 2px; border: 0; border-radius: 999px; background: var(--los-control); }
-  .sd-folders .los-finder-layouts .los-btn { min-width: 0; min-height: 24px; padding: 2px 12px; border: 0; border-radius: 999px; }
-  .sd-folders .los-finder-layouts .los-btn[aria-pressed="true"] { border: 0; background: var(--los-control-hover); box-shadow: none; font-weight: 500; }
+  .sd-folders .los-finder-layouts .los-btn { min-width: 0; min-height: 24px; padding: 2px 12px; border: 0; border-radius: 999px; background: none; box-shadow: none; color: var(--los-ink-soft); }
+  .sd-folders .los-finder-layouts .los-btn[aria-pressed="true"] { background: var(--los-control-on); box-shadow: inset 0 .5px 0 var(--los-edge), 0 1px 2px var(--los-shadow-soft); color: var(--los-ink); font-weight: 500; }
   /* Both say again what the page's title and the panel beside the list say. */
   .sd-folders .los-finder-note { display: none; }
   .sd-folders .los-finder-interaction-hint { order: 9; max-width: 68ch; margin: 22px 0 0; color: var(--los-ink-faint); }

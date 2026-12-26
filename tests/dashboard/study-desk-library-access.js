@@ -169,18 +169,18 @@ module.exports = async function run() {
     const root = () => browserDom(view().contentEl);
     const rows = () => root().find('sd-library-source-row');
     const rowById = (id) => rows().find((r) => r.getAttribute('data-record-id') === id);
-    const pillByFilter = (id) => root().find('sd-library-access-pill')
-      .find((p) => p.getAttribute('data-access-filter') === id);
+    const accessChoice = () => root().find('sd-library-access')[0];
+    const accessWords = (id) => accessChoice()?.children.find((option) => option.getAttribute('value') === id)?.text;
+    const chooseAccess = (id) => { accessChoice().value = id; accessChoice().fire('change'); };
 
-    // 1. Open Shelves home and jump directly into YouTube via "Open right now" quick bar.
+    // 1. From the shelves, one choice leads straight to everything on YouTube.
     await plugin.nav.openLibraryHome('sources');
     await waitFor(() => view()?.screen === 'home');
-    check('Shelves landing exposes quick-access jump strip with YouTube count = 4',
-      pillByFilter('youtube')?.allText().includes('YouTube · 4'),
-      pillByFilter('youtube')?.allText());
+    check('the shelves offer a choice by place, with 4 sources on YouTube',
+      accessWords('youtube') === 'On YouTube (4)', accessWords('youtube'));
 
     folderCheckCount = 0;
-    pillByFilter('youtube').fire('click');
+    chooseAccess('youtube');
     await waitFor(() => view().homeMode === 'all' && view().accessFilter === 'youtube');
     const availableLocalSources = plugin.store.sources().filter((s) => s.material_path && s.material_exists).length;
     check('L3: one All sources render calls isMaterialFolder at most once per available local source',
@@ -224,19 +224,19 @@ module.exports = async function run() {
       openedOnline.at(-1) === 'https://www.youtube.com/playlist?list=PLZHQObOWTQDMsr9K-rj53DwVRMYO3t5Yr'
       && view().screen === 'home');
 
-    // 4. Back from Source Detail restores All sources + active YouTube access pill.
+    // 4. Back from Source Detail restores All sources + YouTube choice.
     rowById('source-phasec-yt-playlist').find('sd-library-source-main')[0].fire('click');
     await waitFor(() => view().screen === 'source-detail');
     check('Source Detail for YouTube playlist shows Watch playlist CTA',
       root().find('los-btn').some((b) => b.allText() === 'Watch playlist'));
     await plugin.router.movePaneHistory(leaf(), 'back');
     await waitFor(() => view().screen === 'home');
-    check('Back from Source Detail restores All sources and the active YouTube access pill',
+    check('Back from Source Detail restores All sources and the YouTube choice',
       view().homeMode === 'all' && view().accessFilter === 'youtube' && rows().length === 4,
       `mode=${view().homeMode} access=${view().accessFilter} rows=${rows().length}`);
 
     // 5. Switch to All access to verify mixed local+online, Local folder, Web PDF, and Record only.
-    pillByFilter('all').fire('click');
+    chooseAccess('all');
     await waitFor(() => view().accessFilter === 'all');
 
     const mixedRow = rowById('source-phasec-mixed');
@@ -274,28 +274,28 @@ module.exports = async function run() {
       && missingMixedRow.find('sd-library-dest-action').map((b) => b.allText()).join(',') === 'Visit site',
       `${missingLocalRow.getAttribute('data-access')} / ${missingMixedRow.getAttribute('data-access')}`);
 
-    // 6. Access filter pills: Local folders, Local unavailable vs Record only, plus conjunctive Domain facet.
-    pillByFilter('local-folder').fire('click');
+    // 6. Choices by place: Local folders, Local unavailable vs Record only, plus conjunctive Domain facet.
+    chooseAccess('local-folder');
     await waitFor(() => view().accessFilter === 'local-folder');
-    check('Local folders pill isolates the folder bundle',
+    check('Folder on this Mac isolates the folder bundle',
       rows().map((r) => r.getAttribute('data-record-id')).join(',') === 'source-phasec-local-folder');
 
-    pillByFilter('local-unavailable').fire('click');
+    chooseAccess('local-unavailable');
     await waitFor(() => view().accessFilter === 'local-unavailable');
     const unavailIds = rows().map((r) => r.getAttribute('data-record-id')).sort();
-    check('L1: Local unavailable pill surfaces both missing-local-only and missing-local-with-website, excluding pure Record only',
+    check('L1: File missing surfaces both missing-local-only and missing-local-with-website, excluding pure Record only',
       unavailIds.join(',') === 'source-phasec-missing-local,source-phasec-missing-mixed',
       JSON.stringify(unavailIds));
 
-    pillByFilter('record-only').fire('click');
+    chooseAccess('record-only');
     await waitFor(() => view().accessFilter === 'record-only');
     const roIds = rows().map((r) => r.getAttribute('data-record-id'));
-    check('L1: Record only pill strictly contains records with neither local path nor URL',
+    check('L1: Nothing to open contains only records with neither local path nor URL',
       roIds.join(',') === 'source-phasec-record-only-channel',
       JSON.stringify(roIds));
 
     // Conjunctive combination: Local PDFs + Machine Learning domain -> only Bishop (mixed).
-    pillByFilter('local-pdf').fire('click');
+    chooseAccess('local-pdf');
     await waitFor(() => view().accessFilter === 'local-pdf');
     const domainSelect = root().find('los-library-facet-select')
       .find((s) => s.getAttribute('data-facet') === 'domain');
@@ -311,7 +311,7 @@ module.exports = async function run() {
     // Clear all restores All access and clears facets.
     root().findText('los-btn', 'Clear all').fire('click');
     await tick(); await tick();
-    check('Clear all resets access pill and peer facets',
+    check('Clear all resets the place and the other choices',
       view().accessFilter === 'all' && view().filters.domain === '');
 
     // 7. Search "youtube" matches 3Blue1Brown playlist even though title omits "YouTube".
@@ -331,18 +331,17 @@ module.exports = async function run() {
     await waitFor(() => view().screen === 'source-detail');
     check('Source Detail for Record only has zero destination buttons and states no link/file recorded',
       root().find('los-btn').filter((b) => b.getAttribute('data-access-action')).length === 0
-      && root().allText().includes('Record only — no local file or URL is recorded.'));
+      && root().allText().includes('Nothing to open: neither a file nor a link is recorded.'));
 
-    // 9. Shelf page exposes access pills and direct actions.
+    // 9. Shelf page offers the same choice and direct actions.
     await plugin.nav.openLibraryGroup('sources', 'thematic-group-mathematics');
     await waitFor(() => view().screen === 'group');
-    check('Shelf page renders access pills with Mathematics counts',
-      pillByFilter('youtube')?.allText().includes('YouTube · 3')
-      && pillByFilter('local-folder')?.allText().includes('Local folders · 1'),
-      `${pillByFilter('youtube')?.allText()} / ${pillByFilter('local-folder')?.allText()}`);
-    pillByFilter('youtube').fire('click');
+    check('a shelf counts its own sources by place',
+      accessWords('youtube') === 'On YouTube (3)' && accessWords('local-folder') === 'Folder on this Mac (1)',
+      `${accessWords('youtube')} / ${accessWords('local-folder')}`);
+    chooseAccess('youtube');
     await tick();
-    check('clicking YouTube pill on Mathematics shelf filters to the 3 Mathematics YouTube sources',
+    check('choosing YouTube on the Mathematics shelf filters to the 3 Mathematics YouTube sources',
       rows().length === 3
       && rows().some((r) => r.getAttribute('data-record-id') === 'source-phasec-yt-playlist'));
   } finally {

@@ -16,8 +16,8 @@ import { chevron, deskRow, sideGroup, sideRow, stageName, unitLabel } from './pa
 import { peek } from './peek';
 import { conceptPeeks, lecturePeek, listed } from './peek-cards';
 import { placedMaterial, renderStageMaterialList } from './stage-materials';
-import { orderedUnits } from './study-work';
-import { hasBegun, openStage, renderKit, stageLook, stageMaterials, type UnitContext } from './unit-context';
+import { hasBegun, orderedUnits } from './study-work';
+import { openStage, renderKit, stageLook, stageMaterials, type UnitContext } from './unit-context';
 
 /** "6 stages and 29 materials. Every stage is exam-critical." */
 export function roadFacts(context: UnitContext): string {
@@ -112,7 +112,7 @@ function renderFirstStep(parent: HTMLElement, context: UnitContext, stage: Stage
       text: [material ? materialTypeDef(material.type).singular : '', placeWords(start.locator)].filter(Boolean).join(', '),
     });
   }
-  button(row, hasBegun(context) ? 'Continue' : 'Start', () => openStage(context, stage.id), 'cta');
+  button(row, hasBegun(context.durable) ? 'Continue' : 'Start', () => openStage(context, stage.id), 'cta');
 }
 
 /** The side column: the lecture's own notes and exercises, and what it teaches. */

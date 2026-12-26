@@ -9,7 +9,7 @@ const { boot, VIEW, check, heading, waitFor } = require('./support');
 const { browserDom } = require('./browser-dom');
 
 const choose = (root, key) => root.find('los-domain-choice').find((row) => row.getAttribute('data-los-tab') === key);
-const selectNote = (root, id) => root.find('los-domain-select-note').find((row) => row.getAttribute('data-los-tab') === id);
+const selectNote = (root, id) => root.find('sd-note-more').find((row) => row.getAttribute('data-los-tab') === id);
 function collection(root, value) {
   root.find('los-filter-tabs').find((group) => group.getAttribute('aria-label') === 'Domain content')
     .children.find((row) => row.getAttribute('data-los-tab') === value).fire('click');
@@ -24,9 +24,8 @@ module.exports = async function run() {
     const atlas = () => app.workspace.getLeavesOfType(VIEW.atlas)[0]?.view;
     const root = () => browserDom(atlas().contentEl);
 
-    // #31 (1): a note selected in Notes & shelves opens a linked concept.
+    // #31 (1): a note opened on the Notes page leads to a linked concept.
     await plugin.nav.openAtlas({ lens: 'domains' });
-    choose(root(), 'mathematics').fire('click');
     await waitFor(() => Boolean(selectNote(root(), 'note-fixture-probability')));
     selectNote(root(), 'note-fixture-probability').fire('click');
     await waitFor(() => atlas().domains.selectedNote === 'note-fixture-probability');
@@ -37,32 +36,13 @@ module.exports = async function run() {
       plugin.router.paneHistoryAvailable(pane, 'back'));
     await plugin.router.movePaneHistory(pane, 'back');
     await waitFor(() => atlas()?.getState().lens === 'domains');
-    check('Back returns to Notes & shelves with the same domain and the same note selected',
-      atlas().getState().concept === null && atlas().domains.selected === 'mathematics'
-      && atlas().domains.selectedNote === 'note-fixture-probability'
-      && root().find('los-domain-inspector').length === 1);
+    check('Back returns to the Notes page with the same note open',
+      atlas().getState().concept === null && atlas().domains.selectedNote === 'note-fixture-probability'
+      && root().find('sd-note-details').length === 1
+      && selectNote(root(), 'note-fixture-probability').getAttribute('aria-expanded') === 'true');
     await plugin.router.movePaneHistory(pane, 'forward');
     await waitFor(() => atlas()?.getState().concept === 'concept-bayes');
     check('Forward goes back to the concept', atlas().getState().lens === 'prerequisites');
-
-    // #32: a source opened from the second shelf of a domain returns to that shelf.
-    await plugin.nav.openAtlas({ lens: 'domains' });
-    await waitFor(() => atlas()?.getState().lens === 'domains');
-    collection(root(), 'shelves');
-    await waitFor(() => atlas().domains.collection === 'shelves');
-    atlas().domains.selectedShelf = 'fixture-math-bookshelf';
-    atlas().domains.disclosures.set('fixture-math-bookshelf:0', true);
-    atlas().render();
-    await plugin.nav.openLibrary('source-fixture-book');
-    await waitFor(() => !app.workspace.getLeavesOfType(VIEW.atlas).length
-      || plugin.router.snapshot().current.name !== 'atlas');
-    const libraryPane = app.workspace.getLeavesOfType(VIEW.library)[0] ?? pane;
-    await plugin.router.movePaneHistory(libraryPane, 'back');
-    await waitFor(() => atlas()?.getState().lens === 'domains');
-    check('Back from a shelf source restores Source shelves, the domain and the selected shelf',
-      atlas().domains.collection === 'shelves' && atlas().domains.selected === 'mathematics'
-      && atlas().domains.selectedShelf === 'fixture-math-bookshelf'
-      && atlas().domains.disclosures.get('fixture-math-bookshelf:0') === true);
 
     // #31 (2): an alias search opened from Library keeps its query on Back.
     await plugin.nav.openLibrary();
@@ -95,11 +75,57 @@ module.exports = async function run() {
     await waitFor(() => plugin.router.snapshot().current.collection === 'topic-packs');
     await plugin.nav.openTopicPackDetail('fixture-evaluation-pack');
     await waitFor(() => plugin.router.snapshot().current.name === 'topic-pack-detail');
-    browserDom(library().view.contentEl).findText('los-btn', '‹ Topic Packs').fire('click');
+    await plugin.nav.openSourceDetail('source-fixture-book');
+    await waitFor(() => plugin.router.snapshot().current.name === 'source-detail');
+    await plugin.router.movePaneHistory(library(), 'back');
+    await waitFor(() => plugin.router.snapshot().current.name !== 'source-detail');
+    check('Back from a source returns to the reading list that opened it',
+      plugin.router.snapshot().current.name === 'topic-pack-detail');
+    browserDom(library().view.contentEl).findText('sd-crumb', 'Reading lists').fire('click');
     await waitFor(() => plugin.router.snapshot().current.name !== 'topic-pack-detail');
     const afterPack = plugin.router.snapshot().current;
-    check('‹ Topic Packs returns to Curated packs, not Note records',
+    check('the way up from a reading list leads to the reading lists, not Note records',
       afterPack.name === 'library-home' && afterPack.collection === 'topic-packs');
+  } finally {
+    plugin.onunload();
+  }
+  await baseViewsKeepTheirPlace();
+  await stageMaterialsKeepTheStage();
+  await captureNeverBlocksNavigation();
+  await nestedCrossSurfaceBackForwardAndPaneIsolation();
+};
+
+/* The domain chooser with its source shelves and the concept browser belong to
+ * the base views. Study Desk has its shelves and reading lists in the Library. */
+async function baseViewsKeepTheirPlace() {
+  heading('#32 the base views return to the shelf that opened a source');
+  const { app, plugin } = await boot({ settings: { uiDesign: '__base_views__', pinHome: false } });
+  try {
+    const atlas = () => app.workspace.getLeavesOfType(VIEW.atlas)[0]?.view;
+    const root = () => browserDom(atlas().contentEl);
+    await plugin.nav.openAtlas({ lens: 'domains' });
+    choose(root(), 'mathematics').fire('click');
+    await waitFor(() => atlas().domains.selected === 'mathematics');
+    const pane = app.workspace.getLeavesOfType(VIEW.atlas)[0];
+
+    // #32: a source opened from the second shelf of a domain returns to that shelf.
+    await plugin.nav.openAtlas({ lens: 'domains' });
+    await waitFor(() => atlas()?.getState().lens === 'domains');
+    collection(root(), 'shelves');
+    await waitFor(() => atlas().domains.collection === 'shelves');
+    atlas().domains.selectedShelf = 'fixture-math-bookshelf';
+    atlas().domains.disclosures.set('fixture-math-bookshelf:0', true);
+    atlas().render();
+    await plugin.nav.openLibrary('source-fixture-book');
+    await waitFor(() => !app.workspace.getLeavesOfType(VIEW.atlas).length
+      || plugin.router.snapshot().current.name !== 'atlas');
+    const libraryPane = app.workspace.getLeavesOfType(VIEW.library)[0] ?? pane;
+    await plugin.router.movePaneHistory(libraryPane, 'back');
+    await waitFor(() => atlas()?.getState().lens === 'domains');
+    check('Back from a shelf source restores Source shelves, the domain and the selected shelf',
+      atlas().domains.collection === 'shelves' && atlas().domains.selected === 'mathematics'
+      && atlas().domains.selectedShelf === 'fixture-math-bookshelf'
+      && atlas().domains.disclosures.get('fixture-math-bookshelf:0') === true);
 
     heading('#37 choosing a domain in the Bridges concept browser keeps the search and the browser');
     await plugin.nav.openAtlas({ lens: 'bridges' });
@@ -121,10 +147,7 @@ module.exports = async function run() {
   } finally {
     plugin.onunload();
   }
-  await stageMaterialsKeepTheStage();
-  await captureNeverBlocksNavigation();
-  await nestedCrossSurfaceBackForwardAndPaneIsolation();
-};
+}
 
 /* Issue #22: Capture opened from Review or Modules kept the origin's tab title
  * and navigation, and no sidebar button worked until the tab was closed.
@@ -196,7 +219,11 @@ async function stageMaterialsKeepTheStage() {
     const before = calls.envelopes.length;
     const inSession = () => root().find('sd-book-spread').length === 1;
     const inMaterials = () => root().find('sd-mat-toolbar').length === 1;
-    const marked = (cls) => root().find('sd-mat-stage-number').filter((node) => node.classes.has(cls)).map((node) => node.allText()).join();
+    // The Stage choice: what is shown is chosen, where he is in the plan is named in words.
+    const stageChoice = () => root().find('sd-chip-select-input').find((node) => node.getAttribute('aria-label') === 'Stage');
+    const viewing = () => (stageChoice()?.value ? String(Number(stageChoice().value) + 1) : '');
+    const current = () => String(stageChoice().children.findIndex((option) => option.text.endsWith('(you are here)')));
+    const clickable = (label) => root().find('is-clickable').find((node) => node.allText().trim() === label);
 
     // A lecture-wide search, left behind in the lecture's Materials tab.
     root().findText('los-filter-tab', 'Materials').fire('click');
@@ -212,18 +239,16 @@ async function stageMaterialsKeepTheStage() {
     await waitFor(() => Boolean(head3()));
     head3().fire('click');
     await waitFor(() => inSession() && view().stageId === 'stage-fixture-self-test');
-    root().findText('los-btn', 'Materials').fire('click');
+    clickable('Materials for this stage').fire('click');
     await waitFor(inMaterials);
     check('Materials from a stage show that stage, not the last lecture-wide search',
-      input().value === '' && marked('is-viewing') === '3' && root().findText('sd-mat-count', '9 of 9') === null,
-      `query=${input().value} viewing=${marked('is-viewing')}`);
+      input().value === '' && viewing() === '3' && root().findText('sd-mat-count', '9 of 9') === null,
+      `query=${input().value} viewing=${viewing()}`);
     check('the stage shown and the plan\u2019s current stage are marked differently',
-      marked('is-viewing') === '3' && marked('is-current') !== '3'
-      && root().find('sd-mat-stage-number').find((node) => node.classes.has('is-viewing')).getAttribute('title').includes('shown here'),
-      `current=${marked('is-current')}`);
+      viewing() === '3' && Number(current()) > 0 && current() !== '3', `viewing=${viewing()} current=${current()}`);
     const back = root().find('sd-mat-return')[0];
     check('Materials opened from a stage name the way back to it',
-      back !== undefined && back.allText() === `\u2039 Back to Stage 3: ${stage3}`, back?.allText());
+      back !== undefined && back.allText().trim() === `Back to stage 3, ${stage3}`, back?.allText());
 
     // Browser-style Back and Forward walk the same steps.
     check('opening the stage\u2019s materials leaves a Back step', plugin.router.paneHistoryAvailable(pane, 'back'));
@@ -234,7 +259,7 @@ async function stageMaterialsKeepTheStage() {
     await plugin.router.movePaneHistory(pane, 'forward');
     await waitFor(inMaterials);
     check('Forward returns to that stage\u2019s materials, still scoped and still offering the way back',
-      marked('is-viewing') === '3' && root().find('sd-mat-return').length === 1);
+      viewing() === '3' && root().find('sd-mat-return').length === 1);
 
     // The explicit way back.
     root().find('sd-mat-return')[0].fire('click');
@@ -242,7 +267,7 @@ async function stageMaterialsKeepTheStage() {
     check('the return action opens the stage session', inSession() && view().stageId === 'stage-fixture-self-test');
     await plugin.router.movePaneHistory(pane, 'back');
     await waitFor(inMaterials);
-    check('Back from the return action goes to the stage\u2019s materials again', marked('is-viewing') === '3');
+    check('Back from the return action goes to the stage\u2019s materials again', viewing() === '3');
 
     // The lecture's own Materials tab is lecture-wide again: no stage to return to.
     root().findText('los-filter-tab', 'Stages').fire('click');

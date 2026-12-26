@@ -145,9 +145,9 @@ module.exports = async function run() {
       check('Atlas Courses home renders module cards', cards().length > 0);
       const modId = cards().at(-1).getAttribute('data-module-id');
 
-      // Low card: scrolled deep in Atlas home before pressing Open map.
+      // Low card: scrolled deep in Atlas home before it is opened.
       view().contentEl.scrollTop = 1200;
-      cards().at(-1).findText('los-btn', 'Open map').fire('click');
+      cards().at(-1).fire('click');
       await waitFor(() => view().getState().module === modId);
       check('opening a module map from low in Atlas resets scroll to the top so toolbar and heading are visible',
         view().contentEl.scrollTop === 0 && root().find('sd-atlas-mod-head').length === 1
@@ -193,7 +193,7 @@ module.exports = async function run() {
       view().contentEl.scrollTop = 0;
       const topCard = cards()[0];
       const topModId = topCard.getAttribute('data-module-id');
-      topCard.findText('los-btn', 'Open map').fire('click');
+      topCard.fire('click');
       await waitFor(() => view().getState().module === topModId);
       check('opening a module map from a top card also starts at the top', view().contentEl.scrollTop === 0);
     } finally {

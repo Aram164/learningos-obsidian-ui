@@ -69,7 +69,7 @@ module.exports = async function run() {
       // 0 matches
       setQuery('zzz-no-such-concept');
       check('0 matches announces 0 and renders no Show more button',
-        results().allText().includes('0 concepts matching “zzz-no-such-concept”')
+        results().allText().includes('No concept, other name or topic matches “zzz-no-such-concept”.')
         && rows().length === 0 && results().find('sd-atlas-search-more').length === 0);
 
       // Exact boundary: 12 matches
@@ -122,7 +122,7 @@ module.exports = async function run() {
         rows().length === 54
         && results().allText().includes('54 concepts matching “bulk54”')
         && results().find('sd-atlas-search-more').length === 0
-        && rows().some((node) => node.allText().includes('matched alias-bulk54-54'))
+        && rows().some((node) => node.allText().includes('Also called alias-bulk54-54.'))
         && global.document.activeElement === rows()[24]);
 
       // Opening a concept beyond row 12 works directly.
@@ -197,8 +197,8 @@ module.exports = async function run() {
         const toggle = () => tray().find('sd-concept-chip-more')[0];
 
         check(`${label}: counts ${extraPeerCount} peers, excludes explicit prerequisite, and states non-ordering`,
-          tray().allText().includes(`Also in the same lecture · ${extraPeerCount}`)
-          && tray().allText().includes('Shared lecture only — no prerequisite order is implied.')
+          tray().allText().includes(`Also in the same lecture (${extraPeerCount})`)
+          && tray().allText().includes('They share a lecture with it. That says nothing about the order.')
           && !tray().allText().includes('Explicit Prereq'));
 
         if (extraPeerCount <= 12) {
@@ -206,8 +206,8 @@ module.exports = async function run() {
             peerChips().length === extraPeerCount && !toggle());
         } else {
           const remaining = extraPeerCount - 12;
-          check(`${label}: starts with 12 chips and Show ${remaining} more`,
-            peerChips().length === 12 && toggle()?.text === `Show ${remaining} more`
+          check(`${label}: starts with 12 names and offers the other ${remaining}`,
+            peerChips().length === 12 && toggle()?.text === `and ${remaining} more`
             && toggle().getAttribute('aria-expanded') === 'false', toggle()?.text);
           toggle().focus();
           toggle().fire('click');
@@ -218,9 +218,9 @@ module.exports = async function run() {
             && toggle().getAttribute('aria-expanded') === 'true');
           toggle().focus();
           toggle().fire('click');
-          check(`${label}: Show fewer collapses back to 12 and returns focus to Show ${remaining} more`,
+          check(`${label}: Show fewer collapses back to 12 and returns focus to the control`,
             peerChips().length === 12
-            && toggle()?.text === `Show ${remaining} more`
+            && toggle()?.text === `and ${remaining} more`
             && global.document.activeElement === toggle());
         }
       } finally {
@@ -277,19 +277,18 @@ module.exports = async function run() {
       // Opening the multi-topic concept shows primary topic kicker + clickable "Also in" secondary topic.
       mlCond.fire('click');
       await waitFor(() => view().getState().concept === 'concept-bedingte-wahrscheinlichkeit');
-      check('concept page displays primary topic kicker and Also in secondary topic tags',
+      check('concept page names its first topic and every other topic beside it',
         root().find('sd-atlas-primary-topic')[0]?.allText() === 'Probability'
-        && root().find('sd-atlas-also-in')[0]?.allText().includes('Statistical & Classical ML')
-        && root().find('sd-atlas-also-in')[0]?.allText().includes('Also in'));
+        && root().find('sd-atlas-topic-tag').map((node) => node.allText()).join('|') === 'Statistical & Classical ML');
 
       // Clicking a secondary topic tag jumps to that focused topic on Atlas Home; Back returns to the concept.
       const secTag = root().find('sd-atlas-topic-tag')[0];
       secTag.fire('click');
       await waitFor(() => view().getState().concept === null);
-      check('clicking an Also in topic opens Atlas Topics focused on that topic',
+      check('clicking another topic opens Atlas Topics focused on that topic',
         view().concepts.homeAxis === 'topics'
         && view().concepts.selectedTopic === 'topic-statistical-learning'
-        && root().find('sd-atlas-topic-focus').length === 1);
+        && root().findText('sd-title', 'Statistical & Classical ML') !== null);
       await plugin.router.movePaneHistory(leaf(), 'back');
       await waitFor(() => view().getState().concept === 'concept-bedingte-wahrscheinlichkeit');
       check('Back returns to the concept page after jumping to a topic',
@@ -298,16 +297,17 @@ module.exports = async function run() {
       // D10: unassigned concept with zero recorded prerequisites shows honest "No prerequisite recorded."
       await plugin.nav.openAtlas({ concept: 'concept-frequentist-inference' });
       await waitFor(() => view().getState().concept === 'concept-frequentist-inference');
-      check('D10: unassigned concept with no recorded prerequisites shows honest empty state and Unassigned topic',
+      check('D10: unassigned concept with no recorded prerequisites says so for its order, its topic and its definition',
         root().find('sd-atlas-hood')[0].allText().includes('No prerequisite recorded.')
-        && root().allText().includes('Unassigned topic')
-        && root().find('sd-atlas-def-card')[0]?.classes.has('is-compact'));
+        && root().allText().includes('No topic recorded yet.')
+        && root().allText().includes('No definition is written for this concept yet.'));
 
       // A1: searching "Probability" ranks exact concept title "Probability" FIRST,
       // ahead of partial title ("Conditional probability") and topic-only matches ("Bayes theorem").
       await plugin.nav.openAtlas({ concept: null, module: null });
       await waitFor(() => view().getState().concept === null);
-      root().findText('los-btn', 'All topics')?.fire('click');
+      if (view().concepts.selectedTopic) root().findText('sd-crumb', 'Atlas').fire('click');
+      await waitFor(() => view().concepts.selectedTopic === null);
       const searchInput = () => root().find('sd-atlas-search-input')[0];
       searchInput().value = 'Probability';
       searchInput().fire('input');
@@ -400,7 +400,7 @@ module.exports = async function run() {
 
         check(`${label}: headline counts live concepts only (${liveCount}) and unassigned lists only live unassigned concepts`,
           factsText.includes(`${liveCount} concepts`)
-          && factsText.includes('1 unassigned')
+          && factsText.includes('1 without a topic')
           && unassignedChips.length === 1
           && unassignedChips[0] === 'concept-live-unassigned'
           && !recentText.includes('concept-frequentist-inference')
@@ -414,8 +414,7 @@ module.exports = async function run() {
           && gapText.includes('1 concept without a topic'),
           gapText);
 
-        const aiBtn = root().findText('los-btn', 'Ask the agent to map gaps');
-        if (aiBtn) aiBtn.fire('click');
+        root().find('sd-side-row').find((row) => row.allText().includes('Ask the agent to fill this in')).fire('click');
         check(`${label}: atlas-gaps AI payload reports live-only no_definition_count and isolated_count`,
           sentAi.length === 1
           && sentAi[0].context.kind === 'atlas-gaps'
@@ -430,7 +429,7 @@ module.exports = async function run() {
           coursesFacts.includes(`${liveCount} concepts`), coursesFacts);
 
         // Open Add connection -> Subject picker opens immediately with empty query and excludes deprecated & missing endpoints.
-        root().findText('los-btn', 'Add connection').fire('click');
+        root().findText('los-btn', 'Add a connection').fire('click');
         const emptyPickerTexts = root().find('los-atlas-editor-result').map((btn) => btn.allText());
         check(`${label}: empty-query relation-editor picker excludes deprecated and missing endpoints`,
           root().find('los-atlas-editor-picker').length === 1
@@ -478,6 +477,9 @@ module.exports = async function run() {
         view.go({ concept: null, lens: 'prerequisites', ...state });
         const said = () => view.contentEl.find('los-board-age').map((place) => place.allText()).join(' ');
         await waitFor(() => false, 20); // the screen before has to be gone first
+        // On the overview the canvases wait in a fold; their age is looked up once it opens.
+        const fold = view.contentEl.find('sd-fold').find((node) => node.allText().includes('Boards to arrange'));
+        if (where === 'the overview') { fold.open = true; fold.fire('toggle'); await waitFor(() => false, 20); }
         check(`${where} ${old ? 'says it and offers the refresh' : 'says nothing when the map is current'}`,
           old ? said().includes('Your data has changed since this map was drawn.')
             && said().includes('Refresh board') : said().trim() === '');

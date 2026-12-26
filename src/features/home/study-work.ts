@@ -7,7 +7,7 @@ import type { ManifestStore } from '../../manifest-store';
 import { asString } from '../../projection/readers';
 import { candidateModules, resolveResumeTarget } from './model';
 import { normalizeUnitRecord, orderModuleUnits, readModuleRecord } from '../module/model';
-import { isOpenStage, readStudyMap, stageProgress } from '../unit/model';
+import { isOpenStage, readStudyMap, stageProgress, type StudyMapView } from '../unit/model';
 
 export function orderedUnits(store: ManifestStore, moduleId: string, componentId: string | null = null): ProjectionRecord[] {
   const rows = store.unitsFor(moduleId, componentId);
@@ -52,4 +52,9 @@ export function inProgressUnits(store: ManifestStore) {
 
 export function currentSemesterKey(store: ManifestStore): string | null {
   return asString(store.currentSemester()?.id)?.replace(/^semester-/, '') ?? null;
+}
+
+/** Core's word on whether a lecture was ever worked on: it decides between Start and Continue. */
+export function hasBegun(map: StudyMapView): boolean {
+  return map.record.status !== 'not-started';
 }

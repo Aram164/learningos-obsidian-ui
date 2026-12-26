@@ -16,7 +16,7 @@ import {
 import { enableButtonGroupKeyboardNavigation } from '../accessibility/button-group';
 import { drawDesignScreen } from '../designs/registry';
 import type { DiagnosticsTab } from '../designs/screens';
-import { recordsDate } from '../features/abilities/labels';
+import { clockTime, recordsDate } from '../features/abilities/labels';
 import { buildReviewQueue } from '../features/review/queue';
 import { renderReviewEntry } from '../features/review/detail';
 import type { ReviewHost, ReviewPlugin } from '../features/review/ports';
@@ -80,9 +80,11 @@ type DiagnosticsPlugin = Pick<
 
 /** "26 Dec, 02:23" for a reader; the exact stamp stays with the technical facts. */
 function stampWords(stamp: string): string {
-  const time = stamp.match(/T(\d{2}:\d{2})/)?.[1];
-  const day = recordsDate(stamp);
-  return day ? [day, time].filter(Boolean).join(', ') : stamp;
+  // A stamp names its own zone, sometimes with a remark behind it. He reads his own clock.
+  const at = new Date(stamp.split(' ')[0] ?? stamp);
+  if (Number.isNaN(at.getTime())) return stamp;
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${recordsDate(`${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`)}, ${clockTime(at)}`;
 }
 
 /** How each health status reads to a learner (UI audit DIA-01). */
@@ -682,7 +684,7 @@ export class DiagnosticsView extends ItemView {
   state(): [string, string, string] {
     if (this.healthLoading) return ['…', 'Checking LearningOS health', 'Checking the current health report. You can keep browsing while this runs.'];
     if (this.health?.status === 'healthy') {
-      return ['✓', 'Health checks passed', `All ${this.health.checks.length} checks passed. Checked ${this.health.generated_at}.`];
+      return ['✓', 'Health checks passed', `All ${this.health.checks.length} checks passed. Checked ${stampWords(this.health.generated_at)}.`];
     }
     if (this.health?.status === 'attention-required') {
       // Blocking and advisory are different instructions (UI audit DIA-01): a

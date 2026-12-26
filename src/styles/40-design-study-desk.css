@@ -474,6 +474,7 @@ body.los-ui-study-desk {
   .sd-history-button svg { display: block; width: 17px; height: 17px; }
   .sd-crumbs { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; line-height: 18px; white-space: nowrap; }
   .los-root .sd-crumb {
+    display: block;
     min-width: 0;
     min-height: 0;
     padding: 2px 0;
@@ -484,6 +485,7 @@ body.los-ui-study-desk {
     color: var(--los-ink-soft);
     font: inherit;
     overflow: hidden;
+    text-align: start;
     text-overflow: ellipsis;
     white-space: nowrap;
     transition: color var(--sd-quick);
@@ -861,6 +863,10 @@ body.los-ui-study-desk {
     .sd-page > .sd-toolbar { flex-wrap: wrap; gap: 6px 10px; padding: 10px 12px 8px; }
     .sd-toolbar-centre { order: 3; flex: 1 1 100%; justify-content: flex-start; }
     .sd-toolbar-actions { flex: none; }
+    .sd-page .sd-side { padding-inline: 4px; }
+    /* Two filters and a search do not fit on one line: the search keeps its own. */
+    .sd-page-tools:has(> :nth-child(3)) { flex-wrap: wrap; }
+    .sd-page-tools:has(> :nth-child(3)) > .sd-search { flex: 1 1 100%; }
   }
 
   @container sd-page (min-width: 721px) {

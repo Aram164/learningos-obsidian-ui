@@ -135,17 +135,20 @@ module.exports = async function run() {
     const leaf = () => app.workspace.getLeavesOfType(VIEW.atlas)[0];
     const root = () => browserDom(view().contentEl);
     const groups = () => root().find('sd-notes-group');
-    const noteRow = (id) => root().find('los-domain-note-row').find((r) => r.getAttribute('data-note-id') === id);
-    const selectNote = (id) => root().find('los-domain-select-note').find((b) => b.getAttribute('data-los-tab') === id);
+    const noteRow = (id) => root().find('sd-note-row').find((r) => r.getAttribute('data-note-id') === id);
+    const selectNote = (id) => root().find('sd-note-more').find((b) => b.getAttribute('data-los-tab') === id);
+    const choice = (label) => root().find('sd-chip-select-input').find((s) => s.getAttribute('aria-label') === label);
     const beforeWrites = calls.envelopes.length;
 
     // 1. "My working notes" section leads by default without hiding mixed/operator notes.
     const sections = root().find('sd-notes-section');
-    check('My working notes section renders first with user notes',
-      sections.length === 3
-      && sections[0].classes.has('sd-notes-working-section')
-      && sections[0].allText().includes('My working notes')
-      && sections[0].allText().includes('Hypothesis testing — handwritten working notes'));
+    const place = (cls) => sections.findIndex((section) => section.classes.has(cls));
+    check('the notes he wrote himself come first, then page notes, then the rest',
+      place('sd-notes-working-section') === 0
+      && place('sd-notes-fragments-section') === 1 && place('sd-notes-other-section') === 2
+      && sections[0].allText().includes('Your own')
+      && sections[0].find('sd-mrow-title').some((title) => title.allText() === 'Hypothesis testing')
+      && sections[0].allText().includes('handwritten working notes'));
 
     check('mixed, operator-draft, and prefix-only notes stay visible under All (nothing hidden)',
       Boolean(noteRow('note-phased-an-crosswalk'))
@@ -157,8 +160,8 @@ module.exports = async function run() {
     const initialGroups = groups();
     check('two separate L06 courses form two independent collapsed groups (never merged by L06 prefix)',
       initialGroups.length === 2
-      && initialGroups.some((g) => g.getAttribute('data-fragment-count') === '3' && g.allText().includes('pp. 5–60'))
-      && initialGroups.some((g) => g.getAttribute('data-fragment-count') === '2' && g.allText().includes('pp. 1–20'))
+      && initialGroups.some((g) => g.getAttribute('data-fragment-count') === '3' && g.allText().includes('pages 5 to 60'))
+      && initialGroups.some((g) => g.getAttribute('data-fragment-count') === '2' && g.allText().includes('pages 1 to 20'))
       && initialGroups.every((g) => !g.classes.has('is-open'))
       && !noteRow('note-phased-l06-chebyshev'));
 
@@ -168,7 +171,7 @@ module.exports = async function run() {
     headA.focus();
     headA.fire('click');
     await tick();
-    const aChildIds = groupA().find('los-domain-note-row').map((r) => r.getAttribute('data-note-id'));
+    const aChildIds = groupA().find('sd-note-row').map((r) => r.getAttribute('data-note-id'));
     check('expanding L06 group reveals fragments in numeric page order and retains focus on group header',
       groupA().classes.has('is-open')
       && aChildIds.join(',') === 'note-phased-l06-a1,note-phased-l06-chebyshev,note-phased-l06-a3'
@@ -178,7 +181,7 @@ module.exports = async function run() {
     // Open a linked concept and press Back -> opened fragment group stays open!
     selectNote('note-phased-an-crosswalk').fire('click');
     await tick();
-    root().find('los-domain-open-concept')[0].fire('click');
+    root().find('sd-note-concept')[0].fire('click');
     await waitFor(() => view().getState().concept === 'concept-riemann-integral');
     await plugin.router.movePaneHistory(leaf(), 'back');
     await waitFor(() => view().getState().lens === 'domains');
@@ -191,11 +194,11 @@ module.exports = async function run() {
     await tick();
     check('collapsing group hides its children again', !noteRow('note-phased-l06-chebyshev'));
 
-    const search = root().find('los-domain-search')[0];
+    const search = root().find('sd-notes-find')[0];
     search.value = 'Chebyshev';
     search.fire('input');
     await tick();
-    const chebOrderedIds = root().find('los-domain-note-row').map((r) => r.getAttribute('data-note-id'));
+    const chebOrderedIds = root().find('sd-note-row').map((r) => r.getAttribute('data-note-id'));
     check('N1: searching "Chebyshev" auto-reveals the title-matching L06 fragment BEFORE a user note matching only in summary metadata',
       Boolean(noteRow('note-phased-l06-chebyshev'))
       && groups().length === 1
@@ -209,63 +212,72 @@ module.exports = async function run() {
     search.value = 'Riemann';
     search.fire('input');
     await tick();
-    const riemannIds = root().find('los-domain-note-row').map((r) => r.getAttribute('data-note-id')).sort();
-    check('searching "Riemann" matches both concept-linked notes and shows Matched via Riemann integral',
+    const riemannIds = root().find('sd-note-row').map((r) => r.getAttribute('data-note-id')).sort();
+    check('searching "Riemann" matches both concept-linked notes and says they are linked to Riemann integral',
       riemannIds.join(',') === 'note-phased-an-crosswalk,note-phased-an-spine'
       && root().find('sd-notes-match-reason').length === 2
-      && root().find('sd-notes-match-reason').every((el) => el.allText() === 'Matched via Riemann integral'),
+      && root().find('sd-notes-match-reason').every((el) => el.allText() === 'Linked to Riemann integral'),
       JSON.stringify(riemannIds));
 
     search.value = 'Riemannsches';
     search.fire('input');
     await tick();
-    check('searching concept alias "Riemannsches" also finds both linked notes via Riemann integral',
-      root().find('los-domain-note-row').length === 2
-      && root().find('sd-notes-match-reason').every((el) => el.allText() === 'Matched via Riemann integral'));
+    check('searching concept alias "Riemannsches" also finds both linked notes',
+      root().find('sd-note-row').length === 2
+      && root().find('sd-notes-match-reason').every((el) => el.allText() === 'Linked to Riemann integral'));
 
-    // Clear search and test Mine quick shortcut.
+    // Clear search, then ask for his own notes only.
     search.value = '';
     search.fire('input');
     await tick();
-    root().find('sd-notes-mine-pill')[0].fire('click');
+    choice('Written by').value = 'user'; choice('Written by').fire('change');
     await tick();
-    check('Mine quick shortcut filters to user-authored working notes only',
+    check('“By you” filters to user-authored working notes only',
       view().domains.authorship === 'user'
       && Boolean(noteRow('note-phased-user-working'))
       && !noteRow('note-phased-an-crosswalk')
       && !noteRow('note-phased-an-spine'));
 
-    root().find('sd-notes-mine-pill')[0].fire('click');
+    choice('Written by').value = ''; choice('Written by').fire('change');
     await tick();
-    check('toggling Mine off restores all notes including mixed and operator drafts',
+    check('“By anyone” restores all notes including mixed and operator drafts',
       view().domains.authorship === null && Boolean(noteRow('note-phased-an-crosswalk')));
 
-    // 4. Writing-first preview: title, 1-line status, Open in Obsidian, excerpt BEFORE collapsed Details.
+    // 4. The details open under their own row: what it says, who wrote it, then where it comes from (closed).
     selectNote('note-phased-user-working').fire('click');
     await tick();
-    const preview = root().find('los-domain-inspector')[0];
-    const details = preview.find('los-domain-note-provenance')[0];
-    const previewText = preview.allText();
-    check('writing-first preview leads with title, status, Open in Obsidian, and excerpt while Details starts closed',
-      previewText.includes('Hypothesis testing — handwritten working notes')
-      && previewText.includes('My note · Synthesis · rough')
-      && previewText.includes('Eleven pages working through p-values')
-      && preview.find('los-domain-open-note')[0]?.allText() === 'Open in Obsidian'
-      && Boolean(details) && details.open === false
-      && details.allText().includes('note-phased-user-working')
-      && details.allText().includes('knowledge/notes/mathematics/note-fixture-probability.md'));
+    const panel = root().find('sd-note-details')[0];
+    const origin = panel.find('sd-note-origin')[0];
+    const words = panel.allText();
+    check('a note opens under its row with its summary, its facts and a way in, while its origin starts closed',
+      noteRow('note-phased-user-working').contains(panel)
+      && words.includes('Eleven pages working through p-values')
+      && words.includes('Written by You') && words.includes('Kind Synthesis') && words.includes('State Rough')
+      && panel.find('sd-note-open')[0]?.allText() === 'Open the note'
+      && Boolean(origin) && origin.open === false
+      && origin.allText().includes('Hypothesis testing — handwritten working notes')
+      && origin.allText().includes('note-phased-user-working')
+      && origin.allText().includes('knowledge/notes/mathematics/note-fixture-probability.md'), words.slice(0, 260));
 
-    check('selected row shows Previewing affordance without duplicate Open note; unselected row has Open note',
-      noteRow('note-phased-user-working').allText().includes('Previewing')
-      && noteRow('note-phased-user-working').find('los-domain-row-open').length === 0
-      && noteRow('note-phased-an-crosswalk').find('los-domain-row-open')[0]?.allText() === 'Open note');
-
-    preview.find('los-domain-open-note')[0].fire('click');
+    selectNote('note-phased-an-crosswalk').fire('click');
     await tick();
-    check('Open in Obsidian opens the authored markdown note via vault adapter',
-      app.workspace.opened.includes('knowledge/notes/mathematics/note-fixture-probability.md'));
+    check('each row says whether its note is open, and closing one leaves the other',
+      selectNote('note-phased-an-crosswalk').getAttribute('aria-expanded') === 'false'
+      && selectNote('note-phased-user-working').getAttribute('aria-expanded') === 'true'
+      && root().find('sd-note-details').length === 1, String(root().find('sd-note-details').length));
 
-    check('browsing, grouping, searching, and previewing Notes & shelves writes nothing to Core',
+    panel.find('sd-note-open')[0].fire('click');
+    await tick();
+    check('“Open the note” opens the authored markdown note via vault adapter',
+      app.workspace.opened.includes('knowledge/notes/mathematics/note-fixture-probability.md'));
+    const { openRecord } = plugin.nav;
+    const asked = [];
+    plugin.nav.openRecord = (record) => { asked.push(record.id); };
+    noteRow('note-phased-an-crosswalk').find('sd-notes-row-open')[0].fire('click');
+    plugin.nav.openRecord = openRecord;
+    check('the row itself opens its note', asked.join() === 'note-phased-an-crosswalk', asked.join());
+
+    check('browsing, grouping, searching, and opening notes writes nothing to Core',
       calls.envelopes.length === beforeWrites);
   } finally {
     plugin.onunload();

@@ -309,7 +309,7 @@ module.exports = async function run() {
       purposes().join() === 'lecture,intuition,theory,practice,deeper,reference', purposes().join());
     check('the count is the whole lecture, placed or not', root().findText('sd-mat-count', '9 of 9') !== null);
     check('the facts line says how the list is built',
-      root().allText().includes('9 materials for 3 stages · 3 from your course · grouped by what they are for, then type, best first'));
+      root().findText('sd-facts', '9 materials for 3 stages, the best ones first') !== null);
     const row = (title) => root().find('sd-mrow').find((node) => node.allText().includes(title));
     const tags = (title) => row(title).find('sd-tag').map((node) => node.allText());
     check('Best fit marks the strict leader of a group, and a tie at the top gets none',
@@ -317,24 +317,25 @@ module.exports = async function run() {
       && !tags('Fixture lecture deck').includes('Best fit') && root().find('sd-tag').filter((node) => node.allText() === 'Best fit').length === 1);
     check('what the plan asks you to practise is Practice, whatever its source is for',
       root().find('sd-purpose').find((node) => node.getAttribute('data-purpose') === 'practice').allText().includes('Fixture exercise B3'));
-    check('the course’s own files carry the Course mark',
-      ['Fixture lecture deck', 'Fixture exercise sheet 4', 'Older fixture deck'].every((title) => tags(title).includes('Course'))
-      && !tags('ISLP fixture intuition').includes('Course'));
+    const part = (title, cls) => row(title).find(cls)[0]?.allText();
+    check('a course file says what it is; a material without a reason says where it comes from',
+      part('Fixture lecture deck', 'sd-mrow-kind') === 'Slides' && part('Older fixture deck', 'sd-mrow-kind') === 'Older version'
+      && part('Fixture unranked reading', 'sd-mrow-says') === 'Fixture Introduction to Statistical Learning with Python');
     check('a route no stage uses is still here, in its purpose',
       row('Fixture deep-dive video') !== undefined
       && root().find('sd-purpose').find((node) => node.getAttribute('data-purpose') === 'deeper').allText().includes('Fixture deep-dive video'));
-    check('each row says where it is used, in words for a screen reader',
-      row('Fixture exercise sheet 4').find('sd-dots')[0].getAttribute('aria-label') === 'Required in stages 2–3');
-    check('the meta line reads type, origin, pages and where, without the file path',
-      row('Fixture lecture deck').find('sd-mrow-meta')[0].allText() === 'Slides · M2F · VL 04 · On this Mac',
-      row('Fixture lecture deck').find('sd-mrow-meta')[0].allText());
+    check('each row says in which stages it is used',
+      part('Fixture exercise sheet 4', 'sd-mrow-stages') === 'Stages 2–3' && part('Fixture lecture deck', 'sd-mrow-stages') === 'Stages 1–2');
+    check('the second line gives the reason, and no row shows a file path',
+      part('Fixture lecture deck', 'sd-mrow-says') === 'Fixture lecture deck: why here.'
+      && !root().find('sd-mrow').some((node) => /\.(pdf|md)\b/.test(node.allText())));
     check('the side column indexes every group with its count',
       root().find('sd-index-item').length === 6 && root().findText('sd-index-item', 'Practice').allText().includes('2'));
     const pinned = root().find('sd-mat-pinned')[0];
-    check('the pinned search and filters share a numbered header marking the recorded current stage',
+    check('the pinned search and choices share one header, which names the stage he is at',
       pinned.find('sd-mat-search-input').length === 1
-      && pinned.find('sd-mat-stage-number').map((node) => node.allText()).join() === '1,2,3'
-      && pinned.find('sd-mat-stage-number')[1].getAttribute('aria-current') === 'step');
+      && pinned.find('sd-chip-select-input').find((node) => node.getAttribute('aria-label') === 'Stage').children.map((node) => node.text).join('|')
+        === 'All stages|1. Event spaces|2. Conditional probability and Bayes (you are here)|3. Practice and self-test');
     check('the lecture’s full plan controls stay one tab away', root().findText('los-filter-tab', 'Stages') !== null);
 
     row('Fixture lecture deck').find('sd-mrow-open')[0].fire('click');
@@ -363,7 +364,7 @@ module.exports = async function run() {
     await waitFor(() => !root().find('sd-mat-note')[0].classes.has('is-empty'));
     check('a stage filter shows that stage’s materials and says so',
       root().findText('sd-mat-count', '3 of 9') !== null
-      && root().find('sd-mat-note')[0].allText().includes('Showing what stage 3 uses: 1 required, 1 that help, 1 kept for reference.'));
+      && root().find('sd-mat-note')[0].allText().includes('What stage 3 uses: 1 required, 1 that helps, 1 kept for reference.'), root().find('sd-mat-note')[0].allText());
     row('ISLP fixture intuition').find('sd-mrow-expand')[0].fire('click');
     await waitFor(() => root().find('sd-mrow-details').some((node) => node.allText().includes('ISLP fixture intuition: the full rationale.')));
     check('against one stage, the opened row can rate that placement',
@@ -483,19 +484,19 @@ module.exports = async function run() {
     await plugin.nav.openUnit('unit-fixture-sad-l04');
     const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
     const root = () => view.contentEl;
-    root().findText('los-btn', 'Continue stage').fire('click');
+    root().find('sd-stop-start')[0].find('los-btn--cta')[0].fire('click');
     await waitFor(() => root().find('sd-start-card').length === 1);
     const card = root().find('sd-start-card')[0];
     const hint = card.find('los-page-hint')[0];
-    check('the open names where it goes: the default PDF app, not Obsidian',
-      card.findText('los-btn', 'Open PDF in default app') !== null, card.allText());
+    check('the card names where the file opens: his PDF app, not Obsidian',
+      card.findText('los-btn', 'Open PDF') !== null && card.allText().includes('In your PDF app'), card.allText());
     check('the page stays beside it, not in a toast that disappears',
       hint?.allText().includes('In your PDF app, go to physical page 39.')
       && hint.getAttribute('role') === 'note', hint?.allText());
     hint.findText('los-btn', 'Copy page 39').fire('click');
     check('the page number can be copied for the viewer’s Go to page field',
       copied.join() === '39' && hint.findText('los-btn', 'Copy page 39').getAttribute('aria-label') === 'Copy page number 39');
-    card.findText('los-btn', 'Open PDF in default app').fire('click');
+    card.findText('los-btn', 'Open PDF').fire('click');
     check('Open still hands the record to the one opener', opened.length === 1);
     plugin.onunload();
   }
@@ -645,14 +646,14 @@ module.exports = async function run() {
     const folds = root().find('sd-stop-materials');
     const parts = (node) => node.find('sd-stage-part').map((part) => part.allText()).join(', ');
     check('each stage on the plan counts its materials once, triage first',
-      folds[1].find('sd-stop-summary')[0].allText() === 'Materials for this stage · 7'
-      && parts(folds[1]) === 'Required · 4, Helps · 2'
-      && folds[1].find('sd-kept-copy')[0].allText() === 'Kept for reference · 1 — Fixture exercise B3', parts(folds[1]));
+      folds[1].find('sd-stop-summary')[0].allText().trim() === '7 materials'
+      && parts(folds[1]) === 'Required, Helps'
+      && folds[1].find('sd-kept-copy')[0].allText() === 'Kept for reference Fixture exercise B3', `${folds[1].find('sd-stop-summary')[0].allText()} / ${folds[1].find('sd-kept-copy')[0].allText()}`);
     check('a stage’s list uses the one Material row, two lines and no stage dots',
       folds.every((node) => node.find('sd-mrow').length > 0 && node.find('sd-dots').length === 0 && node.find('sd-material-row').length === 0));
     const before = calls.envelopes.length;
 
-    root().findText('los-btn', 'Continue stage').fire('click');
+    root().find('sd-stop-start')[0].find('los-btn--cta')[0].fire('click');
     await waitFor(() => root().find('sd-book-spread').length === 1);
     root().find('sd-strip-tab')[1].fire('click');
     await waitFor(() => root().find('sd-page-left')[0]?.allText().includes('If you get stuck'));
@@ -663,19 +664,19 @@ module.exports = async function run() {
       return left().find('sd-mrow-title').filter((node) => !kept.has(node)).map((node) => node.allText());
     };
     check('the session puts what the stage requires first, then what helps',
-      left().allText().includes('Also required') && left().allText().includes('3 more this stage asks for')
-      && left().allText().includes('2 that help, by what they are for'));
+      left().allText().indexOf('Also required') > -1
+      && left().allText().indexOf('Also required') < left().allText().indexOf('If you get stuck'), left().allText());
     const tabs = () => left().find('los-filter-tab').map((node) => `${node.allText()}${node.classes.has('is-active') ? '*' : ''}`);
     check('If you get stuck is split by what each material is for, in study order',
-      tabs().join() === 'Intuition · 1*,Going deeper · 1', tabs().join());
+      tabs().join() === 'Intuition*,Going deeper', tabs().join());
     check('the first purpose shows its materials and hides the others',
       titles().includes('ISLP fixture intuition') && !titles().includes('Fixture deep-dive video'));
-    left().findText('los-filter-tab', 'Going deeper · 1').fire('click');
-    await waitFor(() => tabs().join() === 'Intuition · 1,Going deeper · 1*');
+    left().findText('los-filter-tab', 'Going deeper').fire('click');
+    await waitFor(() => tabs().join() === 'Intuition,Going deeper*');
     check('another tab shows its own materials, and the choice holds',
       titles().includes('Fixture deep-dive video') && !titles().includes('ISLP fixture intuition'));
     check('what the stage keeps for reference waits in one folded line',
-      left().find('sd-kept-copy')[0].allText() === 'Kept for reference · 1 — Fixture exercise B3');
+      left().find('sd-kept-copy')[0].allText() === 'Kept for reference Fixture exercise B3');
     check('session rows are compact: no stage dots', left().find('sd-dots').length === 0);
     const deep = left().find('sd-mrow').find((node) => node.allText().includes('Fixture deep-dive video'));
     deep.find('sd-mrow-expand')[0].fire('click');
