@@ -9,6 +9,7 @@
  * A screen receives the view it draws into, so it reaches the same store,
  * navigator and gateway as the classic renderer. It adds no write path.
  */
+import type { AbilityRouteState } from '../features/abilities/ports';
 import type { AtlasHost } from '../features/atlas/ports';
 import type { HomeElsewhereHost } from '../features/home/ports';
 import type {
@@ -91,6 +92,34 @@ export interface CaptureScreenHost extends DesignView {
   renderCaptureForms(root: HTMLElement): void;
 }
 
+/** Review keeps its list, its open item and its one write; a design draws the page around them. */
+export interface ReviewScreenHost extends DesignView {
+  readonly plugin: Pick<AppSurface, 'router' | 'store'>;
+  renderSummary(root: HTMLElement): void;
+  renderQueue(root: HTMLElement): void;
+}
+
+export type DiagnosticsTab = 'health' | 'operations' | 'legacy';
+
+/** Diagnostics keeps every reading and repair; a design draws the page and its tabs. */
+export interface DiagnosticsScreenHost extends DesignView {
+  readonly plugin: Pick<AppSurface, 'router' | 'store'>;
+  readonly screen: DiagnosticsTab;
+  selectScreen(screen: DiagnosticsTab): void;
+  renderScreen(root: HTMLElement): void;
+}
+
+/** The ability map keeps its drawing, camera and detail; a design draws the page around them. */
+export interface AbilitiesScreenHost extends DesignView {
+  readonly plugin: Pick<AppSurface, 'abilityHorizon' | 'router' | 'store'> & {
+    readonly nav: Pick<AppNavigator, 'openAbilities' | 'openAtlas'>;
+  };
+  readonly state: AbilityRouteState;
+  go(target: Partial<AbilityRouteState>): void;
+  renderStamp(root: HTMLElement): void;
+  renderMap(root: HTMLElement): void;
+}
+
 /** `false` means "draw the classic screen for this state"; anything else means handled. */
 type Screen<Host> = (host: Host) => boolean | void;
 
@@ -105,4 +134,7 @@ export interface DesignScreens {
   readonly garden?: Screen<GardenScreenHost>;
   readonly capture?: Screen<CaptureScreenHost>;
   readonly atlas?: Screen<AtlasScreenHost>;
+  readonly abilities?: Screen<AbilitiesScreenHost>;
+  readonly review?: Screen<ReviewScreenHost>;
+  readonly diagnostics?: Screen<DiagnosticsScreenHost>;
 }

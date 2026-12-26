@@ -20,8 +20,10 @@ export type AbilityPlugin = Pick<
   | 'generate'
   | 'listAbilityDrafts'
   | 'openAuthoredPath'
+  | 'router'
   | 'saveAbilityDraft'
   | 'saveAbilityDraftEdit'
+  | 'settings'
   | 'store'
 > & {
   readonly nav: Pick<

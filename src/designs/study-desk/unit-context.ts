@@ -127,7 +127,7 @@ function kitName(key: string): string {
 }
 
 /** A lecture's own reference note, exercises and mock exam: three plain rows, each saying what is in it. */
-export function renderKit(side: HTMLElement, context: UnitContext): void {
+export function renderKit(side: HTMLElement, context: Pick<UnitContext, 'unit' | 'view'>): void {
   const { store, nav } = context.view.plugin;
   const kit = readArtifacts(context.unit.record.artifacts).named.flatMap(([key, id]) => {
     const record = store.get(id);

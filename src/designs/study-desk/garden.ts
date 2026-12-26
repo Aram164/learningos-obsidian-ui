@@ -66,27 +66,19 @@ export function renderDeskGarden(view: GardenScreenHost): boolean {
         : 'Plant one above. A seed needs no module, topic, destination, or AI.',
     );
   } else {
-    const grid = main.createDiv({ cls: 'los-garden-list sd-garden-grid' });
-    for (const target of visible) {
-      view.card(grid, target);
-    }
-    const nextSlot = grid.createDiv({ cls: 'sd-garden-placeholder', attr: { 'aria-hidden': 'true' } });
-    nextSlot.createDiv({ cls: 'sd-eyebrow', text: 'Room for the next one' });
-    nextSlot.createEl('p', { cls: 'sd-note', text: 'Add a seed above whenever an idea keeps returning.' });
+    const list = main.createDiv({ cls: 'los-garden-list sd-garden-list' });
+    for (const target of visible) view.card(list, target);
   }
 
-  // Right sidebar (Figma F2): How an idea grows, Not the inbox, collapsed Garden tools.
   const how = sideGroup(side, 'How an idea grows');
-  for (const [step, title, detail] of [
-    ['1', 'Growing', 'Stays quiet here while you keep noticing links and examples.'],
-    ['2', 'Review due', 'Surfaces in Review when it is time to decide what it wants to become.'],
-    ['3', 'Harvest candidate', 'Ready to grow into a note, concept, or project when you approve it.'],
+  for (const [title, detail] of [
+    ['Growing', 'Stays quiet here while you keep noticing links and examples.'],
+    ['Review due', 'Surfaces in Review when it is time to decide what it wants to become.'],
+    ['Harvest candidate', 'Ready to grow into a note, concept, or project when you approve it.'],
   ] as const) {
     const item = how.createDiv({ cls: 'sd-garden-step' });
-    item.createSpan({ cls: 'sd-garden-step-num', text: step });
-    const copy = item.createDiv({ cls: 'sd-row-copy' });
-    copy.createEl('strong', { text: title });
-    copy.createDiv({ cls: 'sd-row-facts', text: detail });
+    item.createDiv({ cls: 'sd-garden-step-name', text: title });
+    item.createDiv({ cls: 'sd-row-facts', text: detail });
   }
 
   const inbox = sideGroup(side, 'Not the inbox');

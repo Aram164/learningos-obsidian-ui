@@ -63,6 +63,12 @@ export function renderAbilityMap(root: HTMLElement, host: AbilityHost): void {
     return;
   }
 
+  renderAbilityBody(root, host);
+}
+
+/** The map without its page. `framed`: a design has drawn the head, the title and the Atlas switch. */
+export function renderAbilityBody(root: HTMLElement, host: AbilityHost, framed = false): void {
+  const { plugin } = host;
   const horizon = plugin.abilityHorizon;
   horizon.ensure();
   const brief = horizon.current();
@@ -73,7 +79,7 @@ export function renderAbilityMap(root: HTMLElement, host: AbilityHost): void {
     ? host.state.ability
     : null;
 
-  renderTopBar(root, host, plane, selected);
+  if (!framed) renderTopBar(root, host, plane, selected);
 
   if (brief && plane && host.state.ability && !selected && host.state.detail) {
     const requested = host.state.ability;
@@ -101,13 +107,16 @@ export function renderAbilityMap(root: HTMLElement, host: AbilityHost): void {
     return;
   }
 
-  const title = root.createDiv({ cls: 'los-ability-title' });
-  title.createEl('h1', { text: 'Atlas' });
-  title.createEl('p', {
-    text: selected
-      ? 'The selected ability and its immediate preparation neighbours are highlighted.'
-      : 'Select an ability to highlight its immediate neighbours. Details and complete routes open on request.',
-  });
+  if (!framed) {
+    const title = root.createDiv({ cls: 'los-ability-title' });
+    title.createEl('h1', { text: 'Atlas' });
+    title.createEl('p', {
+      text: selected
+        ? 'The selected ability and its immediate preparation neighbours are highlighted.'
+        : 'Select an ability to highlight its immediate neighbours. Details and complete routes open on request.',
+    });
+    renderAtlasVariants(root, host.plugin.nav, 'abilities');
+  }
 
   renderToolbar(root, host, plane);
 
@@ -175,7 +184,7 @@ function renderTopBar(
  * The context stamp (Figma 5:38): when this map was read, from which records,
  * and whether those records have moved on since the projection was built.
  */
-function renderStamp(parent: HTMLElement, host: AbilityHost): void {
+export function renderStamp(parent: HTMLElement, host: AbilityHost): void {
   const horizon = host.plugin.abilityHorizon;
   const stamp = parent.createDiv({ cls: 'los-context-stamp', attr: { role: 'status' } });
   const dot = stamp.createSpan({ cls: 'los-context-dot', attr: { 'aria-hidden': 'true' } });
@@ -204,7 +213,6 @@ function renderStamp(parent: HTMLElement, host: AbilityHost): void {
 }
 
 function renderToolbar(root: HTMLElement, host: AbilityHost, plane: AbilityPlane | null): void {
-  renderAtlasVariants(root, host.plugin.nav, 'abilities');
   const bar = root.createDiv({ cls: 'los-ability-toolbar' });
   const left = bar.createDiv({ cls: 'los-ability-toolbar-left' });
   const switcher = filterTabs<AbilityLayoutV1>(

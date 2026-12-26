@@ -207,21 +207,15 @@ export function render(
         unit.componentId
         ?? undefined;
 
+      const words = missingMapWords(owed, hasMaterialOverview);
+
       empty(
         missing,
-        owed
-          ? 'This unit has no ordered study map'
-          : 'No personal path selected',
-        owed
-          ? (hasMaterialOverview
-            ? 'The material menu above says what may be used. A map says in what order and against what proof, and it is what makes progress trackable. AI may propose one; the core imports it only after review.'
-            : 'No material is mapped to this unit yet, so there is nothing to order here. The module’s own sources are listed on its Resources tab. AI may propose a scoped map; the core imports it only after review.')
-          : 'This unit is complete, archived, or belongs to a module you are no longer studying. Create a path only if you want progress tracking anyway.',
-        owed ? 'Create map with AI' : 'Build optional path with AI',
+        words.title,
+        words.text,
+        words.action,
         () => view.plugin.askAiScoped(
-          owed
-            ? 'Propose one study-map JSON document for this unit, ordered over the materials in its overview. Do not replace or summarize the overview, and do not write files; include exact source actions and done-when criteria.'
-            : 'Propose an optional personal study-map JSON document using only materials I choose from this unit material overview. Do not replace or summarize the overview, and do not write files; include exact source actions and done-when criteria.',
+          words.request,
           {
             moduleId: unit.moduleId,
             projectId,
@@ -344,7 +338,7 @@ export function render(
  * and refuses it whole. The SOP's coverage audit is unchanged and still
  * happens before this point.
  */
-function openMapImport(
+export function openMapImport(
   view: UnitShellHost,
   parent: HTMLElement,
   unit: UnitRecordView,
@@ -472,6 +466,34 @@ export function sittingStudyMap(
   const studyMap: StudyMapView = temporary ? { ...durable,
     stages: temporary.stages.map(s => durable.stages.find(stage => stage.id === s.id)!) } : durable;
   return { studyMap, temporary };
+}
+
+/**
+ * What a unit without an ordered map says, and what the agent is asked for.
+ * The producer decides whether a map is owed (OPERATOR.md rule 6); this only words it.
+ */
+export function missingMapWords(owed: boolean, hasMaterials: boolean): {
+  readonly title: string;
+  readonly text: string;
+  readonly action: string;
+  readonly request: string;
+} {
+  if (!owed) {
+    return {
+      title: 'No personal path selected',
+      text: 'This unit is complete, archived, or belongs to a module you are no longer studying. Create a path only if you want progress tracking anyway.',
+      action: 'Build optional path with AI',
+      request: 'Propose an optional personal study-map JSON document using only materials I choose from this unit material overview. Do not replace or summarize the overview, and do not write files; include exact source actions and done-when criteria.',
+    };
+  }
+  return {
+    title: 'This unit has no ordered study map',
+    text: hasMaterials
+      ? 'The material menu above says what may be used. A map says in what order and against what proof, and it is what makes progress trackable. AI may propose one; the core imports it only after review.'
+      : 'No material is mapped to this unit yet, so there is nothing to order here. The module’s own sources are listed on its Resources tab. AI may propose a scoped map; the core imports it only after review.',
+    action: 'Create map with AI',
+    request: 'Propose one study-map JSON document for this unit, ordered over the materials in its overview. Do not replace or summarize the overview, and do not write files; include exact source actions and done-when criteria.',
+  };
 }
 
 /** The stage on screen: the view's choice if it still exists, else the map's current one. */

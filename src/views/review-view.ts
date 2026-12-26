@@ -14,6 +14,9 @@ import {
   section,
 } from '../components';
 import { enableButtonGroupKeyboardNavigation } from '../accessibility/button-group';
+import { drawDesignScreen } from '../designs/registry';
+import type { DiagnosticsTab } from '../designs/screens';
+import { recordsDate } from '../features/abilities/labels';
 import { buildReviewQueue } from '../features/review/queue';
 import { renderReviewEntry } from '../features/review/detail';
 import type { ReviewHost, ReviewPlugin } from '../features/review/ports';
@@ -67,11 +70,20 @@ type DiagnosticsPlugin = Pick<
   | 'recheckRestoredEvidence'
   | 'resolvePython'
   | 'retryRecoveredWrite'
+  | 'router'
   | 'runtimeBuildIdentity'
+  | 'settings'
   | 'store'
   | 'uiVersion'
   | 'vaultIdentity'
 >;
+
+/** "26 Dec, 02:23" for a reader; the exact stamp stays with the technical facts. */
+function stampWords(stamp: string): string {
+  const time = stamp.match(/T(\d{2}:\d{2})/)?.[1];
+  const day = recordsDate(stamp);
+  return day ? [day, time].filter(Boolean).join(', ') : stamp;
+}
 
 /** How each health status reads to a learner (UI audit DIA-01). */
 const HEALTH_STATUS_LABEL: Readonly<Record<string, string>> = {
@@ -171,14 +183,7 @@ export class ReviewView extends ItemView implements ReviewHost {
       return;
     }
 
-    const horizon = this.plugin.abilityHorizon;
-    horizon.ensure();
-    const brief = horizon.current();
-    const entries = buildReviewQueue({
-      items: this.plugin.store.reviewItems(),
-      drafts: this.plugin.listAbilityDrafts(),
-      horizon: brief,
-    });
+    if (drawDesignScreen(this.plugin, 'review', this)) return;
 
     pageHeader(
       root,
@@ -186,7 +191,28 @@ export class ReviewView extends ItemView implements ReviewHost {
       'Review',
       'Select one item to see its claim, evidence and effect.',
     );
+    this.renderSummary(root);
+    this.renderQueue(root);
+  }
 
+  /** What waits for a decision now, and the ability records it was read beside. */
+  private waiting() {
+    const horizon = this.plugin.abilityHorizon;
+    horizon.ensure();
+    const brief = horizon.current();
+    return {
+      brief,
+      entries: buildReviewQueue({
+        items: this.plugin.store.reviewItems(),
+        drafts: this.plugin.listAbilityDrafts(),
+        horizon: brief,
+      }),
+    };
+  }
+
+  /** How much waits, and what Core says about recorded work. */
+  renderSummary(root: HTMLElement): void {
+    const { brief, entries } = this.waiting();
     const summary = root.createDiv({
       cls: 'los-review-summary',
       attr: { role: 'status' },
@@ -203,11 +229,15 @@ export class ReviewView extends ItemView implements ReviewHost {
         ? (brief.abilities.some((row) => row.evidence.length)
           ? `${brief.abilities.filter((row) => row.evidence.length).length} ${brief.abilities.filter((row) => row.evidence.length).length === 1 ? 'ability has' : 'abilities have'} recorded work`
           : 'No learner attempt recorded')
-        : horizon.error
+        : this.plugin.abilityHorizon.error
           ? 'Ability records unavailable'
           : 'Reading ability records…',
     });
+  }
 
+  /** The list of waiting items beside the open one. */
+  renderQueue(root: HTMLElement): void {
+    const { entries } = this.waiting();
     if (!entries.length) {
       empty(
         root,
@@ -277,9 +307,9 @@ const OPERATIONS_FILTERS: ReadonlyArray<readonly [OperationsFilter, string]> = [
 ];
 
 export class DiagnosticsView extends ItemView {
-  private readonly plugin: DiagnosticsPlugin;
+  readonly plugin: DiagnosticsPlugin;
   private report = '';
-  private screen: 'health' | 'operations' | 'legacy' = 'health';
+  screen: DiagnosticsTab = 'health';
   private health: HealthReportV1 | null = null;
   private healthLoading = false;
   private healthError = '';
@@ -638,7 +668,7 @@ export class DiagnosticsView extends ItemView {
     };
   }
 
-  private selectScreen(screen: 'health' | 'operations' | 'legacy'): void {
+  selectScreen(screen: DiagnosticsTab): void {
     this.screen = screen;
     this.render();
     if (screen === 'legacy' && !this.legacyLoaded) void this.loadLegacy();
@@ -686,13 +716,21 @@ export class DiagnosticsView extends ItemView {
     root.empty();
     manifestFreshness(root, this.plugin.store);
     root.addClass('los-root', 'los-diagnostics-view');
+    const { generated, build, identityMatches } = this.identity();
+    this.setIdentityAttributes(root, generated, build, identityMatches);
+    if (drawDesignScreen(this.plugin, 'diagnostics', this)) return;
+
     pageHeader(root, 'More', 'Diagnostics');
     const tabs = root.createDiv({ cls: 'los-subtabs', attr: { 'aria-label': 'Diagnostics sections' } });
     for (const [key, label] of [['health', 'Health'], ['operations', 'Operations'], ['legacy', 'Legacy Archive']] as const) {
       const tab = button(tabs, label, () => this.selectScreen(key), key === this.screen ? 'info' : 'quiet');
       tab.setAttr('aria-pressed', key === this.screen ? 'true' : 'false');
     }
+    this.renderScreen(root);
+  }
 
+  /** Which Core and which UI build this is, and whether the running code is the installed one. */
+  private identity() {
     const generated: DiagnosticsGenerated =
       this.plugin.store.data?._generated ?? {};
     const build = this.buildInfo();
@@ -705,8 +743,12 @@ export class DiagnosticsView extends ItemView {
     const identityMatches = runtime.fingerprint !== 'unavailable'
       && runtime.fingerprint === build.source_fingerprint
       && runtime.contractVersion === build.manifest_contract_version;
-    this.setIdentityAttributes(root, generated, build, identityMatches);
+    return { generated, build, runtime, identityMatches };
+  }
 
+  /** The open tab: its readings and its repairs. */
+  renderScreen(root: HTMLElement): void {
+    const { generated, build, runtime, identityMatches } = this.identity();
     if (this.screen === 'legacy') {
       this.renderLegacy(root);
       return;
@@ -735,18 +777,18 @@ export class DiagnosticsView extends ItemView {
     if (generated.generated_at) {
       pagesCopy.createDiv({
         cls: 'los-micro',
-        text: `Last built ${generated.generated_at}`,
+        text: `Last built ${stampWords(generated.generated_at)}`,
       });
     }
     const pagesActions = pagesCard.createDiv({ cls: 'los-actions' });
-    button(pagesActions, 'Refresh pages', () => this.plugin.generate(), 'cta');
+    button(pagesActions, 'Refresh pages', () => this.plugin.generate(), 'quiet');
 
     const actions = root.createDiv({ cls: 'los-actions los-diagnostic-actions' });
     const refresh = button(actions, 'Refresh health', () => void this.loadHealth(), 'quiet');
     refresh.disabled = this.healthLoading;
 
     if (this.health) {
-      const checks = section(root, 'Health checks', `Generated ${this.health.generated_at}`);
+      const checks = section(root, 'Health checks', `Checked ${stampWords(this.health.generated_at)}`);
       for (const check of this.health.checks) {
         const row = checks.createDiv({ cls: 'los-health-check' });
         const heading = row.createDiv({ cls: 'los-health-check-head' });

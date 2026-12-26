@@ -29,7 +29,9 @@ export type ReviewPlugin = Pick<
   | 'listMaterialFolder'
   | 'isMaterialFolder'
   | 'saveAbilityDraft'
+  | 'router'
   | 'saveAbilityDraftEdit'
+  | 'settings'
   | 'store'
 > & {
   readonly nav: Pick<

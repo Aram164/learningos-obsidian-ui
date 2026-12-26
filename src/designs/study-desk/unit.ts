@@ -14,6 +14,7 @@ import { chevron, deskHead, deskHeading, deskPage, deskRow, deskTabs, moduleName
 import { renderSession } from './session';
 import { openStage, renderKit, showMode, unitCrumbs, type UnitContext } from './unit-context';
 import { unitMode } from './unit-mode';
+import { renderUnplannedUnit } from './unit-unplanned';
 
 type LecturePage = 'plan' | 'materials' | 'notes';
 
@@ -22,12 +23,12 @@ export function renderDeskUnit(view: UnitScreenHost): boolean {
   const projectedUnit = view.unitId ? view.plugin.store.get(view.unitId) : null;
   const unit = readUnitRecord(projectedUnit, view.unitId);
   const projectedMap = unit ? view.plugin.store.mapForUnit(unit.id) : null;
-  // No plan or no stages: the classic screen is the one that explains the obligation.
-  if (!unit || !projectedMap) return false;
+  if (!unit) return false;
+  if (!projectedMap) return renderUnplannedUnit(view, unit, false);
   const durable = readStudyMap(projectedMap);
   const { studyMap, temporary } = sittingStudyMap(view, unit.id, durable);
   const first = studyMap.stages[0];
-  if (!first) return false;
+  if (!first) return renderUnplannedUnit(view, unit, true);
   const stage = selectedStage(view, unit.id, studyMap, first, Boolean(temporary));
   const options = stageMaterialOptions(view, unit);
   let materials: readonly LectureMaterial[] | null = null;

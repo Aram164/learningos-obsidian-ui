@@ -2,7 +2,9 @@ import { withRenderFocus } from '../accessibility/render-focus';
 import { ItemView, type WorkspaceLeaf } from 'obsidian';
 import { VIEW_ABILITIES } from '../constants';
 import { asAbilityLayout } from '../contracts/route-v1';
-import { renderAbilityMap } from '../features/abilities/plane';
+import { manifestFreshness } from '../components';
+import { drawDesignScreen } from '../designs/registry';
+import { renderAbilityBody, renderAbilityMap, renderStamp } from '../features/abilities/plane';
 import type {
   AbilityHost,
   AbilityPlugin,
@@ -103,6 +105,16 @@ export class AbilitiesView extends ItemView implements AbilityHost {
   }
 
   private renderContent(): void {
-    renderAbilityMap(this.contentEl, this);
+    const root = this.contentEl;
+    root.empty();
+    manifestFreshness(root, this.plugin.store);
+    root.addClass('los-root', 'los-ability-view');
+    if (!drawDesignScreen(this.plugin, 'abilities', this)) renderAbilityMap(root, this);
   }
+
+  /** When the map was read, and from which records. */
+  renderStamp(root: HTMLElement): void { renderStamp(root, this); }
+
+  /** The map, its search and its detail, for a design that has drawn the page around them. */
+  renderMap(root: HTMLElement): void { renderAbilityBody(root, this, true); }
 }

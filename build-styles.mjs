@@ -49,10 +49,10 @@ export const STYLESHEET_MODULES = [
   '28-review-split.css',
   '29-material-compare.css',
   '30-domain-atlas.css',
-  '39-design-old.css',
   '40-design-study-desk.css',
   '41-design-study-desk-course.css',
   '42-design-study-desk-library-atlas.css',
+  '43-design-study-desk-pages.css',
 ];
 
 /*

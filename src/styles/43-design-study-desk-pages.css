@@ -1,0 +1,185 @@
+/* Study Desk, the quieter pages: Garden, Capture, Review, Diagnostics,
+ * Abilities, the search window and the dialogs. They keep the markup of their
+ * features. This file takes away the boxes, the capitals and the rose labels, and
+ * gives them the page's own lines. */
+body.los-ui-study-desk {
+  .sd-page .los-section { margin: 0; max-width: none; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+
+  /* ── Writing something down: Garden and Capture ── */
+  .los-root :is(.los-garden-seed-editor, .los-capture-editor) {
+    min-height: 96px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    font-family: var(--sd-serif);
+    font-size: 16px;
+    line-height: 25px;
+    resize: vertical;
+  }
+  .sd-garden .los-garden-seed-composer { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  /* The empty field asks its own question. */
+  .sd-garden .los-garden-seed-composer > :is(h2, p) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sd-garden .los-garden-composer-actions { display: flex; align-items: center; gap: 10px; margin: 0; }
+  .sd-garden input.los-garden-seed-title:not([type="checkbox"]):not([type="radio"]) { flex: 0 1 280px; width: auto; }
+  .sd-garden .sd-garden-layout > .sd-plan-main { gap: 34px; }
+  .sd-garden .sd-section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 20px; padding-inline: var(--sd-inset); }
+  .sd-garden .sd-garden-list { display: flex; flex-direction: column; gap: 26px; margin-block-start: -18px; }
+  .sd-garden .los-garden-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0; padding: 0 var(--sd-inset); border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-garden .los-garden-card > .los-card-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 0; }
+  .sd-garden .los-garden-card h2 { margin: 0; font-family: var(--sd-serif); font-size: 18px; font-weight: 400; line-height: 24px; }
+  .sd-garden .los-garden-card .los-badge { min-height: 0; padding: 0; border: 0; background: none; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; }
+  .sd-garden .los-garden-tags { display: flex; flex-wrap: wrap; gap: 2px 10px; order: 1; margin: 0; }
+  .sd-garden .los-garden-card > .los-garden-actions { order: 2; margin: 6px 0 0; padding: 0; border: 0; }
+  .sd-garden .los-garden-details { order: 3; margin: 0; }
+  .sd-garden-step { padding: 2px 8px 8px; }
+  .sd-garden-step-name { color: var(--los-ink); }
+
+  .sd-capture-main { padding-inline: var(--sd-inset); }
+  .sd-capture-main > .los-section > h2 { margin: 0 0 22px; color: var(--los-ink-soft); font-family: var(--sd-sans); font-size: 13px; font-weight: 400; line-height: 18px; letter-spacing: 0; }
+  .sd-capture-main .los-capture-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 32px 56px; align-items: start; }
+  .sd-capture-main .los-capture-panel { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-capture-main .los-capture-panel > :is(input:not([type="file"]), textarea) { width: 100%; margin: 0; }
+  .sd-capture-main .los-capture-panel h3 { margin: 0; font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; }
+  .sd-capture-main .los-capture-panel p { margin: 0 0 4px; color: var(--los-ink-soft); font-size: 13px; line-height: 19px; }
+  .sd-capture-main .los-draft-status { min-height: 18px; color: var(--los-ink-faint); }
+  .sd-capture-main input[type="file"] { max-width: 100%; color: var(--los-ink-soft); font-size: 13px; }
+  .sd-capture-main input[type="file"]::file-selector-button { min-height: 28px; margin-inline-end: 10px; padding: 4px 14px; border: 0; border-radius: 999px; background: var(--los-control); color: var(--los-ink); font: inherit; font-weight: 500; }
+  .sd-capture-main input[type="file"]:hover::file-selector-button { background: var(--los-control-hover); }
+
+  /* ── A lecture without a study map ── */
+  .sd-unplanned > .sd-note { max-width: 62ch; }
+  .sd-unplanned > .los-actions { flex-wrap: wrap; margin: 4px 0 0; }
+
+  /* ── Review: what waits on the left, the open one beside it ── */
+  .sd-review .los-review-summary { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 0 14px; margin: 0; padding-block: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .sd-review .los-review-count { color: inherit; font-size: inherit; font-weight: 400; }
+  .sd-review .los-review-summary .los-micro { color: var(--los-ink-faint); font-size: 13px; }
+  .sd-review-main > .los-review-split { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 28px 44px; align-items: start; }
+  .sd-review-main .los-review-pane { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-review-main .los-review-list-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sd-review-main .los-review-items { display: flex; flex-direction: column; gap: 2px; }
+  .los-root .sd-review-main .los-review-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; height: auto; padding: 8px var(--sd-inset); border: 0; border-radius: 8px; background: none; box-shadow: none; text-align: start; white-space: normal; }
+  .los-root .sd-review-main .los-review-item:hover { background: var(--los-hover); }
+  .los-root .sd-review-main .los-review-item.is-selected { background: var(--los-control); }
+  .sd-review-main .los-review-item-title { color: var(--los-ink); font-size: 13px; font-weight: 500; line-height: 18px; }
+  .sd-review-main .los-review-item-context { color: var(--los-ink-soft); font-size: 13px; font-weight: 400; line-height: 18px; }
+  .sd-review-main > .los-review-queue-note { max-width: 60ch; margin: 14px 0 0; padding-inline: var(--sd-inset); color: var(--los-ink-soft); font-size: 13px; }
+  /* With items in the list, the list explains itself. */
+  .sd-review-main .los-review-pane > .los-review-queue-note { display: none; }
+  .sd-review-main .los-review-detail { display: flex; flex-direction: column; gap: 0; max-width: 62ch; padding: 4px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-review-main .los-review-eyebrow { margin: 0; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; line-height: 18px; letter-spacing: 0; text-transform: none; }
+  .sd-review-main .los-review-detail > h2 { margin: 2px 0 6px; font-family: var(--sd-serif); font-size: 26px; font-weight: 400; line-height: 32px; text-wrap: balance; }
+  .sd-review-main .los-review-lede { margin: 0; color: var(--los-ink); font-family: var(--sd-serif); font-size: 16px; line-height: 25px; }
+  .sd-review-main .los-review-rule { display: none; }
+  .sd-review-main .los-review-actions { margin: 18px 0 0; padding: 0; border: 0; }
+  .sd-review-main .los-review-part { margin: 24px 0 0; padding: 0; }
+  .sd-review-main .los-review-part > h3 { margin: 0 0 4px; color: var(--los-ink); font-family: var(--sd-sans); font-size: 13px; font-weight: 600; line-height: 18px; }
+  .sd-review-main .los-review-part > p { margin: 0; color: var(--los-ink-soft); font-size: 13px; line-height: 19px; }
+  .sd-review-main .los-review-claim { padding: 0; border: 0; border-radius: 0; background: none; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; line-height: 19px; }
+  .sd-review-main .is-claim-draft .los-review-claim, .sd-review-main .is-connection-draft .los-review-claim { color: var(--los-ink); font-family: var(--sd-serif); font-size: 16px; line-height: 25px; }
+  .sd-review-main .los-review-problems { margin: 18px 0 0; padding: 0; border: 0; background: none; color: var(--los-warning); }
+  .sd-review-main .los-review-draft-badge { align-self: flex-start; margin: 18px 0 0; padding: 0; border: 0; background: none; color: var(--los-ink-faint); }
+  .los-root .sd-review-main .los-chip { max-width: 100%; margin: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--los-ink); font-size: 13px; text-decoration: underline; text-decoration-color: var(--los-rule-strong); text-underline-offset: 3px; }
+  .los-root .sd-review-main .los-chip:hover { text-decoration-color: currentcolor; }
+  .sd-review-main .los-chip-icon { display: none; }
+
+  /* ── Diagnostics: one column of plain readings ── */
+  .sd-diagnostics-main { display: flex; flex-direction: column; gap: 30px; max-width: 760px; padding-inline: var(--sd-inset); }
+  .sd-diagnostics-main .los-diagnostic-status { display: flex; align-items: baseline; gap: 10px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-diagnostics-main .los-diagnostic-status strong { font-size: 13px; font-weight: 600; }
+  .sd-diagnostics-main .los-diagnostic-glyph { flex: none; width: 14px; color: var(--los-ink-soft); font-size: 14px; line-height: 18px; text-align: center; }
+  .sd-diagnostics-main .los-micro { color: var(--los-ink-soft); font-size: 13px; line-height: 19px; }
+  .sd-diagnostics-main .los-section { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  .sd-diagnostics-main .los-section > h2 { margin: 0; font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; }
+  .sd-diagnostics-main .los-section > p { max-width: 66ch; margin: 0; color: var(--los-ink-soft); font-size: 13px; line-height: 19px; }
+  .sd-diagnostics-main .los-section > .los-fact-list { width: 100%; }
+  .sd-diagnostics-main .los-diagnostic-pages { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 32px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-diagnostics-main .los-diagnostic-pages-copy { flex: 1 1 380px; max-width: 60ch; }
+  .sd-diagnostics-main .los-diagnostic-pages-copy > strong { display: block; margin-block-end: 6px; font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; }
+  .sd-diagnostics-main .los-actions { margin: 0; }
+  .sd-diagnostics-main .los-health-check { width: 100%; margin: 0; padding: 8px 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-diagnostics-main .los-health-check-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .sd-diagnostics-main .los-health-check-head > strong { font-size: 13px; font-weight: 500; }
+  .sd-diagnostics-main .los-badge { min-height: 0; padding: 0; border: 0; background: none; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; }
+  .sd-diagnostics-main .los-health-remedy { margin: 2px 0 0; color: var(--los-warning); font-size: 13px; line-height: 19px; }
+  .sd-diagnostics-main .los-diagnostic-report { max-width: 100%; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--los-control); overflow-x: auto; }
+
+  /* ── Abilities ── */
+  .sd-abilities .los-context-stamp { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .sd-abilities-main { display: flex; flex-direction: column; gap: 16px; }
+  .sd-abilities-main .los-ability-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 0 var(--sd-inset); border: 0; background: none; }
+  .sd-abilities-main .los-ability-toolbar-right { flex: 1 1 260px; }
+  .sd-abilities-main .los-ability-search-label { flex: 1 1 auto; }
+  .los-root .sd-abilities-main input.los-ability-search:not([type="checkbox"]):not([type="radio"]) { width: 100%; padding-inline: 14px; border-radius: 999px; box-shadow: none; }
+  .sd-abilities-main .los-ability-search-scope { display: none; }
+  .sd-abilities-main .los-ability-plane { gap: 28px; padding: 0; border: 0; border-radius: 0; background: none; }
+  .sd-abilities-main .los-ability-graph { padding: 14px 16px; border: 0; border-radius: 16px; background: var(--los-paper-2); box-shadow: var(--sd-sheet-lift); }
+  .sd-abilities-main .los-ability-plane.is-unread { padding: 0 var(--sd-inset); }
+  .sd-abilities-main .los-ability-column-head { color: var(--los-ink-soft); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .sd-abilities-main .los-ability-graph-foot { margin: 0; padding: 12px 0 0; border: 0; color: var(--los-ink-faint); }
+  .sd-abilities-main .los-ability-graph-foot .los-micro { max-width: 90ch; color: var(--los-ink-faint); font-size: 12px; line-height: 17px; }
+  .sd-abilities-main .los-ability-inspector { padding: 4px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .los-root .sd-abilities-main :is(h2, h3, div).los-ability-eyebrow { margin: 0; color: var(--los-ink-soft); font-family: var(--sd-sans); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .los-root .sd-abilities-main .los-ability-inspector-section h3 { color: var(--los-ink); font-family: var(--sd-sans); font-size: 13px; font-weight: 600; letter-spacing: 0; line-height: 18px; text-transform: none; }
+  .sd-abilities-main .los-ability-status { padding: 0; border: 0; background: none; }
+  /* The highlight is a step in light, not another colour. */
+  .los-root .sd-abilities-main .los-ability-node.is-neighbour { border-width: 1px; border-color: var(--los-rule-strong); background: var(--los-control); }
+  .los-root .sd-abilities-main .los-ability-node.is-selected { border-color: var(--los-accent); background: var(--los-control-on); }
+  .sd-abilities-main :is(.los-ability-edge, .los-ability-arrow).is-incident { stroke: var(--los-ink-soft); stroke-width: 2; }
+  .sd-abilities-main .los-ability-selection-dock { margin: 0 0 6px; padding: 2px 0 14px; border: 0; border-block-end: .5px solid var(--los-edge); border-radius: 0; background: none; }
+  .sd-abilities-main .los-ability-list { gap: 30px; border: 0; background: none; }
+  .sd-abilities-main .los-ability-list-group { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .los-root .sd-abilities-main .los-ability-list-group > h2 { margin: 0; padding: 0 var(--sd-inset); font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; letter-spacing: 0; }
+  .sd-abilities-main .los-ability-list-group > .los-micro { padding: 0 var(--sd-inset) 4px; color: var(--los-ink-soft); font-size: 13px; }
+  .sd-abilities-main .los-ability-list-rows { border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .los-root .sd-abilities-main .los-ability-list-row { padding: 8px var(--sd-inset); border: 0; border-radius: 8px; background: none; box-shadow: none; }
+  .los-root .sd-abilities-main .los-ability-list-row:hover { background: var(--los-hover); }
+  .sd-abilities-main :is(.los-ability-list-title, .los-ability-list-state) { font-weight: 500; }
+  .sd-abilities-main .los-ability-detail { gap: 30px; width: auto; max-width: 760px; padding-inline: var(--sd-inset); }
+  .sd-abilities-main :is(.los-ability-detail-head, .los-ability-detail-section) { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .los-root .sd-abilities-main .los-ability-detail-head h1 { margin: 2px 0 10px; font-family: var(--sd-serif); font-size: 34px; font-weight: 400; line-height: 40px; letter-spacing: -.005em; text-wrap: balance; }
+  .los-root .sd-abilities-main .los-ability-detail-section > h2 { margin: 0 0 2px; font-family: var(--sd-serif); font-size: 21px; font-weight: 400; line-height: 28px; letter-spacing: 0; }
+  .sd-abilities-main .los-ability-detail .los-micro { color: var(--los-ink-soft); font-size: 13px; line-height: 19px; }
+  .sd-abilities-main .los-ability-detail .los-ability-claim { margin: 6px 0; font-family: var(--sd-serif); font-size: 16px; font-weight: 400; line-height: 25px; }
+  .sd-abilities-main .los-ability-detail :is(.los-ability-route, .los-ability-evidence) { margin-block-start: 14px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .sd-abilities-main .los-ability-draft-row { border: 0; }
+  .sd-abilities-main .los-ability-scope { padding-inline: var(--sd-inset); color: var(--los-ink-soft); font-size: 13px; }
+
+  /* ── The search window ── */
+/* The colours exist inside .los-root only, so a dialog's surface is its content. */
+  .modal[class*="los-modal--"] { padding: 0; border: 0; border-radius: 16px; background: none; }
+  .modal[class*="los-modal--"] > .los-root { padding: 28px 28px 24px; border-radius: 16px; background: var(--los-surface-raised); box-shadow: var(--los-shadow-window); }
+  .modal.los-modal--global-search { width: min(660px, calc(100vw - 48px)); max-height: min(680px, calc(100vh - 120px)); overflow: hidden; }
+  .modal.los-modal--global-search > .los-root.los-global-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr) auto; max-height: inherit; padding: 0; overflow: hidden; }
+  .los-global-search > .los-search-header { display: contents; }
+  .los-global-search > .los-search-header > div { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .los-global-search > .los-search-header > .los-btn { grid-area: 1 / 2; align-self: center; margin-inline-end: 14px; padding-inline: 12px; background: none; box-shadow: none; color: var(--los-ink-soft); font-weight: 400; }
+  .los-global-search > .los-search-header > .los-btn:hover { background: var(--los-hover); color: var(--los-ink); }
+  .los-root.los-global-search > input.los-global-search-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) { grid-area: 1 / 1; width: 100%; height: 56px; margin: 0; padding: 0 20px; border-radius: 0; background: none; box-shadow: none; font-size: 17px; line-height: 24px; }
+  .los-root.los-global-search > input.los-global-search-input:focus-visible { outline: none; }
+  .los-global-search > .los-search-tabs { grid-area: 2 / 1 / 3 / 3; justify-self: stretch; display: flex; width: auto; max-width: none; flex-wrap: wrap; justify-content: flex-start; gap: 2px; margin: 0; padding: 0 12px 10px; border: 0; border-block-end: .5px solid var(--los-edge); border-radius: 0; background: none; }
+  .los-root .los-global-search .los-search-tab, .los-root.los-global-search .los-search-tab { min-height: 26px; padding: 3px 11px; border: 0; border-radius: 999px; background: none; box-shadow: none; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; text-decoration: none; }
+  .los-root.los-global-search .los-search-tab:hover { color: var(--los-ink); }
+  .los-root.los-global-search .los-search-tab.is-active { background: var(--los-control-on); color: var(--los-ink); font-weight: 500; }
+  .los-global-search > .los-search-results { grid-area: 3 / 1 / 4 / 3; max-height: none; margin: 0; padding: 8px; overflow-y: auto; }
+  .los-global-search .los-search-summary { display: block; margin: 0; padding: 6px 12px 2px; color: var(--los-ink-faint); font-size: 13px; }
+  .los-global-search .los-search-summary > .los-micro { display: none; }
+  .los-global-search .los-search-result-list { display: flex; flex-direction: column; gap: 0; border: 0; background: none; }
+  .los-global-search .los-search-group-head { display: flex; justify-content: space-between; margin: 0; padding: 14px 12px 5px; border: 0; background: none; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .los-global-search .los-search-group-count { color: var(--los-ink-faint); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .los-root.los-global-search .los-search-result { display: block; width: 100%; height: auto; min-height: 0; padding: 7px 12px; border: 0; border-radius: 8px; background: none; box-shadow: none; text-align: start; }
+  .los-root.los-global-search .los-search-result:is(:hover, .is-focused) { background: var(--los-control); }
+  .los-global-search .los-search-result strong { display: block; color: var(--los-ink); font-size: 13px; font-weight: 500; line-height: 18px; }
+  .los-global-search .los-search-result-meta { color: var(--los-ink-soft); font-size: 13px; line-height: 18px; }
+  .los-global-search .los-search-alias { margin-inline-start: 10px; color: var(--los-ink-faint); }
+  .los-global-search .los-search-open { display: none; }
+  .los-global-search .los-search-more { padding: 10px 12px; color: var(--los-ink-faint); font-size: 13px; }
+  .los-global-search > .los-search-atlas { grid-area: 4 / 1 / 5 / 3; margin: 0; padding: 8px 12px 10px; border: 0; border-block-start: .5px solid var(--los-edge); }
+  .los-global-search > .los-search-atlas > :is(.los-search-elsewhere-head, p) { display: none; }
+  .los-global-search > .los-search-atlas > .los-actions { display: flex; flex-wrap: wrap; gap: 2px; margin: 0; }
+  .los-root.los-global-search > .los-search-atlas .los-btn { min-height: 26px; padding: 3px 11px; border-radius: 999px; background: none; box-shadow: none; color: var(--los-ink-soft); font-weight: 400; }
+  .los-root.los-global-search > .los-search-atlas .los-btn:hover { background: var(--los-hover); color: var(--los-ink); }
+
+  @container sd-page (max-width: 700px) {
+    .sd-review-main > .los-review-split, .sd-capture-main .los-capture-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+}
