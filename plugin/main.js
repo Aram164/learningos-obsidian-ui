@@ -72880,7 +72880,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:1a72fc65d1003569984c1113835328f659460847076f5fcbf22c0cf86dbc8d0e" : "unavailable";
+  return true ? "sha256:6368bcf7b5bbff8493ac19491bef53649a717bdb1a1441815e8369a62cea4cef" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

@@ -7250,6 +7250,12 @@ body.los-ui-study-desk {
   @container sd-page (max-width: 860px) {
     .los-root .sd-title { font-size: 32px; line-height: 38px; }
   }
+  @container sd-page (max-width: 900px) {
+    /* The nearest places are the ones to go back to. The first gives way, so no name is cut to a letter. */
+    .sd-crumbs:has(> :nth-child(5)) > :nth-child(-n + 2),
+    .sd-crumbs:has(> :nth-child(7)) > :nth-child(-n + 4) { display: none; }
+  }
+
   @container sd-page (max-width: 720px) {
     .sd-page > * { margin-inline: 12px; }
     .sd-page > .sd-toolbar { flex-wrap: wrap; gap: 6px 10px; padding: 10px 12px 8px; }
@@ -7259,9 +7265,6 @@ body.los-ui-study-desk {
     /* Two filters and a search do not fit on one line: the search keeps its own. */
     .sd-page-tools:is(:has(> :nth-child(3)), :has(> .sd-library-choices)) { flex-wrap: wrap; }
     .sd-page-tools:is(:has(> :nth-child(3)), :has(> .sd-library-choices)) > .sd-search { flex: 1 1 100%; }
-    /* The nearest places are the ones to go back to. The first gives way, so no name is cut to a letter. */
-    .sd-crumbs:has(> :nth-child(5)) > :nth-child(-n + 2),
-    .sd-crumbs:has(> :nth-child(7)) > :nth-child(-n + 4) { display: none; }
   }
 
   @container sd-page (min-width: 721px) {
