@@ -29,18 +29,37 @@ sentinel that removes the marker so regression suites exercise `src/views/*` and
 ## Screens
 
 `src/designs/screens.ts` lists what Study Desk may replace: `nav`, `home`,
-`learn`, `moduleList`, `moduleDetail`, `unit`, `atlas`. Every one is optional;
+`learn`, `moduleList`, `moduleDetail`, `unit`, `library`, `garden`, `capture`,
+`atlas`, `abilities`, `review` and `diagnostics`. Every one is optional;
 anything left out, and any screen that returns `false`, falls through to the
 shared base renderer in `src/views/`, which is how every capability stays
-reachable. Study Desk draws Home, Modules, the lecture, the open-book session,
-its materials and the Atlas; other destinations keep their feature renderer.
+reachable. Dialogs, planning sheets and the folder browser are always drawn by
+their feature; Study Desk only dresses them.
+
+Which file draws which page, all in `src/designs/study-desk/`:
+
+| Page | Files |
+|---|---|
+| Sidebar, Home | `nav.ts`, `home.ts` |
+| Modules, one module | `modules.ts`, `module-places.ts`, `module-tabs.ts` |
+| A lecture | `unit.ts` picks the tab: `lecture-road.ts` (stages), `lecture-materials.ts`, the notes; `unit-unplanned.ts` when there is no study map; `unit-context.ts` is what they share |
+| A stage, the open book | `session.ts`, `stage-materials.ts` |
+| Atlas | `atlas.ts` (start), `atlas-part.ts` (a module or a topic), `concept-map.ts` with `order-layout.ts` (learning order), `atlas-concept.ts` with `concept-hood.ts` and `concept-arrows.ts` (one concept), `atlas-abilities.ts`, `atlas-checks.ts` |
+| Notes | `atlas-notes.ts`, `note-details.ts`; names and sets come from `src/features/atlas/note-words.ts` and `note-sets.ts` |
+| Library | `library.ts` (shelves, all sources, folders), `library-lists.ts` (reading lists), `library-source.ts`, `source-row.ts` |
+| Garden, Capture, Review, Diagnostics | `garden.ts`, `capture.ts`, `review.ts`, `diagnostics.ts` |
+| Shared parts | `parts.ts` (page, bar, tabs, rows, search, pull-down, side groups), `material-row.ts`, `concept-names.ts`, `page-index.ts`, `peek.ts`, `objects.ts` (books, sheets, slides) |
 
 ## Stylesheet
 
-`src/styles/40-design-study-desk.css` is listed in `STYLESHEET_MODULES` in
-`build-styles.mjs` and consists of exactly one top-level rule,
-`body.los-ui-study-desk { … }`, using native nesting; a test enforces this so its
-rules cannot leak into another context. Colours come from `--los-*` tokens only.
+Four modules, listed in `STYLESHEET_MODULES` in `build-styles.mjs`:
+`40-design-study-desk.css` (foundation: type, depth, controls, page and bar),
+`41-design-study-desk-course.css` (Home, modules, lecture, session),
+`42-design-study-desk-library-atlas.css` (Library, Atlas, Notes) and
+`43-design-study-desk-pages.css` (the other pages and the dialogs). Each
+consists of exactly one top-level rule, `body.los-ui-study-desk { … }`, using
+native nesting; a test enforces this so its rules cannot leak into another
+context. Colours come from `--los-*` tokens only.
 `00-tokens.css` holds the default scheme and its dark counterpart under
 `.theme-dark`; `25-palettes.css` restates the default scheme in Obsidian's own
 variable names for the host frame (title bar, tabs, ribbon, status bar) while

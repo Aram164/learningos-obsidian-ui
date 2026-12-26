@@ -7257,8 +7257,11 @@ body.los-ui-study-desk {
     .sd-toolbar-actions { flex: none; }
     .sd-page .sd-side { padding-inline: 4px; }
     /* Two filters and a search do not fit on one line: the search keeps its own. */
-    .sd-page-tools:has(> :nth-child(3)) { flex-wrap: wrap; }
-    .sd-page-tools:has(> :nth-child(3)) > .sd-search { flex: 1 1 100%; }
+    .sd-page-tools:is(:has(> :nth-child(3)), :has(> .sd-library-choices)) { flex-wrap: wrap; }
+    .sd-page-tools:is(:has(> :nth-child(3)), :has(> .sd-library-choices)) > .sd-search { flex: 1 1 100%; }
+    /* The nearest places are the ones to go back to. The first gives way, so no name is cut to a letter. */
+    .sd-crumbs:has(> :nth-child(5)) > :nth-child(-n + 2),
+    .sd-crumbs:has(> :nth-child(7)) > :nth-child(-n + 4) { display: none; }
   }
 
   @container sd-page (min-width: 721px) {
@@ -8639,7 +8642,9 @@ body.los-ui-study-desk {
   .sd-folders .los-finder-row-detail { color: var(--los-ink-soft); font-size: 13px; }
   .sd-folders .los-finder-row-count { color: var(--los-ink-soft); }
   .sd-folders .los-finder-columns { border-color: var(--los-rule); border-radius: 12px; background: none; }
-  .sd-folders .los-finder-column { border-color: var(--los-rule); }
+  /* Two whole columns fit side by side, and scrolling stops at a column's edge, never inside a name. */
+  .sd-folders .los-finder-columns { scroll-snap-type: x mandatory; }
+  .sd-folders .los-finder-column { flex: 0 0 clamp(168px, 50%, 240px); border-color: var(--los-rule); scroll-snap-align: start; }
   .sd-folders .los-finder-column.is-current { background: none; }
   .sd-folders .los-finder-column-title { border: 0; background: var(--los-paper); color: var(--los-ink-soft); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
   .sd-folders .los-finder-column-row { margin-inline: 6px; width: calc(100% - 12px); padding-inline: 8px; border-radius: 8px; }
@@ -8847,9 +8852,9 @@ body.los-ui-study-desk {
 
   /* Inside a dialog: one step smaller than a page, and no box inside the sheet. */
   .modal[class*="los-modal--"] > .los-root h1 { margin: 2px 0 6px; font-family: var(--sd-serif); font-size: 26px; font-weight: 400; line-height: 32px; letter-spacing: 0; }
-  .los-session-modal .los-section { margin: 22px 0 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
-  .los-session-modal .los-section > h2 { margin: 0 0 6px; font-family: var(--sd-sans); font-size: 13px; font-weight: 600; line-height: 18px; }
-  .los-session-modal .los-section > code { display: block; padding: 0; background: none; color: var(--los-ink-soft); font-size: 12px; line-height: 19px; overflow-wrap: anywhere; }
+  .modal .los-root.los-session-modal > .los-section { width: auto; margin: 22px 0 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .modal .los-root.los-session-modal > .los-section > h2 { margin: 0 0 6px; font-family: var(--sd-sans); font-size: 13px; font-weight: 600; line-height: 18px; }
+  .modal .los-root.los-session-modal > .los-section > code { display: block; padding: 0; background: none; color: var(--los-ink-soft); font-size: 12px; line-height: 19px; overflow-wrap: anywhere; }
   .los-session-modal > input.los-search:not([type="checkbox"]) { width: 100%; margin: 22px 0 0; }
   .los-session-modal > .los-row { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; padding: 0; border: 0; color: var(--los-ink-soft); font-size: 13px; }
   .los-session-modal > .los-actions { margin: 20px 0 0; }
@@ -8857,7 +8862,12 @@ body.los-ui-study-desk {
   .modal .los-root :is(.los-unit-note-context, .los-unit-note-attachments) > .los-kicker { margin: 0 0 2px; color: var(--los-ink); font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
   .modal .los-root .los-file-input { color: var(--los-ink-soft); font-size: 13px; }
   .modal .los-root .los-file-input::file-selector-button { min-height: 28px; margin-inline-end: 10px; padding: 4px 14px; border: 0; border-radius: 999px; background: var(--los-control); color: var(--los-ink); font: inherit; font-weight: 500; }
-  .modal .los-root .los-note-editor.los-unit-note-editor { min-height: 132px; margin: 0; }
+  .modal .los-root .los-search.los-unit-note-title { width: 100%; margin: 14px 0 0; }
+  .modal .los-root .los-note-editor.los-unit-note-editor { min-height: 132px; margin: 8px 0 0; }
+  .modal .los-root .los-unit-note-attachments { margin-top: 16px; }
+  .modal .los-root .los-unit-note-attachments > .los-kicker { margin-bottom: 6px; }
+  .modal .los-root .los-unit-note-attachments > .los-micro { margin-top: 6px; }
+  .modal .los-root .los-draft-status { margin-top: 4px; }
 
   @container sd-page (max-width: 700px) {
     .sd-review-main > .los-review-split, .sd-capture-main .los-capture-grid { grid-template-columns: minmax(0, 1fr); }

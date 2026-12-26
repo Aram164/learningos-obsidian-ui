@@ -56,7 +56,36 @@ Shared base renderers in `src/views/` and `src/features/` remain the fallback
 for destinations Study Desk does not override. **Study Desk** (Figma
 `OYWzCiANiWjVWwwu5GTYrz`) is warm paper with Literata for reading, an open-book
 session and a map-first Atlas; its colour scheme is the default (principle 2).
-How the design is applied: [docs/interface-designs.md](docs/interface-designs.md).
+How the design is applied, and which file draws which page:
+[docs/interface-designs.md](docs/interface-designs.md).
+
+### How Study Desk looks (refined 2026-12-26)
+
+Where a pattern further down describes another look, this list wins.
+
+1. **Three depths, no more.** The desk, a sheet on it, a card raised from either.
+   A thing is raised because it is to be taken up: the place you are in, the
+   material to start with. No boxes inside boxes.
+2. **Colour has two jobs.** Rose marks where you are and where to start. Wine
+   fills the one main action of a page. Everything else is ink. Book cloth says
+   which field a module, shelf or textbook belongs to.
+3. **Two voices.** The serif is for titles and for what is read; the system
+   face is for controls, lists and facts. Sentence case everywhere, no spaced
+   capitals.
+4. **Facts are words.** "6 stages and 29 materials", not dots, percentages or
+   rows of pills. A count stands only where it helps to choose.
+5. **Things look like what they are.** A book, a slide, a sheet and a page are
+   small drawings by kind, never an icon on a coloured tile.
+6. **A list is rows.** The whole row opens. The name comes first, one line under
+   it says what it is; details unfold in place.
+7. **One bar on every page:** back and forward, where you are, the views of this
+   page in the middle, its actions on the right.
+8. **The side column leads.** Contents, related things, the way on. It never
+   repeats the main column.
+9. **What is missing is said** in one sentence with the way to mend it, never
+   drawn as an empty box.
+10. **A narrow window loses nothing.** Up to 720 px the side column goes below,
+    the search has its own line, and the first crumb gives way to the nearest.
 
 ## Navigation
 

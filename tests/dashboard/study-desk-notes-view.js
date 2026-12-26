@@ -1,12 +1,15 @@
 'use strict';
 
-/* Phase D (D9): Study Desk writing-first Notes & shelves — My working notes first,
- * Mine shortcut, safe explicit-ID lecture fragment grouping (never filename prefix),
- * auto-reveal on search, concept-matched search (`Matched via <Concept>`), and
- * writing-first preview with collapsed Details. */
+/* Phase D (D9), refined 2026-12-26: the Notes page. His own notes first, page notes
+ * grouped by the document they record (never by a title prefix), a search that also
+ * finds notes by their concepts, and details that open under their row. Then the
+ * three pure helpers: what a note is called, which notes form a set, and the order
+ * a map draws. */
 
 const { boot, VIEW, check, heading, waitFor, tick } = require('./support');
+const path = require('node:path');
 const { browserDom } = require('./browser-dom');
+const { createSourceModuleLoader } = require('../source-module-loader');
 
 function patchNotesFixture(manifest) {
   const baseNote = manifest.records.find((r) => r.id === 'note-fixture-probability');
@@ -282,4 +285,46 @@ module.exports = async function run() {
   } finally {
     plugin.onunload();
   }
+  helpersKeepToWhatIsRecorded();
 };
+
+function helpersKeepToWhatIsRecorded() {
+  const load = createSourceModuleLoader(path.resolve(__dirname, '../..'));
+  heading('What a note is called, and which notes form a set');
+  const { noteWords } = load('src/features/atlas/note-words.ts');
+  const { noteSets } = load('src/features/atlas/note-sets.ts');
+  const words = (title) => { const { name, under } = noteWords({ id: 'note-x', title }); return `${name} | ${under}`; };
+  check('the subject of a note comes first, its kind and place go under it',
+    words('AML L09 — Exercise Bank (Backpropagation, Training)') === 'Backpropagation, Training | Exercise bank, AML, Lecture 9'
+    && words('Algo 2 T01 — Reference: Sorting') === 'Sorting | Reference, Algo 2, Topic 1',
+    words('AML L09 — Exercise Bank (Backpropagation, Training)'));
+  check('a title without that pattern keeps its own words',
+    words('Hypothesis testing — handwritten working notes') === 'Hypothesis testing | handwritten working notes'
+    && words('Why sorting is hard').startsWith('Why sorting is hard |'));
+
+  const hit = (id, title) => ({ note: { id, title } });
+  const sets = (hits, taught = new Map()) => {
+    const { courses, rest } = noteSets(hits, taught);
+    return `${courses.map((course) => `${course.name}: ${course.sets.map((set) => `${set.name} (${[...set.parts.keys()].join(', ')})`).join('; ')}`).join(' / ')} | ${rest.map(({ note }) => note.id).join()}`;
+  };
+  check('notes with the same course and the same place form one set, under the shortest name',
+    sets([hit('a', 'Algo 2 T01 — Reference: Sorting'), hit('b', 'Algo 2 T01 — Exercise Bank: Sorting and searching')])
+      === 'Algo 2: Sorting (reference, exercises) | ',
+    sets([hit('a', 'Algo 2 T01 — Reference: Sorting'), hit('b', 'Algo 2 T01 — Exercise Bank: Sorting and searching')]));
+  check('a bare lecture number joins nothing, and one title alone is no set',
+    sets([hit('a', 'L06 — Reference: Bias'), hit('b', 'L06 — Exercise Bank: Heaps'), hit('c', 'Algo 2 T02 — Reference: Graphs')]) === ' | a,b,c');
+  check('a note its lecture names as its own is a set even alone',
+    sets([hit('a', 'Anything')], new Map([['a', { key: 'unit-1', part: 'reference', course: 'AML', number: '1', name: 'Introduction', order: 1 }]]))
+      === 'AML: Introduction (reference) | ');
+
+  heading('The order a map draws');
+  const { arrangeOrder } = load('src/designs/study-desk/order-layout.ts');
+  const arrange = (...links) => arrangeOrder(links.map(([from, to]) => ({ from, to })), (id) => id);
+  const columnOf = (group, id) => group.columns.findIndex((column) => JSON.stringify(column).includes(`"${id}"`));
+  const [large, small, ...more] = arrange(['x', 'y'], ['b', 'c'], ['a', 'b'], ['a', 'c']);
+  check('separate groups stay apart, the largest first, and every need stands before what needs it',
+    more.length === 0 && columnOf(large, 'a') === 0 && columnOf(large, 'a') < columnOf(large, 'b') && columnOf(large, 'b') < columnOf(large, 'c')
+    && columnOf(small, 'x') < columnOf(small, 'y'), JSON.stringify(large).slice(0, 300));
+  const again = arrange(['a', 'c'], ['a', 'b'], ['b', 'c'], ['x', 'y']);
+  check('the same links in another sequence give the same drawing', JSON.stringify(again) === JSON.stringify([large, small]));
+}

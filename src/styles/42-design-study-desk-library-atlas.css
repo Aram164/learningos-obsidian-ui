@@ -655,7 +655,9 @@ body.los-ui-study-desk {
   .sd-folders .los-finder-row-detail { color: var(--los-ink-soft); font-size: 13px; }
   .sd-folders .los-finder-row-count { color: var(--los-ink-soft); }
   .sd-folders .los-finder-columns { border-color: var(--los-rule); border-radius: 12px; background: none; }
-  .sd-folders .los-finder-column { border-color: var(--los-rule); }
+  /* Two whole columns fit side by side, and scrolling stops at a column's edge, never inside a name. */
+  .sd-folders .los-finder-columns { scroll-snap-type: x mandatory; }
+  .sd-folders .los-finder-column { flex: 0 0 clamp(168px, 50%, 240px); border-color: var(--los-rule); scroll-snap-align: start; }
   .sd-folders .los-finder-column.is-current { background: none; }
   .sd-folders .los-finder-column-title { border: 0; background: var(--los-paper); color: var(--los-ink-soft); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
   .sd-folders .los-finder-column-row { margin-inline: 6px; width: calc(100% - 12px); padding-inline: 8px; border-radius: 8px; }
