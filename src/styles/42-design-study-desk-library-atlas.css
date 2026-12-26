@@ -615,4 +615,68 @@ body.los-ui-study-desk {
     .sd-shelf-grid { grid-template-columns: minmax(0, 1fr); }
     .sd-library-source-row .sd-mrow-use { display: none; }
   }
+
+  /* ── Folders: the same sources as a file browser, without its own boxes ── */
+  .sd-folders { container: sd-folders / inline-size; padding-inline: var(--sd-inset); }
+  .sd-folders > .los-finder { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 36px; align-items: start; }
+  .sd-folders .los-finder > .los-finder-sidebar { grid-column: 1; grid-row: 1; margin-inline-start: calc(-1 * var(--sd-inset)); padding: 0; border: 0; border-radius: 0; background: none; }
+  .sd-folders .los-finder-main { display: flex; flex-direction: column; grid-column: 2; grid-row: 1; min-width: 0; }
+  .sd-folders .los-finder-places + .los-finder-places { margin-block-start: 22px; }
+  .sd-folders .los-finder-places-title { margin: 0 0 6px; padding: 0 var(--sd-inset); color: var(--los-ink); font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+  .sd-folders .los-finder-place { min-height: 28px; padding: 5px var(--sd-inset); border-radius: 8px; }
+  .sd-folders .los-finder-place:hover { background: var(--los-hover); }
+  .sd-folders .los-finder-place.is-active { background: var(--los-control); color: var(--los-ink); font-weight: 500; }
+  .sd-folders .los-finder-place .los-finder-place-icon { color: var(--los-ink-soft); }
+  .sd-folders .los-finder-place-icon svg { width: 15px; height: 15px; }
+  .sd-folders .los-finder-pathbar { margin-block-end: 12px; padding: 0; border: 0; }
+  .sd-folders .los-finder-pathbar:not(:has(.los-finder-path-sep)) { display: none; }
+  .sd-folders .los-finder-toolbar { gap: 8px; margin-block-end: 18px; }
+  .sd-folders .los-finder-up:disabled { display: none; }
+  .sd-folders input.los-finder-filter:not([type="checkbox"]):not([type="radio"]):not([type="file"]) { min-height: 28px; padding: 4px 14px; border: 0; border-radius: 999px; background: var(--los-control); box-shadow: none; }
+  .sd-folders input.los-finder-filter:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus { box-shadow: 0 0 0 2px var(--los-accent); }
+  .sd-folders .los-finder-layouts { padding: 2px; border: 0; border-radius: 999px; background: var(--los-control); }
+  .sd-folders .los-finder-layouts .los-btn { min-width: 0; min-height: 24px; padding: 2px 12px; border: 0; border-radius: 999px; }
+  .sd-folders .los-finder-layouts .los-btn[aria-pressed="true"] { border: 0; background: var(--los-control-hover); box-shadow: none; font-weight: 500; }
+  /* Both say again what the page's title and the panel beside the list say. */
+  .sd-folders .los-finder-note { display: none; }
+  .sd-folders .los-finder-interaction-hint { order: 9; max-width: 68ch; margin: 22px 0 0; color: var(--los-ink-faint); }
+  .sd-folders .los-finder-coverage { order: 8; margin: 22px 0 0; padding: 0; border: 0; background: none; }
+  .sd-folders .los-finder-coverage.is-attention { color: var(--los-warning); }
+  .sd-folders .los-finder-body { grid-template-columns: minmax(0, 1fr) 208px; gap: 32px; }
+  .sd-folders .los-finder-list { margin-inline: -12px; border: 0; border-radius: 0; background: none; overflow: visible; }
+  .sd-folders .los-finder-list-header { padding: 0 12px 6px; border: 0; background: none; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .sd-folders :is(.los-finder-list-header, .los-finder-row) { grid-template-columns: 18px minmax(0, 1fr) 84px auto; }
+  .sd-folders .los-finder-list-header { grid-template-columns: 18px minmax(0, 1fr) 84px 74px; }
+  .sd-folders .los-finder-row { min-height: 46px; padding: 6px 12px; border: 0; border-radius: 8px; }
+  .sd-folders .los-finder-row:hover { background: var(--los-hover); }
+  .sd-folders .los-finder-row.is-selected { background: var(--los-control); box-shadow: none; }
+  .sd-folders .los-finder-row .los-finder-row-icon { color: var(--los-ink-soft); }
+  .sd-folders .los-finder-row-title { font-weight: 500; }
+  .sd-folders .los-finder-row-detail { color: var(--los-ink-soft); font-size: 13px; }
+  .sd-folders .los-finder-row-count { color: var(--los-ink-soft); }
+  .sd-folders .los-finder-columns { border-color: var(--los-rule); border-radius: 12px; background: none; }
+  .sd-folders .los-finder-column { border-color: var(--los-rule); }
+  .sd-folders .los-finder-column.is-current { background: none; }
+  .sd-folders .los-finder-column-title { border: 0; background: var(--los-paper); color: var(--los-ink-soft); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .sd-folders .los-finder-column-row { margin-inline: 6px; width: calc(100% - 12px); padding-inline: 8px; border-radius: 8px; }
+  .sd-folders .los-finder-column-row:hover { background: var(--los-hover); }
+  .sd-folders .los-finder-column-row:is(.is-open, .is-selected) { background: var(--los-control); color: var(--los-ink); }
+  .sd-folders .los-finder-column-row.is-selected :is(.los-finder-row-icon, .los-finder-row-chevron) { color: var(--los-ink-soft); }
+  .sd-folders .los-finder-inspector { padding: 0; border: 0; border-radius: 0; background: none; }
+  .sd-folders .los-finder-inspector-icon { display: none; }
+  .sd-folders .los-finder-inspector h2 { font-size: 13px; font-weight: 600; line-height: 18px; }
+  .sd-folders .los-finder-inspector-kind { margin-block-end: 10px; color: var(--los-ink-soft); font-size: 13px; }
+  .sd-folders .los-finder-inspector p { color: var(--los-ink-soft); font-size: 13px; line-height: 19px; }
+  .sd-folders .los-finder-inspector-facts dt { color: var(--los-ink-faint); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .sd-folders .los-finder-inspector-facts dd { font-size: 13px; }
+  .sd-folders .los-finder-inspector-alias { padding: 0; background: none; color: var(--los-ink-soft); }
+  @container sd-folders (max-width: 1040px) {
+    .sd-folders :is(.los-finder-row, .los-finder-list-header) { grid-template-columns: 18px minmax(0, 1fr) auto; }
+    .sd-folders :is(.los-finder-row-kind, .los-finder-list-header) { display: none; }
+  }
+  @container sd-folders (max-width: 720px) {
+    .sd-folders > .los-finder, .sd-folders .los-finder-body { grid-template-columns: minmax(0, 1fr); }
+    .sd-folders .los-finder > .los-finder-sidebar { position: static; grid-row: 2; }
+    .sd-folders .los-finder-main { grid-column: 1; }
+  }
 }

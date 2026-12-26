@@ -55,12 +55,13 @@ function lecturesOf(view: LibraryScreenHost, source: LibraryRecordView): number 
 }
 
 export function renderDeskLibrary(view: LibraryScreenHost): boolean {
-  const { screen, resourceId } = view;
+  const { screen, resourceId, topicPackId, catalogueId } = view;
   if (screen === 'home') { renderLibraryHome(view); return true; }
   if (screen === 'folder') return renderDeskFolders(view);
   if (screen === 'group' && view.collection === 'sources' && view.groupId) return renderLibraryShelf(view, view.groupId);
   if (screen === 'source-detail' && resourceId) return renderDeskSource(view, resourceId);
-  if ((screen === 'topic-pack-detail' || screen === 'catalogue-detail') && resourceId) return renderDeskReadingList(view, resourceId);
+  if (screen === 'topic-pack-detail' && topicPackId) return renderDeskReadingList(view, topicPackId);
+  if (screen === 'catalogue-detail' && catalogueId) return renderDeskReadingList(view, catalogueId);
   return false;
 }
 
