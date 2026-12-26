@@ -490,4 +490,129 @@ body.los-ui-study-desk {
     .sd-map-pass { display: none; }
     .sd-atlas-node-card > .los-sr-only { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; clip-path: none; color: var(--los-ink-soft); font-size: 12px; line-height: 16px; white-space: normal; }
   }
+
+  /* ── Notes: a lecture's notes stand on one row, the drawn objects under their words ── */
+  .sd-notes-main { gap: 36px; }
+  .sd-notes-area { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 64px; }
+  .sd-notes-section { display: flex; flex-direction: column; }
+  .sd-notes-section > .sd-type-head { margin: 0; padding: 4px 12px 4px; font-size: 13px; line-height: 18px; }
+  .sd-notes-section .sd-more-row { margin-inline-start: 54px; }
+  .sd-notes-course { --sd-notes-columns: minmax(0, 1fr) repeat(var(--sd-parts, 3), 76px); }
+  .sd-notes-course-head { display: grid; grid-template-columns: var(--sd-notes-columns); align-items: end; }
+  .sd-notes-course-head > .sd-type-head { margin: 0; padding: 4px 12px; font-size: 13px; line-height: 18px; }
+  .sd-notes-column { padding-block-end: 4px; color: var(--los-ink-faint); font-size: 12px; line-height: 18px; text-align: center; }
+  .sd-notes-set { border-radius: 10px; }
+  .sd-notes-set-line { display: grid; grid-template-columns: var(--sd-notes-columns); align-items: center; border-radius: 10px; transition: background-color var(--sd-quick); }
+  .sd-notes-set-line:hover { background: var(--los-hover); }
+  .los-root .sd-notes-set-head { gap: 14px; min-height: 42px; padding: 8px 8px 8px 12px; }
+  .los-root .sd-notes-set-head:hover:not(:disabled) { background: none; }
+  .sd-notes-set-head > .sd-unit-number { flex: none; width: 20px; color: var(--los-ink-faint); font-size: 13px; font-variant-numeric: tabular-nums; text-align: end; }
+  .sd-notes-set-name { min-width: 0; color: var(--los-ink); font-size: 13px; font-weight: 500; line-height: 18px; overflow-wrap: anywhere; }
+  .sd-notes-cell { display: grid; place-items: center; }
+  .los-root .sd-notes-part { display: grid; place-items: center; width: 48px; min-height: 38px; padding: 0; }
+  .los-root .sd-notes-part:hover:not(:disabled) { background: var(--los-control); }
+  .sd-notes-part > .sd-object { zoom: .86; transition: translate var(--sd-quick) var(--sd-ease); }
+  .sd-notes-part:is(:hover, :focus-visible) > .sd-object { translate: 0 -2px; }
+  .sd-notes-set.is-open, .sd-notes-group.is-open { background: var(--los-hover); }
+  .sd-notes-set.is-open > .sd-notes-set-line:hover { background: none; }
+  .sd-notes-group { border-radius: 10px; }
+  .los-root .sd-notes-group-head { gap: 16px; padding: 8px 14px 8px 12px; }
+  .sd-notes-group-head > .sd-turn { flex: none; color: var(--los-ink-faint); }
+  .sd-notes-group-head[aria-expanded="true"] > .sd-turn { rotate: 90deg; }
+  /* More than one sheet: the notes of one document lie on each other. */
+  .sd-object.sd-notes-pile { box-shadow: 3px -3px 0 -1px var(--los-paper-2), 3px -3px 0 0 var(--los-rule-strong), var(--sd-card-lift); }
+  .sd-notes-group-body { display: flex; flex-direction: column; padding: 0 0 8px 34px; }
+  .sd-notes-group-body[hidden], .sd-mrow-details[hidden] { display: none; }
+  .sd-note-details { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .sd-note-details > :is(.sd-mrow-rationale, .sd-note) { margin: 0; }
+  .sd-note-details .sd-concept-chips { margin: 0; }
+  .sd-note-details .los-btn { align-self: flex-start; }
+  .sd-notes-search-section { gap: 0; }
+  .los-root .sd-notes-library { align-self: flex-start; }
+  @container sd-page (max-width: 640px) {
+    .sd-notes-course { --sd-notes-columns: minmax(0, 1fr) repeat(var(--sd-parts, 3), 42px); }
+    .sd-notes-column { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .los-root .sd-notes-part { width: 40px; }
+    .sd-notes-group-body { padding-inline-start: 0; }
+  }
+
+  /* ── The Library: shelves, sources, reading lists ── */
+  .sd-library-shelves { gap: 22px; }
+  .sd-library-shelves > .sd-page-tools { margin-block-end: 0; padding-inline: var(--sd-inset); }
+  .sd-shelf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+  .los-root .sd-shelf-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: start;
+    height: auto;
+    min-width: 0;
+    padding: 10px var(--sd-inset);
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    box-shadow: none;
+    color: var(--los-ink);
+    font-size: 13px;
+    font-weight: 400;
+    white-space: normal;
+    text-align: left;
+    transition: background-color var(--sd-quick);
+  }
+  .los-root .sd-shelf-card:hover { background: var(--los-hover); }
+  .sd-shelf-label { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; margin: 12px 0 2px; }
+  .sd-shelf-card .sd-note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .sd-shelf-board { position: relative; display: flex; align-items: flex-end; height: 60px; padding: 0 12px 4px 6px; gap: 1px; }
+  .sd-shelf-board .sd-shelf-spine {
+    position: relative;
+    flex: 0 1 11px;
+    height: 40px;
+    border-radius: 2px 2px 0 0;
+    background:
+      linear-gradient(transparent 6px, var(--los-foil) 6px 6.6px, transparent 6.6px calc(100% - 8px), var(--los-foil) calc(100% - 8px) calc(100% - 7.5px), transparent calc(100% - 7.5px)),
+      linear-gradient(90deg, transparent, color-mix(in srgb, var(--los-foil) 20%, transparent) 26%, transparent 78%, var(--los-shadow-soft)), var(--sd-cover);
+    transform-origin: bottom left;
+    transition: translate var(--sd-quick) var(--sd-ease);
+  }
+  .sd-shelf-spine:nth-child(odd)::before, .sd-shelf-spine:nth-child(4n)::before {
+    content: ""; position: absolute; left: 44%; top: 11px; height: 10px; width: 1.5px; background: var(--los-foil); opacity: .8;
+  }
+  .sd-shelf-spine:nth-child(3n+1) { flex-basis: 9px; height: 44px; }
+  .sd-shelf-spine:nth-child(4n+2) { flex-basis: 13px; height: 42px; }
+  .sd-shelf-spine:nth-child(5n+1) { height: 47px; }
+  .sd-shelf-spine:nth-child(7n) { height: 37px; }
+  .sd-shelf-board.is-short > :last-child { rotate: 10deg; }
+  .sd-shelf-card:is(:hover, :focus-visible) .sd-shelf-spine:nth-child(3n+2) { translate: 0 -3px; }
+  .sd-library-lists > .sd-heading { padding: 0 var(--sd-inset) 6px; }
+  .sd-library-list-main { gap: 26px; }
+  .los-root .sd-list-row { gap: 16px; padding: 8px 12px; }
+  .sd-list-row > .sd-row-next { max-width: none; }
+  /* Three books on each other: a list of sources, not one of them. */
+  .sd-object.sd-list-books { box-shadow: 3px 3px 0 -1px var(--los-paper-2), 3px 3px 0 0 var(--los-rule-strong), var(--sd-card-lift); }
+  .sd-library-facets { flex-wrap: wrap; margin-block-start: -6px; }
+  .sd-library-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .sd-library-source-row .sd-mrow-use { min-width: 0; }
+  .sd-library-source-row .sd-library-dest-action { color: var(--los-ink-soft); }
+  .sd-library-dest-action svg { width: 15px; height: 15px; }
+  .sd-library-trouble { color: var(--los-warning); }
+  .sd-reading-list { gap: 26px; }
+  .sd-reading-list-about { display: flex; flex-direction: column; gap: 8px; }
+  .sd-reading-list-about > .sd-reading { margin: 0; }
+  .sd-reading-list .sd-mrow-main { align-items: flex-start; }
+  .los-root .sd-reading-list .sd-mrow-open { align-items: flex-start; }
+  .sd-mrow-open > .sd-unit-number { flex: none; width: 18px; color: var(--los-ink-faint); font-size: 13px; font-variant-numeric: tabular-nums; line-height: 34px; text-align: end; }
+  .sd-mrow-says.sd-library-why { overflow: visible; text-overflow: clip; white-space: normal; }
+  .sd-source-actions { margin-block: 4px 20px; }
+  .sd-source-main { gap: 32px; }
+  .sd-source-main > .sd-reading { margin: 0; max-width: 62ch; }
+  .sd-source-use, .sd-source-verdict { display: flex; flex-direction: column; gap: 8px; }
+  .los-root .sd-source-use-row { width: 100%; }
+  .sd-source-use-head { margin: 0; padding: 4px 12px; }
+  .sd-source-says-lines { display: flex; flex-direction: column; gap: 4px; }
+  .sd-source-path { overflow-wrap: anywhere; }
+  .los-root .sd-source-url { display: block; max-width: 100%; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+  @container sd-page (max-width: 640px) {
+    .sd-shelf-grid { grid-template-columns: minmax(0, 1fr); }
+    .sd-library-source-row .sd-mrow-use { display: none; }
+  }
 }

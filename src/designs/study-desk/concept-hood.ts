@@ -20,6 +20,7 @@ import { renderInspector } from '../../features/atlas/inspector';
 import { newDraft } from '../../features/atlas/relation-editor';
 import type { AtlasScreenHost } from '../screens';
 import { conceptArrows } from './concept-arrows';
+import { runningName } from './concept-names';
 import { chevron, deskRow, textLink, toolButton } from './parts';
 import { peek, type PeekCard } from './peek';
 
@@ -93,8 +94,7 @@ function renderSecondRing(parent: HTMLElement, place: ConceptPlace, rings: Reado
     column.createEl('h3', { cls: 'sd-atlas-hood-label', text: label });
     const names = column.createDiv({ cls: 'sd-concept-chips' });
     for (const id of ids) {
-      const name = button(names, conceptLabel(place.graph, id), () => place.view.go({ concept: id }), 'quiet');
-      name.addClass('sd-concept-chip');
+      const name = runningName(names, conceptLabel(place.graph, id), () => place.view.go({ concept: id }));
       peek(name, () => place.preview(id), 'below');
     }
   }

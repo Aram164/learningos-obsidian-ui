@@ -14,6 +14,10 @@ export interface NoteWords {
   readonly name: string;
   /** What it is and where it belongs. Empty when the record says neither. */
   readonly under: string;
+  /** "Exercise bank", when the title says which part of a set it is. */
+  readonly kind?: string;
+  /** "Algo 2, Topic 1", when the title says where the set belongs. */
+  readonly place?: string;
 }
 
 const KIND = /^(?:Ultimate )?(Reference|Exercise Bank|Mock Exam|Viva Drill)(?:: (.+)| \((.+)\))?$/;
@@ -50,14 +54,19 @@ export function noteWords(note: ProjectionRecord): NoteWords {
   if (!kind) return { name: rest, under: [kindOfNote, placeWords(head)].filter(Boolean).join(', ') };
   const what = sentenceCase(kind[1] ?? '');
   const subject = kind[2] ?? kind[3];
+  const place = placeWords(head);
   return subject
-    ? { name: subject.charAt(0).toUpperCase() + subject.slice(1), under: `${what}, ${placeWords(head)}` }
-    : { name: what, under: placeWords(head) };
+    ? { name: subject.charAt(0).toUpperCase() + subject.slice(1), under: `${what}, ${place}`, kind: what, place }
+    : { name: what, under: place, kind: what, place };
 }
 
 /** Whose words it is, said to the reader. */
 export function noteAuthorWords(note: ProjectionRecord): string {
-  switch (note.authorship) {
+  return authorWords(note.authorship);
+}
+
+export function authorWords(authorship: unknown): string {
+  switch (authorship) {
     case 'user': return 'You';
     case 'mixed': return 'You and the agent';
     case 'operator-drafted': return 'The agent';

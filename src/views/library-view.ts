@@ -81,6 +81,9 @@ export class LibraryView extends ItemView {
    */
   private _finderContext: FinderContext | null = null;
 
+  /** The folder browser's filter field of this render, so that its caret can be put back. */
+  private _finderFilter: HTMLInputElement | null = null;
+
   private _coverage: { total: number; reached: number } | null = null;
 
   private _coverageSnapshot: string | null = null;
@@ -320,7 +323,9 @@ export class LibraryView extends ItemView {
           'los-root',
           'los-library-view',
         );
-        filter = this.renderFinder(root);
+        this._finderFilter = null;
+        if (!drawDesignScreen(this.plugin, 'library', this)) this.renderFinder(root);
+        filter = this._finderFilter;
       });
       if (prevScreen === 'folder') root.scrollTop = verticalTop;
       if (finderCaret && filter) {
@@ -748,6 +753,7 @@ export class LibraryView extends ItemView {
     renderFinder(
     root: HTMLElement,
   ): HTMLInputElement {
-    return renderFinder(this, root);
+    this._finderFilter = renderFinder(this, root);
+    return this._finderFilter;
   }
 }

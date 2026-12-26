@@ -66,7 +66,11 @@ export type LibraryScreenHost = DesignView
   & LibraryCollectionsHost
   & LibraryDetailHost
   & LibraryFiltersHost
-  & LibraryHomeHost;
+  & LibraryHomeHost
+  & {
+    /** The folder browser. A design draws the page around it and says where it goes. */
+    renderFinder(root: HTMLElement): unknown;
+  };
 
 export interface GardenScreenHost extends DesignView {
   readonly plugin: Pick<AppSurface, 'generate' | 'openVaultPath' | 'router' | 'store'> & {
