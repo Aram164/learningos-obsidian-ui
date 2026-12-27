@@ -1010,11 +1010,9 @@ const INVARIANTS = [
   },
 ];
 
-/* ─────────────────── heading-size guards (F8) ───────────────────
- * The base heading sizes carry `!important` at 60a1ded, so three module rules
- * re-escalate with their own flag to be heard. Once the base is a normal
- * declaration, those three must keep rendering the same size: these guards are
- * measured green BEFORE the flags go and must stay green after. */
+/* Check the design's explicit type rules in the cascade. Study Desk's review
+ * title and dialog headings share a 26px serif on a 32px line. The feature
+ * styles alone set 22px, so merely finding the right modal is insufficient. */
 function headingGuards() {
   const open = {
     abilities: (page) => page.evaluate('(async () => { await globalThis.__plugin.nav.openAbilities(); return true; })()'),
@@ -1048,7 +1046,7 @@ function headingGuards() {
   const guards = [
     { id: 'INV-10', catching: 'F8 guard', title: 'Ability region heading keeps its 16px', sel: '#main .los-ability-region-head h2', expected: 16, surface: 'abilities', open: open.abilities },
     { id: 'INV-11', catching: 'F8 guard', title: 'Review detail heading uses the 26px Study Desk serif', sel: '#main .los-review-detail > h2', expected: 26, surface: 'review-draft', open: open.review },
-    { id: 'INV-12', catching: 'F8 guard', title: 'Material comparison heading keeps its 22px', sel: '.los-compare-head h1', expected: 22, surface: 'material-compare', open: open.compare },
+    { id: 'INV-12', catching: 'F8 guard', title: 'Material comparison uses the Study Desk dialog heading', sel: '.los-compare-head h1', expected: 26, surface: 'material-compare', open: open.compare },
   ];
   return guards.map((guard) => ({
     id: guard.id, catching: guard.catching, optional: false,
@@ -1062,10 +1060,10 @@ function headingGuards() {
         await page.poll(`document.querySelector(${JSON.stringify(guard.sel)})`, 10_000, guard.surface);
         await sleep(100);
         await page.screenshot(ctx.file(design, 1200, guard.surface));
-        const { heading } = await ctx.measure(page, { heading: { sel: guard.sel, props: ['fontSize'] } });
+        const { heading } = await ctx.measure(page, { heading: { sel: guard.sel, props: ['fontSize', 'lineHeight'] } });
         const size = px(heading[0]?.fontSize);
-        if (size !== guard.expected) pass = false;
-        parts.push(`${design}: ${size}px (expected ${guard.expected}px)`);
+        if (size !== guard.expected || (guard.expected === 26 && px(heading[0]?.lineHeight) !== 32)) pass = false;
+        parts.push(`${design}: ${size}px on ${heading[0]?.lineHeight} (expected ${guard.expected}px${guard.expected === 26 ? " on 32px" : ""})`);
       }
       return { status: pass ? 'PASS' : 'FAIL', fact: parts.join('; ') };
     },
