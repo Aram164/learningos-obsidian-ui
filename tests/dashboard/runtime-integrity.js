@@ -763,6 +763,15 @@ module.exports = async function run() {
       && tokenNames[0].length > 0
       && tokenNames.every((names) => names === tokenNames[0]),
       `${tokenBlocks.length} palette block(s)`);
+    const finderPlacePos = css.indexOf('.los-root .los-finder-place {');
+    const finderUnavailPos = css.indexOf('.los-root .los-finder-place.los-finder-place-unavailable {');
+    check('unavailable finder place overrides .los-root .los-finder-place flex layout',
+      finderPlacePos >= 0
+      && finderUnavailPos > finderPlacePos
+      && /\.los-root \.los-finder-place\.los-finder-place-unavailable\s*\{[^}]*display:\s*grid;/.test(css));
+    check('Study Desk sidebar links and metadata wrap long URLs without horizontal overflow',
+      /\.los-root \.sd-link,\s*\.los-root \.sd-link:hover\s*\{[^}]*overflow-wrap:\s*anywhere;/.test(css)
+      && /\.sd-side-group\s*\{[^}]*min-width:\s*0;/.test(css));
     const paletteSource = fs.readFileSync(
       path.join(ROOT, 'src', 'styles', '00-tokens.css'), 'utf8');
     const parsedPalettes = paletteBlocks(paletteSource);

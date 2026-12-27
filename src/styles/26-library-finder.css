@@ -35,13 +35,6 @@
   margin-top: var(--los-2);
 }
 
-.los-finder-place-unavailable {
-  display: grid;
-  gap: var(--los-1);
-  cursor: default;
-  opacity: 0.85;
-}
-
 /* ── Sidebar: places ── */
 
 .los-finder-sidebar {
@@ -98,6 +91,19 @@
   background: var(--los-accent-wash);
   color: var(--los-accent-strong);
   font-weight: 600;
+}
+
+.los-root .los-finder-place.los-finder-place-unavailable {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--los-1) var(--los-2);
+  cursor: default;
+  opacity: 0.85;
+}
+
+.los-root .los-finder-place.los-finder-place-unavailable .los-micro {
+  grid-column: 1 / -1;
 }
 
 .los-finder-place-icon {

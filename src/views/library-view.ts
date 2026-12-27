@@ -21,7 +21,7 @@ import {
   empty,
   pageHeader,
 } from '../components';
-import { drawDesignScreen } from '../designs/registry';
+import { clearDesignSurface, drawDesignScreen } from '../designs/registry';
 import { VIEW_LIBRARY } from '../constants';
 import {
   asLibrarySourceFilters,
@@ -286,6 +286,7 @@ export class LibraryView extends ItemView {
 
     if (!this.plugin.store.ready) {
       this._renderedScreen = null;
+      clearDesignSurface(root);
       root.empty();
       manifestFreshness(root, this.plugin.store);
       root.addClass(
@@ -317,6 +318,7 @@ export class LibraryView extends ItemView {
       const revealColumn = this.takeColumnReveal();
       let filter: HTMLInputElement | null = null;
       withRenderFocus(root, () => {
+        clearDesignSurface(root);
         root.empty();
         manifestFreshness(root, this.plugin.store);
         root.addClass(

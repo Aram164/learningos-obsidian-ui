@@ -378,6 +378,65 @@ test('viewport transforms one world, confines gestures, distinguishes pan/click 
   controller.dispose(); assert.equal([...listeners.values()].flat().length, 0, 'cleanup removes wheel, keyboard and pointer listeners');
 });
 
+test('viewport refits a fitted camera and recenters a manual camera when reopened at a narrower pane width', () => {
+  const makeViewport = (width, height) => {
+    const listeners = new Map();
+    const doc = { activeElement: null };
+    return {
+      listeners,
+      element: {
+        ownerDocument: doc, clientWidth: width, clientHeight: height, style: {},
+        getBoundingClientRect: () => ({ left: 0, top: 0, width, height }),
+        addEventListener: (kind, listener) => { const rows = listeners.get(kind) ?? []; rows.push(listener); listeners.set(kind, rows); },
+        removeEventListener: (kind, listener) => listeners.set(kind, (listeners.get(kind) ?? []).filter((row) => row !== listener)),
+        contains: () => true, focus: () => {}, addClass() {}, removeClass() {},
+        setAttribute() {}, setPointerCapture() {}, hasPointerCapture: () => false,
+      },
+    };
+  };
+  const bounds = { x: 0, y: 0, width: 1600, height: 600 };
+  const world = { style: {} };
+  const percentage = { setText(v) { this.value = v; } };
+  let stored = null;
+
+  // Mount at wide 1500px: initial auto-fit
+  const wide = makeViewport(1500, 700);
+  const c1 = mountAbilityViewport({
+    element: wide.element, world, bounds,
+    camera: () => stored, changed: (next) => { stored = next; }, percentage,
+  });
+  assert.equal(stored.fitted, true);
+  assert.ok(stored.scale > 0.8, 'wide pane uses high scale');
+  c1.dispose();
+
+  // Reopen in a 600px pane: fitted camera refits so nothing is clipped off the right edge
+  const narrow = makeViewport(600, 700);
+  const c2 = mountAbilityViewport({
+    element: narrow.element, world, bounds,
+    camera: () => stored, changed: (next) => { stored = next; }, percentage,
+  });
+  assert.ok(bounds.x * stored.scale + stored.x >= 43, 'left edge inside 600px pane');
+  assert.ok((bounds.x + bounds.width) * stored.scale + stored.x <= 600 - 43, 'right edge inside 600px pane');
+  assert.ok(stored.scale < 0.4, 'narrow pane scales down to fit bounds');
+
+  // Manually zoom in, dispose, then reopen at 900px: preserves manual scale & world center
+  c2.zoom(1.5);
+  assert.equal(stored.fitted, false);
+  const manualScale = stored.scale;
+  const centerWorldX = (600 / 2 - stored.x) / stored.scale;
+  c2.dispose();
+
+  const medium = makeViewport(900, 700);
+  const c3 = mountAbilityViewport({
+    element: medium.element, world, bounds,
+    camera: () => stored, changed: (next) => { stored = next; }, percentage,
+  });
+  assert.equal(stored.scale, manualScale, 'manual zoom scale preserved across width change');
+  const nextCenterWorldX = (900 / 2 - stored.x) / stored.scale;
+  assert.ok(Math.abs(nextCenterWorldX - centerWorldX) < 1e-9, 'manual camera keeps world center');
+  c3.dispose();
+});
+
 /* ------------------------------------------------------------ claims */
 
 function claimDraft(overrides = {}) {

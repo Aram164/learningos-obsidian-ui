@@ -1107,5 +1107,19 @@ module.exports = async function run() {
       kind.value === 'reference' && triage.value === 'reference-only');
     plugin.onunload();
   }
+
+  heading('interface designs: Study Desk classes clear when a leaf draws a classic view');
+  {
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' } });
+    await plugin.nav.openLibraryHome();
+    const leaf = app.workspace.getLeavesOfType(VIEW.library)[0];
+    const root = leaf.view.contentEl;
+    check('Library Shelves draws inside the Study Desk page frame',
+      root.classes.has('sd-page') && root.classes.has('sd-library'));
+    await plugin.nav.openLibraryFolder([]);
+    check('switching to Library Folders strips sd-page and sd-library so @container los-view stays active',
+      !root.classes.has('sd-page') && !root.classes.has('sd-library') && root.classes.has('los-root'));
+    plugin.onunload();
+  }
 };
 

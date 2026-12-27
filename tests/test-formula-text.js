@@ -63,6 +63,23 @@ async function main() {
     await done;
     assert.equal(box.parts, undefined);
   }
-  console.log('formula-text OK: inline, display, 10 inert links, blocked output, fallback, 150 detachments, stale redraw');
+  const { practiceTitle } = createSourceModuleLoader(root, { obsidian: {
+    loadMathJax: async () => {},
+    renderMath: mathNode,
+    finishRenderMath: async () => {},
+  } })('src/features/atlas/practice.ts');
+  assert.equal(
+    practiceTitle('**E10.** Compute _empirical_ $N^{-1}\\sum_{n=1}^N -\\log q(x_n)$ with `I_2` and $x^*$.', 'E10'),
+    'Compute empirical $N^{-1}\\sum_{n=1}^N -\\log q(x_n)$ with I2 and $x^*$.',
+  );
+  const longPrompt = '**E11.** Given $N^{-1}\\sum_{n=1}^N -\\log q(x_n)$ for all samples, show that $\\theta \\sim \\mathcal{N}(0, I_2)$ yields the posterior.';
+  const truncated = practiceTitle(longPrompt, 'E11');
+  assert.ok(truncated.includes('$N^{-1}\\sum_{n=1}^N -\\log q(x_n)$'), 'preserves math subscripts in title');
+  assert.equal((truncated.match(/\$/g) || []).length % 2, 0, 'never truncates inside a math span leaving an unclosed $');
+  assert.ok(truncated.endsWith('…'));
+  const titleBox = node();
+  await update(titleBox, `E11 · ${truncated}`);
+  assert.ok(titleBox.parts && titleBox.parts.some(p => typeof p !== 'string' && p.source.includes('\\sum_{n=1}^N')));
+  console.log('formula-text OK: inline, display, 10 inert links, blocked output, fallback, 150 detachments, stale redraw, practiceTitle');
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });

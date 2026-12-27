@@ -2,10 +2,16 @@ import type { ManifestStore } from '../manifest-store';
 import { BASE_VIEWS_DESIGN_ID, normalizeInterfaceDesign } from '../app/interface-design';
 import type { DesignScreens } from './screens';
 import { studyDeskScreens } from './study-desk';
+import { clearDeskPage } from './study-desk/parts';
 
 const SCREENS: Readonly<Record<string, DesignScreens>> = {
   'study-desk': studyDeskScreens,
 };
+
+/** Clear design-owned frame classes when a leaf falls back to a classic renderer. */
+export function clearDesignSurface(root: HTMLElement): void {
+  clearDeskPage(root);
+}
 
 /**
  * Draw `key` with the active design, or report that the base view should draw itself.
@@ -20,9 +26,14 @@ export function drawDesignScreen<K extends keyof DesignScreens>(
   key: K,
   host: Parameters<NonNullable<DesignScreens[K]>>[0],
 ): boolean {
-  if (!plugin.store.ready || plugin.settings.uiDesign === BASE_VIEWS_DESIGN_ID) return false;
+  if (!plugin.store.ready || plugin.settings.uiDesign === BASE_VIEWS_DESIGN_ID) {
+    clearDesignSurface(host.contentEl);
+    return false;
+  }
   const screen = SCREENS[normalizeInterfaceDesign(plugin.settings.uiDesign)]?.[key] as
     | ((host: Parameters<NonNullable<DesignScreens[K]>>[0]) => boolean | void)
     | undefined;
-  return screen ? screen(host) !== false : false;
+  const handled = screen ? screen(host) !== false : false;
+  if (!handled) clearDesignSurface(host.contentEl);
+  return handled;
 }

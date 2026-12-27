@@ -46,6 +46,16 @@ export function deskPage(root: HTMLElement, name: string, store: Pick<ManifestSt
   return root;
 }
 
+/** Remove Study Desk frame classes before a classic view renders in the same leaf. */
+export function clearDeskPage(root: HTMLElement): void {
+  const previous = pageClasses.get(root);
+  if (previous) {
+    root.removeClass(previous);
+    pageClasses.delete(root);
+  }
+  root.removeClass('sd-page');
+}
+
 export interface Crumb {
   readonly label: string;
   readonly go?: () => unknown;

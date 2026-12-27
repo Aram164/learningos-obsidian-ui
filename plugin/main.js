@@ -44022,6 +44022,14 @@ function deskPage(root, name, store) {
   pageClasses.set(root, `sd-${name}`);
   return root;
 }
+function clearDeskPage(root) {
+  const previous = pageClasses.get(root);
+  if (previous) {
+    root.removeClass(previous);
+    pageClasses.delete(root);
+  }
+  root.removeClass("sd-page");
+}
 var watched = /* @__PURE__ */ new WeakSet();
 function watchScroll(root) {
   const mark = () => root.toggleClass("is-scrolled", (root.scrollTop ?? 0) > 6);
@@ -46385,11 +46393,36 @@ var SKIP_REASONS = {
   "unsupported markup": "this note is not laid out as labelled exercises with answers"
 };
 var capitalized = (text5) => text5.charAt(0).toUpperCase() + text5.slice(1);
+var MATH_RUNS = /(?<![\\$])([$]{1,2})(?!\$|\s)((?:\\[\s\S]|[^$\\])+?)\1(?!\$|\d)/g;
+function stripMarkdownOutsideMath(text5) {
+  let out = "";
+  let at = 0;
+  for (const match of text5.matchAll(MATH_RUNS)) {
+    const start2 = match.index ?? 0;
+    out += text5.slice(at, start2).replace(/[*_`]/g, "");
+    out += match[0];
+    at = start2 + match[0].length;
+  }
+  out += text5.slice(at).replace(/[*_`]/g, "");
+  return out;
+}
 function practiceTitle(prompt, label) {
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  let text5 = prompt.replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
+  let text5 = stripMarkdownOutsideMath(prompt).replace(/\s+/g, " ").trim();
   text5 = text5.replace(new RegExp(`^${escaped}\\b[.):]?\\s*(?:[\u2014\u2013-]\\s*)?`), "").trim();
-  if (text5.length > 96) text5 = `${text5.slice(0, 95).trimEnd()}\u2026`;
+  if (text5.length > 96) {
+    let cut = 95;
+    for (const match of text5.matchAll(MATH_RUNS)) {
+      const start2 = match.index ?? 0;
+      const end = start2 + match[0].length;
+      if (start2 < cut && cut < end) {
+        cut = start2 > 0 ? start2 : end <= 140 ? end : cut;
+        break;
+      }
+    }
+    const trimmed = text5.slice(0, cut).trimEnd();
+    text5 = `${trimmed || text5.slice(0, 95).trimEnd()}\u2026`;
+  }
   return text5 || label;
 }
 var fieldSequence = 0;
@@ -46793,7 +46826,9 @@ function renderItem(list3, base, focusItemId) {
   const formState = plugin.practiceState.formState(noteId, item);
   const row2 = list3.createDiv({ cls: "los-atlas-practice-item", attr: { "data-practice-item": item.item_id } });
   const head = row2.createDiv({ cls: "los-atlas-practice-head" });
-  head.createEl("strong", { cls: "los-atlas-practice-title", text: `${item.label} \xB7 ${title}` });
+  const titleText = `${item.label} \xB7 ${title}`;
+  const titleEl = head.createEl("strong", { cls: "los-atlas-practice-title", text: titleText });
+  void formulaText(titleEl, titleText);
   const meta = head.createDiv({ cls: "los-micro los-atlas-practice-meta" });
   meta.createSpan({ text: `${capitalized(item.kind)} \xB7 ${capitalized(item.status)}` });
   const draftMark = meta.createSpan({ cls: "los-atlas-practice-draft", text: " \xB7 Draft kept" });
@@ -61523,10 +61558,18 @@ var studyDeskScreens = {
 var SCREENS = {
   "study-desk": studyDeskScreens
 };
+function clearDesignSurface(root) {
+  clearDeskPage(root);
+}
 function drawDesignScreen(plugin, key, host) {
-  if (!plugin.store.ready || plugin.settings.uiDesign === BASE_VIEWS_DESIGN_ID) return false;
+  if (!plugin.store.ready || plugin.settings.uiDesign === BASE_VIEWS_DESIGN_ID) {
+    clearDesignSurface(host.contentEl);
+    return false;
+  }
   const screen = SCREENS[normalizeInterfaceDesign(plugin.settings.uiDesign)]?.[key];
-  return screen ? screen(host) !== false : false;
+  const handled = screen ? screen(host) !== false : false;
+  if (!handled) clearDesignSurface(host.contentEl);
+  return handled;
 }
 
 // src/features/abilities/model.ts
@@ -62899,6 +62942,8 @@ function zoomAt(camera, point, scale) {
   const next = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
   const ratio = next / camera.scale;
   return {
+    ...camera.viewport ? { viewport: camera.viewport } : {},
+    fitted: false,
     scale: next,
     x: point.x - (point.x - camera.x) * ratio,
     y: point.y - (point.y - camera.y) * ratio
@@ -62911,7 +62956,9 @@ function fitCamera(bounds, size, padding = 44) {
   return {
     scale,
     x: size.width / 2 - (bounds.x + bounds.width / 2) * scale,
-    y: size.height / 2 - (bounds.y + bounds.height / 2) * scale
+    y: size.height / 2 - (bounds.y + bounds.height / 2) * scale,
+    viewport: { width: size.width, height: size.height },
+    fitted: true
   };
 }
 function revealCamera(camera, bounds, size) {
@@ -62922,6 +62969,8 @@ function revealCamera(camera, bounds, size) {
   if (left >= 24 && top >= 24 && right <= size.width - 24 && bottom <= size.height - 24) return camera;
   return {
     ...camera,
+    viewport: { width: size.width, height: size.height },
+    fitted: false,
     x: size.width / 2 - (bounds.x + bounds.width / 2) * camera.scale,
     y: size.height / 2 - (bounds.y + bounds.height / 2) * camera.scale
   };
@@ -62951,7 +63000,7 @@ function mountAbilityViewport(options) {
   const fit = (bounds) => apply(fitCamera(bounds, size()));
   const zoom = (factor) => {
     const pane = size();
-    apply(zoomAt(current(), { x: pane.width / 2, y: pane.height / 2 }, current().scale * factor));
+    apply({ ...zoomAt(current(), { x: pane.width / 2, y: pane.height / 2 }, current().scale * factor), viewport: pane, fitted: false });
   };
   const listen = (type, handler, config) => {
     element.addEventListener(type, handler, config);
@@ -62977,7 +63026,7 @@ function mountAbilityViewport(options) {
     drag.moved = true;
     if (!drag.pan) return;
     element.addClass("is-panning");
-    apply({ ...drag.camera, x: drag.camera.x + x, y: drag.camera.y + y });
+    apply({ ...drag.camera, viewport: size(), fitted: false, x: drag.camera.x + x, y: drag.camera.y + y });
   }));
   const release = ((event) => {
     if (!drag || event.pointerId !== drag.pointer) return;
@@ -62994,12 +63043,13 @@ function mountAbilityViewport(options) {
     if (!active2 || !element.contains(active2)) return;
     event.preventDefault();
     const box = rect2();
+    const pane = size();
     if (event.ctrlKey || event.metaKey || event.altKey) {
       const factor = Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.04 : 2e-3));
-      apply(zoomAt(current(), { x: event.clientX - box.left, y: event.clientY - box.top }, current().scale * factor));
+      apply({ ...zoomAt(current(), { x: event.clientX - box.left, y: event.clientY - box.top }, current().scale * factor), viewport: pane, fitted: false });
     } else {
       const multiplier = event.deltaMode === 1 ? 20 : 1;
-      apply({ ...current(), x: current().x - event.deltaX * multiplier, y: current().y - event.deltaY * multiplier });
+      apply({ ...current(), viewport: pane, fitted: false, x: current().x - event.deltaX * multiplier, y: current().y - event.deltaY * multiplier });
     }
   }), { passive: false });
   listen("keydown", ((event) => {
@@ -63021,11 +63071,23 @@ function mountAbilityViewport(options) {
       const delta = event.shiftKey ? 100 : 40;
       apply({
         ...current(),
+        viewport: size(),
+        fitted: false,
         x: current().x + (event.key === "ArrowLeft" ? delta : event.key === "ArrowRight" ? -delta : 0),
         y: current().y + (event.key === "ArrowUp" ? delta : event.key === "ArrowDown" ? -delta : 0)
       });
     }
   }));
+  const adaptToSize = (camera, from, to) => {
+    if (from.width === to.width && from.height === to.height) return camera;
+    if (camera.fitted) return fitCamera(options.bounds, to);
+    return {
+      ...camera,
+      viewport: to,
+      x: camera.x + (to.width - from.width) / 2,
+      y: camera.y + (to.height - from.height) / 2
+    };
+  };
   let frame = null;
   let previousSize = size();
   const resize = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
@@ -63033,20 +63095,22 @@ function mountAbilityViewport(options) {
     const next = size();
     const camera = current();
     if (next.width !== previousSize.width || next.height !== previousSize.height) {
-      apply({
-        ...camera,
-        x: camera.x + (next.width - previousSize.width) / 2,
-        y: camera.y + (next.height - previousSize.height) / 2
-      });
+      apply(adaptToSize(camera, previousSize, next));
       previousSize = next;
     }
   }) : null;
   resize?.observe(element);
   const initial = options.camera();
-  apply(initial ?? fitCamera(options.bounds, size()));
-  if (!initial && typeof requestAnimationFrame === "function") {
+  const startCamera = initial ? initial.viewport ? adaptToSize(initial, initial.viewport, previousSize) : initial : fitCamera(options.bounds, previousSize);
+  apply(startCamera);
+  if ((!initial || startCamera.fitted) && typeof requestAnimationFrame === "function") {
     frame = requestAnimationFrame(() => {
-      if (!disposed) fit(options.bounds);
+      if (disposed) return;
+      const next = size();
+      if (!initial || next.width !== previousSize.width || next.height !== previousSize.height) {
+        previousSize = next;
+        fit(options.bounds);
+      }
     });
   }
   return {
@@ -69688,6 +69752,7 @@ var LibraryView = class extends import_obsidian21.ItemView {
     } : null;
     if (!this.plugin.store.ready) {
       this._renderedScreen = null;
+      clearDesignSurface(root);
       root.empty();
       manifestFreshness(root, this.plugin.store);
       root.addClass(
@@ -69715,6 +69780,7 @@ var LibraryView = class extends import_obsidian21.ItemView {
       const revealColumn = this.takeColumnReveal();
       let filter = null;
       withRenderFocus(root, () => {
+        clearDesignSurface(root);
         root.empty();
         manifestFreshness(root, this.plugin.store);
         root.addClass(
@@ -70707,6 +70773,7 @@ var ModuleView = class extends import_obsidian22.ItemView {
   renderContent() {
     if (this.screen === "detail" ? drawDesignScreen(this.plugin, "moduleDetail", this) : this.screen !== "list" && drawDesignScreen(this.plugin, "moduleList", this)) return;
     const root = this.contentEl;
+    clearDesignSurface(root);
     root.empty();
     manifestFreshness(root, this.plugin.store);
     root.addClass(
@@ -72880,7 +72947,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:6368bcf7b5bbff8493ac19491bef53649a717bdb1a1441815e8369a62cea4cef" : "unavailable";
+  return true ? "sha256:8516bcdb677d80c5914d850acc2e289757d919eb371f26ec2c38b592b803fb19" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

@@ -4252,13 +4252,6 @@ body.los-ui-study-desk.theme-dark :is(.titlebar, .workspace-ribbon, .workspace-t
   margin-top: var(--los-2);
 }
 
-.los-finder-place-unavailable {
-  display: grid;
-  gap: var(--los-1);
-  cursor: default;
-  opacity: 0.85;
-}
-
 /* ── Sidebar: places ── */
 
 .los-finder-sidebar {
@@ -4315,6 +4308,19 @@ body.los-ui-study-desk.theme-dark :is(.titlebar, .workspace-ribbon, .workspace-t
   background: var(--los-accent-wash);
   color: var(--los-accent-strong);
   font-weight: 600;
+}
+
+.los-root .los-finder-place.los-finder-place-unavailable {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--los-1) var(--los-2);
+  cursor: default;
+  opacity: 0.85;
+}
+
+.los-root .los-finder-place.los-finder-place-unavailable .los-micro {
+  grid-column: 1 / -1;
 }
 
 .los-finder-place-icon {
@@ -6928,6 +6934,8 @@ body.los-ui-study-desk {
     width: fit-content;
     max-width: 100%;
     font-weight: 400;
+    min-width: 0;
+    overflow-wrap: anywhere;
     white-space: normal;
   }
   /* A heading that leads somewhere is ink with a chevron; it needs no other sign. */
@@ -7024,6 +7032,7 @@ body.los-ui-study-desk {
    * nothing that was merely left over. */
   .sd-side { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
   .sd-side-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .sd-side-group .sd-row-facts { overflow-wrap: anywhere; }
   .sd-side-group > .sd-eyebrow { padding: 0 8px 4px; }
   .sd-side-group > :is(.sd-note, .sd-quiet, .sd-row-facts, .sd-side-small, .los-btn) { margin-inline: 8px; }
   .sd-side-group > .los-btn { align-self: flex-start; }

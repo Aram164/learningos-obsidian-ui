@@ -65,15 +65,42 @@ const SKIP_REASONS: Readonly<Record<string, string>> = {
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+const MATH_RUNS = /(?<![\\$])([$]{1,2})(?!\$|\s)((?:\\[\s\S]|[^$\\])+?)\1(?!\$|\d)/g;
+
+function stripMarkdownOutsideMath(text: string): string {
+  let out = '';
+  let at = 0;
+  for (const match of text.matchAll(MATH_RUNS)) {
+    const start = match.index ?? 0;
+    out += text.slice(at, start).replace(/[*_`]/g, '');
+    out += match[0];
+    at = start + match[0].length;
+  }
+  out += text.slice(at).replace(/[*_`]/g, '');
+  return out;
+}
+
 /**
  * A short, answer-free title for an item: its question without the label
- * and inline emphasis markers. Core's `prompt` is the question only.
+ * and inline emphasis markers outside math runs. Core's `prompt` is the question only.
  */
 export function practiceTitle(prompt: string, label: string): string {
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  let text = prompt.replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+  let text = stripMarkdownOutsideMath(prompt).replace(/\s+/g, ' ').trim();
   text = text.replace(new RegExp(`^${escaped}\\b[.):]?\\s*(?:[—–-]\\s*)?`), '').trim();
-  if (text.length > 96) text = `${text.slice(0, 95).trimEnd()}…`;
+  if (text.length > 96) {
+    let cut = 95;
+    for (const match of text.matchAll(MATH_RUNS)) {
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      if (start < cut && cut < end) {
+        cut = start > 0 ? start : end <= 140 ? end : cut;
+        break;
+      }
+    }
+    const trimmed = text.slice(0, cut).trimEnd();
+    text = `${trimmed || text.slice(0, 95).trimEnd()}…`;
+  }
   return text || label;
 }
 
@@ -558,7 +585,9 @@ function renderItem(
   const formState = plugin.practiceState.formState(noteId, item);
   const row = list.createDiv({ cls: 'los-atlas-practice-item', attr: { 'data-practice-item': item.item_id } });
   const head = row.createDiv({ cls: 'los-atlas-practice-head' });
-  head.createEl('strong', { cls: 'los-atlas-practice-title', text: `${item.label} · ${title}` });
+  const titleText = `${item.label} · ${title}`;
+  const titleEl = head.createEl('strong', { cls: 'los-atlas-practice-title', text: titleText });
+  void formulaText(titleEl, titleText);
   const meta = head.createDiv({ cls: 'los-micro los-atlas-practice-meta' });
   meta.createSpan({ text: `${capitalized(item.kind)} · ${capitalized(item.status)}` });
   const draftMark = meta.createSpan({ cls: 'los-atlas-practice-draft', text: ' · Draft kept' });
