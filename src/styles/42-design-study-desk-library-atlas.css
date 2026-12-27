@@ -680,5 +680,6 @@ body.los-ui-study-desk {
     .sd-folders > .los-finder, .sd-folders .los-finder-body { grid-template-columns: minmax(0, 1fr); }
     .sd-folders .los-finder > .los-finder-sidebar { position: static; grid-row: 2; }
     .sd-folders .los-finder-main { grid-column: 1; }
+    .sd-folders .los-finder-inspector { position: static; }
   }
 }

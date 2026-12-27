@@ -474,7 +474,7 @@ const INVARIANTS = [
         const staticPosition = b.position === 'static';
         const noOverlap = !nextBlock || b.rect.bottom <= nextBlock.rect.top + TOLERANCE;
         const tracks = split[0] ? tracksOf(split[0].gridTemplateColumns).length : 0;
-        if (!(staticPosition && noOverlap && tracks === 1)) pass = false;
+        if (!(staticPosition && noOverlap && !overlaps.length && px(eyebrow[0].paddingRight) === 0 && tracks === 1)) pass = false;
         parts.push(`${design}: position=${b.position}, badge.bottom=${round(b.rect.bottom)}, `
           + `${overlaps.length} sibling block(s) intersected${overlaps.length ? ` (${overlaps.map((child) => child.cls).join(', ')})` : ''}`
           + `${nextBlock ? `, next block top=${round(nextBlock.rect.top)}` : ', badge is the last block in flow'}`
@@ -504,16 +504,14 @@ const INVARIANTS = [
   },
   {
     id: 'INV-6', catching: 'Finder CSS reconciliation guard', optional: false,
-    title: 'Library folder list stacks its inspector up to 740px and places it beside at 1400, places never clipped',
+    title: 'Library folder list stacks its inspector up to 720px of folder content and places it beside at 1400, places never clipped',
     async run(ctx) {
       const parts = [];
       let pass = true;
-      // 740px is the `@container los-view` breakpoint the Finder now settles on
-      // (the viewport twins are gone); 480 and 760 bracket it from either side
-      // of the pane, while the rule itself measures the leaf's content box.
+      // Study Desk measures the inset folder container. Exercise both sides.
       for (const design of ctx.designs) {
         const facts = [];
-        for (const width of [480, 640, 760, 1400]) {
+        for (const width of [480, 640, 760, 980, 1400]) {
           const page = await ctx.load(design, width);
           await ctx.surface(page, design, width, 'library-folder', OPEN_LIBRARY,
             "document.querySelector('#main .los-finder-list') && document.querySelector('#main .los-finder-inspector')");
@@ -521,7 +519,7 @@ const INVARIANTS = [
             list: { sel: '#main .los-finder-list' }, inspector: { sel: '#main .los-finder-inspector', props: ['position'] },
             place: { sel: '#main .los-finder-place', all: true },
             placesList: { sel: '#main .los-finder-places-list', props: ['display', 'gridTemplateColumns'] },
-            root: { sel: '#main .los-root', props: ['paddingLeft', 'paddingRight'] },
+            root: { sel: '#main .sd-folders', props: ['paddingLeft', 'paddingRight'] },
           });
           if (!list[0] || !inspector[0]) { pass = false; facts.push(`${width}:list or inspector absent`); continue; }
           const rootRight = root[0]?.rect.right ?? Infinity;
@@ -531,10 +529,9 @@ const INVARIANTS = [
           // Stacked also means in flow: the base inspector is sticky, and only the
           // container rule's static copy makes the stacked layout behave as one.
           const inFlow = inspector[0].position === 'static';
-          // 740px is a `@container los-view` rule: it measures the root's content box
-          // (pane minus padding), so the expectation follows the measured content width.
-          const content = root[0] ? root[0].rect.width - px(root[0].paddingLeft) - px(root[0].paddingRight) : width;
-          const expectStacked = content <= 740;
+          if (!root[0]) throw new Error('folder container absent');
+          const content = root[0].rect.width - px(root[0].paddingLeft) - px(root[0].paddingRight);
+          const expectStacked = content <= 720;
           const ok = expectStacked ? (stacked && inFlow) : beside;
           if (!ok || clippedPlaces > 0) pass = false;
           const listTracks = placesList[0] ? tracksOf(placesList[0].gridTemplateColumns).length : 0;
@@ -754,7 +751,7 @@ const INVARIANTS = [
   },
   {
     id: 'INV-14', catching: 'STG-01 · W1', optional: false,
-    title: 'Stage strip never overflows the page at 530px or 320px',
+    title: 'All stages are reachable without page overflow at 530px and 320px',
     async run(ctx) {
       const parts = []; let pass = true;
       for (const design of ctx.designs) {
@@ -763,20 +760,21 @@ const INVARIANTS = [
           const page = await ctx.load(design, width);
           await ctx.surface(page, design, width, `unit-${RESUME_UNIT}`, openUnit(RESUME_UNIT), "document.querySelector('#main .sd-page')");
           await page.evaluate(`(() => {
-            const enter = [...document.querySelectorAll('#main button')].find((el) => el.textContent.trim() === 'Continue stage');
+            const enter = document.querySelector('#main .sd-stop-start button.los-btn--cta');
             enter?.click(); return Boolean(enter);
           })()`);
           await page.poll("document.querySelector('#main .sd-strip')", 10_000, 'stage strip');
           const m = JSON.parse(await page.evaluate(`JSON.stringify((() => {
             const strip = document.querySelector('#main .sd-strip');
+            const picker = document.querySelector('#main .sd-compact-stage-select');
             const root = document.querySelector('#main .los-root');
-            return { stripSW: strip?.scrollWidth ?? -1, stripCW: strip?.clientWidth ?? -1,
+            return { choices: picker?.options.length, visible: picker?.offsetWidth > 0, stripSW: strip?.scrollWidth ?? -1, stripCW: strip?.clientWidth ?? -1,
               rootSW: root?.scrollWidth ?? -1, rootCW: root?.clientWidth ?? -1,
               tabs: strip?.querySelectorAll('.sd-strip-tab').length ?? 0 };
           })())`));
-          const ok = m.tabs > 0 && m.stripSW <= m.stripCW + TOLERANCE && m.rootSW <= m.rootCW + TOLERANCE;
+          const ok = m.visible && m.choices === m.tabs && m.tabs > 0 && m.stripSW <= m.stripCW + TOLERANCE && m.rootSW <= m.rootCW + TOLERANCE;
           if (!ok) pass = false;
-          facts.push(`${width}: tabs=${m.tabs} strip ${m.stripSW}/${m.stripCW} root ${m.rootSW}/${m.rootCW}`);
+          facts.push(`${width}: tabs=${m.tabs} choices=${m.choices} visible=${m.visible} strip ${m.stripSW}/${m.stripCW} root ${m.rootSW}/${m.rootCW}`);
         }
         parts.push(`${design}: ${facts.join(' ')}`);
       }
@@ -841,7 +839,7 @@ const INVARIANTS = [
   ...headingGuards(),
   {
     id: 'INV-18', catching: 'X-02 Lamplight dark palette', optional: false, onlyDesigns: DESIGNS,
-    title: 'Lamplight dark mode renders true warm dark paper (#1a1411) and readable cream ink (#f4eadf)',
+    title: 'Lamplight dark mode renders true warm dark paper (#1a1614) and readable cream ink (#f4ece3)',
     async run(ctx) {
       const parts = []; let pass = true;
       for (const design of ctx.designs) {
@@ -854,7 +852,7 @@ const INVARIANTS = [
           return { bg: cs.backgroundColor, color: cs.color, sw: el.scrollWidth, cw: el.clientWidth };
         })())`));
         await ctx.surface(page, design, 1200, 'atlas-home-dark', OPEN_ATLAS_ENTRY, "document.querySelector('#main .sd-atlas-topic-card')");
-        const ok = m.bg === 'rgb(26, 20, 17)' && m.color === 'rgb(244, 234, 223)' && m.sw <= m.cw + TOLERANCE;
+        const ok = m.bg === 'rgb(26, 22, 20)' && m.color === 'rgb(244, 236, 227)' && m.sw <= m.cw + TOLERANCE;
         if (!ok) pass = false;
         parts.push(`${design}: bg=${m.bg} color=${m.color} overflow=${m.sw}/${m.cw}`);
       }
@@ -876,13 +874,13 @@ const INVARIANTS = [
         await page.poll("document.querySelector('#main .sd-atlas-mod-card')", 10_000, 'atlas course module cards');
         await ctx.surface(page, design, 1200, 'atlas-v3-map',
           "await globalThis.__plugin.nav.openAtlas({ concept: null, module: 'module-fixture-m2', lens: 'prerequisites' });",
-          "document.querySelector('#main .sd-atlas-dag-stage .sd-atlas-node-card')");
+          "document.querySelector('#main .sd-concept-map .sd-atlas-node-card')");
         await sleep(120);
         await page.screenshot(ctx.file(design, 1200, 'atlas-v3-map'));
         const mapM = JSON.parse(await page.evaluate(`JSON.stringify((() => {
           const nodes = document.querySelectorAll('#main .sd-atlas-node-card').length;
-          const svg = Boolean(document.querySelector('#main .sd-atlas-dag-svg'));
-          const edges = document.querySelectorAll('#main .sd-atlas-dag-edge').length;
+          const svg = Boolean(document.querySelector('#main svg.sd-concept-arrows'));
+          const edges = document.querySelectorAll('#main svg.sd-concept-arrows path[d]').length;
           const root = document.querySelector('#main .sd-page');
           return { nodes, svg, edges, sw: root?.scrollWidth ?? -1, cw: root?.clientWidth ?? -1 };
         })())`));
@@ -909,9 +907,9 @@ const INVARIANTS = [
       for (const design of ctx.designs) {
         const page = await ctx.load(design, 1200, 1416, 900, '', false);
         await ctx.surface(page, design, 1200, 'atlas-v3-concept', OPEN_ATLAS_CONCEPT,
-          "document.querySelector('#main .sd-atlas-def-card') && document.querySelector('#main .sd-atlas-hood')");
+          "document.querySelector('#main .sd-atlas-def-card') && document.querySelector('#main .sd-atlas-hood-map')");
         const wide = await ctx.measure(page, {
-          hood: { sel: '#main .sd-atlas-hood', props: ['gridTemplateColumns'] },
+          hood: { sel: '#main .sd-atlas-hood-map', props: ['gridTemplateColumns'] },
           def: { sel: '#main .sd-atlas-def-card' },
           menu: { sel: '#main .sd-agent-menu-trigger' },
         });
@@ -919,9 +917,9 @@ const INVARIANTS = [
 
         await ctx.load(design, 640);
         await ctx.surface(page, design, 640, 'atlas-v3-concept-narrow', OPEN_ATLAS_CONCEPT,
-          "document.querySelector('#main .sd-atlas-hood')");
+          "document.querySelector('#main .sd-atlas-hood-map')");
         const narrow = await ctx.measure(page, {
-          hood: { sel: '#main .sd-atlas-hood', props: ['gridTemplateColumns'] },
+          hood: { sel: '#main .sd-atlas-hood-map', props: ['gridTemplateColumns'] },
         });
         const narrowTracks = narrow.hood[0] ? tracksOf(narrow.hood[0].gridTemplateColumns).length : 0;
         const ov = JSON.parse(await page.evaluate('JSON.stringify({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth })'));
@@ -946,7 +944,7 @@ const INVARIANTS = [
           ['unit-plan', openUnit(RESUME_UNIT), "document.querySelector('#main .sd-route')"],
           ['library-shelves', "await globalThis.__plugin.nav.openLibraryHome('sources');", "document.querySelector('#main .sd-shelf-card')"],
           ['library-source', "await globalThis.__plugin.nav.openSourceDetail('source-fixture-book');", "document.querySelector('#main .sd-page')"],
-          ['garden', 'await globalThis.__plugin.nav.openGarden();', "document.querySelector('#main .sd-garden-grid')"],
+          ['garden', 'await globalThis.__plugin.nav.openGarden();', "document.querySelector('#main .sd-garden-layout')"],
           ['diagnostics', 'await globalThis.__plugin.nav.openDiagnostics();', "document.querySelector('#main .los-diagnostic-pages')"],
           ['capture', 'await globalThis.__plugin.nav.openCapture();', "document.querySelector('#main .los-capture-panel')"],
         ];
@@ -959,20 +957,20 @@ const INVARIANTS = [
         // Also capture C5 Notes tab & D1' Session at 1200px + D4 Compact 520px Session
         await ctx.surface(page, design, 1200, 'unit-notes', openUnit(RESUME_UNIT), "document.querySelector('#main .sd-route')");
         await page.evaluate("([...document.querySelectorAll('#main .los-filter-tab')].find((el) => el.textContent.trim() === 'Notes'))?.click(); true");
-        await page.poll("document.querySelector('#main .sd-notes-session-card')", 10_000, 'unit notes tab');
+        await page.poll("document.querySelector('#main .sd-notes-card')", 10_000, 'unit notes tab');
         await sleep(80);
         await page.screenshot(ctx.file(design, 1200, 'unit-notes'));
 
         await page.evaluate("([...document.querySelectorAll('#main .los-filter-tab')].find((el) => el.textContent.trim() === 'Stages'))?.click(); true");
         await page.poll("document.querySelector('#main .sd-route')", 10_000, 'unit stages tab');
-        await page.evaluate("([...document.querySelectorAll('#main button')].find((el) => el.textContent.trim() === 'Continue stage'))?.click(); true");
+        await page.evaluate("document.querySelector('#main .sd-stop-start button.los-btn--cta')?.click(); true");
         await page.poll("document.querySelector('#main .sd-book-spread')", 10_000, 'unit session spread');
         await sleep(80);
         await page.screenshot(ctx.file(design, 1200, 'unit-session'));
 
         await ctx.load(design, 520);
         await ctx.surface(page, design, 520, 'unit-session-520', openUnit(RESUME_UNIT), "document.querySelector('#main .sd-route')");
-        await page.evaluate("([...document.querySelectorAll('#main button')].find((el) => el.textContent.trim() === 'Continue stage'))?.click(); true");
+        await page.evaluate("document.querySelector('#main .sd-stop-start button.los-btn--cta')?.click(); true");
         await page.poll("document.querySelector('#main .sd-book-spread')", 10_000, 'compact session spread');
         await sleep(80);
         await page.screenshot(ctx.file(design, 520, 'unit-session-520'));
@@ -1029,17 +1027,19 @@ function headingGuards() {
       await page.evaluate(`(async () => { await globalThis.__plugin.nav.openReview(${JSON.stringify(REVIEW_DRAFT_ID)}); return true; })()`);
     },
     // The comparison is a modal opened from the Unit stage: Study Desk enters the
-    // stage session ("Continue stage") and offers "Compare"; the base feature views
+    // stage session and opens the stage menu; the base feature views
     // offer "Compare all" from the stage itself.
     compare: async (page, design) => {
       await page.evaluate(`(async () => { ${openUnit(RESUME_UNIT)} return true; })()`);
       await page.poll("document.querySelector('#main .los-root')", 10_000, 'unit');
       await page.evaluate(`(() => {
-        const enter = [...document.querySelectorAll('#main button')].find((el) => el.textContent.trim() === 'Continue stage');
+        const enter = document.querySelector('#main .sd-stop-start button.los-btn--cta');
         enter?.click(); return Boolean(enter);
       })()`);
+      await page.poll("document.querySelector('#main .sd-book-spread')", 10_000, 'comparison stage');
+      await page.evaluate("document.querySelector('#main summary[aria-label=\"More for this stage\"]')?.click(); true");
       const clicked = await page.evaluate(`(() => {
-        const link = [...document.querySelectorAll('#main button')].find((el) => ['Compare', 'Compare all'].includes(el.textContent.trim()));
+        const link = [...document.querySelectorAll('#main button')].find((el) => el.textContent.trim() === 'Compare its materials' && el.closest('details[open]'));
         if (!link) return false; link.click(); return true;
       })()`);
       if (!clicked) throw new Error(`no comparison trigger renders for ${RESUME_UNIT} (${design}) in the preview`);
@@ -1047,7 +1047,7 @@ function headingGuards() {
   };
   const guards = [
     { id: 'INV-10', catching: 'F8 guard', title: 'Ability region heading keeps its 16px', sel: '#main .los-ability-region-head h2', expected: 16, surface: 'abilities', open: open.abilities },
-    { id: 'INV-11', catching: 'F8 guard', title: 'Review detail heading keeps its 22px', sel: '#main .los-review-detail > h2', expected: 22, surface: 'review-draft', open: open.review },
+    { id: 'INV-11', catching: 'F8 guard', title: 'Review detail heading uses the 26px Study Desk serif', sel: '#main .los-review-detail > h2', expected: 26, surface: 'review-draft', open: open.review },
     { id: 'INV-12', catching: 'F8 guard', title: 'Material comparison heading keeps its 22px', sel: '.los-compare-head h1', expected: 22, surface: 'material-compare', open: open.compare },
   ];
   return guards.map((guard) => ({

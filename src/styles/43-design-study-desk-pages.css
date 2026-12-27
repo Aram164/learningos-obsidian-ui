@@ -66,7 +66,7 @@ body.los-ui-study-desk {
   /* With items in the list, the list explains itself. */
   .sd-review-main .los-review-pane > .los-review-queue-note { display: none; }
   .sd-review-main .los-review-detail { display: flex; flex-direction: column; gap: 0; max-width: 62ch; padding: 4px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
-  .sd-review-main .los-review-eyebrow { margin: 0; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; line-height: 18px; letter-spacing: 0; text-transform: none; }
+  .sd-review-main .los-review-eyebrow { padding-right: 0; margin: 0; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; line-height: 18px; letter-spacing: 0; text-transform: none; }
   .sd-review-main .los-review-detail > h2 { margin: 2px 0 6px; font-family: var(--sd-serif); font-size: 26px; font-weight: 400; line-height: 32px; text-wrap: balance; }
   .sd-review-main .los-review-lede { margin: 0; color: var(--los-ink); font-family: var(--sd-serif); font-size: 16px; line-height: 25px; }
   .sd-review-main .los-review-rule { display: none; }
@@ -77,7 +77,7 @@ body.los-ui-study-desk {
   .sd-review-main .los-review-claim { padding: 0; border: 0; border-radius: 0; background: none; color: var(--los-ink-soft); font-size: 13px; font-weight: 400; line-height: 19px; }
   .sd-review-main .is-claim-draft .los-review-claim, .sd-review-main .is-connection-draft .los-review-claim { color: var(--los-ink); font-family: var(--sd-serif); font-size: 16px; line-height: 25px; }
   .sd-review-main .los-review-problems { margin: 18px 0 0; padding: 0; border: 0; background: none; color: var(--los-warning); }
-  .sd-review-main .los-review-draft-badge { align-self: flex-start; margin: 18px 0 0; padding: 0; border: 0; background: none; color: var(--los-ink-faint); }
+  .sd-review-main .los-review-draft-badge { position: static; align-self: flex-start; margin: 18px 0 0; padding: 0; border: 0; background: none; color: var(--los-ink-faint); }
   .los-root .sd-review-main .los-chip { max-width: 100%; margin: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--los-ink); font-size: 13px; text-decoration: underline; text-decoration-color: var(--los-rule-strong); text-underline-offset: 3px; }
   .los-root .sd-review-main .los-chip:hover { text-decoration-color: currentcolor; }
   .sd-review-main .los-chip-icon { display: none; }
