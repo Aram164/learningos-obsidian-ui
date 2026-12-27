@@ -1117,7 +1117,11 @@ module.exports = async function run() {
     check('Library Shelves draws inside the Study Desk page frame',
       root.classes.has('sd-page') && root.classes.has('sd-library'));
     await plugin.nav.openLibraryFolder([]);
-    check('switching to Library Folders strips sd-page and sd-library so @container los-view stays active',
+    check('the redesigned Folders screen still owns its Study Desk frame',
+      root.classes.has('sd-page') && root.find('sd-folders').length === 1);
+    plugin.settings.uiDesign = '__base_views__';
+    leaf.view.render();
+    check('falling back to the base Finder clears sd-page and sd-library on the same leaf',
       !root.classes.has('sd-page') && !root.classes.has('sd-library') && root.classes.has('los-root'));
     plugin.onunload();
   }
