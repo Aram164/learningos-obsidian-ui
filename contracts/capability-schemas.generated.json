@@ -4426,7 +4426,8 @@
           "dests": [
             "note",
             "draft",
-            "workspace"
+            "workspace",
+            "cards"
           ]
         }
       ],
@@ -4474,6 +4475,54 @@
           "position": null,
           "action": "store",
           "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "cards": {
+          "flags": [
+            "--cards"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "session": {
+          "flags": [
+            "--session"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "advisory_stance": {
+          "flags": [
+            "--advisory-stance"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "editions": {
+          "flags": [
+            "--editions"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
           "required": false,
           "choices": null,
           "transport_only": false,
@@ -6578,6 +6627,18 @@
           "choices": null,
           "transport_only": false,
           "envelope_owned": false
+        },
+        "check_claims": {
+          "flags": [
+            "--check-claims"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
         }
       }
     },
@@ -6723,6 +6784,88 @@
         }
       }
     },
+    "material-cards": {
+      "operation": "material.cards.read",
+      "handler": "learning_os.adapters.cli.invoke:material.cards.read",
+      "operation_kind": null,
+      "required": [],
+      "mutually_exclusive": [],
+      "properties": {
+        "json": {
+          "flags": [
+            "--json"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
+        },
+        "cards": {
+          "flags": [],
+          "position": 0,
+          "action": "store",
+          "nargs": "*",
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "selectors": {
+          "flags": [
+            "--selectors"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "projection": {
+          "flags": [
+            "--projection"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "full",
+            "compact"
+          ],
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "session": {
+          "flags": [
+            "--session"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "check_claims": {
+          "flags": [
+            "--check-claims"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        }
+      }
+    },
     "material-search": {
       "operation": "material.search",
       "handler": "learning_os.adapters.cli.invoke:material.search",
@@ -6767,6 +6910,60 @@
             "semantic",
             "hybrid"
           ],
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "navigation": {
+          "flags": [
+            "--navigation"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "links",
+            "chapters",
+            "orientation"
+          ],
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "explore": {
+          "flags": [
+            "--explore"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "memory"
+          ],
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "associate": {
+          "flags": [
+            "--associate"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "alternatives": {
+          "flags": [
+            "--alternatives"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
           "transport_only": false,
           "envelope_owned": false
         },
@@ -6912,6 +7109,18 @@
           "required": false,
           "choices": null,
           "transport_only": true,
+          "envelope_owned": false
+        },
+        "hypotheses": {
+          "flags": [
+            "--hypotheses"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
           "envelope_owned": false
         }
       }
