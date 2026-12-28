@@ -7122,6 +7122,18 @@
           "choices": null,
           "transport_only": false,
           "envelope_owned": false
+        },
+        "pages_only": {
+          "flags": [
+            "--pages-only"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
         }
       }
     },
