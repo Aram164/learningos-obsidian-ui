@@ -5499,6 +5499,45 @@
           "choices": null,
           "transport_only": true,
           "envelope_owned": false
+        },
+        "projection": {
+          "flags": [
+            "--projection"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "full",
+            "agent"
+          ],
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "include_evidence": {
+          "flags": [
+            "--include-evidence"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "include_source_map": {
+          "flags": [
+            "--include-source-map"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
         }
       }
     },
@@ -6639,6 +6678,21 @@
           "choices": null,
           "transport_only": false,
           "envelope_owned": false
+        },
+        "projection": {
+          "flags": [
+            "--projection"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "full",
+            "evidence"
+          ],
+          "transport_only": false,
+          "envelope_owned": false
         }
       }
     },
@@ -6835,7 +6889,8 @@
           "required": false,
           "choices": [
             "full",
-            "compact"
+            "compact",
+            "evidence"
           ],
           "transport_only": false,
           "envelope_owned": false
@@ -7132,6 +7187,21 @@
           "nargs": 0,
           "required": false,
           "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "projection": {
+          "flags": [
+            "--projection"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "full",
+            "agent"
+          ],
           "transport_only": false,
           "envelope_owned": false
         }
@@ -8593,6 +8663,81 @@
           "choices": null,
           "transport_only": false,
           "envelope_owned": true
+        },
+        "toc": {
+          "flags": [
+            "--toc"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "section": {
+          "flags": [
+            "--section"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "query": {
+          "flags": [
+            "--query"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "context_sections": {
+          "flags": [
+            "--context-sections"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "omit_frontmatter": {
+          "flags": [
+            "--omit-frontmatter"
+          ],
+          "position": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "projection": {
+          "flags": [
+            "--projection"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "full",
+            "agent"
+          ],
+          "transport_only": false,
+          "envelope_owned": false
         }
       }
     },
@@ -10455,6 +10600,21 @@
           "nargs": 0,
           "required": false,
           "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "projection": {
+          "flags": [
+            "--projection"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": false,
+          "choices": [
+            "full",
+            "agent"
+          ],
           "transport_only": false,
           "envelope_owned": false
         }
