@@ -41,7 +41,8 @@ export type PartView = 'map' | 'list';
 type Only = 'all' | 'no-definition' | 'not-connected';
 
 const views = new WeakMap<object, Map<string, PartView>>();
-const searches = new WeakMap<object, { readonly key: string; query: string; only: Only }>();
+interface PartSearch { query: string; only: Only }
+const searches = new WeakMap<object, Map<string, PartSearch>>();
 
 /** Map or list, remembered for each part and pane. */
 export function setPartView(leaf: object, key: string, value: PartView): void {
@@ -53,6 +54,8 @@ interface PartGroup {
   /** What stands at the right of the heading, such as the lecture's number. */
   readonly fact?: string;
   readonly ids: readonly string[];
+  readonly unitId?: string;
+  readonly repeated?: ReadonlySet<string>;
   /** The lecture or topic itself. */
   readonly open?: () => unknown;
 }
@@ -142,7 +145,11 @@ export function modulePart(view: AtlasScreenHost, graph: AtlasGraph, topics: Atl
         return {
           title,
           fact: number ? place : '',
-          ids: ids.filter((id) => taught.get(id)?.first === unit),
+          unitId: unit.id,
+          ids: ids.filter((id) => taught.get(id)?.first === unit || taught.get(id)?.lessons.includes(unit)),
+          ...(unit.record.kind === 'exam-block' ? {} : {
+            repeated: new Set(ids.filter((id) => taught.get(id)?.lessons.includes(unit) && taught.get(id)?.first !== unit)),
+          }),
           open: () => view.plugin.nav.openUnit(unit.id),
         };
       }),
@@ -314,8 +321,65 @@ function renderPart(view: AtlasScreenHost, graph: AtlasGraph, part: AtlasPart): 
         ? 'No concept belongs to this module yet. They appear here once its lectures, notes or study plans name them.'
         : 'No concept is taught in more than one module yet.',
     });
-  } else if (shown === 'list') renderList(root, view, graph, part, connections);
-  else renderMap(root, view, graph, part, connections, connect);
+    return;
+  }
+  const saved = searches.get(view.leaf) ?? new Map<string, PartSearch>();
+  const search = saved.get(part.key) ?? { query: '', only: 'all' };
+  saved.set(part.key, search);
+  searches.set(view.leaf, saved);
+  const tools = root.createDiv({ cls: 'sd-page-tools' });
+  const input = searchField(tools, part.module ? 'Find a concept, definition or lecture' : 'Find a concept or a word in its definition',
+    search.query, (value) => { search.query = value; refresh(); });
+  const clear = button(tools, 'Clear search', () => { input.value = search.query = ''; refresh(); input.focus(); }, 'quiet');
+  let needle = '';
+  const matches = (group: PartGroup, id: string) => {
+    if (!needle) return true;
+    const concept = graph.conceptById.get(id);
+    return [conceptLabel(graph, id), ...(concept?.aliases ?? []), asText(concept?.record?.description) ?? '',
+      group.title, group.fact ?? ''].some((value) => foldCase(value).includes(needle));
+  };
+  const locator = root.createDiv({ cls: 'sd-part-locator', attr: { 'aria-live': 'polite' } });
+  const refresh = () => {
+    needle = foldCase(search.query.trim());
+    clear.hidden = !needle;
+    if (shown === 'list') { drawList?.(); return; }
+    locator.empty();
+    const hits = new Set<string>();
+    if (!clear.hidden) for (const group of part.groups) {
+      for (const id of group.ids) if (matches(group, id)) hits.add(id);
+    }
+    const cards = new Map<string, HTMLElement>();
+    for (const card of Array.from(root.querySelectorAll?.<HTMLElement>('[data-concept-id]') ?? [])) {
+      const id = card.getAttribute('data-concept-id') ?? '';
+      card.toggleClass('is-found', hits.has(id));
+      cards.set(id, card);
+    }
+    if (clear.hidden) return;
+    locator.createSpan({ cls: 'sd-note', text: hits.size ? `${hits.size} ${hits.size === 1 ? 'match' : 'matches'}` : 'No matching concepts' });
+    const show = (ids: string[]) => {
+      for (const id of ids) {
+        const card = cards.get(id);
+        textLink(locator, conceptLabel(graph, id), () => {
+          if (!card) { openConcept(view, part, id); return; }
+          card.focus();
+          card.scrollIntoView?.({ block: 'center', inline: 'center' });
+        });
+      }
+    };
+    const ids = [...hits];
+    show(ids.slice(0, 6));
+    if (ids.length > 6) {
+      const more = button(locator, `Show all ${ids.length} matches`, () => {
+        show(ids.slice(6));
+        const firstNew = more.nextElementSibling as HTMLElement | null;
+        more.remove();
+        firstNew?.focus();
+      }, 'quiet');
+    }
+  };
+  const drawList = shown === 'list' ? renderList(root, view, graph, part, connections, tools, search, matches) : null;
+  if (!drawList) renderMap(root, view, graph, part, connections, connect);
+  refresh();
 }
 
 function openConcept(view: AtlasScreenHost, part: AtlasPart, id: string): void {
@@ -375,17 +439,15 @@ function renderBoards(side: HTMLElement, view: AtlasScreenHost, part: AtlasPart)
   });
 }
 
-function renderList(root: HTMLElement, view: AtlasScreenHost, graph: AtlasGraph, part: AtlasPart, { joined }: Connections): void {
+function renderList(
+  root: HTMLElement, view: AtlasScreenHost, graph: AtlasGraph, part: AtlasPart, { joined }: Connections,
+  tools: HTMLElement, search: PartSearch, matches: (group: PartGroup, id: string) => boolean,
+): () => void {
   const { store } = view.plugin;
-  const saved = searches.get(view.leaf);
-  const search = saved?.key === part.key ? saved : { key: part.key, query: '', only: 'all' as Only };
-  searches.set(view.leaf, search);
   const preview = conceptPeeks(store, graph);
   const layout = root.createDiv({ cls: 'sd-plan-layout' });
   const main = layout.createDiv({ cls: 'sd-plan-main' });
   const side = layout.createDiv({ cls: 'sd-side sd-mat-side' });
-  const tools = main.createDiv({ cls: 'sd-page-tools' });
-  searchField(tools, 'Find a concept or a word in its definition', search.query, (value) => { search.query = value; draw(); });
   const undefinedCount = part.ids.filter((id) => !hasDefinition(graph, id)).length;
   const loose = part.ids.filter((id) => !joined.has(id)).length;
   const choices: Choice[] = [['all', 'All concepts']];
@@ -395,30 +457,39 @@ function renderList(root: HTMLElement, view: AtlasScreenHost, graph: AtlasGraph,
     pullDown(tools, 'Which concepts', choices, search.only, (value) => { search.only = value as Only; draw(); });
   } else search.only = 'all';
   const body = main.createDiv({ cls: 'sd-part-list' });
-  const sections = new Map<PartGroup, HTMLElement>();
 
   function draw(): void {
     body.empty();
-    sections.clear();
+    side.empty();
+    root.onscroll = null;
+    const entries = [];
     const needle = foldCase(search.query.trim());
     const wanted = (id: string) => {
       if (search.only === 'no-definition' && hasDefinition(graph, id)) return false;
       if (search.only === 'not-connected' && joined.has(id)) return false;
-      const concept = graph.conceptById.get(id);
-      return !needle || foldCase([conceptLabel(graph, id), ...(concept?.aliases ?? []), asText(concept?.record?.description) ?? ''].join(' ')).includes(needle);
+      return true;
     };
     for (const group of part.groups) {
-      const ids = group.ids.filter(wanted).sort((a, b) => compareStrings(conceptLabel(graph, a), conceptLabel(graph, b)));
+      const ids = group.ids.filter((id) => wanted(id) && matches(group, id)).sort((a, b) =>
+        Number(group.repeated?.has(a) ?? false) - Number(group.repeated?.has(b) ?? false)
+        || compareStrings(conceptLabel(graph, a), conceptLabel(graph, b)));
       if (!ids.length) continue;
       const sheet = body.createDiv({ cls: 'sd-sheet sd-list-sheet', attr: { tabindex: '-1' } });
-      sections.set(group, sheet);
+      if (group.title) sheet.setAttrs({ role: 'region', 'aria-label': [group.fact, group.title].filter(Boolean).join(' · ') });
+      entries.push({ label: group.fact || group.title, count: String(ids.length), part: () => sheet });
       if (group.title) {
         const top = sheet.createDiv({ cls: 'sd-group-head' });
         deskHeading(top, group.title, group.open);
         if (group.fact) top.createSpan({ cls: 'sd-row-facts', text: group.fact });
       }
+      let placement = '';
       for (const id of ids) {
-        const focus = `concept:${id}:${group.title}`;
+        const next = group.repeated?.has(id) ? 'Used again' : 'Introduced here';
+        if (group.repeated && next !== placement) {
+          placement = next;
+          sheet.createEl('h3', { cls: 'sd-placement', text: placement });
+        }
+        const focus = `concept:${id}:${group.unitId ?? group.title}`;
         const row = deskRow(sheet, 'sd-atlas-list-row', null, () => {
           view.selectedElementId = focus;
           openConcept(view, part, id);
@@ -435,15 +506,11 @@ function renderList(root: HTMLElement, view: AtlasScreenHost, graph: AtlasGraph,
         });
       }
     }
-    if (!sections.size) body.createEl('p', { cls: 'sd-quiet sd-inset', text: needle ? `Nothing here matches “${search.query.trim()}”.` : 'No concept is left in this choice.' });
+    pageIndex(root, side, `Parts of ${part.title}`, entries);
+    if (part.module && part.groups.length < 2) renderBoards(side, view, part);
+    if (!entries.length) body.createEl('p', { cls: 'sd-quiet sd-inset', text: needle ? `Nothing here matches “${search.query.trim()}”.` : 'No concept is left in this choice.' });
   }
-  draw();
-  pageIndex(root, side, `Parts of ${part.title}`, part.groups.map((group) => ({
-    label: group.title,
-    count: String(group.ids.length),
-    part: () => sections.get(group),
-  })));
-  if (part.module && part.groups.length < 2) renderBoards(side, view, part);
+  return draw;
 }
 
 export function renderDeskAtlasModule(view: AtlasScreenHost, graph: AtlasGraph, topics: AtlasTopicsModel, moduleId: string): boolean {

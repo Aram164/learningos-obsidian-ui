@@ -53,6 +53,10 @@ const STUDY_INITIAL_LIMIT = 6;
 const PRACTICE_INITIAL_LIMIT = 4;
 const SIDE_INITIAL_LIMIT = 4;
 const openRecords = new WeakMap<object, boolean>();
+// A detour belongs to this pane. Question identity remains with the practice bank.
+const returns = new WeakMap<object, {
+  concept: string; module: string | null; note: string; item: string; label: string; bank: string;
+}>();
 
 type Ask = (request: string, kind: string) => void;
 
@@ -205,7 +209,13 @@ function renderPractice(main: HTMLElement, { view, id }: ConceptPlace, notes: re
     copy.createEl('strong', { cls: 'sd-row-strong', text: words.name });
     if (words.under) copy.createDiv({ cls: 'sd-row-facts', text: words.under });
     peek(row, () => notePeek(note));
-    renderPracticeReview(entry, view.plugin, note);
+    entry.setAttr('data-bank', note.id ?? '');
+    renderPracticeReview(entry, view.plugin, note, (item, bank) => {
+      if (item && note.id) returns.set(view.leaf, {
+        concept: id, module: view.state.module, note: note.id, item: item.item_id, label: item.label, bank,
+      });
+      else if (returns.get(view.leaf)?.note === note.id) returns.delete(view.leaf);
+    });
     return row;
   });
 }
@@ -244,26 +254,50 @@ function renderPeers(
       linked.add(edge.to);
     }
   }
-  const peers = [...new Set(modules.flatMap((moduleId) => (graph.conceptsByModule.get(moduleId) ?? [])
-    .filter((other) => !linked.has(other)
-      && evidenceFor(graph, moduleId, other).some((row) => units.has(evidenceField(row, 'unit_id') ?? '')))))];
-  if (!peers.length) return;
-  const fold = disclosure(main, `Also in the same lecture (${peers.length})`, 'sd-fold sd-atlas-tray');
+  const groups = new Map<string, { label: string; ids: Set<string> }>();
+  const peers = new Set<string>();
+  const { store } = view.plugin;
+  for (const moduleId of modules) {
+    const module = store.get(moduleId);
+    for (const other of graph.conceptsByModule.get(moduleId) ?? []) {
+      if (linked.has(other)) continue;
+      for (const row of evidenceFor(graph, moduleId, other)) {
+        const unitId = evidenceField(row, 'unit_id');
+        if (!unitId || !units.has(unitId)) continue;
+        const key = `${moduleId}:${unitId}`;
+        if (!groups.has(key)) {
+          const unit = store.get(unitId);
+          const where = unit ? unitLabel(unit, module) : null;
+          groups.set(key, { label: [moduleName(module), where?.place, where?.title ?? 'Lecture title unavailable'].filter(Boolean).join(' · '), ids: new Set() });
+        }
+        groups.get(key)?.ids.add(other);
+        peers.add(other);
+      }
+    }
+  }
+  if (!peers.size) return;
+  const fold = disclosure(main, `Also in the same lecture (${peers.size})`, 'sd-fold sd-atlas-tray');
   fold.createEl('p', { cls: 'sd-note', text: 'They share a lecture with it. That says nothing about the order.' });
-  conceptNames(fold, {
-    view, graph, preview, key: `peers:${id}`, ids: peers, first: PEER_INITIAL_LIMIT,
-    attribute: 'data-peer-concept', open: (peer) => view.go({ concept: peer }),
-  });
+  for (const [key, group] of groups) {
+    fold.createEl('h3', { cls: 'sd-placement', text: group.label });
+    conceptNames(fold, {
+      view, graph, preview, key: `peers:${id}:${key}`, ids: [...group.ids], first: PEER_INITIAL_LIMIT,
+      attribute: 'data-peer-concept', open: (peer) => view.go({ concept: peer }),
+    });
+  }
 }
 
 /** Who recorded what: sources, questions, retired connections, and the search over all of them. */
-function renderRecord(main: HTMLElement, { view, graph, id }: ConceptPlace, detailsShown: boolean): void {
+function renderRecord(
+  main: HTMLElement, { view, graph, id }: ConceptPlace, detailsShown: boolean, banks: readonly ProjectionRecord[],
+): void {
   const fold = disclosure(main, 'Sources and history', 'sd-fold sd-atlas-record', {
     open: filtersActive(view.filters) || openRecords.get(view.leaf) === true,
     onToggle: (open) => openRecords.set(view.leaf, open),
   });
   // One details panel at a time: a selected connection has it, under the drawing.
-  if (!detailsShown) renderInspector(fold, view, graph, neighbourhood(graph, id, { depth: 1 }));
+  if (!detailsShown) renderInspector(fold, view, graph, neighbourhood(graph, id, { depth: 1 }),
+    new Set(banks.map((note) => note.id ?? '')));
   const tools = fold.createDiv({ cls: 'sd-atlas-record-tools' });
   tools.createEl('h3', { cls: 'los-atlas-section-title', text: 'Find any connection' });
   renderFilters(tools, view, graph);
@@ -336,7 +370,7 @@ function renderSide(
     .filter((entry) => foldCase(`${asLabel(entry)} ${asString(entry.summary) ?? ''}`).includes(wanted));
   if (seeds.length) {
     const group = sideGroup(side, 'From your Garden', () => nav.openGarden());
-    for (const seed of seeds.slice(0, 2)) sideRow(group, asLabel(seed, 'Garden seed'), () => nav.openGarden());
+    for (const seed of seeds.slice(0, 2)) sideRow(group, asLabel(seed, 'Garden seed'), () => nav.openGarden(seed.id));
   }
 }
 
@@ -441,6 +475,21 @@ export function renderDeskAtlasConcept(view: AtlasScreenHost, graph: AtlasGraph,
   const units = new Set(modules.flatMap((id) => evidenceFor(graph, id, conceptId)
     .flatMap((row) => evidenceField(row, 'unit_id') ?? [])));
 
+  const back = returns.get(view.leaf);
+  if (back && back.concept !== conceptId && store.get(back.note)?.concepts?.includes(back.concept)
+      && plugin.practiceState.noteState(back.note).selectedQuestion === back.item) {
+    button(main, `Return to question ${back.label} · ${back.bank}`, async () => {
+      const leaf = await plugin.nav.openAtlas({
+        concept: back.concept, module: back.module, lens: 'prerequisites',
+      }, view.leaf);
+      if (leaf !== view.leaf) return;
+      const bank = Array.from(root.querySelectorAll<HTMLElement>('[data-bank]')).find((node) => node.getAttribute('data-bank') === back.note);
+      const prompt = Array.from(bank?.querySelectorAll<HTMLElement>('[data-question-id]') ?? [])
+        .find((node) => node.getAttribute('data-question-id') === back.item);
+      prompt?.focus();
+      prompt?.scrollIntoView?.({ block: 'center' });
+    }, 'quiet').addClass('sd-return-question');
+  }
   renderDefinition(main, place, notes, ask);
   const details = renderConceptHood(main, place);
   renderRelatedIdeas(main, place);
@@ -448,7 +497,7 @@ export function renderDeskAtlasConcept(view: AtlasScreenHost, graph: AtlasGraph,
   renderPractice(main, place, practice);
   renderAbilities(main, place);
   renderPeers(main, place, modules, units);
-  renderRecord(main, place, Boolean(details));
+  renderRecord(main, place, Boolean(details), practice);
   renderSide(side, place, topics, notes.filter((note) => !practice.includes(note)), modules, units);
 
   applyFocus(root, view);

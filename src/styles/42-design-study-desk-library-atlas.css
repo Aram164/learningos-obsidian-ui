@@ -2,6 +2,14 @@
  * Library, the Garden, Review and the capture desk. The foundation is in 40,
  * the course pages are in 41. */
 body.los-ui-study-desk {
+  .sd-topic-directory > .los-disclosure-body > .sd-atlas-browse { margin-top: 16px; }
+  .los-root .los-atlas-practice-prompt { font-family: var(--sd-serif); }
+  .los-root .los-atlas-practice-position { color: var(--los-accent); }
+  .sd-part-locator:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+  .sd-part-locator:empty { display: none; }
+  .los-root .sd-placement { color: var(--los-accent); font: 600 13px/1.5 var(--font-interface); margin: 0; padding: 12px var(--sd-inset) 0; }
+  .los-root :is(.sd-atlas-node-card, .sd-concept-chip).is-found { outline: 2px solid var(--los-accent); outline-offset: 2px; }
+
   /* ── One concept ─────────────────────────────────────────────────────────
    * What it is, where it sits, where it is studied, how it is practised. */
   .sd-atlas-concept-side { padding-block-start: 14px; }

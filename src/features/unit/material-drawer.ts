@@ -41,6 +41,7 @@ export function triageGroup(resource: StageResourceView): 'required' | 'stuck' |
 }
 
 export interface MaterialComparisonOptions {
+  readonly returnFocus?: (() => HTMLElement | null) | undefined;
   readonly plugin: UnitPlugin;
   readonly unit: UnitRecordView;
   readonly stage: StageRecordView;
@@ -140,6 +141,7 @@ export class MaterialComparisonModal extends Modal {
     const close = button(root.createDiv({ cls: 'los-actions' }), 'Close', () => this.close(), 'quiet');
     this.restoreAccessibility = makeModalAccessible(root, {
       close: () => this.close(), hostClass: 'los-modal--material-drawer',
+      returnFocus: this.options.returnFocus,
       labelledBy: 'los-material-drawer-heading', initialFocus: () => heading,
     });
     (heading ?? close).focus();
@@ -173,7 +175,7 @@ export class MaterialComparisonModal extends Modal {
     const wider = rail.createDiv({ cls: 'los-compare-group-list', attr: { role: 'group', 'aria-label': 'Wider material' } });
     enableButtonGroupKeyboardNavigation(wider, 'vertical');
     this.railButton(wider, 'lecture', 'This lecture’s full menu');
-    this.railButton(wider, 'course', 'All course materials');
+    this.railButton(wider, 'course', 'Other lectures in this course');
     const total = this.options.resources.length;
     const split = STAGE_GROUPS.map((def) => this.count(def.key));
     rail.createEl('p', {
@@ -197,7 +199,6 @@ export class MaterialComparisonModal extends Modal {
     });
     control.addEventListener('click', () => {
       this.group = key;
-      this.query = '';
       // Keep the controls in place so a keyboard selection retains focus.
       for (const [itemKey, item] of this.railControls) {
         const selected = itemKey === key;
@@ -246,7 +247,7 @@ export class MaterialComparisonModal extends Modal {
 
   private renderRouteGroup(body: HTMLElement): void {
     const lecture = this.group === 'lecture';
-    body.createEl('h2', { text: lecture ? 'This lecture’s full menu' : `All of ${this.courseLabel()}` });
+    body.createEl('h2', { text: lecture ? 'This lecture’s full menu' : `Other lectures in ${this.courseLabel()}` });
     body.createEl('p', {
       cls: 'los-micro',
       text: lecture
@@ -282,7 +283,16 @@ export class MaterialComparisonModal extends Modal {
       status.setText(`${visible.length} of ${rows.length} materials`);
       collapse.disabled = !visible.length;
       if (!visible.length) {
-        empty(results, 'No material matches', 'Clear the search to see the complete list.');
+        empty(results, rows.length ? 'No material matches' : 'No materials in this group',
+          rows.length ? 'Clear the search or try another group.' : 'Try another group.');
+        if (this.query.trim()) {
+          button(results, 'Clear search', () => { this.query = search.value = ''; draw(); search.focus(); }, 'quiet');
+          if (!lecture) button(results, 'Search this lecture', () => {
+            const here = this.railControls.get('lecture');
+            here?.focus();
+            here?.click();
+          }, 'quiet');
+        }
         return;
       }
       for (const type of groupMaterialsByType(visible, (row) => row.option.format)) {

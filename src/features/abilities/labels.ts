@@ -1,10 +1,11 @@
 import type { ManifestStore } from '../../manifest-store';
-import { asString } from '../../projection/readers';
+import { asString, asStrings } from '../../projection/readers';
 import { shortModuleLabel, type AbilityLabels } from './model';
 
 /** Concept titles and module short labels, read from the projection only. */
 export function projectionLabels(store: Pick<ManifestStore, 'get'>): AbilityLabels {
   return {
+    aliases: (id) => asStrings(store.get(id)?.aliases),
     concept: (id) => asString(store.get(id)?.title),
     module: (id) => {
       const record = store.get(id);

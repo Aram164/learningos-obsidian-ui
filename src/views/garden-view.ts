@@ -82,6 +82,16 @@ export class GardenView extends ItemView {
   private planting = false;
   filter: GardenFilter = 'all';
 
+  revealSeed(id: string): void {
+    const target = this.plugin.store.gardenEntries().find((entry) => entry.id === id);
+    if (!target) return;
+    if (this.filter !== 'all' && this.filter !== (target.state ?? 'seed')) this.setFilter('all');
+    const card = Array.from(this.contentEl.querySelectorAll<HTMLElement>('[data-garden-seed]'))
+      .find((entry) => entry.getAttribute('data-garden-seed') === id);
+    card?.focus();
+    card?.scrollIntoView?.({ block: 'center' });
+  }
+
   setFilter(next: GardenFilter): void {
     this.filter = next;
     this.render();
@@ -402,6 +412,7 @@ export class GardenView extends ItemView {
         `los-card los-garden-card `
         + `los-garden-${targetState}`,
     });
+    if (targetId) card.setAttrs({ 'data-garden-seed': targetId, tabindex: '-1' });
 
     const top = card.createDiv({
       cls: 'los-card-top',

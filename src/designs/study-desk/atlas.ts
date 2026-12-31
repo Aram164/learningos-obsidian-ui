@@ -1,9 +1,11 @@
 /**
- * The Atlas. It opens on every concept by topic, field after field, or on the
+ * The Atlas starts with search and recent work. Browse all topics or the
  * modules to revise. A field, a topic, a module and what several modules share
  * open as one kind of page, a map and a list (`atlas-part.ts`).
  */
 import { button, disclosure, plural } from '../../components';
+import { resolveResumeTarget } from '../../features/home/model';
+import { setUnitMode } from './unit-mode';
 import { boardAge } from '../../features/atlas/board-age';
 import {
   bridges,
@@ -100,17 +102,58 @@ function renderStart(start: Start): void {
   const found = main.createDiv({ cls: 'sd-atlas-search-results' });
   const browse = main.createDiv({ cls: 'sd-atlas-browse' });
   const contents = side.createDiv({ cls: 'sd-atlas-contents' });
+  const directory = 'topic-directory';
+  let syncDirectory: (() => void) | undefined;
+  const recent = (view.plugin.settings.atlasRecentConcepts ?? []).filter((id) => {
+    const concept = graph.conceptById.get(id);
+    return concept && isLiveAtlasConcept(concept);
+  }).slice(0, 4);
+  const resume = resolveResumeTarget(store);
+  const unitId = asString(resume.unit?.id);
+  const stageId = asString(resume.stage?.id);
+  if (axis === 'topics') {
+    if (unitId && stageId && resume.unit && resume.stage) {
+      const row = deskRow(browse, 'sd-atlas-study-row', null,
+        () => nav.openUnit(unitId, stageId, (leaf) => setUnitMode(leaf, unitId, 'session')));
+      const label = unitLabel(resume.unit, resume.module);
+      const copy = row.createDiv({ cls: 'sd-row-copy' });
+      copy.createEl('strong', { cls: 'sd-row-strong', text: `Continue · ${asLabel(resume.stage)}` });
+      copy.createDiv({ cls: 'sd-row-facts', text: [moduleName(resume.module), label.place, label.title].filter(Boolean).join(' · ') });
+      chevron(row);
+    }
+    if (recent.length) {
+      const group = browse.createDiv({ cls: 'sd-sheet sd-list-sheet sd-atlas-recents' });
+      group.createDiv({ cls: 'sd-group-head' }).createEl('h2', { cls: 'sd-heading', text: 'Recently opened' });
+      for (const id of recent) {
+        const row = deskRow(group, 'sd-atlas-list-row', null, () => openConcept(view, id));
+        row.createEl('strong', { cls: 'sd-row-strong', text: conceptLabel(graph, id) });
+        chevron(row);
+        peek(row, () => start.preview(id));
+      }
+    }
+    const fold = disclosure(browse, 'Browse all topics', 'sd-fold sd-topic-directory', {
+      open: view.concepts.disclosures.get(directory) === true,
+      onToggle: (open) => {
+        view.concepts.disclosures.set(directory, open);
+        contents.hidden = !open || Boolean(view.query.trim());
+        if (!contents.hidden) syncDirectory?.();
+      },
+    });
+    syncDirectory = renderTopics(fold.createDiv({ cls: 'sd-atlas-browse' }), contents, root, start);
+  } else renderCourses(browse, start);
 
   // What is found takes the place of what is browsed; nothing pushes the page down while typing.
   const search = (focusFrom?: number) => {
     const searching = Boolean(view.query.trim());
     browse.hidden = searching;
-    contents.hidden = searching;
+    const wasHidden = contents.hidden;
+    contents.hidden = searching || view.concepts.disclosures.get(directory) !== true;
     renderFound(found, start, {
       focusFrom,
       grow: search,
       clear: () => { view.query = ''; input.value = ''; search(); input.focus(); },
     });
+    if (wasHidden && !contents.hidden) syncDirectory?.();
   };
   input.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.key !== 'Enter' && event.key !== 'ArrowDown') return;
@@ -121,8 +164,6 @@ function renderStart(start: Start): void {
   });
   search();
 
-  if (axis === 'topics') renderTopics(browse, contents, root, start);
-  else renderCourses(browse, start);
   renderSide(side, start, live);
 }
 
@@ -189,7 +230,7 @@ function renderFound(parent: HTMLElement, { view, graph, topics, preview }: Star
 
 /* ───────────────────────────────── by topic ────────────────────────────── */
 
-function renderTopics(parent: HTMLElement, contents: HTMLElement, root: HTMLElement, { view, graph, topics, preview }: Start): void {
+function renderTopics(parent: HTMLElement, contents: HTMLElement, root: HTMLElement, { view, graph, topics, preview }: Start): (() => void) | undefined {
   const sheets = new Map<string, HTMLElement>();
   const names = (card: HTMLElement, key: string, concepts: readonly AtlasConcept[], topicId: string | null) => conceptNames(card, {
     view, graph, key, ids: concepts.map(({ id }) => id), first: NAMES_IN_A_TOPIC, attribute: 'data-topic-concept',
@@ -232,7 +273,8 @@ function renderTopics(parent: HTMLElement, contents: HTMLElement, root: HTMLElem
         view.selectedElementId = `topic:${topic.id}`;
         openAtlasPart(view, topic.id);
       });
-      top.createSpan({ cls: 'sd-row-facts', text: String(topic.conceptCount) }).createSpan({ cls: 'los-sr-only', text: ' concepts' });
+      name.setAttr('aria-label', `Open topic · ${topic.title}`);
+      top.createSpan({ cls: 'sd-row-facts', text: plural(topic.conceptCount, 'concept') });
       names(card, topic.id, topic.concepts, topic.id);
     }
   }
@@ -243,9 +285,9 @@ function renderTopics(parent: HTMLElement, contents: HTMLElement, root: HTMLElem
     names(sheet, 'unassigned', topics.unassigned, null);
   }
   if (!sheets.size) parent.createEl('p', { cls: 'sd-quiet sd-inset', text: 'No concepts are in the Atlas yet.' });
-  pageIndex(root, contents, 'Fields of the Atlas', [
-    ...topics.groups.map((group) => ({ label: group.title, count: String(group.topics.length), part: () => sheets.get(group.id) })),
-    ...(topics.unassigned.length ? [{ label: 'Without a topic', count: String(topics.unassigned.length), part: () => sheets.get('unassigned') }] : []),
+  return pageIndex(root, contents, 'Fields of the Atlas', [
+    ...topics.groups.map((group) => ({ label: group.title, count: plural(group.topics.length, 'topic'), part: () => sheets.get(group.id) })),
+    ...(topics.unassigned.length ? [{ label: 'Without a topic', count: plural(topics.unassigned.length, 'concept'), part: () => sheets.get('unassigned') }] : []),
   ]);
 }
 
@@ -315,28 +357,18 @@ function renderSide(side: HTMLElement, { view, graph, topics, preview }: Start, 
   const conceptRow = (group: HTMLElement, id: string) =>
     peek(sideRow(group, conceptLabel(graph, id), () => openConcept(view, id)), () => preview(id));
 
-  const recent = (settings.atlasRecentConcepts ?? []).filter((id) => {
-    const concept = graph.conceptById.get(id);
-    return concept && isLiveAtlasConcept(concept);
-  }).slice(0, 4);
-  if (recent.length) {
-    const group = sideGroup(side, 'Recently opened');
-    group.addClass('sd-atlas-recents');
-    for (const id of recent) conceptRow(group, id);
-  }
-
   const shared = bridges(graph);
   if (shared.length) {
     const open = () => view.go({ concept: null, module: null, lens: 'bridges' });
     const group = sideGroup(side, 'In more than one module', open);
     for (const { concept } of shared.slice(0, SIDE_ROWS)) conceptRow(group, concept.id);
-    if (shared.length > SIDE_ROWS) moreRow(group, `${shared.length - SIDE_ROWS} more`, open);
+    if (shared.length > SIDE_ROWS) moreRow(group, 'View all shared concepts', open);
   }
 
   const ideas = store.gardenEntries();
   if (ideas.length) {
     const group = sideGroup(side, 'From your Garden', () => nav.openGarden());
-    for (const idea of ideas.slice(0, 3)) sideRow(group, asLabel(idea, 'Garden seed'), () => nav.openGarden());
+    for (const idea of ideas.slice(0, 3)) sideRow(group, asLabel(idea, 'Garden seed'), () => nav.openGarden(idea.id));
   }
 
   const questions = openQuestions(collectQuestions(store, graph));

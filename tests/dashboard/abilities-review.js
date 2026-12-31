@@ -128,7 +128,7 @@ module.exports = async function run() {
       && Boolean(detail.findText('los-btn', 'Open stage'))
       && !detail.findText('los-btn', 'Draft a worked attempt').disabled
       && detail.allText().includes('Completing a stage never records ability evidence.'));
-    root().findText('los-btn', 'Back to map').fire('click');
+    root().findText('los-btn', 'Show on ability map').fire('click');
     await waitFor(() => root().find('los-ability-viewport').length === 1);
     check('return from full detail restores presentation camera without persisting it into the route',
       JSON.stringify(leafOf(app, VIEW.abilities).attention.camera) === detailsCamera
@@ -275,7 +275,7 @@ module.exports = async function run() {
       root().allText().includes('Invert a conditional probability with Bayes theorem')
       && calls.some((args) => args.join(' ') === `ability-context ability-fixture-bayes-m2 --expected-snapshot ${FIXTURE_SNAPSHOT} --json`)
       && plugin.abilityHorizon.current().abilities.length === 5);
-    root().findText('los-btn', 'Back to map').fire('click');
+    root().findText('los-btn', 'Show on ability map').fire('click');
     await waitFor(() => root().find('los-ability-node').length === 5);
     check('return keeps bounded corpus and camera while restoring outside-horizon notice',
       root().find('los-ability-node').length === 5 && root().allText().includes('5 of 6 abilities loaded'));

@@ -1,6 +1,8 @@
 interface AccessibleModalOptions {
   readonly close: () => void;
   readonly hostClass: string;
+  /** Resolve on close, since a redraw may have replaced the opener. */
+  readonly returnFocus?: (() => HTMLElement | null) | undefined;
   /** Resolve after Obsidian has finished opening the host modal. */
   readonly initialFocus?: () => HTMLElement | null;
   readonly labelledBy: string;
@@ -204,6 +206,7 @@ export function makeModalAccessible(
       }
     }
 
-    previousFocus?.focus?.();
+    const target = options.returnFocus ? options.returnFocus() : previousFocus;
+    target?.focus?.({ preventScroll: true });
   };
 }

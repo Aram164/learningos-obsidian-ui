@@ -10,6 +10,7 @@ export function renderDeskReview(view: ReviewScreenHost): boolean {
   deskHead(root, [{ label: 'Review' }], view);
   const copy = root.createDiv({ cls: 'sd-title-copy' });
   copy.createEl('h1', { cls: 'sd-title', text: 'Review' });
+  copy.createDiv({ cls: 'sd-note', text: 'Decide what to keep, change or confirm. For practice questions, open a concept in Atlas.' });
   view.renderSummary(copy);
   view.renderQueue(root.createDiv({ cls: 'sd-review-main' }));
   return true;

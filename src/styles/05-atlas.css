@@ -900,6 +900,15 @@
   border-radius: var(--los-r-sm);
 }
 
+.los-root .los-atlas-practice-results [hidden],
+.los-root .los-atlas-practice-load[hidden] { display: none; }
+.los-atlas-practice-attempt { display: grid; gap: var(--los-4); min-width: 0; padding: var(--los-3); }
+.los-atlas-practice-position { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.los-atlas-practice-prompt { font-size: 18px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.los-practice-paging { justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--los-line); padding-top: var(--los-3); }
+.los-practice-controls { flex-wrap: wrap; margin-block: var(--los-2); }
+.los-atlas-practice-attempt > .los-btn { justify-self: start; white-space: normal; }
+
 .los-atlas-practice-title {
   overflow-wrap: anywhere;
 }

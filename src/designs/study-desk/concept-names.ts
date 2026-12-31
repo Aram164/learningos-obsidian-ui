@@ -54,12 +54,14 @@ export function conceptNames(parent: HTMLElement, { view, graph, key, ids, previ
       return name;
     });
     if (ids.length > first) {
-      const toggle = button(line, all ? 'Show fewer' : `and ${ids.length - first} more`, () => {
+      const toggle = button(line, all ? 'Show fewer' : `Show ${ids.length - first} more here`, () => {
         if (all) known.delete(key); else known.add(key);
         draw(all ? 'toggle' : 'first-new');
       }, 'quiet');
       toggle.addClass('sd-concept-chip-more');
       toggle.setAttr('aria-expanded', String(all));
+      const heading = parent.querySelector?.('h3, h2')?.textContent;
+      if (heading) toggle.setAttr('aria-label', `${toggle.textContent} · ${heading}`);
       if (focus === 'toggle') toggle.focus({ preventScroll: true });
     }
     if (focus === 'first-new') drawn[first]?.focus({ preventScroll: true });

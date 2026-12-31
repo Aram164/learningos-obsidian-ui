@@ -1,5 +1,5 @@
 import { Notice } from 'obsidian';
-import { button, plural } from '../../components';
+import { button } from '../../components';
 import { todayItems } from '../../features/home/focus';
 import { candidateModules, resolveResumeTarget } from '../../features/home/model';
 import { examSittings, localToday, sittingText, spokenDate } from '../../features/module/sittings';
@@ -76,7 +76,7 @@ export function renderDeskHome(view: HomeScreenHost): void {
   });
   const subtitleParts = [
     currentSemester ? asLabel(currentSemester).replace(/^WiSe /, 'Winter semester ').replace(/^SoSe /, 'Summer semester ') : null,
-    academic.length ? `${plural(academic.length, 'open module')}` : null,
+    academic.length ? `Open courses and projects across semesters · ${academic.length}` : null,
   ].filter(Boolean);
   if (subtitleParts.length) {
     header.createDiv({ cls: 'sd-facts', text: subtitleParts.join(', ') });
@@ -123,6 +123,58 @@ export function renderDeskHome(view: HomeScreenHost): void {
     const proceed = button(hero, 'Continue', () => start(view, resumeId, stage.id), 'cta');
     peek(proceed, () => resume.unit ? lecturePeek(store, resume.unit) : null);
   }
+
+  // Plans are shown for themselves, verbatim (with Markdown links rendered as text),
+  // never promoted into a suggestion or used to order anything (UI audit HOME-01).
+  const renderPlans = (heading: string) => {
+    const shown = plans.slice(0, 3);
+    if (!shown.length) return;
+    const sheet = main.createDiv({ cls: 'sd-home-plans' });
+    deskHeading(sheet, heading);
+    for (const { action, record, module } of shown) {
+      const title = asLabel(record);
+      const row = deskRow(sheet, 'sd-plan-row', `${title}, ${moduleName(module)}. Open full plan on the module page`,
+        () => nav.openModule(asString(module.id) ?? ''));
+      const copy = row.createDiv({ cls: 'sd-row-copy' });
+      copy.createEl('strong', { cls: 'sd-row-strong', text: title });
+      copy.createDiv({ cls: 'sd-row-facts sd-one-line sd-plan-action', text: action });
+      chevron(row);
+      peek(row, () => ({ title, text: action }));
+    }
+  };
+  if (!resumed) renderPlans('Your plans');
+
+  // The module list is the same neutral candidate pool on both paths (HOME-02).
+  const pool = candidateModules(store);
+  const courses = pool.filter((module) => module !== focusModule);
+  const shelf = main.createDiv({ cls: 'sd-home-shelf' });
+  deskHeading(shelf, resumed ? 'Continue elsewhere' : 'Modules', () => nav.openModules());
+  if (courses.length) {
+    const scope = shelf.createDiv({ cls: 'sd-note sd-inset' });
+    scope.createSpan({ text: `Showing ${Math.min(courses.length, 5)} of ${courses.length} with study plans. ` });
+    textLink(scope, 'Browse all modules', () => nav.openModules());
+  }
+  const list = shelf.createDiv({ cls: 'sd-home-list' });
+  if (courses.length) {
+    for (const module of courses.slice(0, 5)) {
+      const id = asString(module.id) ?? '';
+      const state = moduleState(store, module);
+      const progress = store.progress(id);
+      const counts = progress.stages_total ? `${progress.stages_complete} of ${progress.stages_total} stages completed` : 'No study plan yet';
+      const row = deskRow(list, 'sd-module-row sd-volume', `Open ${asLabel(module)}, ${state}, ${counts}`, () => nav.openModule(id));
+      row.setAttr('data-record-id', id);
+      const term = asString(module.semester);
+      const foot = term ? semesterLabel(term).replace(' semester ', ' ').split('/')[0]
+        : module.area_id === 'program-job' ? 'Job' : module.area_id === 'program-skills' ? 'Skills' : 'Project';
+      moduleBook(row, module, foot);
+      peek(row, () => modulePeek(store, module), 'below');
+    }
+  } else {
+    list.createEl('p', { cls: 'sd-quiet', text: 'No open module work.' });
+    textLink(list, 'Browse modules', () => nav.openModules());
+  }
+
+  if (resumed) renderPlans('Your plans');
 
   // V3-D: Honest past-exam check-in banner (at most one module at a time).
   const todayIso = localToday();
@@ -186,53 +238,6 @@ export function renderDeskHome(view: HomeScreenHost): void {
       renderDeskHome(view);
     }, 'quiet');
   }
-
-  // Plans are shown for themselves, verbatim (with Markdown links rendered as text),
-  // never promoted into a suggestion or used to order anything (UI audit HOME-01).
-  const renderPlans = (heading: string) => {
-    const shown = plans.slice(0, 3);
-    if (!shown.length) return;
-    const sheet = main.createDiv({ cls: 'sd-home-plans' });
-    deskHeading(sheet, heading);
-    for (const { action, record, module } of shown) {
-      const title = asLabel(record);
-      const row = deskRow(sheet, 'sd-plan-row', `${title}, ${moduleName(module)}. Open full plan on the module page`,
-        () => nav.openModule(asString(module.id) ?? ''));
-      const copy = row.createDiv({ cls: 'sd-row-copy' });
-      copy.createEl('strong', { cls: 'sd-row-strong', text: title });
-      copy.createDiv({ cls: 'sd-row-facts sd-one-line sd-plan-action', text: action });
-      chevron(row);
-      peek(row, () => ({ title, text: action }));
-    }
-  };
-  if (!resumed) renderPlans('Your plans');
-
-  // The module list is the same neutral candidate pool on both paths (HOME-02).
-  const pool = candidateModules(store);
-  const courses = pool.filter((module) => module !== focusModule);
-  const shelf = main.createDiv({ cls: 'sd-home-shelf' });
-  deskHeading(shelf, resumed ? 'Continue elsewhere' : 'Modules', () => nav.openModules());
-  const list = shelf.createDiv({ cls: 'sd-home-list' });
-  if (courses.length) {
-    for (const module of courses.slice(0, 5)) {
-      const id = asString(module.id) ?? '';
-      const state = moduleState(store, module);
-      const progress = store.progress(id);
-      const counts = progress.stages_total ? `${progress.stages_complete} of ${progress.stages_total} stages completed` : 'No study plan yet';
-      const row = deskRow(list, 'sd-module-row sd-volume', `Open ${asLabel(module)}, ${state}, ${counts}`, () => nav.openModule(id));
-      row.setAttr('data-record-id', id);
-      const term = asString(module.semester);
-      const foot = term ? semesterLabel(term).replace(' semester ', ' ').split('/')[0]
-        : module.area_id === 'program-job' ? 'Job' : module.area_id === 'program-skills' ? 'Skills' : 'Project';
-      moduleBook(row, module, foot);
-      peek(row, () => modulePeek(store, module), 'below');
-    }
-  } else {
-    list.createEl('p', { cls: 'sd-quiet', text: 'No open module work.' });
-    textLink(list, 'Browse modules', () => nav.openModules());
-  }
-
-  if (resumed) renderPlans('Your plans');
 
   // Keep a thought: inline guarded quick-capture routing straight to Inbox.
   const captureGroup = sideGroup(side, 'Keep a thought', () => nav.openCapture());
@@ -324,7 +329,7 @@ export function renderDeskHome(view: HomeScreenHost): void {
   const gardenGroup = sideGroup(side, 'Garden', () => nav.openGarden());
   if (gardenEntries.length) {
     for (const seed of gardenEntries.slice(0, 2)) {
-      sideRow(gardenGroup, asLabel(seed, 'Garden seed'), () => nav.openGarden());
+      sideRow(gardenGroup, asLabel(seed, 'Garden seed'), () => nav.openGarden(seed.id));
     }
     if (gardenEntries.length > 2) {
       moreRow(gardenGroup, `${gardenEntries.length - 2} more`, () => nav.openGarden());

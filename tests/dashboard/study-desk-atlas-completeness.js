@@ -47,6 +47,106 @@ function addSyntheticConcepts(manifest, count) {
 }
 
 module.exports = async function run() {
+  heading('Everyday study · lecture placements, scope, paths and identity');
+  {
+    const { plugin } = await boot({
+      settings: { uiDesign: 'study-desk', pinHome: false },
+      patchManifest(manifest) {
+        addSyntheticConcepts(manifest, 3);
+        // The same peer is co-taught in two courses. A separate prerequisite reaches
+        // Probability by a second recorded branch, without becoming an unordered peer.
+        manifest.indexes.concept_to_modules['concept-synth-01'].push('module-fixture-aml');
+        manifest.module_concept_edges.push({
+          module_id: 'module-fixture-aml', concept_id: 'concept-synth-01',
+          evidence: [{ kind: 'stage-concept', unit_id: 'unit-fixture-aml-l04', study_map_id: 'study-map-fixture-aml-l04', stage_id: 'stage-fixture-aml-bayes' }],
+        });
+        const edge = manifest.relations.find((row) => row.type === 'requires');
+        manifest.relations.push(
+          { ...edge, from: 'concept-bayes', to: 'concept-synth-03' },
+          { ...edge, from: 'concept-synth-03', to: 'concept-wahrscheinlichkeit' },
+        );
+      },
+    });
+    try {
+      const leaf = await plugin.nav.openAtlas({ concept: 'concept-bayes', depth: 2 });
+      const root = browserDom(leaf.view.contentEl);
+      const far = root.find('sd-atlas-far')[0];
+      check('two independent intermediate concepts are both named for the same endpoint',
+        far?.find('sd-concept-chips').some((row) =>
+          row.allText().includes('Conditional probability') && row.allText().includes('Synthetic Idea 03')), far?.allText() || root.allText().slice(0, 360));
+      const peers = root.find('sd-atlas-tray').find((node) => node.allText().includes('Also in the same lecture'));
+      const labels = peers?.find('sd-placement').map((el) => el.text) ?? [];
+      check('a peer in two courses appears in both named lectures, with a unique peer count',
+        labels.some((label) => label.includes('Classification'))
+        && labels.some((label) => label.includes('Probability & Bayes'))
+        && peers.find('sd-concept-chip').filter((el) => el.getAttribute('data-peer-concept') === 'concept-synth-01').length === 2
+        && !peers.allText().includes('Synthetic Idea 03'), labels.join(' / '));
+    } finally { plugin.onunload(); }
+  }
+  {
+    const { app, plugin, calls } = await boot({
+      settings: { uiDesign: 'study-desk', pinHome: false },
+      patchManifest(manifest) {
+        const edge = manifest.module_concept_edges.find((row) =>
+          row.concept_id === 'concept-bayes' && row.module_id === 'module-fixture-m2');
+        const early = { ...edge.evidence[0], unit_id: 'unit-fixture-sad-l02' };
+        edge.evidence.push(early, { ...early, stage_id: 'stage-l02-start' });
+        const exam = manifest.units.find((row) => row.id === 'unit-fixture-analysis');
+        exam.kind = 'exam-block';
+        edge.evidence.push({ ...early, unit_id: exam.id });
+        const idea = manifest.garden_entries[0];
+        manifest.garden_entries.push({ ...idea, id: 'garden-fixture-similar', title: idea.title + ' again' });
+      },
+    });
+    try {
+      const leaf = await plugin.nav.openAtlas({ module: 'module-fixture-m2' });
+      const root = browserDom(leaf.view.contentEl);
+      const input = () => root.find('sd-search-input')[0];
+      const search = (value) => { input().value = value; input().fire('input'); };
+      const index = () => root.find('sd-index-item');
+      const rows = () => root.find('sd-atlas-list-row');
+      const before = calls.envelopes.length;
+      const total = root.find('sd-atlas-node-card').length;
+      search('Satz von Bayes');
+      check('Map locates an alias without removing the surrounding concepts',
+        total > 1 && root.find('sd-atlas-node-card').length === total
+        && root.find('sd-atlas-node-card').filter((n) => n.classes.has('is-found')).length === 1);
+      root.findText('los-filter-tab', 'List').fire('click');
+      check('List keeps the alias, both ordinary placements, one identity and no exam duplicates',
+        input().value === 'Satz von Bayes' && rows().length === 2 && index().length === 2
+        && index().every((n) => n.find('sd-index-count')[0].text === '1')
+        && root.find('sd-placement').map((n) => n.text).join() === 'Introduced here,Used again'
+        && root.find('sd-facts')[0].allText().includes('2 concepts'), root.allText().slice(0, 420));
+      search('bedingte Wahrscheinlichkeit');
+      check('one matching lecture leaves no dead destinations', index().length === 0 && rows().length === 1);
+      search('definitely absent');
+      check('zero matches remove both headings and index', !index().length && !rows().length && !root.find('sd-placement').length);
+      root.findText('los-btn', 'Clear search').fire('click');
+      check('Clear restores all rows, headings, counts and search focus',
+        index().length === 2 && rows().length === 3 && global.document.activeElement === input());
+      await plugin.nav.openAtlas({ concept: 'concept-bayes', depth: 2 });
+      check('distance two names the prerequisite branch and excludes semantic links',
+        root.find('sd-atlas-far')[0]?.allText().includes('Two steps before')
+        && root.find('sd-atlas-far')[0]?.allText().includes('via Conditional probability')
+        && !root.find('sd-atlas-far')[0]?.allText().includes('Frequentist inference'));
+      const info = root.find('sd-atlas-rel-inspect').map((n) => n.getAttribute('aria-label'));
+      check('connection labels distinguish the actual endpoints', info.length > 1 && new Set(info).size === info.length);
+      await plugin.nav.openAtlas({ concept: 'concept-wahrscheinlichkeit', depth: 2 });
+      check('the reverse traversal names the intermediate dependent', root.find('sd-atlas-far')[0]?.allText().includes('Two steps after')
+        && root.find('sd-atlas-far')[0]?.allText().includes('via Conditional probability'));
+      await plugin.nav.openAtlas({ concept: null });
+      check('the complete topic directory starts behind a single named disclosure',
+        !root.find('sd-topic-directory')[0]?.open && root.allText().includes('Browse all topics'));
+      const garden = await plugin.nav.openGarden();
+      browserDom(garden.view.contentEl);
+      garden.view.setFilter('review-due');
+      await plugin.nav.openGarden('garden-fixture-similar');
+      check('a Garden deep link reveals the exact seed through an incompatible filter',
+        global.document.activeElement?.getAttribute('data-garden-seed') === 'garden-fixture-similar');
+      check('browsing these destinations never writes evidence', calls.envelopes.length === before);
+    } finally { plugin.onunload(); }
+  }
+
   heading('#33 Atlas search exposes every match past 12 (0, 12, 13, 50+, alias-only) with focus');
   {
     const { app, plugin } = await boot({
@@ -207,7 +307,7 @@ module.exports = async function run() {
         } else {
           const remaining = extraPeerCount - 12;
           check(`${label}: starts with 12 names and offers the other ${remaining}`,
-            peerChips().length === 12 && toggle()?.text === `and ${remaining} more`
+            peerChips().length === 12 && toggle()?.text === `Show ${remaining} more here`
             && toggle().getAttribute('aria-expanded') === 'false', toggle()?.text);
           toggle().focus();
           toggle().fire('click');
@@ -220,7 +320,7 @@ module.exports = async function run() {
           toggle().fire('click');
           check(`${label}: Show fewer collapses back to 12 and returns focus to the control`,
             peerChips().length === 12
-            && toggle()?.text === `and ${remaining} more`
+            && toggle()?.text === `Show ${remaining} more here`
             && global.document.activeElement === toggle());
         }
       } finally {

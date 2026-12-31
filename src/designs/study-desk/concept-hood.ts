@@ -41,8 +41,8 @@ function trouble(edge: AtlasEdge): string {
   return edge.evidenceState === 'stale' ? 'Its source has changed' : '';
 }
 
-function detailsTool(parent: HTMLElement, { view }: ConceptPlace, edge: AtlasEdge): void {
-  const tool = toolButton(parent, 'info', 'Details of this connection', () => {
+function detailsTool(parent: HTMLElement, { view, graph }: ConceptPlace, edge: AtlasEdge): void {
+  const tool = toolButton(parent, 'info', `Details of this connection · ${canonicalSentence(graph, edge)}`, () => {
     view.inspectorOrigin = `relation:${edge.id}`;
     view.focusInspector = true;
     view.inspectEdge(edge.id);
@@ -85,17 +85,37 @@ function side(
   return column;
 }
 
-/** The second ring, under the drawing: names only, on the side they belong to. */
-function renderSecondRing(parent: HTMLElement, place: ConceptPlace, rings: ReadonlyArray<readonly [string, readonly string[]]>): void {
+type Direction = 'prerequisite' | 'dependent';
+interface Ring {
+  direction: Direction;
+  ids: string[];
+}
+
+/** Keep all authored paths through a fork, even when both branches reach one endpoint. */
+function renderSecondRing(parent: HTMLElement, place: ConceptPlace, rings: readonly Ring[]): void {
   const wrap = parent.createDiv({ cls: 'sd-atlas-far' });
-  for (const [label, ids] of rings) {
+  for (const { direction, ids } of rings) {
     if (!ids.length) continue;
+    const before = direction === 'prerequisite';
     const column = wrap.createDiv({ cls: 'sd-atlas-far-side' });
-    column.createEl('h3', { cls: 'sd-atlas-hood-label', text: label });
-    const names = column.createDiv({ cls: 'sd-concept-chips' });
+    column.createEl('h3', { cls: 'sd-atlas-hood-label', text: before ? 'Two steps before' : 'Two steps after' });
+    const edges = before ? place.graph.prerequisiteEdges : place.graph.dependentEdges;
+    const other = before ? beforeOf : afterOf;
+    const paths = new Map<string, Set<string>>();
+    for (const first of edges.get(place.id) ?? []) {
+      const via = other(first);
+      for (const second of edges.get(via) ?? []) {
+        const target = other(second);
+        if (!paths.has(target)) paths.set(target, new Set());
+        paths.get(target)?.add(via);
+      }
+    }
     for (const id of ids) {
+      const names = column.createDiv({ cls: 'sd-concept-chips' });
       const name = runningName(names, conceptLabel(place.graph, id), () => place.view.go({ concept: id }));
       peek(name, () => place.preview(id), 'below');
+      const via = [...(paths.get(id) ?? [])].map((mid) => conceptLabel(place.graph, mid));
+      if (via.length) names.createSpan({ cls: 'sd-note', text: ` via ${via.join(', ')}` });
     }
   }
 }
@@ -169,20 +189,21 @@ export function renderConceptHood(parent: HTMLElement, place: ConceptPlace): HTM
   conceptArrows(view, map, first, centre, next);
 
   const twoSteps = view.state.depth === 2;
-  const ring = (direction: 'prerequisite' | 'dependent') => neighbourhood(graph, id, { depth: 2 }).nodes
-    .filter((node) => node.distance === 2 && node.direction === direction)
-    .map((node) => node.concept.id);
-  const rings = [['One step before', ring('prerequisite')], ['One step after', ring('dependent')]] as const;
+  const { nodes } = neighbourhood(graph, id, { depth: 2 });
+  const rings = (['prerequisite', 'dependent'] as const).map((direction) => ({
+    direction,
+    ids: nodes.filter((node) => node.distance === 2 && node.direction === direction).map((node) => node.concept.id),
+  }));
   // The drawing already is the path when no prerequisite has one of its own.
   const deeper = !path.ok || path.layers.length > 2;
-  if (rings.some(([, ids]) => ids.length) || twoSteps || deeper || pathOpen) {
+  if (rings.some(({ ids }) => ids.length) || twoSteps || deeper || pathOpen) {
     const tools = sheet.createDiv({ cls: 'sd-atlas-hood-tools' });
     const toggle = (words: string, open: boolean, key: string, go: () => unknown) => {
       const control = button(tools, words, go, 'quiet');
       control.addClass('sd-atlas-hood-toggle');
       control.setAttrs({ 'aria-expanded': String(open), 'data-los-tab': key });
     };
-    if (twoSteps || rings.some(([, ids]) => ids.length)) {
+    if (twoSteps || rings.some(({ ids }) => ids.length)) {
       toggle(twoSteps ? 'Show one step' : 'Show two steps', twoSteps, 'depth', () => view.go({ depth: twoSteps ? 1 : 2 }));
     }
     if (pathOpen || deeper) {

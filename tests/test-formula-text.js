@@ -70,8 +70,12 @@ async function main() {
   } })('src/features/atlas/practice.ts');
   assert.equal(
     practiceTitle('**E10.** Compute _empirical_ $N^{-1}\\sum_{n=1}^N -\\log q(x_n)$ with `I_2` and $x^*$.', 'E10'),
-    'Compute empirical $N^{-1}\\sum_{n=1}^N -\\log q(x_n)$ with I2 and $x^*$.',
+    'Compute empirical $N^{-1}\\sum_{n=1}^N -\\log q(x_n)$ with I_2 and $x^*$.',
   );
+  assert.equal(practiceTitle('**B2.** Compare a*b*c, x_1 and `field_name` with *this*.', 'B2'),
+    'Compare a*b*c, x_1 and field_name with this.');
+  assert.equal(practiceTitle('**B3.** **Evaluate $a_b^*$ with `x_2`** and keep \uFFFC.', 'B3'),
+    'Evaluate $a_b^*$ with x_2 and keep \uFFFC.');
   const longPrompt = '**E11.** Given $N^{-1}\\sum_{n=1}^N -\\log q(x_n)$ for all samples, show that $\\theta \\sim \\mathcal{N}(0, I_2)$ yields the posterior.';
   const truncated = practiceTitle(longPrompt, 'E11');
   assert.ok(truncated.includes('$N^{-1}\\sum_{n=1}^N -\\log q(x_n)$'), 'preserves math subscripts in title');

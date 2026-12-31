@@ -87,6 +87,31 @@ Where a pattern further down describes another look, this list wins.
 10. **A narrow window loses nothing.** Up to 720 px the side column goes below,
     the search has its own line, and the first crumb gives way to the nearest.
 
+### Lecture review and practice (v7, 2026-12-31)
+
+The editable [lecture review](https://www.figma.com/design/OYWzCiANiWjVWwwu5GTYrz/Study-Desk?node-id=166-2384)
+and [focused practice](https://www.figma.com/design/OYWzCiANiWjVWwwu5GTYrz/Study-Desk?node-id=166-2576)
+frames use the Apple macOS 26 library. The plugin uses Study Desk tokens and
+Obsidian controls so the same interactions fit narrow panes and host themes.
+
+- **Atlas** leads with search, recent concepts and a current lecture when known.
+  *Browse all topics* expands in place. Map highlights matches in context.
+  List keeps the query and rebuilds the lecture index from visible groups.
+  Count one concept once for the course and once in each lecture that uses it.
+  Label later appearances *Used again*. Group peers by course and lecture.
+  Show intervening concepts for both directions of a two-step connection.
+- **Abilities** keeps the search term and uses aliases of explicitly linked
+  concepts. Lead with the teaching stage and prerequisites. *Show on ability
+  map* names a destination regardless of the previous screen.
+- **Practice** starts with a single prompt. The selected question belongs to
+  one bank and one item ID. Moving between questions or following a prerequisite
+  earns no credit. *All questions* opens the index. *Verify stored answers*
+  opens the separate review flow. The original note remains the answer source.
+- **Stage materials** separates relevance from availability. Keep an unavailable
+  match visible and lead with an available alternative from the same purpose
+  when one exists. Compare preserves the query between lecture scopes. Closing
+  it restores focus to the visible stage menu or the current heading.
+
 ## Navigation
 
 Seven permanent destinations: **Home, Modules, Learn, Library, Atlas, Garden,
@@ -268,10 +293,11 @@ maintenance is never mixed with study destinations.
   `● stale`, `? core unavailable`), resolved Python interpreter and its
   attempted paths. Under More, never on Home.
 - **Global Search**: a manifest-only overlay available from every application
-  route. It searches projected modules, units, sources, and compatibility
-  projects, preserves the current route while open, and opens the owning route
-  for the selected result. It does not parse files or replace full-text/OCR
-  retrieval.
+  route. It searches projected concepts and aliases, modules, units, stage
+  titles, note metadata and concept links, sources, topic packs and linked
+  workspaces. Stage results name the course and lecture and open the exact
+  stage. The current route stays in place until selection. Full-text and OCR
+  search remain in Omnisearch.
 - **Library**: **Learning Sources** and **Topic Packs** are distinct top-level
   collections. Each follows thematic groups → full-page list → full-page detail,
   with no automatic first selection and no permanent detail column. Topic Packs

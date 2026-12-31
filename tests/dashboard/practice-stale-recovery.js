@@ -40,6 +40,54 @@ function practiceContext(snapshotId) {
 }
 
 module.exports = async function run() {
+  heading('A refresh in one exercise bank also updates the other bank’s recovery action');
+  {
+    const other = 'note-fixture-python-wiring';
+    let generated = 0;
+    const reads = [];
+    const { plugin, calls } = await boot({
+      settings: { uiDesign: 'study-desk' },
+      patchManifest(manifest) {
+        manifest._generated.snapshot_id = generated ? snap('2') : snap('1');
+        const bank = manifest.records.find((row) => row.id === NOTE);
+        bank.role = 'exercise-bank';
+        const second = manifest.records.find((row) => row.id === other);
+        Object.assign(second, { role: bank.role, title: bank.title, concepts: bank.concepts });
+      },
+      runLosOverride(args, callback) {
+        if (args[0] === 'generate') generated += 1;
+        if (args[0] !== 'practice-context') return callback(null, '', '');
+        reads.push([args[1], args[3]]);
+        if (args[3] !== snap('2')) return staleRefusal(callback);
+        const context = practiceContext(args[3]);
+        context.note_id = args[1];
+        context.items[0].item_id = `${args[1]}#A1`;
+        return callback(null, JSON.stringify(context), '');
+      },
+    });
+    try {
+      const leaf = await plugin.nav.openAtlas({ concept: 'concept-bayes' });
+      const root = () => browserDom(leaf.view.contentEl);
+      const writes = calls.envelopes.length;
+      await plugin.practiceState.loadNote(NOTE);
+      await plugin.practiceState.loadNote(other);
+      const failures = root().find('los-atlas-practice-failure');
+      check('both banks report the old snapshot with distinct accessible recovery actions',
+        failures.length === 2 && new Set(failures.map((entry) =>
+          entry.findText('los-btn', 'Refresh views and try again')?.getAttribute('aria-label'))).size === 2);
+      await plugin.practiceState.refreshAndReload(NOTE);
+      const reload = root().findText('los-btn', 'Reload questions');
+      check('the other bank offers a read against the refreshed views without a second rebuild',
+        Boolean(reload) && !root().findText('los-btn', 'Refresh views and try again')
+        && generated === 1 && reads.length === 3);
+      reload?.fire('click');
+      await waitFor(() => Boolean(plugin.practiceState.noteState(other).context));
+      check('both banks are current after one rebuild, with no learner write',
+        [NOTE, other].every((id) => plugin.practiceState.noteState(id).context?.snapshot_id === snap('2'))
+        && generated === 1 && reads.length === 4 && calls.envelopes.length === writes
+        && !root().find('los-atlas-practice-failure').length);
+    } finally { plugin.onunload(); }
+  }
   heading('#29 practice recovers from a stale-snapshot refusal without weakening the guard');
   let storeSnap = snap('1');   // what the projection on disk says
   let coreSnap = snap('2');    // what Core's canonical fingerprint is now

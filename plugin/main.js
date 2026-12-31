@@ -40935,7 +40935,8 @@ function makeModalAccessible(content, options) {
         );
       }
     }
-    previousFocus?.focus?.();
+    const target = options.returnFocus ? options.returnFocus() : previousFocus;
+    target?.focus?.({ preventScroll: true });
   };
 }
 
@@ -42524,6 +42525,97 @@ function asAbilityLayout(value) {
   return value === "list" ? "list" : "plane";
 }
 
+// src/features/home/model.ts
+function readResumePointer(value) {
+  if (!isRecord(value)) {
+    return {};
+  }
+  return {
+    unit_id: asString(value.unit_id) ?? void 0,
+    study_map_id: asString(value.study_map_id) ?? void 0,
+    stage_id: asString(value.stage_id) ?? void 0,
+    module_id: asString(value.module_id) ?? void 0
+  };
+}
+function candidateModules(store) {
+  const seen = /* @__PURE__ */ new Set();
+  const modules = [];
+  for (const map of store.rows("study_maps")) {
+    if (map.is_study_candidate !== true) {
+      continue;
+    }
+    const moduleId = asString(map.module_id);
+    if (!moduleId || seen.has(moduleId)) {
+      continue;
+    }
+    const module2 = store.get(moduleId);
+    if (!module2) {
+      continue;
+    }
+    seen.add(moduleId);
+    modules.push(module2);
+  }
+  return modules.sort((a, b) => compareStrings(
+    asString(a.id) ?? "",
+    asString(b.id) ?? ""
+  ));
+}
+function resolveResumeTarget(store) {
+  const pointer2 = readResumePointer(store.data?.resume_pointer);
+  const unresolved = {
+    pointer: pointer2,
+    unit: null,
+    map: null,
+    unitMap: null,
+    stage: null,
+    moduleId: null,
+    module: null
+  };
+  if (!pointer2.unit_id || !pointer2.study_map_id || !pointer2.stage_id || !pointer2.module_id) {
+    return unresolved;
+  }
+  const unit = store.get(pointer2.unit_id);
+  const unitMap = store.mapForUnit(pointer2.unit_id);
+  const map = store.get(pointer2.study_map_id);
+  const module2 = store.get(pointer2.module_id);
+  if (!unit || !unitMap || !map || !module2 || asString(unit.module_id) !== pointer2.module_id || asString(unitMap.id) !== pointer2.study_map_id || asString(unitMap.unit_id) !== pointer2.unit_id || asString(unitMap.module_id) !== pointer2.module_id) {
+    return unresolved;
+  }
+  const stage = asRecords(unitMap.stages).find(
+    (row2) => asString(row2.id) === pointer2.stage_id
+  ) ?? null;
+  if (!stage) {
+    return unresolved;
+  }
+  return { pointer: pointer2, unit, map, unitMap, stage, moduleId: pointer2.module_id, module: module2 };
+}
+function firstProjectedModuleId(value) {
+  for (const candidate2 of asRecords(value)) {
+    const moduleId = asString(candidate2.module_id);
+    if (moduleId) {
+      return moduleId;
+    }
+  }
+  return null;
+}
+
+// src/designs/study-desk/unit-mode.ts
+var modesByHost = /* @__PURE__ */ new WeakMap();
+function modesFor(host) {
+  let modes = modesByHost.get(host);
+  if (!modes) {
+    modes = /* @__PURE__ */ new Map();
+    modesByHost.set(host, modes);
+  }
+  return modes;
+}
+function unitMode(host, unitId) {
+  return modesByHost.get(host)?.get(unitId) ?? "plan";
+}
+function setUnitMode(host, unitId, mode) {
+  modesFor(host).set(unitId, mode);
+}
+
 // src/features/atlas/board-age.ts
 function boardAge(parent, host, entry) {
   const place2 = parent.createDiv({ cls: "los-board-age" });
@@ -43083,6 +43175,147 @@ function searchAtlasConceptsWithTopics(graph, model, query, filters) {
   return scored.map((entry) => entry.hit);
 }
 
+// src/features/module/labels.ts
+var EXAMINATION_LABELS = {
+  klausur: "Written exam",
+  muendlich: "Oral exam",
+  portfolio: "Portfolio",
+  project: "Project assessment"
+};
+function words(value) {
+  const normalized = value.replaceAll("_", " ").replaceAll("-", " ").trim();
+  return normalized ? normalized[0].toLocaleUpperCase() + normalized.slice(1) : "";
+}
+function semesterLabel(value) {
+  const summer = /^sose-(\d{4})$/i.exec(value);
+  if (summer) {
+    return `Summer semester ${summer[1]}`;
+  }
+  const winter = /^wise-(\d{4})(?:-(\d{2,4}))?$/i.exec(value);
+  if (winter) {
+    const end = winter[2] ? `/${winter[2].length === 4 ? winter[2].slice(2) : winter[2]}` : "";
+    return `Winter semester ${winter[1]}${end}`;
+  }
+  return words(value);
+}
+function examinationLabel(value) {
+  return EXAMINATION_LABELS[foldCase(value)] ?? words(value);
+}
+function statusLabel(value) {
+  return words(value);
+}
+var NAMED_COVERS = {
+  "module-hu-aml": "wine",
+  "module-hu-m2-statistik-analysis": "teal",
+  "module-hu-betriebssysteme": "ochre",
+  "module-hu-icop": "moss"
+};
+var ACADEMIC_COVERS = ["wine", "teal", "ochre", "moss"];
+function coverOf(module2) {
+  const id = asString(module2?.id) ?? "";
+  const named = NAMED_COVERS[id];
+  if (named) return named;
+  if (id.startsWith("module-project-") || id.startsWith("module-foundation-")) return "plum";
+  const area = asString(module2?.area_id);
+  if (area === "program-job" || area === "program-skills") return "slate";
+  const hash = [...id].reduce((sum, char) => sum * 31 + char.charCodeAt(0) >>> 0, 7);
+  return ACADEMIC_COVERS[hash % ACADEMIC_COVERS.length] ?? "wine";
+}
+var SHELF_COVERS = {
+  "thematic-group-mathematics": "teal",
+  "thematic-group-optimization": "moss",
+  "thematic-group-machine-learning": "wine",
+  "thematic-group-ml-systems": "plum",
+  "thematic-group-data-systems": "ochre",
+  "thematic-group-algorithms": "rust",
+  "thematic-group-software": "slate",
+  "thematic-group-method-admin": "stone"
+};
+function shelfCover(groupId) {
+  return SHELF_COVERS[groupId ?? ""] ?? "stone";
+}
+function sourceCover(source) {
+  return shelfCover(asStrings(source?.thematic_group_ids)[0]);
+}
+function moduleShort(module2) {
+  const title = asLabel(module2);
+  const code = asString(module2?.code);
+  return unifiedShortModuleLabel(title, code) ?? title.slice(0, 3);
+}
+function moduleName(module2) {
+  const authored = /\(([^)]{2,10})\)\s*$/.test(asLabel(module2)) || Boolean(asString(module2?.code));
+  return authored ? moduleShort(module2) : moduleLongTitle(module2);
+}
+function moduleLongTitle(module2) {
+  return asLabel(module2).replace(/\s*\([^)]{2,10}\)\s*$/, "");
+}
+var PLACE = /(?:^|\s)(Lecture|Vorlesung|VL|Chapter|Kapitel|Week|Session)\s+(\d+)\s*[—–:-]\s*(.+)$/i;
+var NUMBERED = /^0*(\d+)\s*[—–-]\s+(.+)$/;
+function capital(text5) {
+  return /^\p{Ll}\p{L}/u.test(text5) ? text5.charAt(0).toUpperCase() + text5.slice(1) : text5;
+}
+function partShort(unit, module2) {
+  const id = asString(unit?.component_id);
+  return asString(asRecords(module2?.components).find((row2) => id && row2.id === id)?.short_title) ?? "";
+}
+function unitLabel(unit, module2) {
+  const title = asLabel(unit);
+  const placed = PLACE.exec(title);
+  if (placed?.[1] && placed[2] && placed[3]) {
+    const number = String(Number(placed[2]));
+    return { number, place: `${placed[1]} ${number}`, title: capital(placed[3]) };
+  }
+  const short = [module2 ? moduleShort(module2) : "", partShort(unit, module2)].find((name) => name && title.startsWith(`${name} `) && !/^[—–-]/.test(title.slice(name.length + 1))) ?? "";
+  const bare = short ? title.slice(short.length + 1) : title;
+  const numbered = short ? NUMBERED.exec(bare) : null;
+  if (numbered?.[1] && numbered[2]) {
+    return { number: numbered[1], place: `Lecture ${numbered[1]}`, title: capital(numbered[2]) };
+  }
+  const cased = capital(bare).replace(/\s+[—–]\s+/, ": ");
+  return { number: null, place: cased.split(":")[0] ?? cased, title: cased };
+}
+var CONTENTS = {
+  lecture: ["lecture", "Lectures"],
+  topic: ["topic", "Topics"],
+  milestone: ["milestone", "Milestones"],
+  bridge: ["bridge", "Bridges"]
+};
+function contentsWords(units) {
+  const counted = Object.entries(CONTENTS).map(([kind, [noun]]) => [noun, units.filter((unit) => unit.kind === kind).length]).filter(([, count4]) => count4);
+  const said = counted.length > 1 ? counted.filter(([noun]) => noun !== "bridge") : counted;
+  return said.map(([noun, count4]) => `${count4} ${noun}${count4 === 1 ? "" : "s"}`).join(", ");
+}
+function stageName(title) {
+  return capital(title.replace(/^[A-Za-z]\w*\.[A-Z]?\d*\s*[—–-]\s+/, ""));
+}
+function moduleSemester(store, module2) {
+  const value = asString(module2?.semester);
+  if (!value) return "";
+  const record6 = store.rows("semesters").find((row2) => row2.id === `semester-${value}`);
+  return record6 ? semesterWords(asLabel(record6)) : semesterLabel(value).replace(" semester ", " ");
+}
+function semesterWords(title) {
+  return title.replace(/^WiSe /, "Winter ").replace(/^SoSe /, "Summer ");
+}
+function knowledgeNodes(unit) {
+  const knowledgeMap = unit.knowledge_map;
+  if (!knowledgeMap || typeof knowledgeMap !== "object" || Array.isArray(knowledgeMap)) return [];
+  const nodes = knowledgeMap.nodes;
+  if (!Array.isArray(nodes)) return [];
+  return nodes.filter((node) => Boolean(node) && typeof node === "object" && !Array.isArray(node));
+}
+function moduleTopicCoverage(store, module2) {
+  const nodes = store.unitsFor(asString(module2.id) ?? "").flatMap(knowledgeNodes);
+  if (!nodes.length) return "";
+  const lookedAt = nodes.filter((node) => Array.isArray(node.concept_ids)).length;
+  return lookedAt < nodes.length ? `Topics: ${lookedAt} of ${nodes.length} lecture points` : "";
+}
+function moduleState(store, module2) {
+  const progress = store.progress(asString(module2.id) ?? "");
+  if (progress.stages_total && progress.stages_complete === progress.stages_total) return "Done";
+  return asString(module2.status)?.replaceAll("-", " ") ?? "";
+}
+
 // src/features/module/model.ts
 var MODULE_TABS = [
   ["overview", "Overview"],
@@ -43315,283 +43548,6 @@ function readSourceEntries(value) {
       distinctUnitCount: unitIds.size
     };
   });
-}
-
-// src/features/module/logistics.ts
-var EXAMINATION_LABELS = {
-  klausur: "Written exam",
-  muendlich: "Oral exam",
-  portfolio: "Portfolio",
-  project: "Project assessment"
-};
-function words(value) {
-  const normalized = value.replaceAll("_", " ").replaceAll("-", " ").trim();
-  return normalized ? normalized[0].toLocaleUpperCase() + normalized.slice(1) : "";
-}
-function semesterLabel(value) {
-  const summer = /^sose-(\d{4})$/i.exec(value);
-  if (summer) {
-    return `Summer semester ${summer[1]}`;
-  }
-  const winter = /^wise-(\d{4})(?:-(\d{2,4}))?$/i.exec(value);
-  if (winter) {
-    const end = winter[2] ? `/${winter[2].length === 4 ? winter[2].slice(2) : winter[2]}` : "";
-    return `Winter semester ${winter[1]}${end}`;
-  }
-  return words(value);
-}
-function examinationLabel(value) {
-  return EXAMINATION_LABELS[foldCase(value)] ?? words(value);
-}
-function statusLabel(value) {
-  return words(value);
-}
-function renderLogistics(view, root, module2) {
-  const factRows = [
-    ["Status", statusLabel(module2.status)],
-    ["Institution", module2.institution],
-    ["Code", module2.code],
-    ["Semester", semesterLabel(module2.semester)],
-    ["Credits", module2.credits],
-    [
-      "Examination",
-      module2.examination.type ? examinationLabel(
-        module2.examination.type
-      ) : null
-    ]
-  ];
-  factList(root, factRows);
-  if (module2.examination.notes) {
-    root.createEl("p", {
-      cls: "los-muted",
-      text: module2.examination.notes
-    });
-  }
-  view.renderAcademicDates(
-    root,
-    module2
-  );
-}
-function deadlinesFor(view, module2) {
-  return view.plugin.store.rows("academic_deadlines").map(
-    (record6) => readAcademicDeadline(record6)
-  ).filter(
-    (row2) => row2.directModuleId === module2.id || row2.modules.some(
-      (entry) => entry.moduleId === module2.id
-    )
-  ).sort(
-    (a, b) => compareStrings(
-      a.startDate,
-      b.startDate
-    )
-  );
-}
-function renderAcademicDates(view, root, module2) {
-  const rows2 = view.deadlinesFor(module2);
-  if (!rows2.length) {
-    return;
-  }
-  const wrap = section(
-    root,
-    "Academic dates",
-    "Registration windows and exam sittings for this module."
-  );
-  const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const ahead = rows2.filter(
-    (row2) => (row2.endDate || row2.startDate) >= today
-  );
-  const past = rows2.filter(
-    (row2) => (row2.endDate || row2.startDate) < today
-  );
-  if (ahead.length) {
-    view.renderDeadlineRows(
-      wrap,
-      module2,
-      ahead
-    );
-  } else {
-    empty(
-      wrap,
-      "No upcoming date recorded",
-      "Past dates remain available below."
-    );
-  }
-  if (past.length) {
-    const history = disclosure(
-      wrap,
-      `Past dates (${past.length})`,
-      "los-deadline-history"
-    );
-    view.renderDeadlineRows(
-      history,
-      module2,
-      past
-    );
-  }
-}
-function renderDeadlineRows(wrap, module2, rows2) {
-  const list3 = wrap.createDiv({
-    cls: "los-date-list"
-  });
-  for (const row2 of rows2) {
-    const card = list3.createDiv({
-      cls: `los-date-row los-deadline-${row2.kind}`
-    });
-    const date = row2.endDate && row2.endDate !== row2.startDate ? `${row2.startDate} \u2192 ${row2.endDate}` : row2.startDate;
-    card.createDiv({
-      cls: "los-date-when",
-      text: date
-    });
-    const copy = card.createDiv({
-      cls: "los-date-copy"
-    });
-    copy.createEl("strong", {
-      text: row2.label
-    });
-    if (row2.kind === "registration-window") {
-      const entry = row2.modules.find(
-        (item) => item.moduleId === module2.id
-      );
-      if (entry?.action) {
-        copy.createEl("p", {
-          cls: "los-micro",
-          text: entry.action
-        });
-      }
-    } else {
-      copy.createDiv({
-        cls: "los-micro",
-        text: row2.title || module2.title
-      });
-      const facts2 = copy.createDiv({
-        cls: "los-row"
-      });
-      badge(
-        facts2,
-        row2.registrationState,
-        row2.registrationState || "needs-map"
-      );
-      if (row2.time) {
-        facts2.createSpan({
-          cls: "los-micro",
-          text: row2.time
-        });
-      }
-    }
-  }
-}
-
-// src/features/module/labels.ts
-var NAMED_COVERS = {
-  "module-hu-aml": "wine",
-  "module-hu-m2-statistik-analysis": "teal",
-  "module-hu-betriebssysteme": "ochre",
-  "module-hu-icop": "moss"
-};
-var ACADEMIC_COVERS = ["wine", "teal", "ochre", "moss"];
-function coverOf(module2) {
-  const id = asString(module2?.id) ?? "";
-  const named = NAMED_COVERS[id];
-  if (named) return named;
-  if (id.startsWith("module-project-") || id.startsWith("module-foundation-")) return "plum";
-  const area = asString(module2?.area_id);
-  if (area === "program-job" || area === "program-skills") return "slate";
-  const hash = [...id].reduce((sum, char) => sum * 31 + char.charCodeAt(0) >>> 0, 7);
-  return ACADEMIC_COVERS[hash % ACADEMIC_COVERS.length] ?? "wine";
-}
-var SHELF_COVERS = {
-  "thematic-group-mathematics": "teal",
-  "thematic-group-optimization": "moss",
-  "thematic-group-machine-learning": "wine",
-  "thematic-group-ml-systems": "plum",
-  "thematic-group-data-systems": "ochre",
-  "thematic-group-algorithms": "rust",
-  "thematic-group-software": "slate",
-  "thematic-group-method-admin": "stone"
-};
-function shelfCover(groupId) {
-  return SHELF_COVERS[groupId ?? ""] ?? "stone";
-}
-function sourceCover(source) {
-  return shelfCover(asStrings(source?.thematic_group_ids)[0]);
-}
-function moduleShort(module2) {
-  const title = asLabel(module2);
-  const code = asString(module2?.code);
-  return unifiedShortModuleLabel(title, code) ?? title.slice(0, 3);
-}
-function moduleName(module2) {
-  const authored = /\(([^)]{2,10})\)\s*$/.test(asLabel(module2)) || Boolean(asString(module2?.code));
-  return authored ? moduleShort(module2) : moduleLongTitle(module2);
-}
-function moduleLongTitle(module2) {
-  return asLabel(module2).replace(/\s*\([^)]{2,10}\)\s*$/, "");
-}
-var PLACE = /(?:^|\s)(Lecture|Vorlesung|VL|Chapter|Kapitel|Week|Session)\s+(\d+)\s*[—–:-]\s*(.+)$/i;
-var NUMBERED = /^0*(\d+)\s*[—–-]\s+(.+)$/;
-function capital(text5) {
-  return /^\p{Ll}\p{L}/u.test(text5) ? text5.charAt(0).toUpperCase() + text5.slice(1) : text5;
-}
-function partShort(unit, module2) {
-  const id = asString(unit?.component_id);
-  return asString(asRecords(module2?.components).find((row2) => id && row2.id === id)?.short_title) ?? "";
-}
-function unitLabel(unit, module2) {
-  const title = asLabel(unit);
-  const placed = PLACE.exec(title);
-  if (placed?.[1] && placed[2] && placed[3]) {
-    const number = String(Number(placed[2]));
-    return { number, place: `${placed[1]} ${number}`, title: capital(placed[3]) };
-  }
-  const short = [module2 ? moduleShort(module2) : "", partShort(unit, module2)].find((name) => name && title.startsWith(`${name} `) && !/^[—–-]/.test(title.slice(name.length + 1))) ?? "";
-  const bare = short ? title.slice(short.length + 1) : title;
-  const numbered = short ? NUMBERED.exec(bare) : null;
-  if (numbered?.[1] && numbered[2]) {
-    return { number: numbered[1], place: `Lecture ${numbered[1]}`, title: capital(numbered[2]) };
-  }
-  const cased = capital(bare).replace(/\s+[—–]\s+/, ": ");
-  return { number: null, place: cased.split(":")[0] ?? cased, title: cased };
-}
-var CONTENTS = {
-  lecture: ["lecture", "Lectures"],
-  topic: ["topic", "Topics"],
-  milestone: ["milestone", "Milestones"],
-  bridge: ["bridge", "Bridges"]
-};
-function contentsWords(units) {
-  const counted = Object.entries(CONTENTS).map(([kind, [noun]]) => [noun, units.filter((unit) => unit.kind === kind).length]).filter(([, count4]) => count4);
-  const said = counted.length > 1 ? counted.filter(([noun]) => noun !== "bridge") : counted;
-  return said.map(([noun, count4]) => `${count4} ${noun}${count4 === 1 ? "" : "s"}`).join(", ");
-}
-function stageName(title) {
-  return capital(title.replace(/^[A-Za-z]\w*\.[A-Z]?\d*\s*[—–-]\s+/, ""));
-}
-function moduleSemester(store, module2) {
-  const value = asString(module2?.semester);
-  if (!value) return "";
-  const record6 = store.rows("semesters").find((row2) => row2.id === `semester-${value}`);
-  return record6 ? semesterWords(asLabel(record6)) : semesterLabel(value).replace(" semester ", " ");
-}
-function semesterWords(title) {
-  return title.replace(/^WiSe /, "Winter ").replace(/^SoSe /, "Summer ");
-}
-function knowledgeNodes(unit) {
-  const knowledgeMap = unit.knowledge_map;
-  if (!knowledgeMap || typeof knowledgeMap !== "object" || Array.isArray(knowledgeMap)) return [];
-  const nodes = knowledgeMap.nodes;
-  if (!Array.isArray(nodes)) return [];
-  return nodes.filter((node) => Boolean(node) && typeof node === "object" && !Array.isArray(node));
-}
-function moduleTopicCoverage(store, module2) {
-  const nodes = store.unitsFor(asString(module2.id) ?? "").flatMap(knowledgeNodes);
-  if (!nodes.length) return "";
-  const lookedAt = nodes.filter((node) => Array.isArray(node.concept_ids)).length;
-  return lookedAt < nodes.length ? `Topics: ${lookedAt} of ${nodes.length} lecture points` : "";
-}
-function moduleState(store, module2) {
-  const progress = store.progress(asString(module2.id) ?? "");
-  if (progress.stages_total && progress.stages_complete === progress.stages_total) return "Done";
-  return asString(module2.status)?.replaceAll("-", " ") ?? "";
 }
 
 // src/designs/study-desk/agent-menu.ts
@@ -43996,13 +43952,15 @@ function conceptNames(parent, { view, graph, key, ids, preview, open: open6, fir
       return name;
     });
     if (ids.length > first) {
-      const toggle = button(line, all ? "Show fewer" : `and ${ids.length - first} more`, () => {
+      const toggle = button(line, all ? "Show fewer" : `Show ${ids.length - first} more here`, () => {
         if (all) known2.delete(key);
         else known2.add(key);
         draw(all ? "toggle" : "first-new");
       }, "quiet");
       toggle.addClass("sd-concept-chip-more");
       toggle.setAttr("aria-expanded", String(all));
+      const heading = parent.querySelector?.("h3, h2")?.textContent;
+      if (heading) toggle.setAttr("aria-label", `${toggle.textContent} \xB7 ${heading}`);
       if (focus === "toggle") toggle.focus({ preventScroll: true });
     }
     if (focus === "first-new") drawn[first]?.focus({ preventScroll: true });
@@ -44219,6 +44177,7 @@ function pageIndex(root, side2, label, entries2, band = () => TOOLBAR2) {
     return { entry, item };
   });
   const sync = () => {
+    if (side2.hidden || !nav.isConnected) return;
     const line = root.getBoundingClientRect().top + band() + 24;
     const atEnd = root.scrollTop > 0 && root.scrollHeight - root.clientHeight - root.scrollTop <= 2;
     const reached = rows2.filter(({ entry }) => (entry.part()?.getBoundingClientRect().top ?? Infinity) <= line);
@@ -44231,80 +44190,7 @@ function pageIndex(root, side2, label, entries2, band = () => TOOLBAR2) {
   if (typeof root.getBoundingClientRect !== "function") return;
   root.onscroll = sync;
   root.ownerDocument.defaultView?.requestAnimationFrame(sync);
-}
-
-// src/features/home/model.ts
-function readResumePointer(value) {
-  if (!isRecord(value)) {
-    return {};
-  }
-  return {
-    unit_id: asString(value.unit_id) ?? void 0,
-    study_map_id: asString(value.study_map_id) ?? void 0,
-    stage_id: asString(value.stage_id) ?? void 0,
-    module_id: asString(value.module_id) ?? void 0
-  };
-}
-function candidateModules(store) {
-  const seen = /* @__PURE__ */ new Set();
-  const modules = [];
-  for (const map of store.rows("study_maps")) {
-    if (map.is_study_candidate !== true) {
-      continue;
-    }
-    const moduleId = asString(map.module_id);
-    if (!moduleId || seen.has(moduleId)) {
-      continue;
-    }
-    const module2 = store.get(moduleId);
-    if (!module2) {
-      continue;
-    }
-    seen.add(moduleId);
-    modules.push(module2);
-  }
-  return modules.sort((a, b) => compareStrings(
-    asString(a.id) ?? "",
-    asString(b.id) ?? ""
-  ));
-}
-function resolveResumeTarget(store) {
-  const pointer2 = readResumePointer(store.data?.resume_pointer);
-  const unresolved = {
-    pointer: pointer2,
-    unit: null,
-    map: null,
-    unitMap: null,
-    stage: null,
-    moduleId: null,
-    module: null
-  };
-  if (!pointer2.unit_id || !pointer2.study_map_id || !pointer2.stage_id || !pointer2.module_id) {
-    return unresolved;
-  }
-  const unit = store.get(pointer2.unit_id);
-  const unitMap = store.mapForUnit(pointer2.unit_id);
-  const map = store.get(pointer2.study_map_id);
-  const module2 = store.get(pointer2.module_id);
-  if (!unit || !unitMap || !map || !module2 || asString(unit.module_id) !== pointer2.module_id || asString(unitMap.id) !== pointer2.study_map_id || asString(unitMap.unit_id) !== pointer2.unit_id || asString(unitMap.module_id) !== pointer2.module_id) {
-    return unresolved;
-  }
-  const stage = asRecords(unitMap.stages).find(
-    (row2) => asString(row2.id) === pointer2.stage_id
-  ) ?? null;
-  if (!stage) {
-    return unresolved;
-  }
-  return { pointer: pointer2, unit, map, unitMap, stage, moduleId: pointer2.module_id, module: module2 };
-}
-function firstProjectedModuleId(value) {
-  for (const candidate2 of asRecords(value)) {
-    const moduleId = asString(candidate2.module_id);
-    if (moduleId) {
-      return moduleId;
-    }
-  }
-  return null;
+  return sync;
 }
 
 // src/infrastructure/resource-target.ts
@@ -45031,7 +44917,11 @@ function modulePart(view, graph, topics, moduleId) {
         return {
           title,
           fact: number ? place2 : "",
-          ids: ids.filter((id) => taught.get(id)?.first === unit),
+          unitId: unit.id,
+          ids: ids.filter((id) => taught.get(id)?.first === unit || taught.get(id)?.lessons.includes(unit)),
+          ...unit.record.kind === "exam-block" ? {} : {
+            repeated: new Set(ids.filter((id) => taught.get(id)?.lessons.includes(unit) && taught.get(id)?.first !== unit))
+          },
           open: () => view.plugin.nav.openUnit(unit.id)
         };
       }),
@@ -45178,8 +45068,87 @@ function renderPart(view, graph, part2) {
       cls: "sd-quiet sd-inset",
       text: part2.module ? "No concept belongs to this module yet. They appear here once its lectures, notes or study plans name them." : "No concept is taught in more than one module yet."
     });
-  } else if (shown2 === "list") renderList(root, view, graph, part2, connections);
-  else renderMap(root, view, graph, part2, connections, connect);
+    return;
+  }
+  const saved = searches.get(view.leaf) ?? /* @__PURE__ */ new Map();
+  const search = saved.get(part2.key) ?? { query: "", only: "all" };
+  saved.set(part2.key, search);
+  searches.set(view.leaf, saved);
+  const tools = root.createDiv({ cls: "sd-page-tools" });
+  const input = searchField(
+    tools,
+    part2.module ? "Find a concept, definition or lecture" : "Find a concept or a word in its definition",
+    search.query,
+    (value) => {
+      search.query = value;
+      refresh();
+    }
+  );
+  const clear = button(tools, "Clear search", () => {
+    input.value = search.query = "";
+    refresh();
+    input.focus();
+  }, "quiet");
+  let needle = "";
+  const matches3 = (group, id) => {
+    if (!needle) return true;
+    const concept = graph.conceptById.get(id);
+    return [
+      conceptLabel(graph, id),
+      ...concept?.aliases ?? [],
+      asText(concept?.record?.description) ?? "",
+      group.title,
+      group.fact ?? ""
+    ].some((value) => foldCase(value).includes(needle));
+  };
+  const locator = root.createDiv({ cls: "sd-part-locator", attr: { "aria-live": "polite" } });
+  const refresh = () => {
+    needle = foldCase(search.query.trim());
+    clear.hidden = !needle;
+    if (shown2 === "list") {
+      drawList?.();
+      return;
+    }
+    locator.empty();
+    const hits = /* @__PURE__ */ new Set();
+    if (!clear.hidden) for (const group of part2.groups) {
+      for (const id of group.ids) if (matches3(group, id)) hits.add(id);
+    }
+    const cards = /* @__PURE__ */ new Map();
+    for (const card of Array.from(root.querySelectorAll?.("[data-concept-id]") ?? [])) {
+      const id = card.getAttribute("data-concept-id") ?? "";
+      card.toggleClass("is-found", hits.has(id));
+      cards.set(id, card);
+    }
+    if (clear.hidden) return;
+    locator.createSpan({ cls: "sd-note", text: hits.size ? `${hits.size} ${hits.size === 1 ? "match" : "matches"}` : "No matching concepts" });
+    const show = (ids2) => {
+      for (const id of ids2) {
+        const card = cards.get(id);
+        textLink(locator, conceptLabel(graph, id), () => {
+          if (!card) {
+            openConcept(view, part2, id);
+            return;
+          }
+          card.focus();
+          card.scrollIntoView?.({ block: "center", inline: "center" });
+        });
+      }
+    };
+    const ids = [...hits];
+    show(ids.slice(0, 6));
+    if (ids.length > 6) {
+      const more = button(locator, `Show all ${ids.length} matches`, () => {
+        show(ids.slice(6));
+        const firstNew = more.nextElementSibling;
+        more.remove();
+        firstNew?.focus();
+      }, "quiet");
+    }
+  };
+  const drawList = shown2 === "list" ? renderList(root, view, graph, part2, connections, tools, search, matches3) : null;
+  if (!drawList) renderMap(root, view, graph, part2, connections, connect);
+  refresh();
 }
 function openConcept(view, part2, id) {
   view.go({ concept: id, module: part2.module && part2.ids.includes(id) ? part2.module : null, lens: "prerequisites" });
@@ -45238,20 +45207,12 @@ function renderBoards(side2, view, part2) {
     return sideRow(group, label?.title ?? board.title ?? board.id, () => view.openAtlasBoard(board), label?.number ? { under: label.place } : {});
   });
 }
-function renderList(root, view, graph, part2, { joined }) {
+function renderList(root, view, graph, part2, { joined }, tools, search, matches3) {
   const { store } = view.plugin;
-  const saved = searches.get(view.leaf);
-  const search = saved?.key === part2.key ? saved : { key: part2.key, query: "", only: "all" };
-  searches.set(view.leaf, search);
   const preview = conceptPeeks(store, graph);
   const layout = root.createDiv({ cls: "sd-plan-layout" });
   const main = layout.createDiv({ cls: "sd-plan-main" });
   const side2 = layout.createDiv({ cls: "sd-side sd-mat-side" });
-  const tools = main.createDiv({ cls: "sd-page-tools" });
-  searchField(tools, "Find a concept or a word in its definition", search.query, (value) => {
-    search.query = value;
-    draw();
-  });
   const undefinedCount = part2.ids.filter((id) => !hasDefinition(graph, id)).length;
   const loose = part2.ids.filter((id) => !joined.has(id)).length;
   const choices = [["all", "All concepts"]];
@@ -45264,29 +45225,36 @@ function renderList(root, view, graph, part2, { joined }) {
     });
   } else search.only = "all";
   const body = main.createDiv({ cls: "sd-part-list" });
-  const sections = /* @__PURE__ */ new Map();
   function draw() {
     body.empty();
-    sections.clear();
+    side2.empty();
+    root.onscroll = null;
+    const entries2 = [];
     const needle = foldCase(search.query.trim());
     const wanted = (id) => {
       if (search.only === "no-definition" && hasDefinition(graph, id)) return false;
       if (search.only === "not-connected" && joined.has(id)) return false;
-      const concept = graph.conceptById.get(id);
-      return !needle || foldCase([conceptLabel(graph, id), ...concept?.aliases ?? [], asText(concept?.record?.description) ?? ""].join(" ")).includes(needle);
+      return true;
     };
     for (const group of part2.groups) {
-      const ids = group.ids.filter(wanted).sort((a, b) => compareStrings(conceptLabel(graph, a), conceptLabel(graph, b)));
+      const ids = group.ids.filter((id) => wanted(id) && matches3(group, id)).sort((a, b) => Number(group.repeated?.has(a) ?? false) - Number(group.repeated?.has(b) ?? false) || compareStrings(conceptLabel(graph, a), conceptLabel(graph, b)));
       if (!ids.length) continue;
       const sheet = body.createDiv({ cls: "sd-sheet sd-list-sheet", attr: { tabindex: "-1" } });
-      sections.set(group, sheet);
+      if (group.title) sheet.setAttrs({ role: "region", "aria-label": [group.fact, group.title].filter(Boolean).join(" \xB7 ") });
+      entries2.push({ label: group.fact || group.title, count: String(ids.length), part: () => sheet });
       if (group.title) {
         const top = sheet.createDiv({ cls: "sd-group-head" });
         deskHeading(top, group.title, group.open);
         if (group.fact) top.createSpan({ cls: "sd-row-facts", text: group.fact });
       }
+      let placement = "";
       for (const id of ids) {
-        const focus = `concept:${id}:${group.title}`;
+        const next = group.repeated?.has(id) ? "Used again" : "Introduced here";
+        if (group.repeated && next !== placement) {
+          placement = next;
+          sheet.createEl("h3", { cls: "sd-placement", text: placement });
+        }
+        const focus = `concept:${id}:${group.unitId ?? group.title}`;
         const row2 = deskRow(sheet, "sd-atlas-list-row", null, () => {
           view.selectedElementId = focus;
           openConcept(view, part2, id);
@@ -45303,15 +45271,11 @@ function renderList(root, view, graph, part2, { joined }) {
         });
       }
     }
-    if (!sections.size) body.createEl("p", { cls: "sd-quiet sd-inset", text: needle ? `Nothing here matches \u201C${search.query.trim()}\u201D.` : "No concept is left in this choice." });
+    pageIndex(root, side2, `Parts of ${part2.title}`, entries2);
+    if (part2.module && part2.groups.length < 2) renderBoards(side2, view, part2);
+    if (!entries2.length) body.createEl("p", { cls: "sd-quiet sd-inset", text: needle ? `Nothing here matches \u201C${search.query.trim()}\u201D.` : "No concept is left in this choice." });
   }
-  draw();
-  pageIndex(root, side2, `Parts of ${part2.title}`, part2.groups.map((group) => ({
-    label: group.title,
-    count: String(group.ids.length),
-    part: () => sections.get(group)
-  })));
-  if (part2.module && part2.groups.length < 2) renderBoards(side2, view, part2);
+  return draw;
 }
 function renderDeskAtlasModule(view, graph, topics, moduleId) {
   renderPart(view, graph, modulePart(view, graph, topics, moduleId));
@@ -45826,7 +45790,6 @@ function hasDraftValues(fields) {
 function createFormState(item) {
   return {
     open: false,
-    practising: false,
     fields: emptyFields(),
     attempted: false,
     draftBannerDismissed: false,
@@ -45875,6 +45838,7 @@ var PracticeSessionStore = class {
         refreshing: false,
         recordedNotice: false,
         pendingFocusItemId: null,
+        selectedQuestion: null,
         skippedOpen: false,
         submittingItemId: null,
         forms: /* @__PURE__ */ new Map()
@@ -46118,6 +46082,7 @@ var PracticeSessionStore = class {
   }
   reconcileContext(state, nextContext) {
     const byId = new Map(nextContext.items.map((item) => [item.item_id, item]));
+    if (state.selectedQuestion && !byId.has(state.selectedQuestion)) state.selectedQuestion = null;
     const clearUncertain = !this.isRecoveryUncertain();
     for (const [itemId, form] of [...state.forms.entries()]) {
       if (form.phase === "submitting") {
@@ -46173,10 +46138,12 @@ var PracticeSessionStore = class {
     form.draftBaselineSha256 = nextItem.content_sha256;
     form.draftBaselineStoredRowJson = nextStoredJson;
   }
-  setPractising(noteId, item, open6, sourceToken) {
-    const form = this.formState(noteId, item);
-    if (form.practising === open6) return;
-    form.practising = open6;
+  /** One answer-free prompt per bank. Selection is independent of every verification draft. */
+  selectQuestion(noteId, item, sourceToken) {
+    const state = this.noteState(noteId);
+    if (item && !state.context?.items.includes(item)) return;
+    if (state.selectedQuestion === (item?.item_id ?? null)) return;
+    state.selectedQuestion = item?.item_id ?? null;
     this.notify(noteId, sourceToken);
   }
   setSkippedOpen(noteId, open6, sourceToken) {
@@ -46394,17 +46361,19 @@ var SKIP_REASONS = {
 };
 var capitalized = (text5) => text5.charAt(0).toUpperCase() + text5.slice(1);
 var MATH_RUNS = /(?<![\\$])([$]{1,2})(?!\$|\s)((?:\\[\s\S]|[^$\\])+?)\1(?!\$|\d)/g;
+var PROTECTED_RUNS = new RegExp(MATH_RUNS.source + "|`([^`\\n]+)`|\\uFFFC", "g");
 function stripMarkdownOutsideMath(text5) {
-  let out = "";
-  let at = 0;
-  for (const match of text5.matchAll(MATH_RUNS)) {
-    const start2 = match.index ?? 0;
-    out += text5.slice(at, start2).replace(/[*_`]/g, "");
-    out += match[0];
-    at = start2 + match[0].length;
-  }
-  out += text5.slice(at).replace(/[*_`]/g, "");
-  return out;
+  const spans2 = [];
+  const protect = (value) => {
+    spans2.push(value);
+    return "\uFFFC";
+  };
+  const protectedText = text5.replace(
+    PROTECTED_RUNS,
+    (whole, _delimiter, _math, code) => protect(code ?? whole)
+  );
+  let index = 0;
+  return protectedText.replace(/(?<!\w)(\*{1,2}|_{1,2})(?=\S)(.+?)(?<=\S)\1(?!\w)/gu, "$2").replace(/\uFFFC/g, () => spans2[index++]);
 }
 function practiceTitle(prompt, label) {
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -46497,6 +46466,7 @@ function renderVerification(parent, ctx) {
     openAnswer(ctx, answer);
   }, "quiet");
   answer.addClass("los-atlas-practice-open-answer");
+  answer.setAttr("aria-label", `Open ${item.label}'s answer in the note \xB7 ${ctx.bank}`);
   answer.setAttribute("data-los-focus-id", `practice:${noteId}:${item.item_id}:answer`);
   fields.createEl("p", {
     cls: "los-micro",
@@ -46680,11 +46650,11 @@ function renderVerification(parent, ctx) {
       if (formState.refusedStale && plugin.practiceState.canRefreshProjection) {
         button(actions, "Refresh views and reload items", () => {
           void plugin.practiceState.refreshAndReload(noteId);
-        }, "quiet");
+        }, "quiet").setAttr("aria-label", `Refresh views and reload items \xB7 ${ctx.bank} \xB7 ${item.label}`);
       } else {
         button(actions, "Reload practice items", () => {
           void plugin.practiceState.loadNote(noteId, { force: true });
-        }, "quiet");
+        }, "quiet").setAttr("aria-label", `Reload practice items \xB7 ${ctx.bank} \xB7 ${item.label}`);
       }
     }
     if (focusHeading) heading.focus?.();
@@ -46821,14 +46791,14 @@ function renderVerification(parent, ctx) {
     focusFirst
   };
 }
-function renderItem(list3, base, focusItemId) {
+function renderItem(list3, base, index, change) {
   const { plugin, noteId, item, title, listenerToken } = base;
   const formState = plugin.practiceState.formState(noteId, item);
   const row2 = list3.createDiv({ cls: "los-atlas-practice-item", attr: { "data-practice-item": item.item_id } });
   const head = row2.createDiv({ cls: "los-atlas-practice-head" });
   const titleText = `${item.label} \xB7 ${title}`;
   const titleEl = head.createEl("strong", { cls: "los-atlas-practice-title", text: titleText });
-  void formulaText(titleEl, titleText);
+  let titleRendered = false;
   const meta = head.createDiv({ cls: "los-micro los-atlas-practice-meta" });
   meta.createSpan({ text: `${capitalized(item.kind)} \xB7 ${capitalized(item.status)}` });
   const draftMark = meta.createSpan({ cls: "los-atlas-practice-draft", text: " \xB7 Draft kept" });
@@ -46837,7 +46807,7 @@ function renderItem(list3, base, focusItemId) {
   };
   updateDraftMark(formState.open, hasDraftValues(formState.fields));
   meta.createSpan({ cls: "los-atlas-practice-id", text: ` \xB7 ${item.item_id}` });
-  for (const reason of item.ineligibility) row2.createEl("p", { cls: "los-micro", text: reason });
+  for (const reason of item.ineligibility) meta.createEl("p", { cls: "los-micro", text: reason });
   let verification = null;
   const ctx = {
     ...base,
@@ -46847,18 +46817,10 @@ function renderItem(list3, base, focusItemId) {
     }
   };
   const actions = row2.createDiv({ cls: "los-actions los-atlas-practice-actions" });
-  const practise = button(actions, `Practise ${item.label}`, () => {
-    attempt.hidden = !attempt.hidden;
-    practise.setAttribute("aria-expanded", String(!attempt.hidden));
-    plugin.practiceState.setPractising(noteId, item, !attempt.hidden, listenerToken);
-    if (!attempt.hidden) {
-      void formulaText(prompt, item.prompt);
-      prompt.focus?.();
-    }
-  }, "quiet");
+  const practise = button(actions, `Practise ${item.label}`, () => change("question", index), "quiet");
   practise.addClass("los-atlas-practice-attempt-toggle");
-  practise.setAttribute("aria-label", `Practise ${item.label}: ${title}`);
-  practise.setAttribute("aria-expanded", String(formState.practising));
+  practise.disabled = base.contextUnavailable;
+  practise.setAttribute("aria-label", `Practise ${item.label}: ${title} \xB7 ${base.bank}`);
   const toggle = button(actions, `Verify ${item.label}`, () => {
     if (!form.hidden && formState.phase === "submitting") return;
     form.hidden = !form.hidden;
@@ -46875,24 +46837,30 @@ function renderItem(list3, base, focusItemId) {
     verification.focusFirst();
   }, "tertiary");
   toggle.addClass("los-atlas-practice-toggle");
-  toggle.setAttribute("aria-label", `Verify ${item.label}: ${title}`);
+  toggle.setAttribute("aria-label", `Verify ${item.label}: ${title} \xB7 ${base.bank}`);
   toggle.setAttribute("aria-expanded", String(formState.open));
   toggle.setAttribute("data-practice-toggle", item.item_id);
   const attempt = row2.createDiv({ cls: "los-atlas-practice-attempt" });
-  attempt.hidden = !formState.practising;
+  const count4 = base.context.items.length;
+  const position = `${base.bank} \xB7 ${item.label} \xB7 ${index + 1} of ${count4}`;
+  attempt.createDiv({ cls: "los-atlas-practice-position", text: position });
   const prompt = attempt.createDiv({
     cls: "los-atlas-practice-prompt",
-    text: item.prompt,
-    attr: { tabindex: "-1", "aria-label": `${item.label} question` }
+    attr: { tabindex: "-1", role: "group", "aria-label": position, "data-question-id": item.item_id }
   });
-  if (!attempt.hidden) void formulaText(prompt, item.prompt);
-  const attemptActions = attempt.createDiv({ cls: "los-actions" });
-  const check = button(attemptActions, "Check your answer in the note", () => openAnswer(ctx, check), "quiet");
-  check.setAttribute("data-los-focus-id", `practice:${noteId}:${item.item_id}:check`);
-  attempt.createEl("p", {
-    cls: "los-micro",
-    text: "Answer first, then open the note: it opens read-only at this question."
+  const check = button(attempt, "Check your answer in the note", () => openAnswer(ctx, check), "tertiary");
+  check.setAttrs({
+    "data-los-focus-id": `practice:${noteId}:${item.item_id}:check`,
+    "aria-label": `Check your answer in the note \xB7 ${base.bank} \xB7 ${item.label}`
   });
+  const attemptActions = attempt.createDiv({ cls: "los-actions los-practice-paging" });
+  const previous = button(attemptActions, "Previous question", () => change("question", index - 1), "quiet");
+  previous.disabled = !index;
+  button(attemptActions, "All questions", () => change("index", index), "tertiary").setAttr("aria-label", `All questions \xB7 ${base.bank}`);
+  const next = button(attemptActions, "Next question", () => change("question", index + 1), "cta");
+  next.disabled = index + 1 === count4;
+  previous.setAttr("aria-label", `Previous question \xB7 ${position}`);
+  next.setAttr("aria-label", `Next question \xB7 ${position}`);
   const form = row2.createDiv({ cls: "los-atlas-practice-form" });
   form.hidden = !formState.open;
   if (formState.open) {
@@ -46909,7 +46877,27 @@ function renderItem(list3, base, focusItemId) {
     updateDraftMark(false, verification?.hasDraft() ?? hasDraftValues(formState.fields));
     toggle.focus?.({ preventScroll: true });
   });
-  return focusItemId && item.item_id === focusItemId ? toggle : null;
+  return {
+    practise,
+    toggle,
+    prompt,
+    show(mode, current) {
+      const active2 = mode === "question" && current;
+      row2.hidden = !active2 && mode !== "index" && mode !== "verify";
+      head.hidden = actions.hidden = active2;
+      meta.hidden = mode !== "verify";
+      practise.hidden = mode !== "index";
+      toggle.hidden = mode !== "verify";
+      attempt.hidden = !active2;
+      form.hidden = mode !== "verify" || !formState.open;
+      practise.setAttr("aria-expanded", String(active2));
+      if (!titleRendered && !row2.hidden && !head.hidden) {
+        titleRendered = true;
+        void formulaText(titleEl, titleText);
+      }
+      if (active2) void formulaText(prompt, stripMarkdownOutsideMath(item.prompt));
+    }
+  };
 }
 function renderRemovedDraft(list3, plugin, noteId, formState) {
   const item = formState.lastItem;
@@ -46970,14 +46958,20 @@ function renderSkipped(parent, plugin, note, noteId, context, state, listenerTok
     open6.setAttribute("data-los-focus-id", `practice:${noteId}:skipped:${index}:${entry.label ?? "unlabeled"}`);
   });
 }
-function renderPracticeReview(parent, plugin, note) {
+function renderPracticeReview(parent, plugin, note, onSelection) {
   const noteId = asString(note.id);
   if (!noteId || note.role !== "exercise-bank" && note.role !== "mock-exam") return;
+  const title = asLabel(note, "Practice bank");
+  const duplicates = plugin.store.of("note").filter((row2) => asLabel(row2) === title);
+  const bank = duplicates.length > 1 ? `${title} \xB7 bank ${duplicates.findIndex((row2) => row2.id === noteId) + 1}` : title;
   const listenerToken = {};
   const result = parent.createDiv({ cls: "los-atlas-practice-results", attr: { "aria-live": "polite" } });
   const loadButton = button(parent, "Load practice items", () => {
     void plugin.practiceState.loadNote(noteId, { force: true });
   }, "tertiary");
+  loadButton.addClass("los-atlas-practice-load");
+  loadButton.setAttr("aria-label", `Load practice items \xB7 ${bank}`);
+  let mode = "start";
   const renderResult = () => {
     result.empty();
     const state = plugin.practiceState.noteState(noteId);
@@ -46998,21 +46992,25 @@ function renderPracticeReview(parent, plugin, note) {
     if (hasError) {
       const failure = result.createDiv({ cls: "los-atlas-practice-failure", attr: { role: "alert" } });
       const recordedPrefix = state.loadErrorAfterRecord ? "Verification recorded. " : "";
-      if (state.loadErrorStale && plugin.practiceState.canRefreshProjection) {
+      const newer = !plugin.store.stale && plugin.store.snapshotId && plugin.store.snapshotId !== state.loadingSnapshotId;
+      if (state.loadErrorStale && newer) {
+        failure.createEl("p", { text: `${recordedPrefix}The views have changed. Reload this bank from the current views.` });
+        button(failure, "Reload questions", () => void plugin.practiceState.loadNote(noteId, { force: true }), "quiet").setAttr("aria-label", `Reload questions \xB7 ${bank}`);
+      } else if (state.loadErrorStale && plugin.practiceState.canRefreshProjection) {
         failure.createEl("p", {
           text: `${recordedPrefix}The study records changed since these views were built, so the questions shown could be out of date.`
         });
         failure.createEl("p", { cls: "los-micro", text: `Details: ${state.loadError}` });
         button(failure, "Refresh views and try again", () => {
           void plugin.practiceState.refreshAndReload(noteId);
-        }, "quiet");
+        }, "quiet").setAttr("aria-label", `Refresh views and try again \xB7 ${bank}`);
       } else {
         failure.createEl("p", {
           text: `${recordedPrefix}Practice items could not be loaded: ${state.loadError}`
         });
         button(failure, "Try again", () => {
           void plugin.practiceState.loadNote(noteId, { force: true });
-        }, "quiet");
+        }, "quiet").setAttr("aria-label", `Try again \xB7 ${bank}`);
       }
     }
     const context = state.context;
@@ -47029,7 +47027,7 @@ function renderPracticeReview(parent, plugin, note) {
     if (count4) {
       result.createEl("p", {
         cls: "los-micro",
-        text: "Practise shows a question; its answer stays in the note until you open it. Verify records whether the stored answer is right. Spaced repetition happens in LearnKit: a flashcard verified against an official PDF can be exported there."
+        text: "Answers stay in the note. Practising leaves your record unchanged."
       });
     }
     renderSkipped(result, plugin, note, noteId, context, state, listenerToken);
@@ -47037,28 +47035,61 @@ function renderPracticeReview(parent, plugin, note) {
       result.createEl("p", { cls: "los-micro", text: "No supported practice items in this note." });
     }
     const focusItemId = !hasError && state.recordedNotice ? plugin.practiceState.consumePendingFocus(noteId) : null;
+    const controls = result.createDiv({ cls: "los-actions los-practice-controls" });
+    controls.hidden = !count4;
+    const start2 = button(controls, "Start practice", () => change("question", 0), "quiet");
+    start2.disabled = hasError;
+    const all = button(controls, "All questions", () => change("index", 0), "tertiary");
+    const verify = button(controls, "Verify stored answers", () => change("verify", 0), "tertiary");
+    start2.setAttr("aria-label", `Start practice \xB7 ${bank}`);
+    all.setAttr("aria-label", `All questions \xB7 ${bank}`);
+    verify.setAttr("aria-label", `Verify stored answers \xB7 ${bank}`);
     const list3 = result.createDiv({ cls: "los-atlas-practice-list" });
-    let restoreTarget = null;
-    for (const item of context.items) {
-      const target = renderItem(list3, {
+    const rows2 = [];
+    function change(next, index, initial = false) {
+      if (!context || state.context !== context) return;
+      const item = context.items[index];
+      if (!item && next === "question") return;
+      mode = next;
+      if (!initial) {
+        const selected = next === "question" ? item ?? null : null;
+        plugin.practiceState.selectQuestion(state.noteId, selected, listenerToken);
+        onSelection?.(selected, bank);
+      }
+      start2.hidden = all.hidden = next === "question";
+      all.setAttr("aria-pressed", String(next === "index"));
+      verify.setAttr("aria-pressed", String(next === "verify"));
+      rows2.forEach((row3, i) => row3.show(next, i === index));
+      if (initial) return;
+      const row2 = rows2[index];
+      const target = next === "question" ? row2?.prompt : next === "index" ? row2?.practise : row2?.toggle;
+      target?.focus?.();
+    }
+    context.items.forEach((item, index) => {
+      rows2.push(renderItem(list3, {
         plugin,
         note,
         noteId,
+        bank,
         context,
         item,
         title: practiceTitle(item.prompt, item.label),
         contextUnavailable: state.contextUnavailable || hasError,
         listenerToken
-      }, focusItemId);
-      restoreTarget ??= target;
-    }
+      }, index, change));
+    });
+    const active2 = context.items.findIndex((item) => item.item_id === state.selectedQuestion);
+    const restore = context.items.findIndex((item) => item.item_id === focusItemId);
+    const editing = [...state.forms.values()].some((form) => form.open || form.removed || hasDraftValues(form.fields));
+    const initialMode = restore >= 0 ? "verify" : active2 >= 0 && !hasError ? "question" : editing ? "verify" : mode === "question" ? "index" : mode;
+    change(initialMode, Math.max(0, active2), true);
     for (const formState of state.forms.values()) {
       if (formState.removed && hasDraftValues(formState.fields)) {
         renderRemovedDraft(list3, plugin, noteId, formState);
       }
     }
     if (focusItemId !== null) {
-      (restoreTarget ?? loadButton).focus?.({ preventScroll: true });
+      (rows2[restore]?.toggle ?? loadButton).focus?.({ preventScroll: true });
     }
   };
   plugin.practiceState.prepareRender(noteId);
@@ -47402,23 +47433,6 @@ function remainderDisclosure(parent, host, label, cls = "") {
     },
     cls
   );
-}
-
-// src/designs/study-desk/unit-mode.ts
-var modesByHost = /* @__PURE__ */ new WeakMap();
-function modesFor(host) {
-  let modes = modesByHost.get(host);
-  if (!modes) {
-    modes = /* @__PURE__ */ new Map();
-    modesByHost.set(host, modes);
-  }
-  return modes;
-}
-function unitMode(host, unitId) {
-  return modesByHost.get(host)?.get(unitId) ?? "plan";
-}
-function setUnitMode(host, unitId, mode) {
-  modesFor(host).set(unitId, mode);
 }
 
 // src/features/atlas/inspector.ts
@@ -47771,7 +47785,7 @@ function renderLinkedNote(parent, host, note) {
   row2.createSpan({ cls: "los-atlas-record-open", text: "Open" });
   row2.addEventListener("click", () => host.plugin.nav.openRecord(note));
 }
-function renderPractice(parent, host, conceptId) {
+function renderPractice(parent, host, conceptId, banksOnPage) {
   const context = buildConceptContext(host.plugin.store, conceptId);
   const practice = context.notes.filter((note) => {
     const role = asString(note.role);
@@ -47786,7 +47800,7 @@ function renderPractice(parent, host, conceptId) {
   for (const note of practice) {
     const entry = list3.createDiv();
     renderLinkedNote(entry, host, note);
-    renderPracticeReview(entry, host.plugin, note);
+    if (!banksOnPage.has(note.id ?? "")) renderPracticeReview(entry, host.plugin, note);
   }
   parent.createDiv({
     cls: "los-micro",
@@ -48047,7 +48061,7 @@ function renderRelationInspector(panel, host, graph, edge) {
     host.render();
   }, "quiet");
 }
-function renderInspector(parent, host, graph, view) {
+function renderInspector(parent, host, graph, view, banksOnPage = /* @__PURE__ */ new Set()) {
   const panel = parent.createEl("aside", { cls: "los-atlas-inspector" });
   panel.setAttrs({ role: "complementary", "aria-label": `Notes and details for ${view.focus.label}` });
   const selectedEdge = host.edgeId ? graph.relationByIdentity.get(host.edgeId) : null;
@@ -48132,7 +48146,7 @@ function renderInspector(parent, host, graph, view) {
   renderModuleEvidence(sources, host, graph, concept.id);
   renderRelationSources(sources, host, graph, concept.id);
   const practice = section2(panel, "Practice");
-  renderPractice(practice, host, concept.id);
+  renderPractice(practice, host, concept.id, banksOnPage);
   const questions = section2(panel, "Questions");
   renderQuestionNote(
     questions,
@@ -52735,8 +52749,8 @@ function trouble(edge) {
   if (edge.evidenceDisputed) return "Disputed";
   return edge.evidenceState === "stale" ? "Its source has changed" : "";
 }
-function detailsTool(parent, { view }, edge) {
-  const tool = toolButton(parent, "info", "Details of this connection", () => {
+function detailsTool(parent, { view, graph }, edge) {
+  const tool = toolButton(parent, "info", `Details of this connection \xB7 ${canonicalSentence(graph, edge)}`, () => {
     view.inspectorOrigin = `relation:${edge.id}`;
     view.focusInspector = true;
     view.inspectEdge(edge.id);
@@ -52770,14 +52784,28 @@ function side(map, place2, label, edges, farEnd, absence2) {
 }
 function renderSecondRing(parent, place2, rings) {
   const wrap = parent.createDiv({ cls: "sd-atlas-far" });
-  for (const [label, ids] of rings) {
+  for (const { direction, ids } of rings) {
     if (!ids.length) continue;
+    const before = direction === "prerequisite";
     const column = wrap.createDiv({ cls: "sd-atlas-far-side" });
-    column.createEl("h3", { cls: "sd-atlas-hood-label", text: label });
-    const names2 = column.createDiv({ cls: "sd-concept-chips" });
+    column.createEl("h3", { cls: "sd-atlas-hood-label", text: before ? "Two steps before" : "Two steps after" });
+    const edges = before ? place2.graph.prerequisiteEdges : place2.graph.dependentEdges;
+    const other = before ? beforeOf : afterOf;
+    const paths = /* @__PURE__ */ new Map();
+    for (const first of edges.get(place2.id) ?? []) {
+      const via = other(first);
+      for (const second of edges.get(via) ?? []) {
+        const target = other(second);
+        if (!paths.has(target)) paths.set(target, /* @__PURE__ */ new Set());
+        paths.get(target)?.add(via);
+      }
+    }
     for (const id of ids) {
+      const names2 = column.createDiv({ cls: "sd-concept-chips" });
       const name = runningName(names2, conceptLabel(place2.graph, id), () => place2.view.go({ concept: id }));
       peek(name, () => place2.preview(id), "below");
+      const via = [...paths.get(id) ?? []].map((mid) => conceptLabel(place2.graph, mid));
+      if (via.length) names2.createSpan({ cls: "sd-note", text: ` via ${via.join(", ")}` });
     }
   }
 }
@@ -52843,17 +52871,20 @@ function renderConceptHood(parent, place2) {
   const next = side(map, place2, "Builds on it", after, afterOf, "Nothing recorded builds on it yet.");
   conceptArrows(view, map, first, centre, next);
   const twoSteps = view.state.depth === 2;
-  const ring = (direction) => neighbourhood(graph, id, { depth: 2 }).nodes.filter((node) => node.distance === 2 && node.direction === direction).map((node) => node.concept.id);
-  const rings = [["One step before", ring("prerequisite")], ["One step after", ring("dependent")]];
+  const { nodes } = neighbourhood(graph, id, { depth: 2 });
+  const rings = ["prerequisite", "dependent"].map((direction) => ({
+    direction,
+    ids: nodes.filter((node) => node.distance === 2 && node.direction === direction).map((node) => node.concept.id)
+  }));
   const deeper = !path.ok || path.layers.length > 2;
-  if (rings.some(([, ids]) => ids.length) || twoSteps || deeper || pathOpen) {
+  if (rings.some(({ ids }) => ids.length) || twoSteps || deeper || pathOpen) {
     const tools = sheet.createDiv({ cls: "sd-atlas-hood-tools" });
     const toggle = (words2, open6, key, go) => {
       const control2 = button(tools, words2, go, "quiet");
       control2.addClass("sd-atlas-hood-toggle");
       control2.setAttrs({ "aria-expanded": String(open6), "data-los-tab": key });
     };
-    if (twoSteps || rings.some(([, ids]) => ids.length)) {
+    if (twoSteps || rings.some(({ ids }) => ids.length)) {
       toggle(twoSteps ? "Show one step" : "Show two steps", twoSteps, "depth", () => view.go({ depth: twoSteps ? 1 : 2 }));
     }
     if (pathOpen || deeper) {
@@ -52904,6 +52935,7 @@ var STUDY_INITIAL_LIMIT = 6;
 var PRACTICE_INITIAL_LIMIT = 4;
 var SIDE_INITIAL_LIMIT = 4;
 var openRecords = /* @__PURE__ */ new WeakMap();
+var returns = /* @__PURE__ */ new WeakMap();
 function evidenceField(row2, key) {
   const value = row2[key];
   return typeof value === "string" && value ? value : null;
@@ -53035,7 +53067,18 @@ function renderPractice2(main, { view, id }, notes) {
     copy.createEl("strong", { cls: "sd-row-strong", text: words2.name });
     if (words2.under) copy.createDiv({ cls: "sd-row-facts", text: words2.under });
     peek(row2, () => notePeek(note));
-    renderPracticeReview(entry, view.plugin, note);
+    entry.setAttr("data-bank", note.id ?? "");
+    renderPracticeReview(entry, view.plugin, note, (item, bank) => {
+      if (item && note.id) returns.set(view.leaf, {
+        concept: id,
+        module: view.state.module,
+        note: note.id,
+        item: item.item_id,
+        label: item.label,
+        bank
+      });
+      else if (returns.get(view.leaf)?.note === note.id) returns.delete(view.leaf);
+    });
     return row2;
   });
 }
@@ -53065,27 +53108,56 @@ function renderPeers(main, { view, graph, id, preview }, modules, units) {
       linked.add(edge.to);
     }
   }
-  const peers = [...new Set(modules.flatMap((moduleId) => (graph.conceptsByModule.get(moduleId) ?? []).filter((other) => !linked.has(other) && evidenceFor(graph, moduleId, other).some((row2) => units.has(evidenceField(row2, "unit_id") ?? "")))))];
-  if (!peers.length) return;
-  const fold = disclosure(main, `Also in the same lecture (${peers.length})`, "sd-fold sd-atlas-tray");
+  const groups = /* @__PURE__ */ new Map();
+  const peers = /* @__PURE__ */ new Set();
+  const { store } = view.plugin;
+  for (const moduleId of modules) {
+    const module2 = store.get(moduleId);
+    for (const other of graph.conceptsByModule.get(moduleId) ?? []) {
+      if (linked.has(other)) continue;
+      for (const row2 of evidenceFor(graph, moduleId, other)) {
+        const unitId = evidenceField(row2, "unit_id");
+        if (!unitId || !units.has(unitId)) continue;
+        const key = `${moduleId}:${unitId}`;
+        if (!groups.has(key)) {
+          const unit = store.get(unitId);
+          const where = unit ? unitLabel(unit, module2) : null;
+          groups.set(key, { label: [moduleName(module2), where?.place, where?.title ?? "Lecture title unavailable"].filter(Boolean).join(" \xB7 "), ids: /* @__PURE__ */ new Set() });
+        }
+        groups.get(key)?.ids.add(other);
+        peers.add(other);
+      }
+    }
+  }
+  if (!peers.size) return;
+  const fold = disclosure(main, `Also in the same lecture (${peers.size})`, "sd-fold sd-atlas-tray");
   fold.createEl("p", { cls: "sd-note", text: "They share a lecture with it. That says nothing about the order." });
-  conceptNames(fold, {
-    view,
-    graph,
-    preview,
-    key: `peers:${id}`,
-    ids: peers,
-    first: PEER_INITIAL_LIMIT,
-    attribute: "data-peer-concept",
-    open: (peer) => view.go({ concept: peer })
-  });
+  for (const [key, group] of groups) {
+    fold.createEl("h3", { cls: "sd-placement", text: group.label });
+    conceptNames(fold, {
+      view,
+      graph,
+      preview,
+      key: `peers:${id}:${key}`,
+      ids: [...group.ids],
+      first: PEER_INITIAL_LIMIT,
+      attribute: "data-peer-concept",
+      open: (peer) => view.go({ concept: peer })
+    });
+  }
 }
-function renderRecord(main, { view, graph, id }, detailsShown) {
+function renderRecord(main, { view, graph, id }, detailsShown, banks) {
   const fold = disclosure(main, "Sources and history", "sd-fold sd-atlas-record", {
     open: filtersActive(view.filters) || openRecords.get(view.leaf) === true,
     onToggle: (open6) => openRecords.set(view.leaf, open6)
   });
-  if (!detailsShown) renderInspector(fold, view, graph, neighbourhood(graph, id, { depth: 1 }));
+  if (!detailsShown) renderInspector(
+    fold,
+    view,
+    graph,
+    neighbourhood(graph, id, { depth: 1 }),
+    new Set(banks.map((note) => note.id ?? ""))
+  );
   const tools = fold.createDiv({ cls: "sd-atlas-record-tools" });
   tools.createEl("h3", { cls: "los-atlas-section-title", text: "Find any connection" });
   renderFilters(tools, view, graph);
@@ -53148,7 +53220,7 @@ function renderSide(side2, { view, graph, id, title }, model, notes, modules, un
   const seeds = store.gardenEntries().filter((entry) => foldCase(`${asLabel(entry)} ${asString(entry.summary) ?? ""}`).includes(wanted));
   if (seeds.length) {
     const group = sideGroup(side2, "From your Garden", () => nav.openGarden());
-    for (const seed of seeds.slice(0, 2)) sideRow(group, asLabel(seed, "Garden seed"), () => nav.openGarden());
+    for (const seed of seeds.slice(0, 2)) sideRow(group, asLabel(seed, "Garden seed"), () => nav.openGarden(seed.id));
   }
 }
 function openedFrom({ view, id }, topics) {
@@ -53231,6 +53303,21 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
   const notes = store.of("note").filter((note) => Array.isArray(note.concepts) && note.concepts.includes(conceptId)).sort((left, right) => rank(left) - rank(right) || compareStrings(asLabel(left), asLabel(right)));
   const practice = notes.filter((note) => note.role === "exercise-bank" || note.role === "mock-exam");
   const units = new Set(modules.flatMap((id) => evidenceFor(graph, id, conceptId).flatMap((row2) => evidenceField(row2, "unit_id") ?? [])));
+  const back = returns.get(view.leaf);
+  if (back && back.concept !== conceptId && store.get(back.note)?.concepts?.includes(back.concept) && plugin.practiceState.noteState(back.note).selectedQuestion === back.item) {
+    button(main, `Return to question ${back.label} \xB7 ${back.bank}`, async () => {
+      const leaf = await plugin.nav.openAtlas({
+        concept: back.concept,
+        module: back.module,
+        lens: "prerequisites"
+      }, view.leaf);
+      if (leaf !== view.leaf) return;
+      const bank = Array.from(root.querySelectorAll("[data-bank]")).find((node) => node.getAttribute("data-bank") === back.note);
+      const prompt = Array.from(bank?.querySelectorAll("[data-question-id]") ?? []).find((node) => node.getAttribute("data-question-id") === back.item);
+      prompt?.focus();
+      prompt?.scrollIntoView?.({ block: "center" });
+    }, "quiet").addClass("sd-return-question");
+  }
   renderDefinition(main, place2, notes, ask);
   const details = renderConceptHood(main, place2);
   renderRelatedIdeas(main, place2);
@@ -53238,7 +53325,7 @@ function renderDeskAtlasConcept(view, graph, conceptId) {
   renderPractice2(main, place2, practice);
   renderAbilities(main, place2);
   renderPeers(main, place2, modules, units);
-  renderRecord(main, place2, Boolean(details));
+  renderRecord(main, place2, Boolean(details), practice);
   renderSide(side2, place2, topics, notes.filter((note) => !practice.includes(note)), modules, units);
   applyFocus(root, view);
   if (detailsAsked && details) revealInScroller(root, details, details, root.querySelector?.(".sd-toolbar"));
@@ -53383,7 +53470,7 @@ function renderNoteDetails(panel, host, sources, note, preview) {
   ]);
   const concepts = asStrings(note.concepts);
   if (concepts.length) {
-    const line = names(about, "About");
+    const line = concepts.length > 5 ? disclosure(panel, `All ${concepts.length} linked concepts`, "sd-fold").createDiv({ cls: "sd-concept-chips" }) : names(about, "About");
     for (const concept of concepts) {
       const record7 = store.get(concept);
       if (record7?.type !== "concept") {
@@ -53665,6 +53752,7 @@ function renderDeskAtlasNotes(host) {
     growingList(list3, host.leaf, `notes-search:${query}`, found, RESULTS_AT_ONCE, (item) => item.kind === "group" ? groupRow(list3, item.group) : noteRow(list3, item.hit));
     const further = moreRow(main, `Look for \u201C${query}\u201D in the Library`, () => nav.openLibraryHome("sources", query));
     further.addClass("sd-notes-library");
+    main.createEl("p", { cls: "sd-note", text: "Library searches source titles and metadata. Use Omnisearch to search inside files." });
   };
   const draw = () => {
     layout.empty();
@@ -53755,10 +53843,54 @@ function renderStart(start2) {
   const found = main.createDiv({ cls: "sd-atlas-search-results" });
   const browse = main.createDiv({ cls: "sd-atlas-browse" });
   const contents = side2.createDiv({ cls: "sd-atlas-contents" });
+  const directory = "topic-directory";
+  let syncDirectory;
+  const recent = (view.plugin.settings.atlasRecentConcepts ?? []).filter((id) => {
+    const concept = graph.conceptById.get(id);
+    return concept && isLiveAtlasConcept(concept);
+  }).slice(0, 4);
+  const resume = resolveResumeTarget(store);
+  const unitId = asString(resume.unit?.id);
+  const stageId = asString(resume.stage?.id);
+  if (axis === "topics") {
+    if (unitId && stageId && resume.unit && resume.stage) {
+      const row2 = deskRow(
+        browse,
+        "sd-atlas-study-row",
+        null,
+        () => nav.openUnit(unitId, stageId, (leaf) => setUnitMode(leaf, unitId, "session"))
+      );
+      const label = unitLabel(resume.unit, resume.module);
+      const copy2 = row2.createDiv({ cls: "sd-row-copy" });
+      copy2.createEl("strong", { cls: "sd-row-strong", text: `Continue \xB7 ${asLabel(resume.stage)}` });
+      copy2.createDiv({ cls: "sd-row-facts", text: [moduleName(resume.module), label.place, label.title].filter(Boolean).join(" \xB7 ") });
+      chevron(row2);
+    }
+    if (recent.length) {
+      const group = browse.createDiv({ cls: "sd-sheet sd-list-sheet sd-atlas-recents" });
+      group.createDiv({ cls: "sd-group-head" }).createEl("h2", { cls: "sd-heading", text: "Recently opened" });
+      for (const id of recent) {
+        const row2 = deskRow(group, "sd-atlas-list-row", null, () => openConcept2(view, id));
+        row2.createEl("strong", { cls: "sd-row-strong", text: conceptLabel(graph, id) });
+        chevron(row2);
+        peek(row2, () => start2.preview(id));
+      }
+    }
+    const fold = disclosure(browse, "Browse all topics", "sd-fold sd-topic-directory", {
+      open: view.concepts.disclosures.get(directory) === true,
+      onToggle: (open6) => {
+        view.concepts.disclosures.set(directory, open6);
+        contents.hidden = !open6 || Boolean(view.query.trim());
+        if (!contents.hidden) syncDirectory?.();
+      }
+    });
+    syncDirectory = renderTopics(fold.createDiv({ cls: "sd-atlas-browse" }), contents, root, start2);
+  } else renderCourses(browse, start2);
   const search = (focusFrom) => {
     const searching = Boolean(view.query.trim());
     browse.hidden = searching;
-    contents.hidden = searching;
+    const wasHidden = contents.hidden;
+    contents.hidden = searching || view.concepts.disclosures.get(directory) !== true;
     renderFound(found, start2, {
       focusFrom,
       grow: search,
@@ -53769,6 +53901,7 @@ function renderStart(start2) {
         input.focus();
       }
     });
+    if (wasHidden && !contents.hidden) syncDirectory?.();
   };
   input.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== "ArrowDown") return;
@@ -53778,8 +53911,6 @@ function renderStart(start2) {
     first.focus();
   });
   search();
-  if (axis === "topics") renderTopics(browse, contents, root, start2);
-  else renderCourses(browse, start2);
   renderSide2(side2, start2, live);
 }
 function renderFound(parent, { view, graph, topics, preview }, { focusFrom, grow, clear }) {
@@ -53883,7 +54014,8 @@ function renderTopics(parent, contents, root, { view, graph, topics, preview }) 
         view.selectedElementId = `topic:${topic.id}`;
         openAtlasPart(view, topic.id);
       });
-      top.createSpan({ cls: "sd-row-facts", text: String(topic.conceptCount) }).createSpan({ cls: "los-sr-only", text: " concepts" });
+      name.setAttr("aria-label", `Open topic \xB7 ${topic.title}`);
+      top.createSpan({ cls: "sd-row-facts", text: plural(topic.conceptCount, "concept") });
       names2(card, topic.id, topic.concepts, topic.id);
     }
   }
@@ -53893,9 +54025,9 @@ function renderTopics(parent, contents, root, { view, graph, topics, preview }) 
     names2(sheet, "unassigned", topics.unassigned, null);
   }
   if (!sheets.size) parent.createEl("p", { cls: "sd-quiet sd-inset", text: "No concepts are in the Atlas yet." });
-  pageIndex(root, contents, "Fields of the Atlas", [
-    ...topics.groups.map((group) => ({ label: group.title, count: String(group.topics.length), part: () => sheets.get(group.id) })),
-    ...topics.unassigned.length ? [{ label: "Without a topic", count: String(topics.unassigned.length), part: () => sheets.get("unassigned") }] : []
+  return pageIndex(root, contents, "Fields of the Atlas", [
+    ...topics.groups.map((group) => ({ label: group.title, count: plural(group.topics.length, "topic"), part: () => sheets.get(group.id) })),
+    ...topics.unassigned.length ? [{ label: "Without a topic", count: plural(topics.unassigned.length, "concept"), part: () => sheets.get("unassigned") }] : []
   ]);
 }
 function courseRow(parent, view, { module: module2, id, part: part2 }) {
@@ -53947,26 +54079,17 @@ function renderSide2(side2, { view, graph, topics, preview }, live) {
   const { plugin } = view;
   const { store, nav, settings } = plugin;
   const conceptRow3 = (group, id) => peek(sideRow(group, conceptLabel(graph, id), () => openConcept2(view, id)), () => preview(id));
-  const recent = (settings.atlasRecentConcepts ?? []).filter((id) => {
-    const concept = graph.conceptById.get(id);
-    return concept && isLiveAtlasConcept(concept);
-  }).slice(0, 4);
-  if (recent.length) {
-    const group = sideGroup(side2, "Recently opened");
-    group.addClass("sd-atlas-recents");
-    for (const id of recent) conceptRow3(group, id);
-  }
   const shared = bridges(graph);
   if (shared.length) {
     const open6 = () => view.go({ concept: null, module: null, lens: "bridges" });
     const group = sideGroup(side2, "In more than one module", open6);
     for (const { concept } of shared.slice(0, SIDE_ROWS)) conceptRow3(group, concept.id);
-    if (shared.length > SIDE_ROWS) moreRow(group, `${shared.length - SIDE_ROWS} more`, open6);
+    if (shared.length > SIDE_ROWS) moreRow(group, "View all shared concepts", open6);
   }
   const ideas = store.gardenEntries();
   if (ideas.length) {
     const group = sideGroup(side2, "From your Garden", () => nav.openGarden());
-    for (const idea of ideas.slice(0, 3)) sideRow(group, asLabel(idea, "Garden seed"), () => nav.openGarden());
+    for (const idea of ideas.slice(0, 3)) sideRow(group, asLabel(idea, "Garden seed"), () => nav.openGarden(idea.id));
   }
   const questions = openQuestions(collectQuestions(store, graph));
   if (questions.length) {
@@ -54443,6 +54566,142 @@ function reviewQueueCount(sources) {
   return buildReviewQueue(sources).length;
 }
 
+// src/features/module/logistics.ts
+function renderLogistics(view, root, module2) {
+  const factRows = [
+    ["Status", statusLabel(module2.status)],
+    ["Institution", module2.institution],
+    ["Code", module2.code],
+    ["Semester", semesterLabel(module2.semester)],
+    ["Credits", module2.credits],
+    [
+      "Examination",
+      module2.examination.type ? examinationLabel(
+        module2.examination.type
+      ) : null
+    ]
+  ];
+  factList(root, factRows);
+  if (module2.examination.notes) {
+    root.createEl("p", {
+      cls: "los-muted",
+      text: module2.examination.notes
+    });
+  }
+  view.renderAcademicDates(
+    root,
+    module2
+  );
+}
+function deadlinesFor(view, module2) {
+  return view.plugin.store.rows("academic_deadlines").map(
+    (record6) => readAcademicDeadline(record6)
+  ).filter(
+    (row2) => row2.directModuleId === module2.id || row2.modules.some(
+      (entry) => entry.moduleId === module2.id
+    )
+  ).sort(
+    (a, b) => compareStrings(
+      a.startDate,
+      b.startDate
+    )
+  );
+}
+function renderAcademicDates(view, root, module2) {
+  const rows2 = view.deadlinesFor(module2);
+  if (!rows2.length) {
+    return;
+  }
+  const wrap = section(
+    root,
+    "Academic dates",
+    "Registration windows and exam sittings for this module."
+  );
+  const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const ahead = rows2.filter(
+    (row2) => (row2.endDate || row2.startDate) >= today
+  );
+  const past = rows2.filter(
+    (row2) => (row2.endDate || row2.startDate) < today
+  );
+  if (ahead.length) {
+    view.renderDeadlineRows(
+      wrap,
+      module2,
+      ahead
+    );
+  } else {
+    empty(
+      wrap,
+      "No upcoming date recorded",
+      "Past dates remain available below."
+    );
+  }
+  if (past.length) {
+    const history = disclosure(
+      wrap,
+      `Past dates (${past.length})`,
+      "los-deadline-history"
+    );
+    view.renderDeadlineRows(
+      history,
+      module2,
+      past
+    );
+  }
+}
+function renderDeadlineRows(wrap, module2, rows2) {
+  const list3 = wrap.createDiv({
+    cls: "los-date-list"
+  });
+  for (const row2 of rows2) {
+    const card = list3.createDiv({
+      cls: `los-date-row los-deadline-${row2.kind}`
+    });
+    const date = row2.endDate && row2.endDate !== row2.startDate ? `${row2.startDate} \u2192 ${row2.endDate}` : row2.startDate;
+    card.createDiv({
+      cls: "los-date-when",
+      text: date
+    });
+    const copy = card.createDiv({
+      cls: "los-date-copy"
+    });
+    copy.createEl("strong", {
+      text: row2.label
+    });
+    if (row2.kind === "registration-window") {
+      const entry = row2.modules.find(
+        (item) => item.moduleId === module2.id
+      );
+      if (entry?.action) {
+        copy.createEl("p", {
+          cls: "los-micro",
+          text: entry.action
+        });
+      }
+    } else {
+      copy.createDiv({
+        cls: "los-micro",
+        text: row2.title || module2.title
+      });
+      const facts2 = copy.createDiv({
+        cls: "los-row"
+      });
+      badge(
+        facts2,
+        row2.registrationState,
+        row2.registrationState || "needs-map"
+      );
+      if (row2.time) {
+        facts2.createSpan({
+          cls: "los-micro",
+          text: row2.time
+        });
+      }
+    }
+  }
+}
+
 // src/designs/study-desk/objects.ts
 var OBJECT_OF = {
   slides: "slides",
@@ -54533,7 +54792,7 @@ function renderDeskHome(view) {
   });
   const subtitleParts = [
     currentSemester ? asLabel(currentSemester).replace(/^WiSe /, "Winter semester ").replace(/^SoSe /, "Summer semester ") : null,
-    academic.length ? `${plural(academic.length, "open module")}` : null
+    academic.length ? `Open courses and projects across semesters \xB7 ${academic.length}` : null
   ].filter(Boolean);
   if (subtitleParts.length) {
     header.createDiv({ cls: "sd-facts", text: subtitleParts.join(", ") });
@@ -54578,6 +54837,55 @@ function renderDeskHome(view) {
     const proceed = button(hero, "Continue", () => start(view, resumeId, stage.id), "cta");
     peek(proceed, () => resume.unit ? lecturePeek(store, resume.unit) : null);
   }
+  const renderPlans = (heading) => {
+    const shown2 = plans.slice(0, 3);
+    if (!shown2.length) return;
+    const sheet = main.createDiv({ cls: "sd-home-plans" });
+    deskHeading(sheet, heading);
+    for (const { action, record: record6, module: module2 } of shown2) {
+      const title = asLabel(record6);
+      const row2 = deskRow(
+        sheet,
+        "sd-plan-row",
+        `${title}, ${moduleName(module2)}. Open full plan on the module page`,
+        () => nav.openModule(asString(module2.id) ?? "")
+      );
+      const copy = row2.createDiv({ cls: "sd-row-copy" });
+      copy.createEl("strong", { cls: "sd-row-strong", text: title });
+      copy.createDiv({ cls: "sd-row-facts sd-one-line sd-plan-action", text: action });
+      chevron(row2);
+      peek(row2, () => ({ title, text: action }));
+    }
+  };
+  if (!resumed) renderPlans("Your plans");
+  const pool = candidateModules(store);
+  const courses = pool.filter((module2) => module2 !== focusModule);
+  const shelf = main.createDiv({ cls: "sd-home-shelf" });
+  deskHeading(shelf, resumed ? "Continue elsewhere" : "Modules", () => nav.openModules());
+  if (courses.length) {
+    const scope = shelf.createDiv({ cls: "sd-note sd-inset" });
+    scope.createSpan({ text: `Showing ${Math.min(courses.length, 5)} of ${courses.length} with study plans. ` });
+    textLink(scope, "Browse all modules", () => nav.openModules());
+  }
+  const list3 = shelf.createDiv({ cls: "sd-home-list" });
+  if (courses.length) {
+    for (const module2 of courses.slice(0, 5)) {
+      const id = asString(module2.id) ?? "";
+      const state = moduleState(store, module2);
+      const progress = store.progress(id);
+      const counts = progress.stages_total ? `${progress.stages_complete} of ${progress.stages_total} stages completed` : "No study plan yet";
+      const row2 = deskRow(list3, "sd-module-row sd-volume", `Open ${asLabel(module2)}, ${state}, ${counts}`, () => nav.openModule(id));
+      row2.setAttr("data-record-id", id);
+      const term = asString(module2.semester);
+      const foot = term ? semesterLabel(term).replace(" semester ", " ").split("/")[0] : module2.area_id === "program-job" ? "Job" : module2.area_id === "program-skills" ? "Skills" : "Project";
+      moduleBook(row2, module2, foot);
+      peek(row2, () => modulePeek(store, module2), "below");
+    }
+  } else {
+    list3.createEl("p", { cls: "sd-quiet", text: "No open module work." });
+    textLink(list3, "Browse modules", () => nav.openModules());
+  }
+  if (resumed) renderPlans("Your plans");
   const todayIso = localToday();
   const deferred = deferredSetFor(view.leaf);
   const deadlines = store.rows("academic_deadlines");
@@ -54637,50 +54945,6 @@ function renderDeskHome(view) {
       renderDeskHome(view);
     }, "quiet");
   }
-  const renderPlans = (heading) => {
-    const shown2 = plans.slice(0, 3);
-    if (!shown2.length) return;
-    const sheet = main.createDiv({ cls: "sd-home-plans" });
-    deskHeading(sheet, heading);
-    for (const { action, record: record6, module: module2 } of shown2) {
-      const title = asLabel(record6);
-      const row2 = deskRow(
-        sheet,
-        "sd-plan-row",
-        `${title}, ${moduleName(module2)}. Open full plan on the module page`,
-        () => nav.openModule(asString(module2.id) ?? "")
-      );
-      const copy = row2.createDiv({ cls: "sd-row-copy" });
-      copy.createEl("strong", { cls: "sd-row-strong", text: title });
-      copy.createDiv({ cls: "sd-row-facts sd-one-line sd-plan-action", text: action });
-      chevron(row2);
-      peek(row2, () => ({ title, text: action }));
-    }
-  };
-  if (!resumed) renderPlans("Your plans");
-  const pool = candidateModules(store);
-  const courses = pool.filter((module2) => module2 !== focusModule);
-  const shelf = main.createDiv({ cls: "sd-home-shelf" });
-  deskHeading(shelf, resumed ? "Continue elsewhere" : "Modules", () => nav.openModules());
-  const list3 = shelf.createDiv({ cls: "sd-home-list" });
-  if (courses.length) {
-    for (const module2 of courses.slice(0, 5)) {
-      const id = asString(module2.id) ?? "";
-      const state = moduleState(store, module2);
-      const progress = store.progress(id);
-      const counts = progress.stages_total ? `${progress.stages_complete} of ${progress.stages_total} stages completed` : "No study plan yet";
-      const row2 = deskRow(list3, "sd-module-row sd-volume", `Open ${asLabel(module2)}, ${state}, ${counts}`, () => nav.openModule(id));
-      row2.setAttr("data-record-id", id);
-      const term = asString(module2.semester);
-      const foot = term ? semesterLabel(term).replace(" semester ", " ").split("/")[0] : module2.area_id === "program-job" ? "Job" : module2.area_id === "program-skills" ? "Skills" : "Project";
-      moduleBook(row2, module2, foot);
-      peek(row2, () => modulePeek(store, module2), "below");
-    }
-  } else {
-    list3.createEl("p", { cls: "sd-quiet", text: "No open module work." });
-    textLink(list3, "Browse modules", () => nav.openModules());
-  }
-  if (resumed) renderPlans("Your plans");
   const captureGroup = sideGroup(side2, "Keep a thought", () => nav.openCapture());
   const captureForm = captureGroup.createDiv({ cls: "sd-quick-capture" });
   const captureInput = captureForm.createEl("input", {
@@ -54767,7 +55031,7 @@ function renderDeskHome(view) {
   const gardenGroup = sideGroup(side2, "Garden", () => nav.openGarden());
   if (gardenEntries.length) {
     for (const seed of gardenEntries.slice(0, 2)) {
-      sideRow(gardenGroup, asLabel(seed, "Garden seed"), () => nav.openGarden());
+      sideRow(gardenGroup, asLabel(seed, "Garden seed"), () => nav.openGarden(seed.id));
     }
     if (gardenEntries.length > 2) {
       moreRow(gardenGroup, `${gardenEntries.length - 2} more`, () => nav.openGarden());
@@ -57128,6 +57392,7 @@ function renderDeskReview(view) {
   deskHead(root, [{ label: "Review" }], view);
   const copy = root.createDiv({ cls: "sd-title-copy" });
   copy.createEl("h1", { cls: "sd-title", text: "Review" });
+  copy.createDiv({ cls: "sd-note", text: "Decide what to keep, change or confirm. For practice questions, open a concept in Atlas." });
   view.renderSummary(copy);
   view.renderQueue(root.createDiv({ cls: "sd-review-main" }));
   return true;
@@ -59340,6 +59605,7 @@ var MaterialComparisonModal = class extends import_obsidian10.Modal {
     this.restoreAccessibility = makeModalAccessible(root, {
       close: () => this.close(),
       hostClass: "los-modal--material-drawer",
+      returnFocus: this.options.returnFocus,
       labelledBy: "los-material-drawer-heading",
       initialFocus: () => heading
     });
@@ -59371,7 +59637,7 @@ var MaterialComparisonModal = class extends import_obsidian10.Modal {
     const wider = rail.createDiv({ cls: "los-compare-group-list", attr: { role: "group", "aria-label": "Wider material" } });
     enableButtonGroupKeyboardNavigation(wider, "vertical");
     this.railButton(wider, "lecture", "This lecture\u2019s full menu");
-    this.railButton(wider, "course", "All course materials");
+    this.railButton(wider, "course", "Other lectures in this course");
     const total = this.options.resources.length;
     const split = STAGE_GROUPS.map((def) => this.count(def.key));
     rail.createEl("p", {
@@ -59394,7 +59660,6 @@ var MaterialComparisonModal = class extends import_obsidian10.Modal {
     });
     control2.addEventListener("click", () => {
       this.group = key;
-      this.query = "";
       for (const [itemKey, item] of this.railControls) {
         const selected = itemKey === key;
         item.classList.toggle("is-selected", selected);
@@ -59441,7 +59706,7 @@ var MaterialComparisonModal = class extends import_obsidian10.Modal {
   }
   renderRouteGroup(body) {
     const lecture = this.group === "lecture";
-    body.createEl("h2", { text: lecture ? "This lecture\u2019s full menu" : `All of ${this.courseLabel()}` });
+    body.createEl("h2", { text: lecture ? "This lecture\u2019s full menu" : `Other lectures in ${this.courseLabel()}` });
     body.createEl("p", {
       cls: "los-micro",
       text: lecture ? "All materials for this lecture. Open a type, then a material to see its exact pages, source and explanation angle." : "Materials from the other lectures of this course, by type. Each material links back to its own lecture."
@@ -59479,7 +59744,23 @@ var MaterialComparisonModal = class extends import_obsidian10.Modal {
       status.setText(`${visible.length} of ${rows2.length} materials`);
       collapse.disabled = !visible.length;
       if (!visible.length) {
-        empty(results, "No material matches", "Clear the search to see the complete list.");
+        empty(
+          results,
+          rows2.length ? "No material matches" : "No materials in this group",
+          rows2.length ? "Clear the search or try another group." : "Try another group."
+        );
+        if (this.query.trim()) {
+          button(results, "Clear search", () => {
+            this.query = search.value = "";
+            draw();
+            search.focus();
+          }, "quiet");
+          if (!lecture) button(results, "Search this lecture", () => {
+            const here = this.railControls.get("lecture");
+            here?.focus();
+            here?.click();
+          }, "quiet");
+        }
         return;
       }
       for (const type of groupMaterialsByType(visible, (row2) => row2.option.format)) {
@@ -59809,9 +60090,10 @@ function stageResourceRenderer(view, unit, stage, expectedRevisions, materialOpt
     )
   };
 }
-function openMaterialComparison(view, unit, stage, expectedRevisions) {
+function openMaterialComparison(view, unit, stage, expectedRevisions, returnFocus) {
   const materialOptions = stageMaterialOptions(view, unit);
   new MaterialComparisonModal(view.app, {
+    returnFocus,
     plugin: view.plugin,
     unit,
     stage,
@@ -60115,6 +60397,15 @@ function availabilityOf(context, material) {
 function openerOf(context, material) {
   return materialOpener(context.view.plugin, material);
 }
+function hasMaterialAccess(context, material) {
+  const current = context.stage ? materialAtStage(material, context.stage.id) : material;
+  const placements = context.stage ? current.stagePlacements ?? [] : [];
+  const accessible = (row2) => {
+    const { kind } = availabilityOf(context, row2);
+    return Boolean(openerOf(context, row2)) ? kind === "local" || kind === "remote" : namedNotes(row2.locator, (id) => context.view.plugin.store.get(id)).length > 0;
+  };
+  return placements.length > 1 ? placements.some((placement) => accessible(materialForPlacement(current, placement))) : accessible(current);
+}
 function originOf(context, material) {
   return materialOrigin(context.view.plugin.store, context.unit.moduleId, material);
 }
@@ -60231,15 +60522,21 @@ function renderMaterialRow(parent, material, context, marks = {}) {
   const body = target.createSpan({ cls: "sd-mrow-body" });
   const titleLine = body.createSpan({ cls: "sd-mrow-title-line" });
   titleLine.createSpan({ cls: "sd-mrow-title", text: material.title });
-  if (marks.bestFit) tag(titleLine, "Best fit");
+  if (marks.bestFit) tag(titleLine, hasMaterialAccess(context, material) ? "Best fit" : "Best topic match");
+  if (marks.alternative) tag(titleLine, "Available alternative", "accent");
   if (material.picked) tag(titleLine, "Your pick", "accent");
-  if (availability.kind === "local-missing") tag(titleLine, "Copy missing", "warning");
+  if (!multiAssignment && availability.kind === "local-missing") tag(titleLine, "Copy missing", "warning");
+  if (!multiAssignment && availability.kind === "remote") tag(titleLine, "Web link");
   const place2 = multiAssignment ? `${stageAssignments.length} assignments` : placeWords3(material.locator) ?? (!context.stage && placementVariants(material).length > 1 ? "pages vary by stage" : null);
   const origin = material.course ? null : originOf(context, material);
   const says = marks.compact ? [type.singular, place2 ?? origin].filter(Boolean).join(", ") : material.why ?? [origin, place2].filter(Boolean).join(", ");
   if (says) body.createSpan({ cls: "sd-mrow-says", text: says });
   peek(target, () => materialPeek(material, context, availability));
   const named = opener ? [] : namedNotes(material.locator, (id) => context.view.plugin.store.get(id));
+  if (!multiAssignment && !opener && !named.length && availability.kind === "none") {
+    tag(titleLine, "No registered copy or link", "warning");
+    target.setAttr("aria-label", `Details for ${material.title} \xB7 No registered copy or link`);
+  }
   if (named.length) {
     const list3 = row2.createDiv({ cls: "sd-mrow-named", attr: { role: "group", "aria-label": `Notes named by ${material.title}` } });
     list3.createSpan({ cls: "sd-row-facts", text: "Named here" });
@@ -60285,7 +60582,15 @@ function renderMaterialRow(parent, material, context, marks = {}) {
       if (assignment.why) {
         copy.createSpan({ cls: "sd-mrow-assignment-why", text: assignment.why });
       }
-      const pOpener = openerOf(context, materialForPlacement(material, assignment));
+      const placed = materialForPlacement(material, assignment);
+      const pOpener = openerOf(context, placed);
+      const access = availabilityOf(context, placed);
+      if (access.kind === "local-missing") tag(copy, "Copy missing", "warning");
+      if (!pOpener && access.kind === "none") {
+        const notes = namedNotes(assignment.locator, (id) => context.view.plugin.store.get(id));
+        if (!notes.length) tag(copy, "No registered copy or link", "warning");
+        for (const note of notes) button(item, note.title, () => context.view.plugin.nav.openRecord(note.record), "tertiary");
+      }
       if (pOpener) {
         const openBtn = button(item, pOpener.label, () => pOpener.go(), "quiet");
         openBtn.addClass("sd-mrow-assignment-open");
@@ -60846,9 +61151,16 @@ function rowContext(context, state) {
     refresh: () => context.view.render()
   };
 }
-function rows(parent, materials, context, bestFit = null) {
+function rows(parent, materials, context, group) {
   const list3 = parent.createDiv({ cls: "sd-stage-rows" });
-  for (const material of materials) renderMaterialRow(list3, material, context, { compact: true, bestFit: material === bestFit });
+  const bestFit = group?.bestFit;
+  const alternative = bestFit && !hasMaterialAccess(context, bestFit) ? group.materials.find((item) => hasMaterialAccess(context, item)) : null;
+  const ordered = alternative ? [alternative, ...materials.filter((item) => item !== alternative)] : materials;
+  for (const material of ordered) renderMaterialRow(list3, material, context, {
+    compact: true,
+    bestFit: material === bestFit,
+    alternative: material === alternative
+  });
 }
 function renderKept(parent, kept, context, state) {
   if (!kept.length) return;
@@ -60918,7 +61230,7 @@ function renderSessionMaterials(parent, context, current) {
         }
       );
     }
-    rows(fold, active2.types.flatMap((type) => type.materials), row2, active2.bestFit);
+    rows(fold, active2.types.flatMap((type) => type.materials), row2, active2);
   }
   renderKept(parent, split.kept, row2, state);
 }
@@ -61169,9 +61481,15 @@ function renderSession(context) {
   const root = deskPage(view.contentEl, "session", view.plugin.store);
   const actions = deskHead(root, unitCrumbs(context, `Stage ${position + 1}`), view);
   toolButton(actions, "square-pen", "Write a note", () => view.plugin.openUnitNote(unit.record, studyMap.record));
+  const identity = `${unit.id}:${stage.id}`;
+  const returnFocus = () => {
+    const current = view.contentEl.querySelector?.("[data-session-stage]");
+    if (current?.getAttribute("data-session-stage") !== identity) return null;
+    return view.contentEl.querySelector(".sd-toolbar .los-overflow-trigger") ?? current;
+  };
   overflowMenu(actions, [
     ["Materials for this stage", () => showStageMaterials(context)],
-    ["Compare its materials", () => openMaterialComparison(view, unit, stage, expected)],
+    ["Compare its materials", () => openMaterialComparison(view, unit, stage, expected, returnFocus)],
     ["All stages", () => showMode(context, "plan")],
     ...stageMenuItems(view, unit, stage, expected)
   ], "More for this stage");
@@ -61244,7 +61562,7 @@ function renderPager(page, context, position) {
 function renderWork(page, context) {
   const { stage } = context;
   const { tag: tag2, done } = stageLook(stage, stage.id);
-  page.createEl("h1", { cls: "sd-title", text: stageName(stage.title) });
+  page.createEl("h1", { cls: "sd-title", text: stageName(stage.title), attr: { tabindex: "-1", "data-session-stage": `${context.unit.id}:${stage.id}` } });
   const word = done ? "Done" : tag2;
   if (word) page.createSpan({ cls: `sd-tag${done ? " is-success" : ""}`, text: word });
   if (stage.objective) page.createEl("p", { cls: "sd-lede", text: stage.objective });
@@ -61293,7 +61611,7 @@ function sameWords(left, right) {
   return plain(left) === plain(right);
 }
 function proofWords(criterion, objective) {
-  return objective && FROM_MEMORY.test(criterion) && sameWords(criterion.replace(FROM_MEMORY, ""), objective) ? ["Reproduce it without notes", "The sentence under the title"] : [criterion, null];
+  return objective && FROM_MEMORY.test(criterion) && sameWords(criterion.replace(FROM_MEMORY, ""), objective) ? ["Reproduce it without notes", "The sentence under the title"] : [criterion, /\b(?:the )?remaining \d+\s*[.!?]?$/i.test(criterion) ? "This criterion gives a count without naming the remaining items. Check the original assignment before marking it done." : null];
 }
 function renderProof(page, context, opens) {
   const { view, unit, studyMap, stage, expected } = context;
@@ -61316,7 +61634,11 @@ function renderProof(page, context, opens) {
   };
   if (total && done) {
     const criteria = leaf.createEl("ul", { cls: "sd-proof-criteria" });
-    for (const criterion of stage.doneWhen) criteria.createEl("li", { cls: "sd-reading", text: proofWords(criterion, stage.objective)[0] });
+    for (const criterion of stage.doneWhen) {
+      const [says, under] = proofWords(criterion, stage.objective);
+      const item = criteria.createEl("li", { cls: "sd-reading", text: says });
+      if (under) item.createDiv({ cls: "sd-row-facts", text: under });
+    }
   } else if (total) {
     const proofs = leaf.createDiv({ cls: "sd-proofs" });
     stage.doneWhen.forEach((criterion, index) => {
@@ -62037,7 +62359,7 @@ function searchAbilities(plane, query, labels) {
         node.row.title,
         group.title,
         ...node.modules,
-        ...node.row.concept_ids.map((id) => labels.concept(id) ?? id)
+        ...node.row.concept_ids.flatMap((id) => [labels.concept(id) ?? id, ...labels.aliases?.(id) ?? []])
       ].join(" ").toLowerCase();
       if (words2.every((word) => haystack2.includes(word))) hits.push(node.id);
     }
@@ -62055,6 +62377,7 @@ function shortModuleLabel2(title, code, fallback) {
 // src/features/abilities/labels.ts
 function projectionLabels(store) {
   return {
+    aliases: (id) => asStrings(store.get(id)?.aliases),
     concept: (id) => asString(store.get(id)?.title),
     module: (id) => {
       const record6 = store.get(id);
@@ -62748,7 +63071,70 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
     text: row2.evidence.length || row2.state !== "uncertain" ? STATE_LABEL[row2.state] : `${STATE_LABEL[row2.state]} \xB7 no attempt recorded`
   });
   for (const reason of row2.reasons) status.createDiv({ cls: "los-micro", text: sentence2(reason) });
-  const actions = header.createDiv({ cls: "los-actions los-ability-detail-actions" });
+  const encounters = block(
+    page,
+    "Where courses teach it",
+    "A stage\u2019s status is study progress. Completing a stage never establishes this ability."
+  );
+  if (!focus) {
+    renderExpansionState(encounters, host, abilityId);
+  } else if (!focus.encounters.length) {
+    encounters.createEl("p", { cls: "los-micro", text: "No stage lists this ability yet." });
+  } else {
+    for (const encounter2 of focus.encounters) {
+      const card = encounters.createDiv({ cls: "los-ability-route" });
+      const unit = host.plugin.store.get(encounter2.unit_id);
+      card.createEl("h3", { text: `${labels.module(encounter2.module_id)} \xB7 ${asLabel(unit, encounter2.unit_id)} \xB7 ${encounter2.title ?? encounter2.stage_id}` });
+      if (encounter2.objective) card.createEl("p", { text: encounter2.objective });
+      card.createDiv({ cls: "los-micro", text: `Stage progress: ${encounter2.status ?? "unknown"} \u2014 not evidence.` });
+      const mapped = encounter2.materials.filter((material) => material.locator);
+      if (mapped.length) {
+        card.createDiv({
+          cls: "los-micro",
+          text: `${mapped.length} ${mapped.length === 1 ? "material" : "materials"} placed, e.g. ${mapped.slice(0, 2).map((material) => material.locator).join("; ")}`
+        });
+      }
+      button(card, "Open stage", () => host.plugin.nav.openStage(encounter2.unit_id, encounter2.stage_id), "quiet").setAttr("aria-label", `Open stage \xB7 ${asLabel(unit)} \xB7 ${encounter2.title ?? encounter2.stage_id}`);
+    }
+  }
+  const routes = block(
+    page,
+    "Preparation routes",
+    row2.preparation_routes.length > 1 ? "Any one route prepares this ability; every ability inside a route is needed." : ""
+  );
+  if (!row2.preparation_routes.length) {
+    routes.createEl("p", { text: "No reviewed preparation route. This ability is where its group starts." });
+  }
+  row2.preparation_routes.forEach((route2, index) => {
+    const card = routes.createDiv({ cls: "los-ability-route" });
+    card.createEl("h3", { text: row2.preparation_routes.length > 1 ? `Route ${index + 1}` : "Route" });
+    card.createEl("p", { text: route2.reason });
+    const members = card.createEl("ul", { cls: "los-ability-detail-list" });
+    for (const member of routeMembers(route2)) {
+      const item = members.createEl("li");
+      const supported = route2.supported.includes(member);
+      if (plane.rowOf.has(member)) {
+        button(item, titleOf3(member), () => host.go({
+          ability: member,
+          group: plane.groupOfAbility.get(member) ?? null,
+          detail: true
+        }), "tertiary");
+      } else item.createSpan({ text: titleOf3(member) });
+      item.createSpan({
+        cls: `los-ability-inline-state is-${supported ? "supported" : "uncertain"}`,
+        text: supported ? " \xB7 supported" : " \xB7 missing or uncertain"
+      });
+    }
+    if (route2.remaining_work.length) {
+      card.createDiv({ cls: "los-micro", text: `Remaining: ${route2.remaining_work.map(titleOf3).join(", ")}` });
+    }
+    if (route2.source) {
+      const source = card.createDiv({ cls: "los-ability-evidence-refs" });
+      source.createSpan({ cls: "los-micro", text: "Source: " });
+      pointer(source, host, route2.source);
+    }
+  });
+  const actions = page.createDiv({ cls: "los-actions los-ability-detail-actions" });
   const canRecord = focus?.ability.review.state === "reviewed" && focus.ability.lifecycle === "active";
   const draftButton = button(actions, "Draft a worked attempt", () => openDraft(host, row2, focus), "cta");
   draftButton.disabled = !canRecord;
@@ -62756,8 +63142,8 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
     draftButton.setAttr("title", focus?.ability.lifecycle === "retired" ? "Retired identities keep their history but cannot receive new evidence." : focus ? "Only a reviewed ability can hold evidence." : "Waiting for this ability\u2019s conditions from Core.");
   }
   button(actions, "Note a possible connection", () => openConnection(host, row2, brief), "quiet").disabled = row2.lifecycle === "retired";
-  button(actions, "Back to map", () => host.go({ detail: false }), "tertiary");
-  header.createEl("p", {
+  button(actions, "Show on ability map", () => host.go({ detail: false }), "tertiary");
+  page.createEl("p", {
     cls: "los-micro",
     text: "Drafts wait in Review; nothing is recorded until you confirm the exact record there. Completing a stage never records ability evidence."
   });
@@ -62789,37 +63175,6 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
   } else {
     renderExpansionState(counts, host, abilityId);
   }
-  const routes = block(
-    page,
-    "Preparation routes",
-    row2.preparation_routes.length > 1 ? "Any one route prepares this ability; every ability inside a route is needed." : ""
-  );
-  if (!row2.preparation_routes.length) {
-    routes.createEl("p", { text: "No reviewed preparation route. This ability is where its group starts." });
-  }
-  row2.preparation_routes.forEach((route2, index) => {
-    const card = routes.createDiv({ cls: "los-ability-route" });
-    card.createEl("h3", { text: row2.preparation_routes.length > 1 ? `Route ${index + 1}` : "Route" });
-    card.createEl("p", { text: route2.reason });
-    const members = card.createEl("ul", { cls: "los-ability-detail-list" });
-    for (const member of routeMembers(route2)) {
-      const item = members.createEl("li");
-      const supported = route2.supported.includes(member);
-      item.createSpan({ text: titleOf3(member) });
-      item.createSpan({
-        cls: `los-ability-inline-state is-${supported ? "supported" : "uncertain"}`,
-        text: supported ? " \xB7 supported" : " \xB7 missing or uncertain"
-      });
-    }
-    if (route2.remaining_work.length) {
-      card.createDiv({ cls: "los-micro", text: `Remaining: ${route2.remaining_work.map(titleOf3).join(", ")}` });
-    }
-    if (route2.source) {
-      const source = card.createDiv({ cls: "los-ability-evidence-refs" });
-      source.createSpan({ cls: "los-micro", text: "Source: " });
-      pointer(source, host, route2.source);
-    }
-  });
   const ledger = block(page, "Evidence", "Every recorded attempt, corrections included. Conflicting work stays visible.");
   const rows2 = focus?.ability.evidence ?? row2.evidence;
   if (!rows2.length) {
@@ -62866,32 +63221,6 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
     card.createEl("p", { text: `Still differs: ${connection.changes}` });
     card.createDiv({ cls: "los-micro", text: `Noticed: ${connection.source_ref} \xB7 ${connection.created_at.slice(0, 10)}` });
   }
-  const encounters = block(
-    page,
-    "Where courses teach it",
-    "A stage\u2019s status is study progress. Completing a stage never establishes this ability."
-  );
-  if (!focus) {
-    renderExpansionState(encounters, host, abilityId);
-  } else if (!focus.encounters.length) {
-    encounters.createEl("p", { cls: "los-micro", text: "No stage lists this ability yet." });
-  } else {
-    for (const encounter2 of focus.encounters) {
-      const card = encounters.createDiv({ cls: "los-ability-route" });
-      const unit = host.plugin.store.get(encounter2.unit_id);
-      card.createEl("h3", { text: `${labels.module(encounter2.module_id)} \xB7 ${asLabel(unit, encounter2.unit_id)} \xB7 ${encounter2.title ?? encounter2.stage_id}` });
-      if (encounter2.objective) card.createEl("p", { text: encounter2.objective });
-      card.createDiv({ cls: "los-micro", text: `Stage progress: ${encounter2.status ?? "unknown"} \u2014 not evidence.` });
-      const mapped = encounter2.materials.filter((material) => material.locator);
-      if (mapped.length) {
-        card.createDiv({
-          cls: "los-micro",
-          text: `${mapped.length} ${mapped.length === 1 ? "material" : "materials"} placed, e.g. ${mapped.slice(0, 2).map((material) => material.locator).join("; ")}`
-        });
-      }
-      button(card, "Open stage", () => host.plugin.nav.openUnit(encounter2.unit_id, encounter2.stage_id), "quiet");
-    }
-  }
   if (focus?.related_encounters.length) {
     const related = block(
       page,
@@ -62903,7 +63232,7 @@ function renderAbilityDetail(root, host, brief, plane, abilityId) {
       const unit = host.plugin.store.get(encounter2.unit_id);
       card.createEl("h3", { text: `${labels.module(encounter2.module_id)} \xB7 ${asLabel(unit, encounter2.unit_id)} \xB7 ${encounter2.title ?? encounter2.stage_id}` });
       card.createDiv({ cls: "los-micro", text: `Teaches: ${encounter2.ability_ids.map(titleOf3).join(", ")}` });
-      button(card, "Open stage", () => host.plugin.nav.openUnit(encounter2.unit_id, encounter2.stage_id), "quiet");
+      button(card, "Open stage", () => host.plugin.nav.openStage(encounter2.unit_id, encounter2.stage_id), "quiet").setAttr("aria-label", `Open stage \xB7 ${asLabel(unit)} \xB7 ${encounter2.title ?? encounter2.stage_id}`);
     }
     if (focus.related_encounters_total > focus.related_encounters.length) {
       related.createDiv({
@@ -63182,7 +63511,7 @@ function renderAbilityBody(root, host, framed = false) {
         requestedPanel.createEl("p", { text: "The focused record belongs to another snapshot. Read the horizon again before opening it." });
         button(requestedPanel, "Read again", () => void horizon2.refresh(), "quiet");
       } else renderExpansionState(requestedPanel, host, requested);
-      button(requestedPanel, "Back to map", () => host.go({ detail: false }), "tertiary");
+      button(requestedPanel, "Show on ability map", () => host.go({ detail: false }), "tertiary");
     }
     return;
   }
@@ -63351,7 +63680,10 @@ function renderSearchResults(root, host, plane, labels) {
       attr: { type: "button" }
     });
     hit.createSpan({ cls: "los-ability-search-title", text: row2.title });
-    hit.createSpan({ cls: "los-micro", text: STATE_LABEL[row2.state] });
+    const words2 = host.query.toLowerCase().split(/\s+/).filter(Boolean);
+    const linked = row2.concept_ids.filter((key) => [labels.concept(key) ?? "", ...labels.aliases?.(key) ?? []].some((name) => words2.every((word) => name.toLowerCase().includes(word))));
+    const why = linked.length ? `Linked to ${linked.map((key) => labels.concept(key)).join(", ")}` : "Text match";
+    hit.createSpan({ cls: "los-micro", text: `${why} \xB7 ${STATE_LABEL[row2.state]}` });
     hit.addEventListener("click", () => {
       host.query = "";
       host.attention.retained.clear();
@@ -66093,6 +66425,14 @@ var GardenView = class extends import_obsidian19.ItemView {
   applyingDeliveries = /* @__PURE__ */ new Set();
   planting = false;
   filter = "all";
+  revealSeed(id) {
+    const target = this.plugin.store.gardenEntries().find((entry) => entry.id === id);
+    if (!target) return;
+    if (this.filter !== "all" && this.filter !== (target.state ?? "seed")) this.setFilter("all");
+    const card = Array.from(this.contentEl.querySelectorAll("[data-garden-seed]")).find((entry) => entry.getAttribute("data-garden-seed") === id);
+    card?.focus();
+    card?.scrollIntoView?.({ block: "center" });
+  }
   setFilter(next) {
     this.filter = next;
     this.render();
@@ -66327,6 +66667,7 @@ var GardenView = class extends import_obsidian19.ItemView {
     const card = parent.createDiv({
       cls: `los-card los-garden-card los-garden-${targetState}`
     });
+    if (targetId) card.setAttrs({ "data-garden-seed": targetId, tabindex: "-1" });
     const top = card.createDiv({
       cls: "los-card-top"
     });
@@ -72947,7 +73288,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:ec2891122a7c9611df349524fef443d3e96decb96b0f28d710dde68e58fce57b" : "unavailable";
+  return true ? "sha256:b2d4d6163e729b9a29647d35d2902a12a7bbeff4a96bfabad269fa23f43b654b" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;
@@ -76647,7 +76988,7 @@ var import_obsidian30 = require("obsidian");
 var import_obsidian29 = require("obsidian");
 var GROUP_META = [
   ["concepts", "Concepts"],
-  ["learning", "Modules & units"],
+  ["learning", "Study & notes"],
   ["sources", "Learning sources"]
 ];
 var GlobalSearchModal = class extends import_obsidian29.Modal {
@@ -76689,7 +77030,7 @@ var GlobalSearchModal = class extends import_obsidian29.Modal {
       cls: "los-search los-global-search-input",
       attr: {
         type: "search",
-        placeholder: "Search concepts, modules, units, or sources",
+        placeholder: "Search concepts, stages, notes or sources",
         "aria-label": "Search LearningOS",
         autocomplete: "off"
       }
@@ -76725,7 +77066,7 @@ var GlobalSearchModal = class extends import_obsidian29.Modal {
     for (const [id, label] of [
       ["all", "All"],
       ["concepts", "Concepts"],
-      ["learning", "Modules & units"],
+      ["learning", "Study & notes"],
       ["sources", "Learning sources"]
     ]) {
       const tab = button(tabs, label, () => {
@@ -76744,7 +77085,7 @@ var GlobalSearchModal = class extends import_obsidian29.Modal {
     atlas.createDiv({ cls: "los-search-elsewhere-head", text: "Elsewhere" });
     atlas.createEl("p", {
       cls: "los-muted",
-      text: "Abilities have their own map in Atlas; full text inside PDFs and notes uses Omnisearch."
+      text: "Abilities have their own map in Atlas. Searching full text inside PDFs and notes uses Omnisearch."
     });
     const destinations = atlas.createDiv({ cls: "los-actions" });
     button(destinations, "Find concepts in Atlas", () => {
@@ -76755,7 +77096,7 @@ var GlobalSearchModal = class extends import_obsidian29.Modal {
     }, "quiet");
     button(destinations, "Find abilities in Atlas", () => {
       this.close();
-      void this.plugin.openAbilities();
+      void this.plugin.openAbilitySearch(this.query.trim());
     }, "quiet");
     if (this.plugin.fullTextAvailable()) {
       button(destinations, "Open Omnisearch", () => {
@@ -76849,7 +77190,42 @@ var GlobalSearchModal = class extends import_obsidian29.Modal {
     for (const unit of this.plugin.store.units()) {
       if (!unit.id || !unit.module_id) continue;
       const module2 = this.plugin.store.get(unit.module_id);
-      add(unit, "learning", `Unit \xB7 ${module2?.title || unit.module_id}`, () => this.plugin.openUnit(unit.id));
+      const where = unitLabel(unit, module2);
+      add(unit, "learning", `Unit \xB7 ${module2?.title || unit.module_id} \xB7 ${where.place}`, () => this.plugin.openUnit(unit.id));
+    }
+    for (const stage of this.plugin.store.rows("stages")) {
+      const unitId = asString(stage.unit_id);
+      const stageId = asString(stage.id);
+      if (!unitId || !stageId) continue;
+      const unit = this.plugin.store.get(unitId);
+      if (!unit?.module_id) continue;
+      const module2 = this.plugin.store.get(unit.module_id);
+      const where = unitLabel(unit, module2);
+      add(
+        stage,
+        "learning",
+        ["Stage", module2?.title ?? unit.module_id, where.place, where.title].filter(Boolean).join(" \xB7 "),
+        () => this.plugin.openStage(unitId, stageId)
+      );
+    }
+    if (this.query.trim() && (this.filter === "all" || this.filter === "learning")) {
+      const concepts = new Map(this.plugin.store.of("concept").map((record6) => [record6.id ?? "", record6]));
+      for (const note of this.plugin.store.of("note")) {
+        if (!note.id) continue;
+        const hit = matchNoteWithReasons(note, this.query, concepts, false);
+        if (!hit) continue;
+        const why = hit.matchedConcepts.length ? `Linked to ${hit.matchedConcepts.join(", ")}` : hit.rank === 4 ? "Summary or metadata" : "Title";
+        rows2.push({
+          id: note.id,
+          title: noteTitle(note),
+          aliases: [],
+          authors: [],
+          kind: "learning",
+          subtitle: `Note \xB7 ${why}`,
+          noteMatch: true,
+          open: () => this.plugin.openRecord(note)
+        });
+      }
     }
     for (const source of this.plugin.store.sources()) {
       if (!source.id) continue;
@@ -76879,7 +77255,7 @@ var GlobalSearchModal = class extends import_obsidian29.Modal {
   }
   matches(candidate2) {
     const words2 = foldCase(this.query).trim().split(/\s+/).filter(Boolean);
-    if (!words2.length) return true;
+    if (!words2.length || candidate2.noteMatch) return true;
     const haystack2 = foldCase([
       candidate2.id,
       candidate2.title,
@@ -76938,13 +77314,13 @@ var GlobalSearchModal = class extends import_obsidian29.Modal {
     summary.createSpan({ text: trimmed ? `${rows2.length} result${rows2.length === 1 ? "" : "s"}` : "Browse learning records" });
     summary.createSpan({
       cls: "los-micro",
-      text: "Concepts, modules, units, sources, topic packs and linked workspaces \xB7 Titles, aliases and authors"
+      text: "Concepts, modules, units, stages, sources, topic packs and linked workspaces. Search also checks note titles, summaries and linked concepts."
     });
     if (!rows2.length) {
       empty(
         this.results,
         "No matching learning records",
-        `No concept, module, unit, source, topic pack or linked workspace matches \u201C${trimmed}\u201D. Try fewer words, search Atlas, or use Omnisearch for full text inside files.`,
+        `No record in this search matches \u201C${trimmed}\u201D. Try fewer words, search Atlas, or use Omnisearch for full text inside files.`,
         "Clear search",
         () => {
           this.query = "";
@@ -77024,8 +77400,13 @@ var AppNavigator = class {
   openReview(item = null) {
     return this.router.navigate({ name: "review", item });
   }
-  openGarden() {
-    return this.router.navigate({ name: "garden" });
+  async openGarden(seedId) {
+    const leaf = await this.router.navigate({ name: "garden" });
+    if (seedId) {
+      const view = leaf?.view;
+      view?.revealSeed?.(seedId);
+    }
+    return leaf;
   }
   openDiagnostics() {
     return this.router.navigate({ name: "diagnostics" });
@@ -77060,6 +77441,9 @@ var AppNavigator = class {
     const selectedStage2 = stageId || this.drafts.getSelectedStage(unitId);
     if (selectedStage2) this.drafts.setSelectedStage(unitId, selectedStage2);
     return this.router.navigate({ name: "unit", unitId, stageId: selectedStage2 }, preparePane ? { preparePane } : void 0);
+  }
+  openStage(unitId, stageId) {
+    return this.openUnit(unitId, stageId, (leaf) => setUnitMode(leaf, unitId, "session"));
   }
   openLibrary(recordId = void 0, recordType = void 0) {
     if (recordId === void 0 || recordId === null) {
@@ -77192,9 +77576,19 @@ var AppNavigator = class {
       },
       {
         ...preferredLeaf ? { preferredLeaf } : {},
-        pushHistory: (current) => current.name !== "abilities" || detail && !current.detail
+        pushHistory: (current) => current.name !== "abilities" || detail && (!current.detail || current.ability !== target.ability)
       }
     );
+  }
+  /** The query belongs to the destination pane, never the serialized route. */
+  async openAbilitySearch(query) {
+    const leaf = await this.openAbilities();
+    const view = leaf?.view;
+    if (view && typeof view.render === "function" && typeof view.query === "string") {
+      view.query = query;
+      view.render();
+    }
+    return leaf;
   }
   openShelving(unitId = null) {
     return this.router.navigate({ name: "shelving", unitId });

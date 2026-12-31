@@ -1613,6 +1613,15 @@
   border-radius: var(--los-r-sm);
 }
 
+.los-root .los-atlas-practice-results [hidden],
+.los-root .los-atlas-practice-load[hidden] { display: none; }
+.los-atlas-practice-attempt { display: grid; gap: var(--los-4); min-width: 0; padding: var(--los-3); }
+.los-atlas-practice-position { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.los-atlas-practice-prompt { font-size: 18px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.los-practice-paging { justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--los-line); padding-top: var(--los-3); }
+.los-practice-controls { flex-wrap: wrap; margin-block: var(--los-2); }
+.los-atlas-practice-attempt > .los-btn { justify-self: start; white-space: normal; }
+
 .los-atlas-practice-title {
   overflow-wrap: anywhere;
 }
@@ -8001,6 +8010,14 @@ body.los-ui-study-desk {
  * Library, the Garden, Review and the capture desk. The foundation is in 40,
  * the course pages are in 41. */
 body.los-ui-study-desk {
+  .sd-topic-directory > .los-disclosure-body > .sd-atlas-browse { margin-top: 16px; }
+  .los-root .los-atlas-practice-prompt { font-family: var(--sd-serif); }
+  .los-root .los-atlas-practice-position { color: var(--los-accent); }
+  .sd-part-locator:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+  .sd-part-locator:empty { display: none; }
+  .los-root .sd-placement { color: var(--los-accent); font: 600 13px/1.5 var(--font-interface); margin: 0; padding: 12px var(--sd-inset) 0; }
+  .los-root :is(.sd-atlas-node-card, .sd-concept-chip).is-found { outline: 2px solid var(--los-accent); outline-offset: 2px; }
+
   /* ── One concept ─────────────────────────────────────────────────────────
    * What it is, where it sits, where it is studied, how it is practised. */
   .sd-atlas-concept-side { padding-block-start: 14px; }

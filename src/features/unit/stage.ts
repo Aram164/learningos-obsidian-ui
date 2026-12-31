@@ -424,9 +424,11 @@ export function openMaterialComparison(
   unit: UnitRecordView,
   stage: StageRecordView,
   expectedRevisions: Readonly<Record<string, number>>,
+  returnFocus?: () => HTMLElement | null,
 ): void {
   const materialOptions = stageMaterialOptions(view, unit);
   new MaterialComparisonModal(view.app, {
+    returnFocus,
     plugin: view.plugin,
     unit,
     stage,

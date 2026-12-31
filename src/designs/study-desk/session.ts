@@ -28,9 +28,15 @@ export function renderSession(context: UnitContext): void {
   const root = deskPage(view.contentEl, 'session', view.plugin.store);
   const actions = deskHead(root, unitCrumbs(context, `Stage ${position + 1}`), view);
   toolButton(actions, 'square-pen', 'Write a note', () => view.plugin.openUnitNote(unit.record, studyMap.record));
+  const identity = `${unit.id}:${stage.id}`;
+  const returnFocus = () => {
+    const current = view.contentEl.querySelector?.<HTMLElement>('[data-session-stage]');
+    if (current?.getAttribute('data-session-stage') !== identity) return null;
+    return view.contentEl.querySelector<HTMLElement>('.sd-toolbar .los-overflow-trigger') ?? current;
+  };
   overflowMenu(actions, [
     ['Materials for this stage', () => showStageMaterials(context)],
-    ['Compare its materials', () => openMaterialComparison(view, unit, stage, expected)],
+    ['Compare its materials', () => openMaterialComparison(view, unit, stage, expected, returnFocus)],
     ['All stages', () => showMode(context, 'plan')],
     ...stageMenuItems(view, unit, stage, expected),
   ], 'More for this stage');
@@ -106,7 +112,7 @@ function renderPager(page: HTMLElement, context: UnitContext, position: number):
 function renderWork(page: HTMLElement, context: UnitContext): HTMLButtonElement | null {
   const { stage } = context;
   const { tag, done } = stageLook(stage, stage.id);
-  page.createEl('h1', { cls: 'sd-title', text: stageName(stage.title) });
+  page.createEl('h1', { cls: 'sd-title', text: stageName(stage.title), attr: { tabindex: '-1', 'data-session-stage': `${context.unit.id}:${stage.id}` } });
   const word = done ? 'Done' : tag;
   if (word) page.createSpan({ cls: `sd-tag${done ? ' is-success' : ''}`, text: word });
   if (stage.objective) page.createEl('p', { cls: 'sd-lede', text: stage.objective });
@@ -167,7 +173,9 @@ function sameWords(left: string, right: string): boolean {
 function proofWords(criterion: string, objective: string | null): readonly [string, string | null] {
   return objective && FROM_MEMORY.test(criterion) && sameWords(criterion.replace(FROM_MEMORY, ''), objective)
     ? ['Reproduce it without notes', 'The sentence under the title']
-    : [criterion, null];
+    : [criterion, /\b(?:the )?remaining \d+\s*[.!?]?$/i.test(criterion)
+      ? 'This criterion gives a count without naming the remaining items. Check the original assignment before marking it done.'
+      : null];
 }
 
 /**
@@ -196,7 +204,11 @@ function renderProof(page: HTMLElement, context: UnitContext, opens: HTMLButtonE
   };
   if (total && done) {
     const criteria = leaf.createEl('ul', { cls: 'sd-proof-criteria' });
-    for (const criterion of stage.doneWhen) criteria.createEl('li', { cls: 'sd-reading', text: proofWords(criterion, stage.objective)[0] });
+    for (const criterion of stage.doneWhen) {
+      const [says, under] = proofWords(criterion, stage.objective);
+      const item = criteria.createEl('li', { cls: 'sd-reading', text: says });
+      if (under) item.createDiv({ cls: 'sd-row-facts', text: under });
+    }
   } else if (total) {
     const proofs = leaf.createDiv({ cls: 'sd-proofs' });
     stage.doneWhen.forEach((criterion, index) => {

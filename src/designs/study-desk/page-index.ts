@@ -22,7 +22,7 @@ export function pageIndex(
   label: string,
   entries: readonly PageIndexEntry[],
   band: () => number = () => TOOLBAR,
-): void {
+): (() => void) | undefined {
   if (entries.length < 2) return;
   const nav = sideGroup(side, 'On this page').createEl('nav', { cls: 'sd-index', attr: { 'aria-label': label } });
   const rows = entries.map((entry) => {
@@ -41,6 +41,9 @@ export function pageIndex(
     return { entry, item };
   });
   const sync = () => {
+    // A folded directory has no measurable sections. A replaced index may
+    // also have a frame queued from the search before this one.
+    if (side.hidden || !nav.isConnected) return;
     const line = root.getBoundingClientRect().top + band() + 24;
     const atEnd = root.scrollTop > 0 && root.scrollHeight - root.clientHeight - root.scrollTop <= 2;
     const reached = rows.filter(({ entry }) => (entry.part()?.getBoundingClientRect().top ?? Infinity) <= line);
@@ -55,4 +58,5 @@ export function pageIndex(
   root.onscroll = sync;
   // Measured once the page is whole, never while it is being built.
   root.ownerDocument.defaultView?.requestAnimationFrame(sync);
+  return sync;
 }

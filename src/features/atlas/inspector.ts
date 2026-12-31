@@ -535,6 +535,7 @@ function renderPractice(
   parent: HTMLElement,
   host: AtlasHost,
   conceptId: string,
+  banksOnPage: ReadonlySet<string>,
 ): void {
   const context = buildConceptContext(host.plugin.store, conceptId);
   const practice = context.notes.filter((note) => {
@@ -550,7 +551,7 @@ function renderPractice(
   for (const note of practice) {
     const entry = list.createDiv();
     renderLinkedNote(entry, host, note);
-    renderPracticeReview(entry, host.plugin, note);
+    if (!banksOnPage.has(note.id ?? '')) renderPracticeReview(entry, host.plugin, note);
   }
   parent.createDiv({
     cls: 'los-micro',
@@ -836,6 +837,7 @@ function renderRelationInspector(
 
 export function renderInspector(
   parent: HTMLElement, host: AtlasHost, graph: AtlasGraph, view: AtlasNeighbourhood,
+  banksOnPage: ReadonlySet<string> = new Set(),
 ): void {
   const panel = parent.createEl('aside', { cls: 'los-atlas-inspector' });
   panel.setAttrs({ role: 'complementary', 'aria-label': `Notes and details for ${view.focus.label}` });
@@ -916,7 +918,7 @@ export function renderInspector(
   renderRelationSources(sources, host, graph, concept.id);
 
   const practice = section(panel, 'Practice');
-  renderPractice(practice, host, concept.id);
+  renderPractice(practice, host, concept.id, banksOnPage);
 
   const questions = section(panel, 'Questions');
   renderQuestionNote(questions, host,

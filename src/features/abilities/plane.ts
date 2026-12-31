@@ -99,7 +99,7 @@ export function renderAbilityBody(root: HTMLElement, host: AbilityHost, framed =
         requestedPanel.createEl('p', { text: 'The focused record belongs to another snapshot. Read the horizon again before opening it.' });
         button(requestedPanel, 'Read again', () => void horizon.refresh(), 'quiet');
       } else renderExpansionState(requestedPanel, host, requested);
-      button(requestedPanel, 'Back to map', () => host.go({ detail: false }), 'tertiary');
+      button(requestedPanel, 'Show on ability map', () => host.go({ detail: false }), 'tertiary');
     }
     return;
   }
@@ -287,7 +287,11 @@ function renderSearchResults(
       attr: { type: 'button' },
     });
     hit.createSpan({ cls: 'los-ability-search-title', text: row.title });
-    hit.createSpan({ cls: 'los-micro', text: STATE_LABEL[row.state] });
+    const words = host.query.toLowerCase().split(/\s+/).filter(Boolean);
+    const linked = row.concept_ids.filter((key) => [labels.concept(key) ?? '', ...(labels.aliases?.(key) ?? [])]
+      .some((name) => words.every((word) => name.toLowerCase().includes(word))));
+    const why = linked.length ? `Linked to ${linked.map((key) => labels.concept(key)).join(', ')}` : 'Text match';
+    hit.createSpan({ cls: 'los-micro', text: `${why} · ${STATE_LABEL[row.state]}` });
     hit.addEventListener('click', () => {
       host.query = '';
       host.attention.retained.clear();

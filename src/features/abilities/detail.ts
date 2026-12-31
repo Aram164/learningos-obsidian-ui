@@ -194,7 +194,65 @@ export function renderAbilityDetail(
   });
   for (const reason of row.reasons) status.createDiv({ cls: 'los-micro', text: sentence(reason) });
 
-  const actions = header.createDiv({ cls: 'los-actions los-ability-detail-actions' });
+  const encounters = block(page, 'Where courses teach it',
+    'A stage’s status is study progress. Completing a stage never establishes this ability.');
+  if (!focus) {
+    renderExpansionState(encounters, host, abilityId);
+  } else if (!focus.encounters.length) {
+    encounters.createEl('p', { cls: 'los-micro', text: 'No stage lists this ability yet.' });
+  } else {
+    for (const encounter of focus.encounters) {
+      const card = encounters.createDiv({ cls: 'los-ability-route' });
+      const unit = host.plugin.store.get(encounter.unit_id);
+      card.createEl('h3', { text: `${labels.module(encounter.module_id)} · ${asLabel(unit, encounter.unit_id)} · ${encounter.title ?? encounter.stage_id}` });
+      if (encounter.objective) card.createEl('p', { text: encounter.objective });
+      card.createDiv({ cls: 'los-micro', text: `Stage progress: ${encounter.status ?? 'unknown'} — not evidence.` });
+      const mapped = encounter.materials.filter((material) => material.locator);
+      if (mapped.length) {
+        card.createDiv({
+          cls: 'los-micro',
+          text: `${mapped.length} ${mapped.length === 1 ? 'material' : 'materials'} placed, e.g. ${mapped.slice(0, 2).map((material) => material.locator).join('; ')}`,
+        });
+      }
+      button(card, 'Open stage', () => host.plugin.nav.openStage(encounter.unit_id, encounter.stage_id), 'quiet')
+        .setAttr('aria-label', `Open stage · ${asLabel(unit)} · ${encounter.title ?? encounter.stage_id}`);
+    }
+  }
+
+  const routes = block(page, 'Preparation routes',
+    row.preparation_routes.length > 1 ? 'Any one route prepares this ability; every ability inside a route is needed.' : '');
+  if (!row.preparation_routes.length) {
+    routes.createEl('p', { text: 'No reviewed preparation route. This ability is where its group starts.' });
+  }
+  row.preparation_routes.forEach((route, index) => {
+    const card = routes.createDiv({ cls: 'los-ability-route' });
+    card.createEl('h3', { text: row.preparation_routes.length > 1 ? `Route ${index + 1}` : 'Route' });
+    card.createEl('p', { text: route.reason });
+    const members = card.createEl('ul', { cls: 'los-ability-detail-list' });
+    for (const member of routeMembers(route)) {
+      const item = members.createEl('li');
+      const supported = route.supported.includes(member);
+      if (plane.rowOf.has(member)) {
+        button(item, titleOf(member), () => host.go({
+          ability: member, group: plane.groupOfAbility.get(member) ?? null, detail: true,
+        }), 'tertiary');
+      } else item.createSpan({ text: titleOf(member) });
+      item.createSpan({
+        cls: `los-ability-inline-state is-${supported ? 'supported' : 'uncertain'}`,
+        text: supported ? ' · supported' : ' · missing or uncertain',
+      });
+    }
+    if (route.remaining_work.length) {
+      card.createDiv({ cls: 'los-micro', text: `Remaining: ${route.remaining_work.map(titleOf).join(', ')}` });
+    }
+    if (route.source) {
+      const source = card.createDiv({ cls: 'los-ability-evidence-refs' });
+      source.createSpan({ cls: 'los-micro', text: 'Source: ' });
+      pointer(source, host, route.source);
+    }
+  });
+
+  const actions = page.createDiv({ cls: 'los-actions los-ability-detail-actions' });
   const canRecord = focus?.ability.review.state === 'reviewed'
     && focus.ability.lifecycle === 'active';
   const draftButton = button(actions, 'Draft a worked attempt', () => openDraft(host, row, focus), 'cta');
@@ -206,8 +264,8 @@ export function renderAbilityDetail(
   }
   button(actions, 'Note a possible connection', () => openConnection(host, row, brief), 'quiet')
     .disabled = row.lifecycle === 'retired';
-  button(actions, 'Back to map', () => host.go({ detail: false }), 'tertiary');
-  header.createEl('p', {
+  button(actions, 'Show on ability map', () => host.go({ detail: false }), 'tertiary');
+  page.createEl('p', {
     cls: 'los-micro',
     text: 'Drafts wait in Review; nothing is recorded until you confirm the exact record there. Completing a stage never records ability evidence.',
   });
@@ -245,35 +303,6 @@ export function renderAbilityDetail(
   } else {
     renderExpansionState(counts, host, abilityId);
   }
-
-  const routes = block(page, 'Preparation routes',
-    row.preparation_routes.length > 1 ? 'Any one route prepares this ability; every ability inside a route is needed.' : '');
-  if (!row.preparation_routes.length) {
-    routes.createEl('p', { text: 'No reviewed preparation route. This ability is where its group starts.' });
-  }
-  row.preparation_routes.forEach((route, index) => {
-    const card = routes.createDiv({ cls: 'los-ability-route' });
-    card.createEl('h3', { text: row.preparation_routes.length > 1 ? `Route ${index + 1}` : 'Route' });
-    card.createEl('p', { text: route.reason });
-    const members = card.createEl('ul', { cls: 'los-ability-detail-list' });
-    for (const member of routeMembers(route)) {
-      const item = members.createEl('li');
-      const supported = route.supported.includes(member);
-      item.createSpan({ text: titleOf(member) });
-      item.createSpan({
-        cls: `los-ability-inline-state is-${supported ? 'supported' : 'uncertain'}`,
-        text: supported ? ' · supported' : ' · missing or uncertain',
-      });
-    }
-    if (route.remaining_work.length) {
-      card.createDiv({ cls: 'los-micro', text: `Remaining: ${route.remaining_work.map(titleOf).join(', ')}` });
-    }
-    if (route.source) {
-      const source = card.createDiv({ cls: 'los-ability-evidence-refs' });
-      source.createSpan({ cls: 'los-micro', text: 'Source: ' });
-      pointer(source, host, route.source);
-    }
-  });
 
   const ledger = block(page, 'Evidence', 'Every recorded attempt, corrections included. Conflicting work stays visible.');
   const rows = focus?.ability.evidence ?? row.evidence;
@@ -325,30 +354,6 @@ export function renderAbilityDetail(
     card.createDiv({ cls: 'los-micro', text: `Noticed: ${connection.source_ref} · ${connection.created_at.slice(0, 10)}` });
   }
 
-  const encounters = block(page, 'Where courses teach it',
-    'A stage’s status is study progress. Completing a stage never establishes this ability.');
-  if (!focus) {
-    renderExpansionState(encounters, host, abilityId);
-  } else if (!focus.encounters.length) {
-    encounters.createEl('p', { cls: 'los-micro', text: 'No stage lists this ability yet.' });
-  } else {
-    for (const encounter of focus.encounters) {
-      const card = encounters.createDiv({ cls: 'los-ability-route' });
-      const unit = host.plugin.store.get(encounter.unit_id);
-      card.createEl('h3', { text: `${labels.module(encounter.module_id)} · ${asLabel(unit, encounter.unit_id)} · ${encounter.title ?? encounter.stage_id}` });
-      if (encounter.objective) card.createEl('p', { text: encounter.objective });
-      card.createDiv({ cls: 'los-micro', text: `Stage progress: ${encounter.status ?? 'unknown'} — not evidence.` });
-      const mapped = encounter.materials.filter((material) => material.locator);
-      if (mapped.length) {
-        card.createDiv({
-          cls: 'los-micro',
-          text: `${mapped.length} ${mapped.length === 1 ? 'material' : 'materials'} placed, e.g. ${mapped.slice(0, 2).map((material) => material.locator).join('; ')}`,
-        });
-      }
-      button(card, 'Open stage', () => host.plugin.nav.openUnit(encounter.unit_id, encounter.stage_id), 'quiet');
-    }
-  }
-
   if (focus?.related_encounters.length) {
     const related = block(page, 'Connected stages in other courses',
       'Stages that teach an ability this one depends on or is bridged to. Cross-course links live here in the Atlas, not in a study session.');
@@ -357,7 +362,8 @@ export function renderAbilityDetail(
       const unit = host.plugin.store.get(encounter.unit_id);
       card.createEl('h3', { text: `${labels.module(encounter.module_id)} · ${asLabel(unit, encounter.unit_id)} · ${encounter.title ?? encounter.stage_id}` });
       card.createDiv({ cls: 'los-micro', text: `Teaches: ${encounter.ability_ids.map(titleOf).join(', ')}` });
-      button(card, 'Open stage', () => host.plugin.nav.openUnit(encounter.unit_id, encounter.stage_id), 'quiet');
+      button(card, 'Open stage', () => host.plugin.nav.openStage(encounter.unit_id, encounter.stage_id), 'quiet')
+        .setAttr('aria-label', `Open stage · ${asLabel(unit)} · ${encounter.title ?? encounter.stage_id}`);
     }
     if (focus.related_encounters_total > focus.related_encounters.length) {
       related.createDiv({

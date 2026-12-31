@@ -19,7 +19,7 @@ import {
 import type { StageResourceView } from '../../features/stage-resources';
 import type { StageRecordView, StudyMapView, UnitRecordView } from '../../features/unit/model';
 import type { UnitScreenHost } from '../screens';
-import { renderMaterialRow, type MaterialRowContext } from './material-row';
+import { hasMaterialAccess, renderMaterialRow, type MaterialRowContext } from './material-row';
 import { keepFold, materialsState, openInStage, type MaterialsState } from './materials-state';
 
 export { namesOf, splitStage, type StageSplit };
@@ -47,9 +47,16 @@ function rowContext(context: StageMaterialsContext, state: MaterialsState): Mate
   };
 }
 
-function rows(parent: HTMLElement, materials: readonly LectureMaterial[], context: MaterialRowContext, bestFit: LectureMaterial | null = null): void {
+function rows(parent: HTMLElement, materials: readonly LectureMaterial[], context: MaterialRowContext, group?: PurposeGroup): void {
   const list = parent.createDiv({ cls: 'sd-stage-rows' });
-  for (const material of materials) renderMaterialRow(list, material, context, { compact: true, bestFit: material === bestFit });
+  const bestFit = group?.bestFit;
+  // Respect the stage's ranking across types when the strongest match is unavailable.
+  const alternative = bestFit && !hasMaterialAccess(context, bestFit)
+    ? group.materials.find((item) => hasMaterialAccess(context, item)) : null;
+  const ordered = alternative ? [alternative, ...materials.filter((item) => item !== alternative)] : materials;
+  for (const material of ordered) renderMaterialRow(list, material, context, {
+    compact: true, bestFit: material === bestFit, alternative: material === alternative,
+  });
 }
 
 /** What the stage keeps for reference: one quiet line, never in the way. */
@@ -131,7 +138,7 @@ export function renderSessionMaterials(
         (key) => { state.stuck.set(stage.id, key); view.render(); });
     }
     // Inside a purpose, type then rank (D1): the row's second line names the type.
-    rows(fold, active.types.flatMap((type) => type.materials), row, active.bestFit);
+    rows(fold, active.types.flatMap((type) => type.materials), row, active);
   }
   renderKept(parent, split.kept, row, state);
 }

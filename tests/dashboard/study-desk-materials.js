@@ -5,7 +5,7 @@
  * The model is pure and loaded from source; the screen is checked through the
  * built plugin against the synthetic fixture, never the live repository.
  */
-const { ROOT, VIEW, boot, check, heading, waitFor } = require('./support');
+const { ROOT, VIEW, boot, check, heading, waitFor, stub, frame } = require('./support');
 const { createSourceModuleLoader } = require('../source-module-loader');
 const { browserDom } = require('./browser-dom');
 
@@ -626,6 +626,60 @@ module.exports = async function run() {
     check('either same-stage copy can collapse both in place',
       [first, copy].every((row) => control(row).getAttribute('aria-expanded') === 'false' && !details(row)));
     plugin.onunload();
+  }
+
+  heading('Study Desk · relevance is independent of being able to open a resource');
+  {
+    const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest(manifest) {
+      richLecture(manifest);
+      const map = manifest.study_maps.find((row) => row.unit_id === 'unit-fixture-sad-l04');
+      const make = (label, url) => ({
+        label, kind: 'practise', scope_triage: 'helpful-now', is_entry: false, locator: label, ...(url ? { url } : {}),
+      });
+      const missing = make('Unregistered practice');
+      map.stages[0].resources = [missing, make('Available practice', 'https://example.org/practice')];
+      map.stages[1].resources.push({ ...missing });
+      map.stages[0].done_when = ['Do the remaining 1.'];
+    } });
+    try {
+      await plugin.nav.openStage('unit-fixture-sad-l04', 'stage-fixture-foundations');
+      const root = app.workspace.getLeavesOfType(VIEW.unit)[0].view.contentEl;
+      const help = root.find('sd-stuck')[0];
+      const shown = help?.find('sd-mrow') ?? [];
+      check('a registered alternative leads and the stronger topic match stays visible',
+        shown[0]?.allText().includes('Available alternative') && shown[0]?.allText().includes('Web link')
+        && shown[1]?.allText().includes('Best topic match') && shown[1]?.allText().includes('No registered copy or link'),
+        help?.allText().slice(0, 360) ?? root.allText().slice(0, 360));
+      check('the ambiguous criterion is flagged without promoting optional exercises',
+        root.allText().includes('without naming the remaining items') && calls.envelopes.length === 0);
+    } finally { plugin.onunload(); }
+  }
+
+  heading('Study Desk · Compare returns keyboard focus to the visible stage menu');
+  {
+    const { app, plugin } = await boot({ settings: { uiDesign: 'study-desk' } });
+    try {
+      await plugin.nav.openStage('unit-fixture-sad-l04', 'stage-fixture-conditioning');
+      const view = app.workspace.getLeavesOfType(VIEW.unit)[0].view;
+      const root = browserDom(view.contentEl);
+      for (const exit of ['Close', 'Escape']) {
+        const menu = root.find('sd-toolbar')[0].find('los-overflow')[0];
+        menu.setAttr('open', '');
+        const action = menu.findText('los-btn', 'Compare its materials');
+        action.focus();
+        action.fire('click');
+        await frame();
+        const dialog = stub.Modal.last.contentEl;
+        check('Compare opens at the heading', global.document.activeElement?.getAttribute('id') === 'los-material-drawer-heading');
+        if (exit === 'Close') dialog.findText('los-btn', 'Close').fire('click');
+        else {
+          view.render();
+          dialog.fire('keydown', { key: 'Escape' });
+        }
+        check(exit + ' restores the current visible trigger even across a redraw',
+          global.document.activeElement === root.find('sd-toolbar')[0].find('los-overflow-trigger')[0]);
+      }
+    } finally { plugin.onunload(); }
   }
 
   heading('Study Desk materials: one stage’s list, in the session and on the plan (D1)');

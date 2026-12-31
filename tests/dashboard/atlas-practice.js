@@ -112,20 +112,28 @@ module.exports = async function run() {
       && root.allText().includes('Flashcard · Unverified')
       && root.find('los-atlas-practice-id')[0]?.text.includes(item)
       && root.allText().includes('Fixture content changed'));
+    const bank = plugin.store.get(note).title;
+    check('load identifies the bank for keyboard and screen-reader navigation',
+      load.getAttribute('aria-label') === `Load practice items · ${bank}`);
+    root.findText('los-btn', 'All questions').fire('click');
     const toggleBtn = root.findText('los-btn', 'Verify A1');
     const practiseBtn = root.findText('los-btn', 'Practise A1');
     check('practice and verification are separate actions whose names carry the item',
-      practiseBtn?.getAttribute('aria-label') === 'Practise A1: Synthetic prompt?'
-      && toggleBtn?.getAttribute('aria-label') === 'Verify A1: Synthetic prompt?');
+      practiseBtn?.getAttribute('aria-label') === `Practise A1: Synthetic prompt? · ${bank}`
+      && toggleBtn?.getAttribute('aria-label') === `Verify A1: Synthetic prompt? · ${bank}`);
     check('skipped entries say what happened and link to their line',
       root.allText().includes('1 entry could not be read as an exercise')
       && root.allText().includes('A9: no answer block was found under this label.')
       && Boolean(root.findText('los-btn', 'Open A9 in the note')));
     practiseBtn.fire('click');
     check('Practise reveals the question without the answer',
-      root.find('los-atlas-practice-prompt')[0]?.text === '**A1.** Synthetic `prompt`?'
+      root.find('los-atlas-practice-prompt')[0]?.text === 'A1. Synthetic prompt?'
       && practiseBtn.getAttribute('aria-expanded') === 'true');
 
+    check('focused question names the bank and hides maintenance until requested',
+      root.findText('los-btn', 'Check your answer in the note').getAttribute('aria-label').includes(bank)
+      && root.find('los-atlas-practice-actions')[0].hidden);
+    root.findText('los-btn', 'Verify stored answers').fire('click');
     toggleBtn.fire('click');
     const opener = root.findText('los-btn', "Open A1's answer in the note");
     check('answer review names the item it opens', Boolean(opener));
@@ -416,11 +424,48 @@ async function runAdditionalPracticeLifecycleAndNavSuite() {
     return null;
   }
 
+  // Two identical bank titles and item labels must not confuse question identity.
+  {
+    const { app, plugin, calls } = await boot({ settings: { uiDesign: 'study-desk' }, patchManifest(manifest) {
+      const first = manifest.records.find((row) => row.id === 'note-fixture-probability');
+      first.role = 'exercise-bank';
+      const second = manifest.records.find((row) => row.id === 'note-fixture-python-wiring');
+      Object.assign(second, { title: first.title, role: first.role, concepts: first.concepts });
+    } });
+    try {
+      plugin.gateway.practiceContext = async (id, snapshot) => makePracticeContext(id, snapshot);
+      const leaf = await plugin.nav.openAtlas({ concept: 'concept-bayes' });
+      const root = browserDom(leaf.view.contentEl);
+      const load = root.find('los-btn').filter((n) => n.text === 'Load practice items');
+      const writes = calls.envelopes.length;
+      check('two banks with the same title still have distinct load names',
+        load.length === 2 && new Set(load.map((b) => b.getAttribute('aria-label'))).size === 2,
+        load.map((b) => b.getAttribute('aria-label')).join(' / '));
+      for (const action of load) action.fire('click');
+      await waitFor(() => root.find('los-practice-controls').length === 2);
+      const banks = root.find('sd-atlas-practice-note');
+      for (const bank of banks) bank.findText('los-btn', 'Start practice').fire('click');
+      const answerNames = banks.map((bank) => bank.findText('los-btn', 'Check your answer in the note').getAttribute('aria-label'));
+      check('the same label in two banks has two answer names', new Set(answerNames).size === 2);
+      banks[1].findText('los-btn', 'Next question').fire('click');
+      const expected = banks[1].getAttribute('data-bank') + '#B2';
+      await plugin.nav.openAtlas({ concept: 'concept-wahrscheinlichkeit' }, leaf);
+      const back = root.find('sd-return-question')[0];
+      check('a detour offers the precise question and bank', back?.allText().includes('Return to question B2'));
+      back?.fire('click');
+      await waitFor(() => leaf.view.state.concept === 'concept-bayes');
+      await tick();
+      check('return to practice focuses the same item, with no learner write',
+        global.document.activeElement?.getAttribute('data-question-id') === expected
+        && calls.envelopes.length === writes && app.workspace.getLeavesOfType(VIEW.atlas).length === 1);
+    } finally { plugin.onunload(); }
+  }
+
   // Suite A: Toggle Draft kept badge, empty alias PDF picker, skipped label,
   // snapshot reconciliation (unchanged, hash change, stored_row change, removed item, unavailable refresh),
   // delayed response race, uncertain outcome, and two synchronized Practice surfaces.
   {
-    const { app, plugin } = await boot();
+    const { app, plugin, calls } = await boot();
     try {
       const { note, conceptId } = findFirstPracticeNote(plugin);
       const noteId = note.id;
@@ -465,6 +510,20 @@ async function runAdditionalPracticeLifecycleAndNavSuite() {
       check('two open Practice surfaces synchronize when one loads items',
         Boolean(root2().findText('los-btn', 'Verify B1')));
 
+      const beforePractice = calls.envelopes.length;
+      root1().findText('los-btn', 'Start practice').fire('click');
+      const attempts = () => root1().find('los-atlas-practice-attempt').filter((row) => !row.hidden);
+      check('the first of two prompts opens alone without a previous item',
+        attempts().length === 1 && attempts()[0].allText().includes('First question?')
+        && attempts()[0].findText('los-btn', 'Previous question').disabled);
+      attempts()[0].findText('los-btn', 'Next question').fire('click');
+      check('Next stays in this bank and stops at the last question',
+        attempts().length === 1 && attempts()[0].allText().includes('Second question?')
+        && attempts()[0].findText('los-btn', 'Next question').disabled);
+      attempts()[0].findText('los-btn', 'Previous question').fire('click');
+      check('Previous recovers the first prompt and practice sends no write',
+        attempts()[0].allText().includes('First question?') && calls.envelopes.length === beforePractice);
+      root1().findText('los-btn', 'Verify stored answers').fire('click');
       const pickedFolderSource = folderSource ?? {
         id: 'source-empty-alias-folder',
         type: 'source',

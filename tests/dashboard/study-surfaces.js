@@ -594,8 +594,18 @@ module.exports = async function run() {
     check('no-result state keeps the totals and says how to recover',
       drawer.allText().includes('0 of 4 materials') && drawer.allText().includes('No material matches')
       && drawer.allText().includes('Clear the search'));
+    search.value = 'Domingos perspective'; search.fire('input');
+    group('course').fire('click');
+    check('the other-lecture scope names its exclusion and keeps the query after a miss',
+      group('course').allText().includes('Other lectures in this course')
+      && drawer.find('los-source-search')[0].value === 'Domingos perspective'
+      && Boolean(drawer.findText('los-btn', 'Search this lecture')));
     group('lecture').fire('click');
-    check('choosing the group again clears the search and recovers every route', rows().length === 4 && cards().length === 4);
+    check('the same query finds the current lecture route without retyping',
+      drawer.find('los-source-search')[0].value === 'Domingos perspective' && rows().length === 1);
+    const reset = drawer.find('los-source-search')[0];
+    reset.value = ''; reset.fire('input');
+    check('clearing the query recovers every route', rows().length === 4 && cards().length === 4);
 
     group('course').fire('click');
     expandRows();

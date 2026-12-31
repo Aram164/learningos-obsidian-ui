@@ -27,6 +27,7 @@ import { GlobalSearchModal } from './global-search';
 import { BASE_VIEWS_DESIGN_ID } from './interface-design';
 import type { ApplicationRouter } from './router';
 import type { DraftStore } from '../application/draft-store';
+import { setUnitMode } from '../designs/study-desk/unit-mode';
 import { LEARN_AREAS } from '../constants';
 import type { ProjectionRecord } from '../contracts/manifest';
 import {
@@ -94,7 +95,14 @@ export class AppNavigator {
   openReview(item: string | null = null) {
     return this.router.navigate({ name: 'review', item });
   }
-  openGarden() { return this.router.navigate({ name: 'garden' }); }
+  async openGarden(seedId?: string | null) {
+    const leaf = await this.router.navigate({ name: 'garden' });
+    if (seedId) {
+      const view = leaf?.view as { revealSeed?: (id: string) => void } | undefined;
+      view?.revealSeed?.(seedId);
+    }
+    return leaf;
+  }
   openDiagnostics() { return this.router.navigate({ name: 'diagnostics' }); }
 
   openGlobalSearch(query = '') {
@@ -133,6 +141,10 @@ export class AppNavigator {
     const selectedStage = stageId || this.drafts.getSelectedStage(unitId);
     if (selectedStage) this.drafts.setSelectedStage(unitId, selectedStage);
     return this.router.navigate({ name: 'unit', unitId, stageId: selectedStage }, preparePane ? { preparePane } : undefined);
+  }
+
+  openStage(unitId: string, stageId: string) {
+    return this.openUnit(unitId, stageId, (leaf) => setUnitMode(leaf, unitId, 'session'));
   }
 
   openLibrary(
@@ -313,9 +325,20 @@ export class AppNavigator {
       },
       {
         ...(preferredLeaf ? { preferredLeaf } : {}),
-        pushHistory: (current) => current.name !== 'abilities' || (detail && !current.detail),
+        pushHistory: (current) => current.name !== 'abilities' || (detail && (!current.detail || current.ability !== target.ability)),
       },
     );
+  }
+
+  /** The query belongs to the destination pane, never the serialized route. */
+  async openAbilitySearch(query: string) {
+    const leaf = await this.openAbilities();
+    const view = leaf?.view as { query?: string; render?: () => void } | undefined;
+    if (view && typeof view.render === 'function' && typeof view.query === 'string') {
+      view.query = query;
+      view.render();
+    }
+    return leaf;
   }
 
   openShelving(unitId: string | null = null) {

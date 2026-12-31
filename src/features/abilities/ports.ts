@@ -33,7 +33,7 @@ export type AbilityPlugin = Pick<
     | 'openModule'
     | 'openReview'
     | 'openSourceDetail'
-    | 'openUnit'
+    | 'openStage'
   >;
 };
 

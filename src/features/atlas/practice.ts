@@ -67,17 +67,18 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 
 const MATH_RUNS = /(?<![\\$])([$]{1,2})(?!\$|\s)((?:\\[\s\S]|[^$\\])+?)\1(?!\$|\d)/g;
 
+// Protect TeX and code while unwrapping emphasis, including **a whole $formula$**.
+// The replacement character is itself protected, so original prose round-trips.
+const PROTECTED_RUNS = new RegExp(MATH_RUNS.source + '|`([^`\\n]+)`|\\uFFFC', 'g');
 function stripMarkdownOutsideMath(text: string): string {
-  let out = '';
-  let at = 0;
-  for (const match of text.matchAll(MATH_RUNS)) {
-    const start = match.index ?? 0;
-    out += text.slice(at, start).replace(/[*_`]/g, '');
-    out += match[0];
-    at = start + match[0].length;
-  }
-  out += text.slice(at).replace(/[*_`]/g, '');
-  return out;
+  const spans: string[] = [];
+  const protect = (value: string) => { spans.push(value); return '\uFFFC'; };
+  const protectedText = text.replace(PROTECTED_RUNS,
+    (whole, _delimiter, _math, code) => protect(code ?? whole));
+  let index = 0;
+  return protectedText
+    .replace(/(?<!\w)(\*{1,2}|_{1,2})(?=\S)(.+?)(?<=\S)\1(?!\w)/gu, '$2')
+    .replace(/\uFFFC/g, () => spans[index++]!);
 }
 
 /**
@@ -169,6 +170,7 @@ interface ItemContext {
   readonly plugin: PracticePlugin;
   readonly note: ProjectionRecord;
   readonly noteId: string;
+  readonly bank: string;
   readonly context: PracticeContextWire;
   readonly item: PracticeItem;
   readonly formState: ItemFormState;
@@ -224,6 +226,7 @@ function renderVerification(parent: HTMLElement, ctx: ItemContext): Verification
     openAnswer(ctx, answer);
   }, 'quiet');
   answer.addClass('los-atlas-practice-open-answer');
+  answer.setAttr('aria-label', `Open ${item.label}'s answer in the note · ${ctx.bank}`);
   answer.setAttribute('data-los-focus-id', `practice:${noteId}:${item.item_id}:answer`);
   fields.createEl('p', {
     cls: 'los-micro',
@@ -422,11 +425,11 @@ function renderVerification(parent: HTMLElement, ctx: ItemContext): Verification
       if (formState.refusedStale && plugin.practiceState.canRefreshProjection) {
         button(actions, 'Refresh views and reload items', () => {
           void plugin.practiceState.refreshAndReload(noteId);
-        }, 'quiet');
+        }, 'quiet').setAttr('aria-label', `Refresh views and reload items · ${ctx.bank} · ${item.label}`);
       } else {
         button(actions, 'Reload practice items', () => {
           void plugin.practiceState.loadNote(noteId, { force: true });
-        }, 'quiet');
+        }, 'quiet').setAttr('aria-label', `Reload practice items · ${ctx.bank} · ${item.label}`);
       }
     }
     // Reading comes before the irreversible action: focus the summary, never
@@ -576,18 +579,27 @@ function renderVerification(parent: HTMLElement, ctx: ItemContext): Verification
   };
 }
 
+type PracticeMode = 'start' | 'question' | 'index' | 'verify';
+interface PracticeRow {
+  readonly practise: HTMLButtonElement;
+  readonly toggle: HTMLButtonElement;
+  readonly prompt: HTMLElement;
+  show(mode: PracticeMode, current: boolean): void;
+}
+
 function renderItem(
   list: HTMLElement,
   base: Omit<ItemContext, 'onDraft' | 'formState'>,
-  focusItemId?: string | null,
-): HTMLButtonElement | null {
+  index: number,
+  change: (mode: PracticeMode, index: number) => void,
+): PracticeRow {
   const { plugin, noteId, item, title, listenerToken } = base;
   const formState = plugin.practiceState.formState(noteId, item);
   const row = list.createDiv({ cls: 'los-atlas-practice-item', attr: { 'data-practice-item': item.item_id } });
   const head = row.createDiv({ cls: 'los-atlas-practice-head' });
   const titleText = `${item.label} · ${title}`;
   const titleEl = head.createEl('strong', { cls: 'los-atlas-practice-title', text: titleText });
-  void formulaText(titleEl, titleText);
+  let titleRendered = false;
   const meta = head.createDiv({ cls: 'los-micro los-atlas-practice-meta' });
   meta.createSpan({ text: `${capitalized(item.kind)} · ${capitalized(item.status)}` });
   const draftMark = meta.createSpan({ cls: 'los-atlas-practice-draft', text: ' · Draft kept' });
@@ -596,7 +608,7 @@ function renderItem(
   };
   updateDraftMark(formState.open, hasDraftValues(formState.fields));
   meta.createSpan({ cls: 'los-atlas-practice-id', text: ` · ${item.item_id}` });
-  for (const reason of item.ineligibility) row.createEl('p', { cls: 'los-micro', text: reason });
+  for (const reason of item.ineligibility) meta.createEl('p', { cls: 'los-micro', text: reason });
 
   let verification: VerificationForm | null = null;
   const ctx: ItemContext = {
@@ -606,18 +618,10 @@ function renderItem(
   };
 
   const actions = row.createDiv({ cls: 'los-actions los-atlas-practice-actions' });
-  const practise = button(actions, `Practise ${item.label}`, () => {
-    attempt.hidden = !attempt.hidden;
-    practise.setAttribute('aria-expanded', String(!attempt.hidden));
-    plugin.practiceState.setPractising(noteId, item, !attempt.hidden, listenerToken);
-    if (!attempt.hidden) {
-      void formulaText(prompt, item.prompt);
-      prompt.focus?.();
-    }
-  }, 'quiet');
+  const practise = button(actions, `Practise ${item.label}`, () => change('question', index), 'quiet');
   practise.addClass('los-atlas-practice-attempt-toggle');
-  practise.setAttribute('aria-label', `Practise ${item.label}: ${title}`);
-  practise.setAttribute('aria-expanded', String(formState.practising));
+  practise.disabled = base.contextUnavailable;
+  practise.setAttribute('aria-label', `Practise ${item.label}: ${title} · ${base.bank}`);
 
   const toggle = button(actions, `Verify ${item.label}`, () => {
     if (!form.hidden && formState.phase === 'submitting') return;
@@ -635,25 +639,30 @@ function renderItem(
     verification.focusFirst();
   }, 'tertiary');
   toggle.addClass('los-atlas-practice-toggle');
-  toggle.setAttribute('aria-label', `Verify ${item.label}: ${title}`);
+  toggle.setAttribute('aria-label', `Verify ${item.label}: ${title} · ${base.bank}`);
   toggle.setAttribute('aria-expanded', String(formState.open));
   toggle.setAttribute('data-practice-toggle', item.item_id);
 
   const attempt = row.createDiv({ cls: 'los-atlas-practice-attempt' });
-  attempt.hidden = !formState.practising;
+  const count = base.context.items.length;
+  const position = `${base.bank} · ${item.label} · ${index + 1} of ${count}`;
+  attempt.createDiv({ cls: 'los-atlas-practice-position', text: position });
   const prompt = attempt.createDiv({
     cls: 'los-atlas-practice-prompt',
-    text: item.prompt,
-    attr: { tabindex: '-1', 'aria-label': `${item.label} question` },
+    attr: { tabindex: '-1', role: 'group', 'aria-label': position, 'data-question-id': item.item_id },
   });
-  if (!attempt.hidden) void formulaText(prompt, item.prompt);
-  const attemptActions = attempt.createDiv({ cls: 'los-actions' });
-  const check = button(attemptActions, 'Check your answer in the note', () => openAnswer(ctx, check), 'quiet');
-  check.setAttribute('data-los-focus-id', `practice:${noteId}:${item.item_id}:check`);
-  attempt.createEl('p', {
-    cls: 'los-micro',
-    text: 'Answer first, then open the note: it opens read-only at this question.',
-  });
+  const check = button(attempt, 'Check your answer in the note', () => openAnswer(ctx, check), 'tertiary');
+  check.setAttrs({ 'data-los-focus-id': `practice:${noteId}:${item.item_id}:check`,
+    'aria-label': `Check your answer in the note · ${base.bank} · ${item.label}` });
+  const attemptActions = attempt.createDiv({ cls: 'los-actions los-practice-paging' });
+  const previous = button(attemptActions, 'Previous question', () => change('question', index - 1), 'quiet');
+  previous.disabled = !index;
+  button(attemptActions, 'All questions', () => change('index', index), 'tertiary')
+    .setAttr('aria-label', `All questions · ${base.bank}`);
+  const next = button(attemptActions, 'Next question', () => change('question', index + 1), 'cta');
+  next.disabled = index + 1 === count;
+  previous.setAttr('aria-label', `Previous question · ${position}`);
+  next.setAttr('aria-label', `Next question · ${position}`);
 
   const form = row.createDiv({ cls: 'los-atlas-practice-form' });
   form.hidden = !formState.open;
@@ -671,7 +680,25 @@ function renderItem(
     updateDraftMark(false, verification?.hasDraft() ?? hasDraftValues(formState.fields));
     toggle.focus?.({ preventScroll: true });
   });
-  return focusItemId && item.item_id === focusItemId ? toggle : null;
+  return {
+    practise, toggle, prompt,
+    show(mode, current) {
+      const active = mode === 'question' && current;
+      row.hidden = !active && mode !== 'index' && mode !== 'verify';
+      head.hidden = actions.hidden = active;
+      meta.hidden = mode !== 'verify';
+      practise.hidden = mode !== 'index';
+      toggle.hidden = mode !== 'verify';
+      attempt.hidden = !active;
+      form.hidden = mode !== 'verify' || !formState.open;
+      practise.setAttr('aria-expanded', String(active));
+      if (!titleRendered && !row.hidden && !head.hidden) {
+        titleRendered = true;
+        void formulaText(titleEl, titleText);
+      }
+      if (active) void formulaText(prompt, stripMarkdownOutsideMath(item.prompt));
+    },
+  };
 }
 
 function renderRemovedDraft(
@@ -753,16 +780,25 @@ function renderSkipped(
   });
 }
 
-export function renderPracticeReview(parent: HTMLElement, plugin: PracticePlugin, note: ProjectionRecord): void {
+export function renderPracticeReview(
+  parent: HTMLElement, plugin: PracticePlugin, note: ProjectionRecord,
+  onSelection?: (item: PracticeItem | null, bank: string) => void,
+): void {
   const noteId = asString(note.id);
   if (!noteId || (note.role !== 'exercise-bank' && note.role !== 'mock-exam')) return;
 
+  const title = asLabel(note, 'Practice bank');
+  const duplicates = plugin.store.of('note').filter((row) => asLabel(row) === title);
+  const bank = duplicates.length > 1 ? `${title} · bank ${duplicates.findIndex((row) => row.id === noteId) + 1}` : title;
   const listenerToken = {};
   const result = parent.createDiv({ cls: 'los-atlas-practice-results', attr: { 'aria-live': 'polite' } });
   const loadButton = button(parent, 'Load practice items', () => {
     void plugin.practiceState.loadNote(noteId, { force: true });
   }, 'tertiary');
 
+  loadButton.addClass('los-atlas-practice-load');
+  loadButton.setAttr('aria-label', `Load practice items · ${bank}`);
+  let mode: PracticeMode = 'start';
   const renderResult = () => {
     result.empty();
     const state = plugin.practiceState.noteState(noteId);
@@ -787,7 +823,12 @@ export function renderPracticeReview(parent: HTMLElement, plugin: PracticePlugin
     if (hasError) {
       const failure = result.createDiv({ cls: 'los-atlas-practice-failure', attr: { role: 'alert' } });
       const recordedPrefix = state.loadErrorAfterRecord ? 'Verification recorded. ' : '';
-      if (state.loadErrorStale && plugin.practiceState.canRefreshProjection) {
+      const newer = !plugin.store.stale && plugin.store.snapshotId && plugin.store.snapshotId !== state.loadingSnapshotId;
+      if (state.loadErrorStale && newer) {
+        failure.createEl('p', { text: `${recordedPrefix}The views have changed. Reload this bank from the current views.` });
+        button(failure, 'Reload questions', () => void plugin.practiceState.loadNote(noteId, { force: true }), 'quiet')
+          .setAttr('aria-label', `Reload questions · ${bank}`);
+      } else if (state.loadErrorStale && plugin.practiceState.canRefreshProjection) {
         // #29: retrying against the same snapshot cannot succeed. Say why in
         // plain words, keep Core's reason available, and offer the one action
         // that can: rebuild the views, then load against the new snapshot.
@@ -797,14 +838,14 @@ export function renderPracticeReview(parent: HTMLElement, plugin: PracticePlugin
         failure.createEl('p', { cls: 'los-micro', text: `Details: ${state.loadError}` });
         button(failure, 'Refresh views and try again', () => {
           void plugin.practiceState.refreshAndReload(noteId);
-        }, 'quiet');
+        }, 'quiet').setAttr('aria-label', `Refresh views and try again · ${bank}`);
       } else {
         failure.createEl('p', {
           text: `${recordedPrefix}Practice items could not be loaded: ${state.loadError}`,
         });
         button(failure, 'Try again', () => {
           void plugin.practiceState.loadNote(noteId, { force: true });
-        }, 'quiet');
+        }, 'quiet').setAttr('aria-label', `Try again · ${bank}`);
       }
     }
 
@@ -824,7 +865,7 @@ export function renderPracticeReview(parent: HTMLElement, plugin: PracticePlugin
     if (count) {
       result.createEl('p', {
         cls: 'los-micro',
-        text: 'Practise shows a question; its answer stays in the note until you open it. Verify records whether the stored answer is right. Spaced repetition happens in LearnKit: a flashcard verified against an official PDF can be exported there.',
+        text: 'Answers stay in the note. Practising leaves your record unchanged.',
       });
     }
     renderSkipped(result, plugin, note, noteId, context, state, listenerToken);
@@ -834,28 +875,55 @@ export function renderPracticeReview(parent: HTMLElement, plugin: PracticePlugin
     // Listed items are clean by construction: a diagnostic names an item
     // Core did not extract, so it never blocks the items shown here.
     const focusItemId = !hasError && state.recordedNotice ? plugin.practiceState.consumePendingFocus(noteId) : null;
+    const controls = result.createDiv({ cls: 'los-actions los-practice-controls' });
+    controls.hidden = !count;
+    const start = button(controls, 'Start practice', () => change('question', 0), 'quiet');
+    start.disabled = hasError;
+    const all = button(controls, 'All questions', () => change('index', 0), 'tertiary');
+    const verify = button(controls, 'Verify stored answers', () => change('verify', 0), 'tertiary');
+    start.setAttr('aria-label', `Start practice · ${bank}`);
+    all.setAttr('aria-label', `All questions · ${bank}`);
+    verify.setAttr('aria-label', `Verify stored answers · ${bank}`);
     const list = result.createDiv({ cls: 'los-atlas-practice-list' });
-    let restoreTarget: HTMLButtonElement | null = null;
-    for (const item of context.items) {
-      const target = renderItem(list, {
-        plugin,
-        note,
-        noteId,
-        context,
-        item,
-        title: practiceTitle(item.prompt, item.label),
-        contextUnavailable: state.contextUnavailable || hasError,
-        listenerToken,
-      }, focusItemId);
-      restoreTarget ??= target;
+    const rows: PracticeRow[] = [];
+    function change(next: PracticeMode, index: number, initial = false) {
+      if (!context || state.context !== context) return;
+      const item = context.items[index];
+      if (!item && next === 'question') return;
+      mode = next;
+      if (!initial) {
+        const selected = next === 'question' ? item ?? null : null;
+        plugin.practiceState.selectQuestion(state.noteId, selected, listenerToken);
+        onSelection?.(selected, bank);
+      }
+      start.hidden = all.hidden = next === 'question';
+      all.setAttr('aria-pressed', String(next === 'index'));
+      verify.setAttr('aria-pressed', String(next === 'verify'));
+      rows.forEach((row, i) => row.show(next, i === index));
+      if (initial) return;
+      const row = rows[index];
+      const target = next === 'question' ? row?.prompt : next === 'index' ? row?.practise : row?.toggle;
+      target?.focus?.();
     }
+    context.items.forEach((item, index) => {
+      rows.push(renderItem(list, {
+        plugin, note, noteId, bank, context, item, title: practiceTitle(item.prompt, item.label),
+        contextUnavailable: state.contextUnavailable || hasError, listenerToken,
+      }, index, change));
+    });
+    const active = context.items.findIndex((item) => item.item_id === state.selectedQuestion);
+    const restore = context.items.findIndex((item) => item.item_id === focusItemId);
+    const editing = [...state.forms.values()].some((form) => form.open || form.removed || hasDraftValues(form.fields));
+    const initialMode = restore >= 0 ? 'verify' : active >= 0 && !hasError ? 'question'
+      : editing ? 'verify' : mode === 'question' ? 'index' : mode;
+    change(initialMode, Math.max(0, active), true);
     for (const formState of state.forms.values()) {
       if (formState.removed && hasDraftValues(formState.fields)) {
         renderRemovedDraft(list, plugin, noteId, formState);
       }
     }
     if (focusItemId !== null) {
-      (restoreTarget ?? loadButton).focus?.({ preventScroll: true });
+      (rows[restore]?.toggle ?? loadButton).focus?.({ preventScroll: true });
     }
   };
 

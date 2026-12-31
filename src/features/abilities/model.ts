@@ -33,6 +33,7 @@ import { unifiedShortModuleLabel } from '../../labels/module-short';
 export interface AbilityLabels {
   /** A concept's authored title, or null when the projection has none. */
   concept(id: string): string | null;
+  aliases?(id: string): readonly string[];
   /** A short module label for meta lines: "AML", "M2". */
   module(id: string): string;
 }
@@ -709,7 +710,7 @@ export function searchAbilities(
         node.row.title,
         group.title,
         ...node.modules,
-        ...node.row.concept_ids.map((id) => labels.concept(id) ?? id),
+        ...node.row.concept_ids.flatMap((id) => [labels.concept(id) ?? id, ...(labels.aliases?.(id) ?? [])]),
       ].join(' ').toLowerCase();
       if (words.every((word) => haystack.includes(word))) hits.push(node.id);
     }

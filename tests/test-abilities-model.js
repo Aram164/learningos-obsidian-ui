@@ -210,6 +210,11 @@ test('sentences and search come straight from the routes', () => {
   assert.deepEqual(routeMembers(plane.rowOf.get('ability-fixture-bayes-m2').preparation_routes[0]),
     ['ability-fixture-probability-rules', 'ability-fixture-conditional']);
   assert.deepEqual(searchAbilities(plane, 'bayes amlf', labels), ['ability-fixture-bayes-aml']);
+  const linked = [...plane.rowOf.values()].filter((row) => row.concept_ids.includes('concept-bayes')).map((row) => row.id);
+  assert.ok(linked.length > 0);
+  assert.deepEqual(searchAbilities(plane, 'satz von bayes', {
+    ...labels, aliases: (id) => id === 'concept-bayes' ? ['Satz von Bayes'] : [],
+  }).sort(), linked.sort());
   assert.deepEqual(searchAbilities(plane, '   ', labels), []);
   assert.equal(shortModuleLabel('Advanced Machine Learning (AML)', null, 'x'), 'AML');
   assert.equal(shortModuleLabel('Statistics & Analysis', 'M2', 'x'), 'M2');

@@ -6,7 +6,52 @@ import type { ProjectionRecord } from '../../contracts/manifest';
 import type { ManifestStore } from '../../manifest-store';
 import { asLabel, asRecords, asString, asStrings } from '../../projection/readers';
 import { unifiedShortModuleLabel } from '../../labels/module-short';
-import { semesterLabel } from './logistics';
+import { foldCase } from '../../sorting';
+
+const EXAMINATION_LABELS: Readonly<Record<string, string>> = {
+  klausur: 'Written exam',
+  muendlich: 'Oral exam',
+  portfolio: 'Portfolio',
+  project: 'Project assessment',
+};
+
+function words(value: string): string {
+  const normalized = value
+    .replaceAll('_', ' ')
+    .replaceAll('-', ' ')
+    .trim();
+
+  return normalized
+    ? normalized[0]!.toLocaleUpperCase()
+      + normalized.slice(1)
+    : '';
+}
+
+export function semesterLabel(value: string): string {
+  const summer = /^sose-(\d{4})$/i.exec(value);
+  if (summer) {
+    return `Summer semester ${summer[1]}`;
+  }
+
+  const winter = /^wise-(\d{4})(?:-(\d{2,4}))?$/i.exec(value);
+  if (winter) {
+    const end = winter[2]
+      ? `/${winter[2].length === 4 ? winter[2].slice(2) : winter[2]}`
+      : '';
+    return `Winter semester ${winter[1]}${end}`;
+  }
+
+  return words(value);
+}
+
+export function examinationLabel(value: string): string {
+  return EXAMINATION_LABELS[foldCase(value)]
+    ?? words(value);
+}
+
+export function statusLabel(value: string): string {
+  return words(value);
+}
 
 export type Cover = 'wine' | 'teal' | 'ochre' | 'moss' | 'slate' | 'plum' | 'stone' | 'rust';
 

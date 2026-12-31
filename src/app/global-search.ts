@@ -1,3 +1,6 @@
+import { matchNoteWithReasons, noteTitle } from '../features/atlas/notes-organization';
+import { unitLabel } from '../features/module/labels';
+import { asString } from '../projection/readers';
 import { compareStrings, foldCase } from '../sorting';
 import { Modal, type App } from 'obsidian';
 import { button, empty } from '../components';
@@ -17,6 +20,7 @@ interface SearchCandidate {
   authors: string[];
   kind: SearchCandidateKind;
   subtitle: string;
+  noteMatch?: boolean;
   open: () => unknown;
 }
 
@@ -30,6 +34,7 @@ type SearchStore = Pick<
   ManifestStore,
   | 'modules'
   | 'units'
+  | 'rows'
   | 'sources'
   | 'topicPacks'
   | 'moduleConceptEdges'
@@ -56,22 +61,24 @@ interface GlobalSearchPlugin {
   openTopicPackDetail(id: string): unknown;
   openAtlas(target?: { readonly concept?: string | null; readonly lens?: AtlasLensV1 }): unknown;
   openAtlasSearch(query: string): unknown;
-  openAbilities(): unknown;
+  openAbilitySearch(query: string): unknown;
+  openStage(unitId: string, stageId: string): unknown;
+  openRecord(record: ProjectionRecord): unknown;
   openFullTextSearch(): unknown;
   fullTextAvailable(): boolean;
 }
 
 const GROUP_META: ReadonlyArray<readonly [SearchCandidateKind, string]> = [
   ['concepts', 'Concepts'],
-  ['learning', 'Modules & units'],
+  ['learning', 'Study & notes'],
   ['sources', 'Learning sources'],
 ];
 
 /**
  * Structural LearningOS search (Figma V3-F).
  *
- * Searches projected concepts (and aliases), modules, units, sources, topic
- * packs and linked workspaces, routing directly to the owning product screen.
+ * Searches projected concepts and aliases, modules, units, stages, notes,
+ * sources, topic packs and linked workspaces. Each hit opens its owning screen.
  * It does not index canonical files and does not replace Omnisearch full-text
  * or OCR search.
  */
@@ -122,7 +129,7 @@ export class GlobalSearchModal extends Modal {
       cls: 'los-search los-global-search-input',
       attr: {
         type: 'search',
-        placeholder: 'Search concepts, modules, units, or sources',
+        placeholder: 'Search concepts, stages, notes or sources',
         'aria-label': 'Search LearningOS',
         autocomplete: 'off',
       },
@@ -161,7 +168,7 @@ export class GlobalSearchModal extends Modal {
     for (const [id, label] of [
       ['all', 'All'],
       ['concepts', 'Concepts'],
-      ['learning', 'Modules & units'],
+      ['learning', 'Study & notes'],
       ['sources', 'Learning sources'],
     ] as const) {
       const tab = button(tabs, label, () => {
@@ -181,7 +188,7 @@ export class GlobalSearchModal extends Modal {
     atlas.createDiv({ cls: 'los-search-elsewhere-head', text: 'Elsewhere' });
     atlas.createEl('p', {
       cls: 'los-muted',
-      text: 'Abilities have their own map in Atlas; full text inside PDFs and notes uses Omnisearch.',
+      text: 'Abilities have their own map in Atlas. Searching full text inside PDFs and notes uses Omnisearch.',
     });
     const destinations = atlas.createDiv({ cls: 'los-actions' });
     button(destinations, 'Find concepts in Atlas', () => {
@@ -192,7 +199,7 @@ export class GlobalSearchModal extends Modal {
     }, 'quiet');
     button(destinations, 'Find abilities in Atlas', () => {
       this.close();
-      void this.plugin.openAbilities();
+      void this.plugin.openAbilitySearch(this.query.trim());
     }, 'quiet');
     if (this.plugin.fullTextAvailable()) {
       button(destinations, 'Open Omnisearch', () => {
@@ -309,7 +316,31 @@ export class GlobalSearchModal extends Modal {
     for (const unit of this.plugin.store.units()) {
       if (!unit.id || !unit.module_id) continue;
       const module = this.plugin.store.get(unit.module_id);
-      add(unit, 'learning', `Unit · ${module?.title || unit.module_id}`, () => this.plugin.openUnit(unit.id!));
+      const where = unitLabel(unit, module);
+      add(unit, 'learning', `Unit · ${module?.title || unit.module_id} · ${where.place}`, () => this.plugin.openUnit(unit.id!));
+    }
+    for (const stage of this.plugin.store.rows('stages')) {
+      const unitId = asString(stage.unit_id);
+      const stageId = asString(stage.id);
+      if (!unitId || !stageId) continue;
+      const unit = this.plugin.store.get(unitId);
+      if (!unit?.module_id) continue;
+      const module = this.plugin.store.get(unit.module_id);
+      const where = unitLabel(unit, module);
+      add(stage, 'learning', ['Stage', module?.title ?? unit.module_id, where.place, where.title].filter(Boolean).join(' · '),
+        () => this.plugin.openStage(unitId, stageId));
+    }
+    if (this.query.trim() && (this.filter === 'all' || this.filter === 'learning')) {
+      const concepts = new Map(this.plugin.store.of('concept').map((record) => [record.id ?? '', record]));
+      for (const note of this.plugin.store.of('note')) {
+        if (!note.id) continue;
+        const hit = matchNoteWithReasons(note, this.query, concepts, false);
+        if (!hit) continue;
+        const why = hit.matchedConcepts.length ? `Linked to ${hit.matchedConcepts.join(', ')}`
+          : hit.rank === 4 ? 'Summary or metadata' : 'Title';
+        rows.push({ id: note.id, title: noteTitle(note), aliases: [], authors: [], kind: 'learning',
+          subtitle: `Note · ${why}`, noteMatch: true, open: () => this.plugin.openRecord(note) });
+      }
     }
     for (const source of this.plugin.store.sources()) {
       if (!source.id) continue;
@@ -336,7 +367,7 @@ export class GlobalSearchModal extends Modal {
 
   matches(candidate: SearchCandidate): boolean {
     const words = foldCase(this.query).trim().split(/\s+/).filter(Boolean);
-    if (!words.length) return true;
+    if (!words.length || candidate.noteMatch) return true;
     const haystack = foldCase([candidate.id, candidate.title, candidate.subtitle,
       ...candidate.aliases, ...candidate.authors]
       .filter(Boolean).join(' '));
@@ -397,12 +428,12 @@ export class GlobalSearchModal extends Modal {
     summary.createSpan({ text: trimmed ? `${rows.length} result${rows.length === 1 ? '' : 's'}` : 'Browse learning records' });
     summary.createSpan({
       cls: 'los-micro',
-      text: 'Concepts, modules, units, sources, topic packs and linked workspaces · Titles, aliases and authors',
+      text: 'Concepts, modules, units, stages, sources, topic packs and linked workspaces. Search also checks note titles, summaries and linked concepts.',
     });
 
     if (!rows.length) {
       empty(this.results, 'No matching learning records',
-        `No concept, module, unit, source, topic pack or linked workspace matches “${trimmed}”. Try fewer words, search Atlas, or use Omnisearch for full text inside files.`,
+        `No record in this search matches “${trimmed}”. Try fewer words, search Atlas, or use Omnisearch for full text inside files.`,
         'Clear search', () => {
           this.query = '';
           this.input.value = '';

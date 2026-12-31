@@ -310,7 +310,7 @@ module.exports = async function run() {
       modal.contentEl.allText().includes('Fixture Advanced ML')
       && modal.contentEl.find('los-search-result').length >= 1);
     check('search names its actual object scope without claiming full-text coverage',
-      modal.contentEl.allText().includes('Concepts, modules, units, sources, topic packs and linked workspaces')
+      modal.contentEl.allText().includes('Concepts, modules, units, stages, sources, topic packs and linked workspaces')
       && modal.contentEl.allText().includes('Abilities have their own map in Atlas')
       && modal.contentEl.allText().includes('full text inside PDFs and notes uses Omnisearch')
       && !modal.contentEl.allText().includes('Manifest identities only'));
@@ -323,6 +323,11 @@ module.exports = async function run() {
       opened.overlay === null && opened.current.name === 'module-detail'
       && opened.current.moduleId === 'module-fixture-aml');
 
+    const linkedSearch = plugin.nav.openGlobalSearch('Satz von Bayes');
+    check('All includes the note linked to the matched alias and names the reason',
+      linkedSearch.contentEl.find('los-search-result').some((row) =>
+        row.allText().includes('Fixture probability reference') && row.allText().includes('Linked to Bayes theorem')));
+    linkedSearch.close();
     const bayesSearch = plugin.nav.openGlobalSearch('Bayes');
     const conceptResult = bayesSearch.contentEl.find('los-search-result')
       .find((row) => row.getAttribute('data-kind') === 'concepts' && row.allText().includes('Bayes'));
@@ -382,7 +387,17 @@ module.exports = async function run() {
     check('ability search handoff uses the bounded ability browser without inventing a match',
       plugin.router.snapshot().overlay === null
       && plugin.router.snapshot().current.name === 'abilities'
-      && !plugin.router.snapshot().current.ability);
+      && !plugin.router.snapshot().current.ability
+      && app.workspace.getLeavesOfType(VIEW.abilities)[0]?.view.query === 'explain entropy');
+
+    const lesson = plugin.nav.openGlobalSearch('Regression geometry');
+    const stage = lesson.contentEl.find('los-search-result').find((row) => row.allText().includes('Stage ·'));
+    check('search identifies a stage by its title and course', stage?.allText().includes('Fixture Advanced ML'));
+    stage?.fire('click');
+    await tick(); await tick();
+    check('stage results open the exact stage in its owning lecture',
+      plugin.router.snapshot().current.unitId === 'unit-fixture-aml-l03'
+      && plugin.router.snapshot().current.stageId === 'stage-aml-l03');
 
     const command = plugin.commands.find((row) => row.id === 'open-global-search');
     check('global search is available as an Obsidian command', Boolean(command));

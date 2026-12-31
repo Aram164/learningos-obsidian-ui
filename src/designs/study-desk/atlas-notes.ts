@@ -246,6 +246,7 @@ export function renderDeskAtlasNotes(host: AtlasScreenHost): boolean {
     growingList(list, host.leaf, `notes-search:${query}`, found, RESULTS_AT_ONCE, (item) => (item.kind === 'group' ? groupRow(list, item.group) : noteRow(list, item.hit)));
     const further = moreRow(main, `Look for “${query}” in the Library`, () => nav.openLibraryHome('sources', query));
     further.addClass('sd-notes-library');
+    main.createEl('p', { cls: 'sd-note', text: 'Library searches source titles and metadata. Use Omnisearch to search inside files.' });
   };
 
   const draw = (): void => {

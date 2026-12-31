@@ -70,6 +70,7 @@ export interface MaterialRowContext {
 
 export interface MaterialRowMarks {
   readonly bestFit?: boolean;
+  readonly alternative?: boolean;
   /** A flat list has no group headings, so each row names its purpose beside its type. */
   readonly purpose?: string;
   /** The type is named above the row, so the row does not repeat it. */
@@ -95,6 +96,17 @@ export function availabilityOf(context: MaterialRowContext, material: LectureMat
 /** Where a material opens, in the order the classic card uses; null when it cannot. */
 export function openerOf(context: MaterialRowContext, material: LectureMaterial): { readonly label: string; readonly go: () => unknown } | null {
   return materialOpener(context.view.plugin, material);
+}
+
+export function hasMaterialAccess(context: MaterialRowContext, material: LectureMaterial): boolean {
+  const current = context.stage ? materialAtStage(material, context.stage.id) : material;
+  const placements = context.stage ? current.stagePlacements ?? [] : [];
+  const accessible = (row: LectureMaterial) => {
+    const { kind } = availabilityOf(context, row);
+    return Boolean(openerOf(context, row)) ? kind === 'local' || kind === 'remote'
+      : namedNotes(row.locator, (id) => context.view.plugin.store.get(id)).length > 0;
+  };
+  return placements.length > 1 ? placements.some((placement) => accessible(materialForPlacement(current, placement))) : accessible(current);
 }
 
 /** The second word on the meta line: the course for its own files, else the source's short name, else the link's host. */
@@ -234,9 +246,11 @@ export function renderMaterialRow(
   const body = target.createSpan({ cls: 'sd-mrow-body' });
   const titleLine = body.createSpan({ cls: 'sd-mrow-title-line' });
   titleLine.createSpan({ cls: 'sd-mrow-title', text: material.title });
-  if (marks.bestFit) tag(titleLine, 'Best fit');
+  if (marks.bestFit) tag(titleLine, hasMaterialAccess(context, material) ? 'Best fit' : 'Best topic match');
+  if (marks.alternative) tag(titleLine, 'Available alternative', 'accent');
   if (material.picked) tag(titleLine, 'Your pick', 'accent');
-  if (availability.kind === 'local-missing') tag(titleLine, 'Copy missing', 'warning');
+  if (!multiAssignment && availability.kind === 'local-missing') tag(titleLine, 'Copy missing', 'warning');
+  if (!multiAssignment && availability.kind === 'remote') tag(titleLine, 'Web link');
   const place = multiAssignment
     ? `${stageAssignments.length} assignments`
     : placeWords(material.locator) ?? (!context.stage && placementVariants(material).length > 1 ? 'pages vary by stage' : null);
@@ -251,6 +265,10 @@ export function renderMaterialRow(
   // Practice that lives in named notes gets those notes as links, so nobody
   // has to decode an id range (UI audit STG-02). The locator stays as written.
   const named = opener ? [] : namedNotes(material.locator, (id) => context.view.plugin.store.get(id));
+  if (!multiAssignment && !opener && !named.length && availability.kind === 'none') {
+    tag(titleLine, 'No registered copy or link', 'warning');
+    target.setAttr('aria-label', `Details for ${material.title} · No registered copy or link`);
+  }
   if (named.length) {
     const list = row.createDiv({ cls: 'sd-mrow-named', attr: { role: 'group', 'aria-label': `Notes named by ${material.title}` } });
     list.createSpan({ cls: 'sd-row-facts', text: 'Named here' });
@@ -301,7 +319,15 @@ export function renderMaterialRow(
       if (assignment.why) {
         copy.createSpan({ cls: 'sd-mrow-assignment-why', text: assignment.why });
       }
-      const pOpener = openerOf(context, materialForPlacement(material, assignment));
+      const placed = materialForPlacement(material, assignment);
+      const pOpener = openerOf(context, placed);
+      const access = availabilityOf(context, placed);
+      if (access.kind === 'local-missing') tag(copy, 'Copy missing', 'warning');
+      if (!pOpener && access.kind === 'none') {
+        const notes = namedNotes(assignment.locator, (id) => context.view.plugin.store.get(id));
+        if (!notes.length) tag(copy, 'No registered copy or link', 'warning');
+        for (const note of notes) button(item, note.title, () => context.view.plugin.nav.openRecord(note.record), 'tertiary');
+      }
       if (pOpener) {
         const openBtn = button(item, pOpener.label, () => pOpener.go(), 'quiet');
         openBtn.addClass('sd-mrow-assignment-open');

@@ -65,7 +65,9 @@ export function renderNoteDetails(
   ]);
   const concepts = asStrings(note.concepts);
   if (concepts.length) {
-    const line = names(about, 'About');
+    const line = concepts.length > 5
+      ? disclosure(panel, `All ${concepts.length} linked concepts`, 'sd-fold').createDiv({ cls: 'sd-concept-chips' })
+      : names(about, 'About');
     for (const concept of concepts) {
       const record = store.get(concept);
       if (record?.type !== 'concept') {

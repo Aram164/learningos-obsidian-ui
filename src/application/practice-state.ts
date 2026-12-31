@@ -54,7 +54,6 @@ export type PracticeGatewaySettlement =
 
 export interface ItemFormState {
   open: boolean;
-  practising: boolean;
   fields: VerificationFields;
   attempted: boolean;
   draftBannerDismissed: boolean;
@@ -96,6 +95,7 @@ export interface NotePracticeState {
   refreshing: boolean;
   recordedNotice: boolean;
   pendingFocusItemId: string | null;
+  selectedQuestion: string | null;
   skippedOpen: boolean;
   submittingItemId: string | null;
   readonly forms: Map<string, ItemFormState>;
@@ -170,7 +170,6 @@ export function hasDraftValues(fields: VerificationFields): boolean {
 function createFormState(item?: PracticeItem): ItemFormState {
   return {
     open: false,
-    practising: false,
     fields: emptyFields(),
     attempted: false,
     draftBannerDismissed: false,
@@ -227,6 +226,7 @@ export class PracticeSessionStore {
         refreshing: false,
         recordedNotice: false,
         pendingFocusItemId: null,
+        selectedQuestion: null,
         skippedOpen: false,
         submittingItemId: null,
         forms: new Map(),
@@ -521,6 +521,7 @@ export class PracticeSessionStore {
     nextContext: PracticeContextWire,
   ): void {
     const byId = new Map(nextContext.items.map((item) => [item.item_id, item]));
+    if (state.selectedQuestion && !byId.has(state.selectedQuestion)) state.selectedQuestion = null;
     const clearUncertain = !this.isRecoveryUncertain();
     for (const [itemId, form] of [...state.forms.entries()]) {
       if (form.phase === 'submitting') {
@@ -592,10 +593,12 @@ export class PracticeSessionStore {
     form.draftBaselineStoredRowJson = nextStoredJson;
   }
 
-  setPractising(noteId: string, item: PracticeItem, open: boolean, sourceToken?: object): void {
-    const form = this.formState(noteId, item);
-    if (form.practising === open) return;
-    form.practising = open;
+  /** One answer-free prompt per bank. Selection is independent of every verification draft. */
+  selectQuestion(noteId: string, item: PracticeItem | null, sourceToken: object): void {
+    const state = this.noteState(noteId);
+    if (item && !state.context?.items.includes(item)) return;
+    if (state.selectedQuestion === (item?.item_id ?? null)) return;
+    state.selectedQuestion = item?.item_id ?? null;
     this.notify(noteId, sourceToken);
   }
 
