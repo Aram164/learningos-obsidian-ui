@@ -6,7 +6,7 @@ import type { ProjectionRecord } from '../../contracts/manifest';
 import type { ManifestStore } from '../../manifest-store';
 import { asLabel, asRecords, asString, asStrings } from '../../projection/readers';
 import { unifiedShortModuleLabel } from '../../labels/module-short';
-import { foldCase } from '../../sorting';
+import { foldCase, upperCase } from '../../sorting';
 
 const EXAMINATION_LABELS: Readonly<Record<string, string>> = {
   klausur: 'Written exam',
@@ -22,7 +22,7 @@ function words(value: string): string {
     .trim();
 
   return normalized
-    ? normalized[0]!.toLocaleUpperCase()
+    ? upperCase(normalized[0]!)
       + normalized.slice(1)
     : '';
 }

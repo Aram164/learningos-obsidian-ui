@@ -43184,7 +43184,7 @@ var EXAMINATION_LABELS = {
 };
 function words(value) {
   const normalized = value.replaceAll("_", " ").replaceAll("-", " ").trim();
-  return normalized ? normalized[0].toLocaleUpperCase() + normalized.slice(1) : "";
+  return normalized ? upperCase(normalized[0]) + normalized.slice(1) : "";
 }
 function semesterLabel(value) {
   const summer = /^sose-(\d{4})$/i.exec(value);
@@ -73288,7 +73288,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:b2d4d6163e729b9a29647d35d2902a12a7bbeff4a96bfabad269fa23f43b654b" : "unavailable";
+  return true ? "sha256:3f0ac3e9b676afd8689dbff2548ca3925159e04c4680cd1b4b849f781cc0fdfc" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;

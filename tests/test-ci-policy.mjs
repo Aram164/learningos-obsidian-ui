@@ -183,10 +183,9 @@ test('source graph bans Node builtins outside host adapters and view imports acr
     }
 });
 
-// These two calls only format display prose; neither supplies a match/sort key.
+// This call only formats display prose; it does not supply a match/sort key.
 const displayCalls = new Map([
     ['src/features/library/filters.ts', 'label.toLocaleLowerCase()'],
-    ['src/features/module/logistics.ts', 'normalized[0]!.toLocaleUpperCase()'],
 ]);
 function localeCalls(filename, content) {
     if (filename === 'src/sorting.ts') return [];
