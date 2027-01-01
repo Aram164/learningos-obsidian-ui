@@ -741,7 +741,13 @@ module.exports = async function run() {
      * variable names. Those blocks are palette blocks too, and nothing else is. */
     const frameBlocks = css.match(
       /(?:^|\n)body\.los-ui-[a-z-]+(?:\.theme-dark)?(?:\.los-palette-[a-z]+)? :is\([^)]*\) \{[\s\S]*?\n\}/g) || [];
-    const cssOutsideTokens = [...tokenBlocks, ...frameBlocks].reduce(
+    /* The native reading page lives outside .los-root, so it states its own
+     * page colours: light, dark and print blocks that hold nothing else. */
+    const pageBlocks = css.match(
+      /(?:^|\n)[ \t]*(?:\.theme-(?:light|dark)|body\[class\]) \.markdown-preview-view\.markdown-rendered:has\(> \.markdown-preview-sizer > \.los-note-section\) \{(?:\s*--los-page-[a-z]+:\s*[^;{}]+;)+\s*\}/g) || [];
+    const pageNames = pageBlocks.map((block) =>
+      (block.match(/--los-page-[a-z]+(?=\s*:)/g) || []).sort().join(','));
+    const cssOutsideTokens = [...tokenBlocks, ...frameBlocks, ...pageBlocks].reduce(
       (rest, block) => rest.replace(block, ''), css);
     const tokenNames = tokenBlocks.map((block) =>
       (block.match(/--los-[a-z0-9-]+(?=\s*:)/g) || [])
@@ -763,6 +769,9 @@ module.exports = async function run() {
       && tokenNames[0].length > 0
       && tokenNames.every((names) => names === tokenNames[0]),
       `${tokenBlocks.length} palette block(s)`);
+    check('the reading page defines the same colours in light, dark and print',
+      pageBlocks.length === 3 && pageNames.every((names) => names === pageNames[0]),
+      `${pageBlocks.length} page block(s)`);
     const finderPlacePos = css.indexOf('.los-root .los-finder-place {');
     const finderUnavailPos = css.indexOf('.los-root .los-finder-place.los-finder-place-unavailable {');
     check('unavailable finder place overrides .los-root .los-finder-place flex layout',
