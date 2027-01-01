@@ -217,6 +217,10 @@ declare module 'obsidian' {
 
     constructor(app: App);
 
+    registerMarkdownPostProcessor(
+      processor: (element: HTMLElement, context: { sourcePath: string }) => void,
+    ): unknown;
+
     registerView(
       viewType: string,
       viewCreator: (

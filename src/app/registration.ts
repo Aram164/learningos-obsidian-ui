@@ -79,6 +79,13 @@ export function detachLegacyViews(plugin: ApplicationPlugin): void {
 /** Register the Obsidian host surface; feature behavior remains in its module. */
 export function registerApplication(plugin: ApplicationPlugin): void {
   if (!plugin.isLifecycleActive()) return;
+  // Mark the host's rendered sections. A recycled leaf can show an unrelated
+  // document next, so the stylesheet follows its current children only.
+  plugin.registerMarkdownPostProcessor?.((element, context) => {
+    if (context.sourcePath.startsWith('knowledge/notes/') && context.sourcePath.endsWith('.md')) {
+      element.classList.add('los-note-section');
+    }
+  });
   plugin.registerView(VIEW_HOME, (leaf: WorkspaceLeaf) => new HomeView(leaf, plugin));
   plugin.registerView(VIEW_NAV, (leaf: WorkspaceLeaf) => new NavView(leaf, plugin));
   plugin.registerView(VIEW_PROGRAM, (leaf: WorkspaceLeaf) => new ProgramView(leaf, plugin));

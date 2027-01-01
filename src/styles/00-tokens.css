@@ -240,3 +240,28 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* Native reading views live outside the dashboard. */
+.theme-light .markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) {
+  --los-page-ink: #211b16;
+  --los-page-paper: #faf7f0;
+  --los-page-accent: #891643;
+  --los-page-dim: #665c50;
+  --los-page-rule: #ddd5ca;
+}
+.theme-dark .markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) {
+  --los-page-ink: #ebe5d8;
+  --los-page-paper: #242220;
+  --los-page-accent: #eda1b7;
+  --los-page-dim: #bfb5a6;
+  --los-page-rule: #514940;
+}
+@media print {
+  body[class] .markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) {
+    --los-page-ink: #211b16;
+    --los-page-paper: #fff;
+    --los-page-accent: #741439;
+    --los-page-dim: #524d48;
+    --los-page-rule: #c9c4bf;
+  }
+}

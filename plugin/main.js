@@ -73288,7 +73288,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:3f0ac3e9b676afd8689dbff2548ca3925159e04c4680cd1b4b849f781cc0fdfc" : "unavailable";
+  return true ? "sha256:2409fa5143874a5c6e9661c733cf9baa112887865f2f91b9785cb2405f45a744" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;
@@ -76875,6 +76875,11 @@ function detachLegacyViews(plugin) {
 }
 function registerApplication(plugin) {
   if (!plugin.isLifecycleActive()) return;
+  plugin.registerMarkdownPostProcessor?.((element, context) => {
+    if (context.sourcePath.startsWith("knowledge/notes/") && context.sourcePath.endsWith(".md")) {
+      element.classList.add("los-note-section");
+    }
+  });
   plugin.registerView(VIEW_HOME, (leaf) => new HomeView(leaf, plugin));
   plugin.registerView(VIEW_NAV, (leaf) => new NavView(leaf, plugin));
   plugin.registerView(VIEW_PROGRAM, (leaf) => new ProgramView(leaf, plugin));

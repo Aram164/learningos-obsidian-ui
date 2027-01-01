@@ -8738,6 +8738,18 @@
           ],
           "transport_only": false,
           "envelope_owned": false
+        },
+        "reply": {
+          "flags": [
+            "--text"
+          ],
+          "position": null,
+          "action": "store_const",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
+          "envelope_owned": false
         }
       }
     },
@@ -9197,6 +9209,40 @@
           "action": "store",
           "nargs": null,
           "required": false,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        }
+      }
+    },
+    "page-card": {
+      "operation": "material.page.card",
+      "handler": "learning_os.adapters.cli.invoke:material.page.card",
+      "operation_kind": null,
+      "required": [
+        "page",
+        "says"
+      ],
+      "mutually_exclusive": [],
+      "properties": {
+        "page": {
+          "flags": [],
+          "position": 0,
+          "action": "store",
+          "nargs": null,
+          "required": true,
+          "choices": null,
+          "transport_only": false,
+          "envelope_owned": false
+        },
+        "says": {
+          "flags": [
+            "--says"
+          ],
+          "position": null,
+          "action": "store",
+          "nargs": null,
+          "required": true,
           "choices": null,
           "transport_only": false,
           "envelope_owned": false
@@ -10616,6 +10662,18 @@
             "agent"
           ],
           "transport_only": false,
+          "envelope_owned": false
+        },
+        "reply": {
+          "flags": [
+            "--text"
+          ],
+          "position": null,
+          "action": "store_const",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "transport_only": true,
           "envelope_owned": false
         }
       }

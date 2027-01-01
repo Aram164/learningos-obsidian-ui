@@ -53,6 +53,7 @@ export const STYLESHEET_MODULES = [
   '41-design-study-desk-course.css',
   '42-design-study-desk-library-atlas.css',
   '43-design-study-desk-pages.css',
+  '44-reading-page.css',
 ];
 
 /*
