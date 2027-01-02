@@ -73288,7 +73288,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:617fac4a37074f29e35f8ee9687063a9d81f9c05bed2b0435927572e50a5902f" : "unavailable";
+  return true ? "sha256:8f74a3bd7f0ef6cab88b76a341d6f4182ec99eafdbfc682e57552a899e8a5ff7" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;
@@ -76916,10 +76916,12 @@ function registerApplication(plugin) {
       plugin.setActiveNav(nav, route2);
     }
   }));
-  plugin.registerEvent(plugin.app.workspace.on("layout-change", () => {
+  const syncNoteLeaves = () => {
     if (!plugin.isLifecycleActive()) return;
     plugin.app.workspace.iterateAllLeaves((leaf) => syncNoteLeaf(leaf));
-  }));
+  };
+  plugin.registerEvent(plugin.app.workspace.on("file-open", syncNoteLeaves));
+  plugin.registerEvent(plugin.app.workspace.on("layout-change", syncNoteLeaves));
   for (const event of ["create", "modify", "delete"]) {
     plugin.registerEvent(plugin.app.vault.on(event, (file) => {
       if (file.path === "generated/manifest.json") plugin.requestManifestRefresh();
@@ -76978,7 +76980,7 @@ function registerApplication(plugin) {
   plugin.app.workspace.onLayoutReady(async () => {
     if (!plugin.isLifecycleActive()) return;
     applyInterfaceDesign([document.body], plugin.settings);
-    plugin.app.workspace.iterateAllLeaves((leaf) => syncNoteLeaf(leaf));
+    syncNoteLeaves();
     await plugin.router.openNavigator();
     if (!plugin.isLifecycleActive()) return;
     plugin.app.workspace.leftSplit?.setSize?.(280);

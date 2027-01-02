@@ -76,7 +76,7 @@ declare module 'obsidian' {
     ): EventRef;
 
     on(
-      name: 'resize' | 'layout-change',
+      name: 'resize' | 'layout-change' | 'file-open',
       callback: () => unknown,
     ): EventRef;
 

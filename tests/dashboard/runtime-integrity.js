@@ -780,7 +780,7 @@ module.exports = async function run() {
       && css.includes('.metadata-container')
       && css.includes('.inline-title'));
     {
-      const { app, plugin } = await boot();
+      const { app, plugin } = await build();
       const bundleSrc = fs.readFileSync(path.join(ROOT, 'plugin', 'main.js'), 'utf8');
       check('bundled registration guards note paths against traversal and embedded transclusions',
         bundleSrc.includes('los-note-section')
@@ -793,6 +793,14 @@ module.exports = async function run() {
         file: { path: 'knowledge/notes/mathematics/note-demo.md' },
         contentEl: { classList: { toggle(name, on) { if (on) classes.add(name); else classes.delete(name); } } },
       };
+      await app.workspace._ready();
+      check('startup marks a note already open when the workspace becomes ready', classes.has('los-note-leaf'));
+      leaf.view.file = { path: 'work/inbox/unrelated.md' };
+      app.workspace.trigger('file-open', leaf.view.file);
+      check('a file change without focus or layout change clears the class', !classes.has('los-note-leaf'));
+      leaf.view.file = { path: 'knowledge/notes/mathematics/note-demo.md' };
+      app.workspace.trigger('file-open', leaf.view.file);
+      check('a note reopened in the very same leaf gets the class back', classes.has('los-note-leaf'));
       app.workspace.trigger('active-leaf-change', leaf);
       check('opening a LearningOS note marks its leaf for reading/editing consistency',
         classes.has('los-note-leaf'));
@@ -809,6 +817,16 @@ module.exports = async function run() {
       plugin.onunload();
       check('unloading the plugin clears the LearningOS note class from open leaves',
         !classes.has('los-note-leaf'));
+      app.workspace.trigger('file-open', leaf.view.file);
+      check('a late file event cannot restore the class after disable', !classes.has('los-note-leaf'));
+      const reloaded = new LearningOSUI(app, { id: 'learningos-ui', version: 'test' });
+      reloaded._data = { uiDesign: '__base_views__' };
+      app._plugin = reloaded;
+      await reloaded.onload();
+      await app.workspace._ready();
+      check('reloading marks an already open note', classes.has('los-note-leaf'));
+      reloaded.onunload();
+      check('second unload clears the class', !classes.has('los-note-leaf'));
     }
     const finderPlacePos = css.indexOf('.los-root .los-finder-place {');
     const finderUnavailPos = css.indexOf('.los-root .los-finder-place.los-finder-place-unavailable {');

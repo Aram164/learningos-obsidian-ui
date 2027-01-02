@@ -129,10 +129,13 @@ export function registerApplication(plugin: ApplicationPlugin): void {
       plugin.setActiveNav(nav, route);
     }
   }));
-  plugin.registerEvent(plugin.app.workspace.on('layout-change', () => {
+  const syncNoteLeaves = (): void => {
     if (!plugin.isLifecycleActive()) return;
     plugin.app.workspace.iterateAllLeaves((leaf) => syncNoteLeaf(leaf));
-  }));
+  };
+  // Opening a different file in the same leaf need not change focus or layout.
+  plugin.registerEvent(plugin.app.workspace.on('file-open', syncNoteLeaves));
+  plugin.registerEvent(plugin.app.workspace.on('layout-change', syncNoteLeaves));
 
   for (const event of ['create', 'modify', 'delete'] as const) {
     plugin.registerEvent(plugin.app.vault.on(event, (file) => {
@@ -210,8 +213,8 @@ export function registerApplication(plugin: ApplicationPlugin): void {
     // attribute write and removes a whole class of "the setting is saved but
     // the screen never changed" that is otherwise invisible to a reader.
     applyInterfaceDesign([document.body], plugin.settings);
-    plugin.app.workspace.iterateAllLeaves((leaf) => syncNoteLeaf(leaf));
-      await plugin.router.openNavigator();
+    syncNoteLeaves();
+    await plugin.router.openNavigator();
     if (!plugin.isLifecycleActive()) return;
     plugin.app.workspace.leftSplit?.setSize?.(280);
     if (plugin.settings.collapseSidebars) plugin.app.workspace.rightSplit?.collapse();
