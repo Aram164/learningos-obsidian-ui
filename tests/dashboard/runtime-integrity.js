@@ -744,7 +744,7 @@ module.exports = async function run() {
     /* The native reading page lives outside .los-root, so it states its own
      * page colours: light, dark and print blocks that hold nothing else. */
     const pageBlocks = css.match(
-      /(?:^|\n)[ \t]*(?:\.theme-(?:light|dark)|body\[class\]) \.markdown-preview-view\.markdown-rendered:has\(> \.markdown-preview-sizer > \.los-note-section\) \{(?:\s*--los-page-[a-z]+:\s*[^;{}]+;)+\s*\}/g) || [];
+      /(?:^|\n)[ \t]*(?:\.theme-(?:light|dark) :is\(\.los-note-leaf, \.markdown-preview-view\.markdown-rendered:has\(> \.markdown-preview-sizer > \.los-note-section, > \.los-note-section\)\)|body\[class\] \.markdown-preview-view\.markdown-rendered:has\(> \.markdown-preview-sizer > \.los-note-section, > \.los-note-section\)) \{(?:\s*--los-page-[a-z]+:\s*[^;{}]+;)+\s*\}/g) || [];
     const pageNames = pageBlocks.map((block) =>
       (block.match(/--los-page-[a-z]+(?=\s*:)/g) || []).sort().join(','));
     const cssOutsideTokens = [...tokenBlocks, ...frameBlocks, ...pageBlocks].reduce(
@@ -772,6 +772,44 @@ module.exports = async function run() {
     check('the reading page defines the same colours in light, dark and print',
       pageBlocks.length === 3 && pageNames.every((names) => names === pageNames[0]),
       `${pageBlocks.length} page block(s)`);
+    check('the reading page isolates embeds, adapts to narrow screens, supports editing and prints cleanly',
+      css.includes(':not(.markdown-embed-content > .markdown-preview-view)')
+      && css.includes('.los-note-leaf .markdown-source-view.mod-cm6')
+      && css.includes('@media (max-width: 640px)')
+      && css.includes('@media print')
+      && css.includes('.metadata-container')
+      && css.includes('.inline-title'));
+    {
+      const { app, plugin } = await boot();
+      const bundleSrc = fs.readFileSync(path.join(ROOT, 'plugin', 'main.js'), 'utf8');
+      check('bundled registration guards note paths against traversal and embedded transclusions',
+        bundleSrc.includes('los-note-section')
+        && bundleSrc.includes('los-note-leaf')
+        && bundleSrc.includes('.markdown-embed, .internal-embed'));
+      // Verify active-leaf-change toggles los-note-leaf on LearningOS notes and clears it on unrelated notes & unload.
+      const classes = new Set();
+      const leaf = app.workspace.getLeaf(true);
+      leaf.view = {
+        file: { path: 'knowledge/notes/mathematics/note-demo.md' },
+        contentEl: { classList: { toggle(name, on) { if (on) classes.add(name); else classes.delete(name); } } },
+      };
+      app.workspace.trigger('active-leaf-change', leaf);
+      check('opening a LearningOS note marks its leaf for reading/editing consistency',
+        classes.has('los-note-leaf'));
+      leaf.view.file = { path: 'work/inbox/unrelated.md' };
+      app.workspace.trigger('active-leaf-change', leaf);
+      check('switching the same leaf to an unrelated note clears the LearningOS note class',
+        !classes.has('los-note-leaf'));
+      leaf.view.file = { path: 'knowledge/notes/mathematics/../escape.md' };
+      app.workspace.trigger('active-leaf-change', leaf);
+      check('a traversal note path never receives the LearningOS note class',
+        !classes.has('los-note-leaf'));
+      leaf.view.file = { path: 'knowledge/notes/mathematics/note-demo.md' };
+      app.workspace.trigger('active-leaf-change', leaf);
+      plugin.onunload();
+      check('unloading the plugin clears the LearningOS note class from open leaves',
+        !classes.has('los-note-leaf'));
+    }
     const finderPlacePos = css.indexOf('.los-root .los-finder-place {');
     const finderUnavailPos = css.indexOf('.los-root .los-finder-place.los-finder-place-unavailable {');
     check('unavailable finder place overrides .los-root .los-finder-place flex layout',

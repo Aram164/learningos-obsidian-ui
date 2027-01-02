@@ -73288,7 +73288,7 @@ var import_node_process2 = __toESM(require("node:process"));
 
 // src/build-identity.ts
 function runtimeSourceFingerprint() {
-  return true ? "sha256:2409fa5143874a5c6e9661c733cf9baa112887865f2f91b9785cb2405f45a744" : "unavailable";
+  return true ? "sha256:617fac4a37074f29e35f8ee9687063a9d81f9c05bed2b0435927572e50a5902f" : "unavailable";
 }
 function runtimeContractVersion() {
   return true ? 25 : 0;
@@ -76873,12 +76873,22 @@ function detachLegacyViews(plugin) {
   for (const type of LEGACY_VIEW_TYPES) plugin.app.workspace.detachLeavesOfType(type);
   for (const route2 of legacyProjects) void plugin.router.navigate(route2);
 }
+function isLearningOSNotePath(path) {
+  if (!path || !path.startsWith("knowledge/notes/") || !path.endsWith(".md")) return false;
+  return !path.split("/").includes("..");
+}
+function syncNoteLeaf(leaf, active2 = true) {
+  const host = leaf?.view?.contentEl;
+  if (!host?.classList) return;
+  const isNote = active2 && isLearningOSNotePath(leaf?.view?.file?.path);
+  host.classList.toggle("los-note-leaf", isNote);
+}
 function registerApplication(plugin) {
   if (!plugin.isLifecycleActive()) return;
   plugin.registerMarkdownPostProcessor?.((element, context) => {
-    if (context.sourcePath.startsWith("knowledge/notes/") && context.sourcePath.endsWith(".md")) {
-      element.classList.add("los-note-section");
-    }
+    if (!isLearningOSNotePath(context.sourcePath)) return;
+    if (typeof element.closest === "function" && element.closest(".markdown-embed, .internal-embed")) return;
+    element.classList.add("los-note-section");
   });
   plugin.registerView(VIEW_HOME, (leaf) => new HomeView(leaf, plugin));
   plugin.registerView(VIEW_NAV, (leaf) => new NavView(leaf, plugin));
@@ -76896,6 +76906,7 @@ function registerApplication(plugin) {
   detachLegacyViews(plugin);
   plugin.registerEvent(plugin.app.workspace.on("active-leaf-change", (leaf) => {
     if (!plugin.isLifecycleActive()) return;
+    syncNoteLeaf(leaf);
     plugin.router.noteAttention(leaf);
     const state = leaf?.getViewState();
     if (!state || state.type === VIEW_NAV || !APPLICATION_VIEW_TYPES.some((type) => type === state.type)) return;
@@ -76904,6 +76915,10 @@ function registerApplication(plugin) {
     if (nav !== plugin.activeNav || moduleOfRoute(plugin.store, route2) !== plugin.activeModule) {
       plugin.setActiveNav(nav, route2);
     }
+  }));
+  plugin.registerEvent(plugin.app.workspace.on("layout-change", () => {
+    if (!plugin.isLifecycleActive()) return;
+    plugin.app.workspace.iterateAllLeaves((leaf) => syncNoteLeaf(leaf));
   }));
   for (const event of ["create", "modify", "delete"]) {
     plugin.registerEvent(plugin.app.vault.on(event, (file) => {
@@ -76963,6 +76978,7 @@ function registerApplication(plugin) {
   plugin.app.workspace.onLayoutReady(async () => {
     if (!plugin.isLifecycleActive()) return;
     applyInterfaceDesign([document.body], plugin.settings);
+    plugin.app.workspace.iterateAllLeaves((leaf) => syncNoteLeaf(leaf));
     await plugin.router.openNavigator();
     if (!plugin.isLifecycleActive()) return;
     plugin.app.workspace.leftSplit?.setSize?.(280);
@@ -76983,6 +76999,7 @@ function registerApplication(plugin) {
 function detachApplication(plugin) {
   clearPalette(document.body);
   clearInterfaceDesign(document.body);
+  plugin.app.workspace.iterateAllLeaves((leaf) => syncNoteLeaf(leaf, false));
   for (const type of APPLICATION_VIEW_TYPES) plugin.app.workspace.detachLeavesOfType(type);
 }
 

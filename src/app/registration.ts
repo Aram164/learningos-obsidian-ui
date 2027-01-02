@@ -76,15 +76,28 @@ export function detachLegacyViews(plugin: ApplicationPlugin): void {
   for (const route of legacyProjects) void plugin.router.navigate(route);
 }
 
+function isLearningOSNotePath(path: string | undefined | null): boolean {
+  if (!path || !path.startsWith('knowledge/notes/') || !path.endsWith('.md')) return false;
+  return !path.split('/').includes('..');
+}
+
+function syncNoteLeaf(leaf: WorkspaceLeaf | null | undefined, active = true): void {
+  const host = leaf?.view?.contentEl;
+  if (!host?.classList) return;
+  const isNote = active && isLearningOSNotePath(leaf?.view?.file?.path);
+  host.classList.toggle('los-note-leaf', isNote);
+}
+
 /** Register the Obsidian host surface; feature behavior remains in its module. */
 export function registerApplication(plugin: ApplicationPlugin): void {
   if (!plugin.isLifecycleActive()) return;
   // Mark the host's rendered sections. A recycled leaf can show an unrelated
-  // document next, so the stylesheet follows its current children only.
+  // document next, so the stylesheet follows its current children only, and
+  // skips embedded snippets so host notes keep their own look.
   plugin.registerMarkdownPostProcessor?.((element, context) => {
-    if (context.sourcePath.startsWith('knowledge/notes/') && context.sourcePath.endsWith('.md')) {
-      element.classList.add('los-note-section');
-    }
+    if (!isLearningOSNotePath(context.sourcePath)) return;
+    if (typeof element.closest === 'function' && element.closest('.markdown-embed, .internal-embed')) return;
+    element.classList.add('los-note-section');
   });
   plugin.registerView(VIEW_HOME, (leaf: WorkspaceLeaf) => new HomeView(leaf, plugin));
   plugin.registerView(VIEW_NAV, (leaf: WorkspaceLeaf) => new NavView(leaf, plugin));
@@ -105,6 +118,7 @@ export function registerApplication(plugin: ApplicationPlugin): void {
   // Native tab attention is a display fact, not a navigation or persistence action.
   plugin.registerEvent(plugin.app.workspace.on('active-leaf-change', (leaf) => {
     if (!plugin.isLifecycleActive()) return;
+    syncNoteLeaf(leaf);
     plugin.router.noteAttention(leaf);
     const state = leaf?.getViewState();
     if (!state || state.type === VIEW_NAV
@@ -114,6 +128,10 @@ export function registerApplication(plugin: ApplicationPlugin): void {
     if (nav !== plugin.activeNav || moduleOfRoute(plugin.store, route) !== plugin.activeModule) {
       plugin.setActiveNav(nav, route);
     }
+  }));
+  plugin.registerEvent(plugin.app.workspace.on('layout-change', () => {
+    if (!plugin.isLifecycleActive()) return;
+    plugin.app.workspace.iterateAllLeaves((leaf) => syncNoteLeaf(leaf));
   }));
 
   for (const event of ['create', 'modify', 'delete'] as const) {
@@ -192,6 +210,7 @@ export function registerApplication(plugin: ApplicationPlugin): void {
     // attribute write and removes a whole class of "the setting is saved but
     // the screen never changed" that is otherwise invisible to a reader.
     applyInterfaceDesign([document.body], plugin.settings);
+    plugin.app.workspace.iterateAllLeaves((leaf) => syncNoteLeaf(leaf));
       await plugin.router.openNavigator();
     if (!plugin.isLifecycleActive()) return;
     plugin.app.workspace.leftSplit?.setSize?.(280);
@@ -216,5 +235,6 @@ export function registerApplication(plugin: ApplicationPlugin): void {
 export function detachApplication(plugin: ApplicationPlugin): void {
   clearPalette(document.body);
   clearInterfaceDesign(document.body);
+  plugin.app.workspace.iterateAllLeaves((leaf) => syncNoteLeaf(leaf, false));
   for (const type of APPLICATION_VIEW_TYPES) plugin.app.workspace.detachLeavesOfType(type);
 }

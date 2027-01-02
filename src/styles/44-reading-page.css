@@ -1,43 +1,223 @@
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) {
- --text-normal:var(--los-page-ink); --text-muted:var(--los-page-dim);
- --bold-color:var(--los-page-ink); --italic-color:var(--los-page-dim);
- --link-color:var(--los-page-accent); --link-external-color:var(--los-page-accent);
- --line-height-normal:1.55; --p-spacing:.76em; --font-text:"Iowan Old Style", Palatino, Georgia, serif;
- --font-text-size:max(1rem, 18px); --file-line-width:36em;
- background:var(--los-page-paper); color:var(--los-page-ink); font:var(--font-text-size)/var(--line-height-normal) var(--font-text);
- font-variant-numeric:lining-nums; text-wrap:pretty;
-}
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) :is(h1,h2,h3,h4,h5,h6) {
- color:var(--los-page-accent); font-family:var(--font-text); font-weight:600; letter-spacing:-.02em; line-height:1.22;
- text-wrap:balance; margin-block:1.3em .45em; break-after:avoid;
-}
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) h2 { font-size:1.5em; }
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) h3 { font-size:1.19em; }
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) p { margin-block:.68em; orphans:3; widows:3; }
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) table {width:100%; margin:1.25em 0; font-size:.92em; font-variant-numeric:tabular-nums; border-block:1px solid var(--los-page-dim); }
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) :is(th,td) {border:0; border-bottom:1px solid var(--los-page-rule); padding:.25em .6em; background:transparent; color:inherit; }
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) th {border-bottom:1px solid var(--los-page-dim); font-weight:600; }
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) hr { margin-block:1.6em; border-color:var(--los-page-rule); }
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) .math-block {overflow-x:auto; padding-block:.25em;}
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) a.tag {color:inherit; font:inherit; padding:0; background:transparent; text-decoration:underline; text-decoration-color:var(--los-page-rule);}
+/* Native LearningOS note reading & editing page (Milestone 1, Step E).
+ * Scoped strictly to LearningOS notes under knowledge/notes/*.md and isolated
+ * from unrelated notes and embedded note transclusions. */
 
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) > .markdown-preview-sizer {
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section),
+.los-note-leaf .markdown-source-view.mod-cm6 {
+  --text-normal: var(--los-page-ink);
+  --text-muted: var(--los-page-dim);
+  --bold-color: var(--los-page-ink);
+  --italic-color: var(--los-page-dim);
+  --link-color: var(--los-page-accent);
+  --link-external-color: var(--los-page-accent);
+  --line-height-normal: 1.55;
+  --p-spacing: .76em;
+  --font-text: "Iowan Old Style", Palatino, Georgia, serif;
+  --font-text-size: max(1rem, 18px);
+  --file-line-width: 36em;
+  background: var(--los-page-paper);
+  color: var(--los-page-ink);
+  font: var(--font-text-size)/var(--line-height-normal) var(--font-text);
+  font-variant-numeric: lining-nums;
+  text-wrap: pretty;
+}
+
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) > .markdown-preview-sizer {
   margin-inline: auto;
   max-width: min(100%, var(--file-line-width));
 }
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) .table-wrapper { overflow-x: auto; }
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) .math-inline { max-width: 100%; }
-.markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) :is(a.internal-link, a.external-link) {
+
+/* Hide YAML property clutter while reading; keep editable in Live Preview / Source. */
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(.metadata-container, .frontmatter-container) {
+  display: none;
+}
+
+/* Hide the raw note-slug filename in Reading View only when the note renders its own H1. */
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section h1, > .los-note-section h1) .inline-title {
+  display: none;
+}
+
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(h1, h2, h3, h4, h5, h6),
+.los-note-leaf .markdown-source-view.mod-cm6 :is(.HyperMD-header-1, .HyperMD-header-2, .HyperMD-header-3, .HyperMD-header-4, .cm-header) {
+  color: var(--los-page-accent);
+  font-family: var(--font-text);
+  font-weight: 600;
+  letter-spacing: -.02em;
+  line-height: 1.22;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 1.3em .45em;
+  break-after: avoid;
+}
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) h1,
+.los-note-leaf .markdown-source-view.mod-cm6 :is(.HyperMD-header-1, .HyperMD-header-1 .cm-header) { font-size: 1.85em; margin-top: .35em; color: var(--los-page-ink); }
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) h2 { font-size: 1.45em; padding-top: .65em; border-top: 1px solid var(--los-page-rule); }
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) h3 { font-size: 1.16em; }
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) h4 { font-size: 1.02em; font-style: italic; color: var(--los-page-ink); }
+
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) p {
+  margin-block: .68em;
+  orphans: 3;
+  widows: 3;
+  overflow-wrap: break-word;
+}
+
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) blockquote {
+  border: 0;
+  border-inline-start: 2px solid var(--los-page-accent);
+  padding-inline-start: 1em;
+  margin-block: 1em;
+  background: transparent;
+  color: var(--los-page-ink);
+}
+
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) .callout {
+  background: transparent;
+  border: 1px solid var(--los-page-rule);
+  border-radius: 4px;
+  padding: .55em .9em;
+  margin-block: .85em 1.25em;
+}
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) .callout-title {
+  color: var(--los-page-accent);
+  font-weight: 600;
+}
+
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) table {
+  width: 100%;
+  margin: 1.25em 0;
+  font-size: .92em;
+  font-variant-numeric: tabular-nums;
+  border-block: 1px solid var(--los-page-dim);
+  border-collapse: collapse;
+}
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(th, td) {
+  border: 0;
+  border-bottom: 1px solid var(--los-page-rule);
+  padding: .25em .6em;
+  background: transparent;
+  color: inherit;
+  vertical-align: top;
+}
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) th {
+  border-bottom: 1px solid var(--los-page-dim);
+  font-weight: 600;
+}
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(.table-wrapper, .el-table) {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) hr {
+  margin-block: 1.6em;
+  border-color: var(--los-page-rule);
+}
+
+/* Mathematical notation: calm book-scale MathJax with contained horizontal scroll. */
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) mjx-container,
+.los-note-leaf .markdown-source-view.mod-cm6 mjx-container {
+  font-size: 104%;
+}
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(.math-block, mjx-container[display="true"]) {
+  overflow-x: auto;
+  max-width: 100%;
+  padding-block: .25em;
+  margin-block: .95em;
+}
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) .math-inline {
+  max-width: 100%;
+}
+
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) pre {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) img {
+  max-width: 100%;
+  height: auto;
+}
+
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) a.tag {
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  background: transparent;
+  text-decoration: underline;
+  text-decoration-color: var(--los-page-rule);
+}
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(a.internal-link, a.external-link) {
   text-decoration: underline;
   text-underline-offset: .15em;
+  overflow-wrap: break-word;
 }
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(a[href^="obsidian://learningos-material"], a[href*=".pdf#page"]) {
+  color: var(--los-page-dim);
+  font-size: .88em;
+  text-decoration-color: var(--los-page-rule);
+}
+.markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(a[href^="obsidian://learningos-material"], a[href*=".pdf#page"]):hover {
+  color: var(--los-page-accent);
+  text-decoration-color: var(--los-page-accent);
+}
+
+/* Narrow-screen & split-pane responsiveness. */
+@media (max-width: 640px) {
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section),
+  .los-note-leaf .markdown-source-view.mod-cm6 {
+    --font-text-size: 16px;
+    --line-height-normal: 1.5;
+    --file-line-width: 100%;
+  }
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) h1 { font-size: 1.55em; }
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) h2 { font-size: 1.3em; }
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) h3 { font-size: 1.1em; }
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(th, td) {
+    padding: .22em .4em;
+  }
+}
+
+/* Native Obsidian PDF export & printing. */
 @media print {
-  .markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) {
+  @page {
+    margin: 20mm 22mm;
+  }
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) {
     font-size: 11pt;
     line-height: 1.48;
     --file-line-width: 100%;
+    background: var(--los-page-paper);
+    color: var(--los-page-ink);
   }
-  .markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) :is(tr, blockquote, .math-block, pre) { break-inside: avoid; }
-  .markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) :is(.table-wrapper, .math-block) { overflow: visible; }
-  .markdown-preview-view.markdown-rendered:has(> .markdown-preview-sizer > .los-note-section) :is(h1,h2,h3,h4,h5,h6) { break-after: avoid-page; }
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(.metadata-container, .frontmatter-container) {
+    display: none;
+  }
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section h1, > .los-note-section h1) .inline-title {
+    display: none;
+  }
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) h2 {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) table {
+    font-size: 9pt;
+    width: 100%;
+    max-width: 100%;
+    table-layout: fixed;
+    overflow-wrap: break-word;
+  }
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(th, td) {
+    padding: .2em .35em;
+  }
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(tr, blockquote, .math-block, mjx-container[display="true"], .callout, pre, figure) {
+    break-inside: avoid;
+  }
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(.table-wrapper, .el-table, .math-block, mjx-container[display="true"]) {
+    overflow: visible;
+  }
+  .markdown-preview-view.markdown-rendered:not(.markdown-embed-content > .markdown-preview-view):has(> .markdown-preview-sizer > .los-note-section, > .los-note-section) :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid-page;
+  }
 }
